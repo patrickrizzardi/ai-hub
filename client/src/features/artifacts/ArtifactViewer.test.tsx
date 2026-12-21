@@ -77,6 +77,8 @@ const startDetail = (): Detail => ({
       createdAt: '2026-11-24T01:05:00.000Z',
       sentAt: null,
       sentSessionId: null,
+      source: 'owner',
+      authorEmail: null,
     },
   ],
 });

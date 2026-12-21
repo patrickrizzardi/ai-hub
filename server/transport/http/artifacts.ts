@@ -3,6 +3,7 @@ import { httpStatusCode } from 'yinzerflow';
 import { getArtifact, listArtifacts, listArtifactsMadeBy } from '../../modules/artifacts/artifacts';
 import { unwrapArtifact } from '../../modules/artifacts/errors';
 import { createMark, deleteMark } from '../../modules/artifacts/marks';
+import { takeInOutsideMarks } from '../../modules/artifacts/share/intake';
 import {
   createShare,
   listShares,
@@ -42,11 +43,11 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
   });
 
   // ?version=N, the latest when left out; an archived artifact is readable
-  api.get('/artifacts/:id', async (ctx: AuthedContext) =>
-    unwrapArtifact(
-      await getArtifact(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
-    ),
-  );
+  api.get('/artifacts/:id', async (ctx: AuthedContext) => {
+    const artifactId = ctx.request.params?.['id'] ?? '';
+    await takeInOutsideMarks({ artifactId, userId: ctx.state.userId });
+    return unwrapArtifact(await getArtifact(ctx.state.userId, artifactId, ctx.request.query));
+  });
 
   api.post('/artifacts/:id/marks', async (ctx: AuthedContext) => {
     const mark = unwrapArtifact(
@@ -62,9 +63,11 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
     ),
   );
 
-  api.get('/artifacts/:id/shares', async (ctx: AuthedContext) =>
-    unwrapArtifact(await listShares(ctx.state.userId, ctx.request.params?.['id'] ?? '')),
-  );
+  api.get('/artifacts/:id/shares', async (ctx: AuthedContext) => {
+    const artifactId = ctx.request.params?.['id'] ?? '';
+    await takeInOutsideMarks({ artifactId, userId: ctx.state.userId });
+    return unwrapArtifact(await listShares(ctx.state.userId, artifactId));
+  });
 
   api.post('/artifacts/:id/shares', async (ctx: AuthedContext) => {
     const share = unwrapArtifact(

@@ -114,8 +114,9 @@ RUN apt-get update \
 # modules/artifacts/share/snapshotFiles.ts). Created here and owned by bun so the projects_data,
 # worktrees_data, toolchains_data, editor_data, proof_data and share_data volumes mounted over them in
 # compose.yml start writable; a volume mounted over a folder the image lacks starts root-owned.
-RUN mkdir /workspaces /worktrees /toolchains /editor-data /proof-data /share-data \
-  && chown bun:bun /workspaces /worktrees /toolchains /editor-data /proof-data /share-data
+RUN mkdir /workspaces /worktrees /toolchains /editor-data /proof-data /share-data /share-inbox \
+  && chown bun:bun /workspaces /worktrees /toolchains /editor-data /proof-data /share-data \
+  && chown 65532:65532 /share-inbox
 
 # The Editor's VS Code server (docs/editor.md), which the hub starts inside a project's sandbox and
 # binds read-only from here (OPENVSCODE_ROOT, modules/editor/paths.ts). The release publishes no

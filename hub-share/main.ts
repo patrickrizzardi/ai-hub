@@ -1,6 +1,8 @@
 import { createAccessVerifier } from './access';
 import { configFromEnvironment } from './config';
+import { sweepInbox } from './inbox';
 import { createShareHandler } from './serve';
+import { snapshotFileName } from './snapshot';
 
 const config = configFromEnvironment(Bun.env);
 
@@ -12,8 +14,26 @@ if (config.access === null) {
 
 const handler = createShareHandler({
   dataDirectory: config.dataDirectory,
+  inboxDirectory: config.inboxDirectory,
   verifier: config.access === null ? null : createAccessVerifier(config.access),
 });
+
+const SWEEP_EVERY_MS = 60 * 60 * 1000;
+
+const sweep = async (): Promise<void> => {
+  const snapshotExists = async (linkId: string): Promise<boolean> =>
+    Bun.file(`${config.dataDirectory}/${snapshotFileName(linkId)}`).exists();
+  try {
+    await sweepInbox(config.inboxDirectory, snapshotExists);
+  } catch (error) {
+    console.error('Sweeping the inbox failed', error);
+  }
+};
+
+setInterval(() => {
+  sweep().catch(() => undefined);
+}, SWEEP_EVERY_MS).unref();
+sweep().catch(() => undefined);
 
 Bun.serve({
   port: config.port,

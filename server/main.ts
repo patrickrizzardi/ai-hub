@@ -1,4 +1,5 @@
 import { closeInterruptedBackup, startBackupScheduler } from './modules/backup/scheduler';
+import { startOutsideMarkIntake } from './modules/artifacts/share/intake';
 import { startTriggerSweep } from './modules/board/triggers';
 import { startVerdictSweep } from './modules/doorVerdict/sweep';
 import { githubApi } from './modules/github/client';
@@ -192,6 +193,7 @@ startProofCleanup();
 // the daily database backup to the S3-compatible bucket, in production only, a tick every minute
 // (modules/backup/scheduler.ts, docs/backup.md)
 startBackupScheduler();
+startOutsideMarkIntake();
 // parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
 startTriggerSweep();
 // scheduled agent starts: due jobs fired, waiting runs started, finished runs settled into History

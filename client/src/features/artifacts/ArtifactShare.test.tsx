@@ -79,6 +79,8 @@ const createdShare = (body: Record<string, unknown> | null): ArtifactShare => ({
   pinnedVersion: (body?.['version'] as number | undefined) ?? null,
   publishedVersion: 3,
   lastPublishError: null,
+  lastIntakeError: null,
+  marks: 'hidden',
   expiresAt: body?.['expiresAt'] as string | null,
   revokedAt: null,
   status: 'active',

@@ -7,6 +7,7 @@ import { createArtifact, getArtifact, updateArtifact } from '../artifacts/artifa
 import type { ArtifactActor, ArtifactWritten as ModuleWritten } from '../artifacts/artifacts';
 import type { ArtifactError, ArtifactResult } from '../artifacts/errors';
 import { artifactIdOf, artifactLink, formatMarks } from '../artifacts/format';
+import { takeInOutsideMarks } from '../artifacts';
 import { frameNamesOf } from '../artifacts/frames';
 import { HubToolError } from '../claude/tools/contract';
 import type { ArtifactOps, ArtifactWritten } from '../claude/tools/artifactOps';
@@ -117,6 +118,7 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
     readable(caller, 'artifact_read', async () => {
       await stillGranted(caller, 'mcp__hub__artifact_read');
       const id = idOf(artifact);
+      const intakeProblems = await takeInOutsideMarks({ artifactId: id, userId: caller.userId });
       const detail = valueOf(
         await getArtifact(
           caller.userId,
@@ -151,6 +153,7 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
         })),
         marksText: formatMarks(detail, detail.marks, frameNames),
         markCount: detail.marks.length,
+        intakeProblems,
         images: proofFrames.images,
         notShown: proofFrames.notShown,
         driveLog,

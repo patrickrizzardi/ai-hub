@@ -26,7 +26,6 @@ import type {
   ArtifactDetailView,
   ArtifactKind,
   ArtifactFrameView,
-  ArtifactMarkView,
   FrameKind,
   ArtifactView,
   RepoLinkInput,
@@ -45,6 +44,7 @@ import { applyFrameEdits } from './edits';
 import { proofOf } from './proof/read';
 import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './frames';
 import type { FrameState, FrameSummary, StoredFrame } from './frames';
+import { viewOfMark } from './markView';
 import { readRepoLink } from './repoFrames';
 import type { RepoLink } from './repoFrames';
 import { republishAfterSave } from './share/shares';
@@ -90,21 +90,6 @@ export const viewOfArtifact = (row: ArtifactRow, summary: FrameSummary): Artifac
   archivedAt: row.archivedAt,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
-});
-
-export const viewOfMark = (row: ArtifactMark): ArtifactMarkView => ({
-  id: row.id,
-  artifactId: row.artifactId,
-  frameId: row.frameId,
-  number: row.number,
-  version: row.version,
-  shape: row.shape,
-  comment: row.comment,
-  elementSelector: row.elementSelector,
-  elementSnippet: row.elementSnippet,
-  createdAt: row.createdAt,
-  sentAt: row.sentAt,
-  sentSessionId: row.sentSessionId,
 });
 
 export const publishArtifact = (view: ArtifactView): void => {

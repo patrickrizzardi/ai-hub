@@ -1,5 +1,5 @@
 import { DataTypes, Model } from 'sequelize';
-import type { ShareAccessKind } from '../../../shared/validation/ArtifactShare';
+import type { ShareAccessKind, ShareMarksSetting } from '../../../shared/validation/ArtifactShare';
 import { sequelize } from '.';
 
 export interface ArtifactShareRow {
@@ -9,6 +9,8 @@ export interface ArtifactShareRow {
   userId: number;
   access: ShareAccessKind;
   emails: Array<string>;
+  marks: ShareMarksSetting;
+  lastIntakeError: string | null;
   pinnedVersion: number | null;
   publishedVersion: number | null;
   lastPublishError: string | null;
@@ -28,6 +30,8 @@ export default class ArtifactShare
   declare readonly userId: number;
   declare readonly access: ShareAccessKind;
   declare readonly emails: Array<string>;
+  declare readonly marks: ShareMarksSetting;
+  declare readonly lastIntakeError: string | null;
   declare readonly pinnedVersion: number | null;
   declare readonly publishedVersion: number | null;
   declare readonly lastPublishError: string | null;
@@ -45,6 +49,8 @@ ArtifactShare.init(
     userId: { type: DataTypes.BIGINT, allowNull: false },
     access: { type: DataTypes.TEXT, allowNull: false },
     emails: { type: DataTypes.ARRAY(DataTypes.TEXT), allowNull: false, defaultValue: [] },
+    marks: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'hidden' },
+    lastIntakeError: { type: DataTypes.TEXT, allowNull: true },
     pinnedVersion: { type: DataTypes.INTEGER, allowNull: true },
     publishedVersion: { type: DataTypes.INTEGER, allowNull: true },
     lastPublishError: { type: DataTypes.TEXT, allowNull: true },

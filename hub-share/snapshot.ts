@@ -1,6 +1,34 @@
 type ShareAccess = 'public' | 'email';
 
+export type ShareMarksSetting = 'hidden' | 'read' | 'write';
+
+const MARK_SHAPE_TYPES = ['circle', 'arrow', 'freehand', 'pin'] as const;
+type MarkShapeType = (typeof MARK_SHAPE_TYPES)[number];
+
+export interface MarkPoint {
+  x: number;
+  y: number;
+}
+
+export interface MarkShape {
+  type: MarkShapeType;
+  points: Array<MarkPoint>;
+}
+
+interface SnapshotMark {
+  frameId: string;
+  number: number;
+  shape: MarkShape;
+  comment: string;
+}
+
+export interface SnapshotMarks {
+  setting: ShareMarksSetting;
+  items: Array<SnapshotMark>;
+}
+
 export interface SnapshotFrame {
+  frameId: string | null;
   label: string;
   contentSecurityPolicy: string;
   html: string;
@@ -15,6 +43,7 @@ export interface ShareSnapshot {
   title: string;
   artifactVersion: number;
   frames: Array<SnapshotFrame>;
+  marks: SnapshotMarks;
 }
 
 export const LINK_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
@@ -25,11 +54,54 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isStringArray = (value: unknown): value is Array<string> =>
   Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 
-const isFrame = (value: unknown): value is SnapshotFrame =>
-  isRecord(value) &&
+const isFrameText = (value: Record<string, unknown>): boolean =>
   typeof value['label'] === 'string' &&
   typeof value['contentSecurityPolicy'] === 'string' &&
   typeof value['html'] === 'string';
+
+const isPoint = (value: unknown): value is MarkPoint =>
+  isRecord(value) && Number.isFinite(value['x']) && Number.isFinite(value['y']);
+
+export const isMarkShape = (value: unknown): value is MarkShape =>
+  isRecord(value) &&
+  MARK_SHAPE_TYPES.some((type) => type === value['type']) &&
+  Array.isArray(value['points']) &&
+  value['points'].length >= 1 &&
+  value['points'].every(isPoint);
+
+const isSnapshotMark = (value: unknown): value is SnapshotMark =>
+  isRecord(value) &&
+  typeof value['frameId'] === 'string' &&
+  typeof value['number'] === 'number' &&
+  isMarkShape(value['shape']) &&
+  typeof value['comment'] === 'string';
+
+const frameOf = (value: unknown): SnapshotFrame | null => {
+  if (!isRecord(value) || !isFrameText(value)) return null;
+  const { frameId } = value;
+  if (frameId !== undefined && frameId !== null && typeof frameId !== 'string') return null;
+  return {
+    frameId: frameId ?? null,
+    label: String(value['label']),
+    contentSecurityPolicy: String(value['contentSecurityPolicy']),
+    html: String(value['html']),
+  };
+};
+
+const marksOf = (value: unknown): SnapshotMarks | null => {
+  if (value === undefined) return { setting: 'hidden', items: [] };
+  if (
+    !isRecord(value) ||
+    (value['setting'] !== 'hidden' &&
+      value['setting'] !== 'read' &&
+      value['setting'] !== 'write') ||
+    !Array.isArray(value['items']) ||
+    !value['items'].every(isSnapshotMark)
+  ) {
+    return null;
+  }
+  return { setting: value['setting'], items: value['items'] };
+};
 
 export const parseSnapshot = (text: string): ShareSnapshot | null => {
   let value: unknown = null;
@@ -47,11 +119,13 @@ export const parseSnapshot = (text: string): ShareSnapshot | null => {
     (value['expiresAt'] !== null && typeof value['expiresAt'] !== 'string') ||
     typeof value['title'] !== 'string' ||
     typeof value['artifactVersion'] !== 'number' ||
-    !Array.isArray(value['frames']) ||
-    !value['frames'].every(isFrame)
+    !Array.isArray(value['frames'])
   ) {
     return null;
   }
+  const frames = value['frames'].map(frameOf);
+  const marks = marksOf(value['marks']);
+  if (marks === null || frames.some((frame) => frame === null)) return null;
   return {
     format: 1,
     linkId: value['linkId'],
@@ -60,7 +134,8 @@ export const parseSnapshot = (text: string): ShareSnapshot | null => {
     expiresAt: value['expiresAt'],
     title: value['title'],
     artifactVersion: value['artifactVersion'],
-    frames: value['frames'],
+    frames: frames as Array<SnapshotFrame>,
+    marks,
   };
 };
 

@@ -3,16 +3,18 @@ import { join } from 'node:path';
 import type { AccessVerifier } from './access';
 import { LINK_ID_PATTERN, parseSnapshot, snapshotFileName } from './snapshot';
 import type { ShareSnapshot } from './snapshot';
+import { marksOfSnapshot, writeMark } from './marks';
 import { DEAD_LINK_POLICY, VIEWER_POLICY, deadLinkPage, viewerPage } from './viewer';
 
 export interface ServeOptions {
   dataDirectory: string;
   verifier: AccessVerifier | null;
+  inboxDirectory?: string | null;
   now?: () => number;
 }
 
 const PATH_PATTERN =
-  /^\/(?<prefix>[se])\/(?<linkId>[A-Za-z0-9_-]{22})(?:\/(?<frame>[0-9]{1,3})(?<raw>\/frame)?)?\/?$/u;
+  /^\/(?<prefix>[se])\/(?<linkId>[A-Za-z0-9_-]{22})(?:\/(?<frame>[0-9]{1,3})(?<raw>\/frame)?|\/(?<marks>marks))?\/?$/u;
 const ACCESS_JWT_HEADER = 'cf-access-jwt-assertion';
 const PREFIX_ACCESS = { s: 'public', e: 'email' } as const;
 
@@ -56,32 +58,36 @@ interface Route {
   linkId: string;
   frame: string | undefined;
   raw: boolean;
+  marks: boolean;
 }
 
 const routeOf = (request: Request): Route | null => {
-  const { prefix, linkId, frame, raw } =
+  const { prefix, linkId, frame, raw, marks } =
     PATH_PATTERN.exec(new URL(request.url).pathname)?.groups ?? {};
   if (prefix !== 's' && prefix !== 'e') return null;
   if (linkId === undefined || !LINK_ID_PATTERN.test(linkId)) return null;
-  return { prefix, linkId, frame, raw: raw !== undefined };
+  return { prefix, linkId, frame, raw: raw !== undefined, marks: marks !== undefined };
 };
 
 const emailRefusal = async (
   snapshot: ShareSnapshot,
   verifier: AccessVerifier | null,
   request: Request,
-): Promise<Response | null> => {
-  if (verifier === null) return refusal(503, 'Email shares are not set up');
+): Promise<{ refused: Response } | { email: string }> => {
+  if (verifier === null) return { refused: refusal(503, 'Email shares are not set up') };
   const verdict = await verifier.verify(request.headers.get(ACCESS_JWT_HEADER));
   if (!verdict.ok) {
-    return verdict.reason === 'unavailable'
-      ? refusal(503, verdict.detail)
-      : refusal(401, verdict.detail);
+    return {
+      refused:
+        verdict.reason === 'unavailable'
+          ? refusal(503, verdict.detail)
+          : refusal(401, verdict.detail),
+    };
   }
   if (!snapshot.emails.includes(verdict.email)) {
-    return refusal(403, 'This email is not on the list for this share');
+    return { refused: refusal(403, 'This email is not on the list for this share') };
   }
-  return null;
+  return { email: verdict.email };
 };
 
 const pageResponse = (request: Request, snapshot: ShareSnapshot, route: Route): Response => {
@@ -102,19 +108,34 @@ const pageResponse = (request: Request, snapshot: ShareSnapshot, route: Route): 
 export const createShareHandler =
   (options: ServeOptions) =>
   async (request: Request): Promise<Response> => {
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return refusal(405, 'Method not allowed');
-    }
     const route = routeOf(request);
+    const isRead = request.method === 'GET' || request.method === 'HEAD';
+    const isMarkWrite = request.method === 'POST' && route?.marks === true;
+    if (!isRead && !isMarkWrite) return refusal(405, 'Method not allowed');
     if (route === null) return notFound();
     const snapshot = await readSnapshotFile(options.dataDirectory, route.linkId);
     if (snapshot === null || snapshot.linkId !== route.linkId) return notFound();
     if (snapshot.access !== PREFIX_ACCESS[route.prefix]) return notFound();
     const nowMs = (options.now ?? Date.now)();
     if (snapshot.expiresAt !== null && Date.parse(snapshot.expiresAt) <= nowMs) return notFound();
+    let verifiedEmail: string | null = null;
     if (snapshot.access === 'email') {
-      const refused = await emailRefusal(snapshot, options.verifier, request);
-      if (refused !== null) return refused;
+      const verdict = await emailRefusal(snapshot, options.verifier, request);
+      if ('refused' in verdict) return verdict.refused;
+      verifiedEmail = verdict.email;
+    }
+    if (isMarkWrite) {
+      if (verifiedEmail === null) return refusal(405, 'Method not allowed');
+      return writeMark({
+        request,
+        snapshot,
+        verifiedEmail,
+        inboxDirectory: options.inboxDirectory ?? null,
+        nowMs,
+      });
+    }
+    if (route.marks) {
+      return marksOfSnapshot(snapshot, options.inboxDirectory ?? null, request.method === 'HEAD');
     }
     return pageResponse(request, snapshot, route);
   };

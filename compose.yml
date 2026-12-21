@@ -48,6 +48,9 @@ services:
       # (server/modules/artifacts/share/snapshotFiles.ts) and read by `hub-share` below, which
       # mounts this volume read-only: the only link between the two containers
       - share_data:/share-data
+      # what outside viewers of email shares sent, written only by `hub-share` below and read here, read-only
+      # (server/modules/artifacts/share/intake.ts): the other half of the link, running the other way
+      - share_inbox:/share-inbox:ro
       # the services daemon's API socket (services-host below; server/modules/services/daemon.ts).
       # Never bound into an agent's sandbox: whoever holds it controls every project's services
       - services_sock:/services-sock
@@ -364,7 +367,8 @@ services:
   # Serves the frozen pages of shared artifacts on their own host (docs/artifact-sharing.md,
   # hub-share/). It has its own image with no packages and none of the hub's secrets, and no
   # network path to the hub in either direction: the hub writes snapshot files into share_data and
-  # this container only reads them. It publishes no port; `cloudflared` below is its one way in.
+  # this container only reads them; it writes outside viewers' marks into share_inbox, which the hub
+  # only reads. It publishes no port; `cloudflared` below is its one way in.
   hub-share:
     build:
       context: .
@@ -381,6 +385,7 @@ services:
       - no-new-privileges:true
     volumes:
       - share_data:/share-data:ro
+      - share_inbox:/share-inbox
     # ACCESS_TEAM_DOMAIN and ACCESS_AUDIENCE belong to the Cloudflare Access application that sits
     # in front of /e/* (the infra card); unset, email shares answer 503 and public shares still serve
     environment:
@@ -537,6 +542,7 @@ volumes:
   editor_data:
   proof_data:
   share_data:
+  share_inbox:
   services_sock:
   services_data:
   caddy_data:
