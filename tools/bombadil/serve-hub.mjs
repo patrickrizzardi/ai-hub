@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const HUB_READY_TIMEOUT_MILLISECONDS = 90_000;
 const READY_POLL_MILLISECONDS = 200;
@@ -53,16 +54,14 @@ const waitForHealth = async (apiOrigin, hubProcess) => {
   );
 };
 
-const signUp = async (apiOrigin, origin, email, password) => {
-  const response = await fetch(`${apiOrigin}/api/v1/auth/signup`, {
-    method: 'POST',
-    keepalive: false,
-    headers: { 'Content-Type': 'application/json', Origin: origin },
-    body: JSON.stringify({ name: 'Bombadil', email, password }),
+const seedExploringAccount = (hubEnvironment) => {
+  const seeding = spawnSync('bun', [fileURLToPath(new URL('./seed-user.mjs', import.meta.url))], {
+    env: hubEnvironment,
+    stdio: 'inherit',
   });
-  if (!response.ok) {
+  if (seeding.status !== 0) {
     throw new Error(
-      `Sign-up of the exploring account answered ${response.status}: ${await response.text()}. The run needs this account to sign in. Use an empty database: reusing an existing one is not a fix.`,
+      'Creating the exploring account failed (output above). Sign-up is closed on the hub, so the account is made straight in the database; opening sign-up is not a fix.',
     );
   }
 };
@@ -89,8 +88,6 @@ const stopAll = () => {
 
 const main = async () => {
   const clientPort = readRequired('BOMBADIL_PORT');
-  const email = readRequired('BOMBADIL_HUB_EMAIL');
-  const password = readRequired('BOMBADIL_HUB_PASSWORD');
   const apiPort = await findFreePort();
   const mediaPort = await findFreePort();
   const scratchRoot = mkdtempSync(join(tmpdir(), 'bombadil-hub-'));
@@ -108,6 +105,7 @@ const main = async () => {
     TOOLCHAINS_ROOT: join(scratchRoot, 'toolchains'),
   };
   runMigrations(hubEnvironment);
+  seedExploringAccount(hubEnvironment);
   const hub = spawn('bun', ['run', 'start'], {
     env: hubEnvironment,
     stdio: 'inherit',
@@ -121,7 +119,6 @@ const main = async () => {
   process.on('SIGTERM', stopOnSignal);
   process.on('SIGINT', stopOnSignal);
   await waitForHealth(apiOrigin, hub);
-  await signUp(apiOrigin, clientOrigin(clientPort), email, password);
   const clientServer = spawn(
     'bun',
     ['run', 'vite', 'preview', '--host', '127.0.0.1', '--port', clientPort, '--strictPort'],
