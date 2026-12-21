@@ -102,8 +102,21 @@ const noteCancels = (turn: Turn): Turn => {
   return turn;
 };
 
-const interruptCarriesLeftovers = (turn: Turn, result: TurnResult): boolean =>
-  stopped.has(turn) && !(stoppedAfterCancel.has(turn) && result.cancelled);
+const sentAfterCancel = new WeakMap<Turn, Set<string>>();
+
+const noteSentAfterCancel = (turn: Turn, id: string): void => {
+  if (!cancelAsked.has(turn)) return;
+  const ids = sentAfterCancel.get(turn) ?? new Set<string>();
+  ids.add(id);
+  sentAfterCancel.set(turn, ids);
+};
+
+const stoppedAfterCancelled = (turn: Turn, cancelled: boolean): boolean =>
+  stoppedAfterCancel.has(turn) && cancelled;
+
+const interruptCarries = (turn: Turn, cancelled: boolean, id: string): boolean =>
+  stopped.has(turn) &&
+  (!stoppedAfterCancelled(turn, cancelled) || sentAfterCancel.get(turn)?.has(id) === true);
 // A session, the user it belongs to and its agent: who a turn is counted against (runningCount) and
 // which agent it makes live (liveAgents.ts).
 export interface Owned {
@@ -198,6 +211,12 @@ const noteFor = (noted: Set<string>, id: string, from: string | null): void => {
   noted.add(id);
 };
 
+const foldedIn = (entry: Running, id: string, text: Message, from: string | null): void => {
+  noteFor(entry.noted, id, from);
+  sayFor(entry.said, id, textOf(text), from);
+  noteSentAfterCancel(entry.turn, id);
+};
+
 /*
  * Folds a message into the session's running turn and returns the id send() gave it, its sender
  * noted under that id; null when no turn is running or the running one has ended (nothing sent).
@@ -216,10 +235,7 @@ export const sendInto = (sessionId: string, text: Message, from: string | null):
     );
   }
   const id = entry.turn.send(text);
-  if (id !== null) {
-    noteFor(entry.noted, id, from);
-    sayFor(entry.said, id, textOf(text), from);
-  }
+  if (id !== null) foldedIn(entry, id, text, from);
   return id;
 };
 
@@ -278,9 +294,9 @@ export const register = (
   sessionRunning({ sessionId, userId, agentId });
   markBusy(sessionId);
   const record = openRun({ runId, sessionId, userId });
-  const settle = (carriedOn = false): void => {
+  const settle = (carries: (id: string) => boolean = () => false): void => {
     forgetOpening(sessionId, openingId);
-    if (!carriedOn) for (const id of said) words.delete(id);
+    for (const id of said) if (!carries(id)) words.delete(id);
     if (running.get(sessionId)?.turn === turn) {
       forgetToolCalls(sessionId);
       running.delete(sessionId);
@@ -300,21 +316,22 @@ export const register = (
   // the runner has already emitted the error event when done rejects
   turn.done.then(
     (result) => {
-      const carriedOn = interruptCarriesLeftovers(turn, result);
-      settle(carriedOn);
-      if (!carriedOn) {
-        // a turn stopped before its spawn is always cancelled: its first message goes with it
-        if (result.unopened !== undefined) takeSender(result.unopened.id);
-        for (const message of result.undelivered) {
-          const sender = takeSender(message.id);
-          if (!result.cancelled) {
-            deliver(
-              { sessionId, userId, agentId, from: sender, id: message.id },
-              message.text,
-              start,
-              true,
-            );
-          }
+      const carries = (id: string): boolean => interruptCarries(turn, result.cancelled, id);
+      settle(carries);
+      // a turn stopped before its spawn is always cancelled: its first message goes with it
+      if (result.unopened !== undefined && !carries(result.unopened.id)) {
+        takeSender(result.unopened.id);
+      }
+      for (const message of result.undelivered) {
+        if (carries(message.id)) continue;
+        const sender = takeSender(message.id);
+        if (!result.cancelled) {
+          deliver(
+            { sessionId, userId, agentId, from: sender, id: message.id },
+            message.text,
+            start,
+            true,
+          );
         }
       }
       ended({ result, failure: null }, result.stalled);
@@ -354,7 +371,7 @@ export interface StoppedTurn {
   // its first message, when the stop came before its agent was spawned (claude/stopBeforeSpawn.ts):
   // the model never saw the turn, so nothing of it was cut short
   unopened: TurnResult['unopened'];
-  leftoversDropped: boolean;
+  unopenedDropped: boolean;
 }
 
 /*
@@ -373,11 +390,11 @@ export const stopTurn = (sessionId: string): Promise<StoppedTurn> | null => {
   return turn.done.then(
     ({ cancelled, undelivered, unopened }) => ({
       cancelled,
-      undelivered,
+      undelivered: undelivered.filter(({ id }) => interruptCarries(turn, cancelled, id)),
       unopened,
-      leftoversDropped: stoppedAfterCancel.has(turn) && cancelled,
+      unopenedDropped: unopened !== undefined && !interruptCarries(turn, cancelled, unopened.id),
     }),
-    () => ({ cancelled: false, undelivered: [], unopened: undefined, leftoversDropped: false }),
+    () => ({ cancelled: false, undelivered: [], unopened: undefined, unopenedDropped: false }),
   );
 };
 
@@ -401,8 +418,6 @@ export const startAfterStop = (
   register(delivery, start, { prompt, resume: true, carried });
 };
 
-// Sends a held text into the running turn under its id, noted like any message sent into it; false
-// when it is a message for a new turn or the turn refused it (it has ended).
 export const sayHeld = (message: Held): void => {
   if ('text' in message) {
     words.set(message.id, { text: textOf(message.text), from: message.from });
@@ -414,12 +429,13 @@ export const sayHeld = (message: Held): void => {
   }
 };
 
+// Sends a held text into the running turn under its id, noted like any message sent into it; false
+// when it is a message for a new turn or the turn refused it (it has ended).
 export const sendHeld = (entry: Running, message: Held): boolean => {
   if (!('text' in message)) return false;
   const id = entry.turn.send(message.text, message.id);
   if (id === null) return false;
-  noteFor(entry.noted, id, message.from);
-  sayFor(entry.said, id, textOf(message.text), message.from);
+  foldedIn(entry, id, message.text, message.from);
   return true;
 };
 

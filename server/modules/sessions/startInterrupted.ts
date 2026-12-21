@@ -52,9 +52,8 @@ export const startInterrupted = (
     ahead = false,
   }: NextTurn,
 ): 'started' | 'stopped' => {
-  const { cancelled, leftoversDropped } = stopped;
-  const unopened = leftoversDropped ? undefined : stopped.unopened;
-  const undelivered = leftoversDropped ? [] : stopped.undelivered;
+  const { cancelled, undelivered } = stopped;
+  const unopened = stopped.unopenedDropped ? undefined : stopped.unopened;
   const cut = cancelled && stopped.unopened === undefined;
   if (cut) emit({ type: 'turnInterrupted', sessionId });
   // the carried messages are blocks of the new turn's first message, which has one sender
