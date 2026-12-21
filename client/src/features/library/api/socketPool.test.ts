@@ -1,22 +1,28 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
 
 import type { SocketLike } from './http';
 import type { PoolSubscriber } from './socketPool';
 import { poolFor } from './socketPool';
 
 const realSetTimeout = globalThis.setTimeout;
+const realRandom = Math.random;
 let retries: Array<() => void> = [];
+let delays: Array<number> = [];
 
 beforeEach(() => {
   retries = [];
-  globalThis.setTimeout = ((callback: () => void) => {
+  delays = [];
+  globalThis.setTimeout = ((callback: () => void, delay: number) => {
     retries.push(callback);
+    delays.push(delay);
     return 0;
   }) as unknown as typeof setTimeout;
 });
 
 afterEach(() => {
   globalThis.setTimeout = realSetTimeout;
+  Math.random = realRandom;
+  setSystemTime();
 });
 
 interface Page {
@@ -140,4 +146,48 @@ test('a drop reaches every hook once and the one reconnect tells each it follows
     [false, true],
     [false, true],
   ]);
+});
+
+// Bug: after several quick drops the reconnect waited up to 30 s, and all of a page's sockets retried on the same second. Tier: Medium (reconnect of every live page).
+test('the retry delay doubles to a 10 s cap with up to 50% jitter, never past the cap, and restarts after 5 s open', () => {
+  const page = newPage();
+  poolFor(page.opener).subscribe(recorder(), undefined);
+  const start = new Date('2026-12-21T12:00:00.000Z');
+  setSystemTime(start);
+
+  Math.random = () => 0;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    drop(page.sockets.at(-1) as SocketLike);
+    retries.at(-1)?.();
+  }
+  expect(delays).toEqual([500, 1_000, 2_000, 4_000, 5_000, 5_000]);
+
+  Math.random = () => 0.999999;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    drop(page.sockets.at(-1) as SocketLike);
+    retries.at(-1)?.();
+  }
+  expect(Math.max(...delays.slice(6))).toBeLessThanOrEqual(10_000);
+  expect(delays.at(-1)).toBe(10_000);
+
+  Math.random = () => 0.5;
+  open(page.sockets.at(-1) as SocketLike);
+  setSystemTime(new Date(start.getTime() + 5_000));
+  drop(page.sockets.at(-1) as SocketLike);
+  expect(delays.at(-1)).toBe(1_000);
+});
+
+// Bug: a laptop waking, or a tab coming back, waited out the rest of its backoff before the page went live again. Tier: Medium (recovery of every live page).
+test('coming back online or to the foreground reconnects at once instead of waiting out the delay', () => {
+  const page = newPage();
+  poolFor(page.opener).subscribe(recorder(), undefined);
+  drop(page.sockets[0] as SocketLike);
+  expect(page.sockets).toHaveLength(1);
+
+  window.dispatchEvent(new Event('online'));
+  expect(page.sockets).toHaveLength(2);
+
+  drop(page.sockets[1] as SocketLike);
+  globalThis.document.dispatchEvent(new Event('visibilitychange'));
+  expect(page.sockets).toHaveLength(3);
 });

@@ -2,10 +2,10 @@ import type { SocketLike } from './http';
 import { apiBase } from './http';
 
 const retryFrom = 1_000;
-const retryCap = 30_000;
-const stableOpen = 30_000;
+const retryCap = 10_000;
+const stableOpen = 5_000;
 const sessionEnded = 1008;
-const jitterSpread = 0;
+const jitterSpread = 0.5;
 
 export interface SocketRetry {
   readonly attempt: number;
@@ -69,6 +69,12 @@ export class SocketPool {
   private timer: ReturnType<typeof setTimeout> | undefined = undefined;
   private waiting: SocketRetry | null = null;
 
+  private readonly onBrowserReturn = (): void => {
+    if (document.visibilityState !== 'hidden') {
+      this.reconnectNow();
+    }
+  };
+
   constructor(openSocket: SocketOpener) {
     this.openSocket = openSocket;
   }
@@ -78,6 +84,8 @@ export class SocketPool {
     this.onSessionLost = onSessionLost;
     this.entries.add(entry);
     if (this.entries.size === 1) {
+      window.addEventListener('online', this.onBrowserReturn);
+      document.addEventListener('visibilitychange', this.onBrowserReturn);
       this.connect();
     } else if (this.current?.open === true) {
       subscriber.onOpen({ reconnected: false });
@@ -105,6 +113,8 @@ export class SocketPool {
     if (this.entries.size > 0) {
       return;
     }
+    window.removeEventListener('online', this.onBrowserReturn);
+    document.removeEventListener('visibilitychange', this.onBrowserReturn);
     clearTimeout(this.timer);
     const { socket } = this;
     this.socket = null;
