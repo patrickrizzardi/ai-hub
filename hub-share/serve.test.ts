@@ -22,6 +22,8 @@ const PUBLIC_ID = 'PPPPPPPPPPPPPPPPPPPPPP';
 const EMAIL_ID = 'EEEEEEEEEEEEEEEEEEEEEE';
 const EXPIRED_ID = 'XXXXXXXXXXXXXXXXXXXXXX';
 const MANY_ID = 'MMMMMMMMMMMMMMMMMMMMMM';
+const BAND_PUBLIC_ID = 'BBBBBBBBBBBBBBBBBBBBBB';
+const BAND_EMAIL_ID = 'CCCCCCCCCCCCCCCCCCCCCC';
 const TITLE_ID = 'TTTTTTTTTTTTTTTTTTTTTT';
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'";
 
@@ -34,6 +36,7 @@ const snapshot = (
   expiresAt: null,
   title: 'A title',
   artifactVersion: 1,
+  versionMode: null,
   frames: [
     { frameId: null, label: 'Page', contentSecurityPolicy: POLICY, html: '<p>frozen page</p>' },
   ],
@@ -204,6 +207,43 @@ describe('Medium: the viewer page', () => {
     const scripts = (await many.text()).match(/<script>(.*?)<\/script>/gsu) ?? [];
     expect(scripts).toEqual([`<script>${VIEWER_SCRIPT}</script>`]);
     expect(await (await get(`/s/${PUBLIC_ID}`)).text()).not.toContain('<script');
+  });
+
+  test('the band says who can open the link: Public for a link, Private for an email list, with its version and expiry', async () => {
+    await save(
+      snapshot({
+        linkId: BAND_PUBLIC_ID,
+        artifactVersion: 18,
+        versionMode: 'latest',
+        expiresAt: '2099-12-28T18:40:00.000Z',
+      }),
+    );
+    await save(
+      snapshot({
+        linkId: BAND_EMAIL_ID,
+        access: 'email',
+        emails: ['ann@example.co'],
+        artifactVersion: 3,
+        versionMode: 'pinned',
+      }),
+    );
+    const publicPage = await (await get(`/s/${BAND_PUBLIC_ID}`)).text();
+    expect(publicPage).toContain('class="band public"');
+    expect(publicPage).toContain(
+      'Anyone with the link can open latest (v18), no sign-in · expires Mon 28 Dec, 18:40 UTC',
+    );
+    expect(publicPage).toContain('Anyone with the link · latest (v18) · until Mon 28 Dec');
+    const emailPage = await (
+      await get(`/e/${BAND_EMAIL_ID}`, accessHeader('ann@example.co'))
+    ).text();
+    expect(emailPage).toContain('class="band private"');
+    expect(emailPage).toContain(
+      'Shared privately: only the people it was sent to can open v3, after signing in with their email · never expires',
+    );
+    expect(emailPage).toContain('Invited emails only · v3 · no expiry');
+    const olderSnapshotPage = await (await get(`/s/${PUBLIC_ID}`)).text();
+    expect(olderSnapshotPage).toContain('can open v1, no sign-in');
+    expect(publicPage).not.toContain('<script');
   });
 
   test('a title with markup is shown as text', async () => {
