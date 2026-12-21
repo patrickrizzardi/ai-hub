@@ -2398,3 +2398,44 @@ describe('one open pull request per base', () => {
     expect(dev2.text).toContain(`replacing your earlier request ${changeOf(dev.text)}`);
   });
 });
+
+describe('worktree lifecycle', () => {
+  test('High: worktree_remove by its own session removes at once with the removal switch off', async () => {
+    const { session, path } = await committed('agent/own-remove', 'auto');
+    const { runningTurn } = await import('../modules/sessions/turns');
+    expect(runningTurn(session.sessionId)).toBeDefined();
+    const removed = await session.call('mcp__hub__worktree_remove');
+    expect([removed.error, removed.text.includes('Done at once')]).toEqual([false, true]);
+    expect([(await worktreeOf(session.sessionId)).status, existsSync(path)]).toEqual([
+      'removed',
+      false,
+    ]);
+    await afterMove();
+    expect(session.moves.some((text) => text.includes('worktree'))).toBe(true);
+  });
+
+  test('High: after the hub removes an idle worktree, a new session creates the same branch and syncs it', async () => {
+    const { sequelize } = await import('../database/models');
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { session, path } = await pushed('agent/reused');
+    await settle();
+    const row = await rowOfSession(session.sessionId);
+    await sequelize.query(`UPDATE "sessions" SET "updatedAt" = $1 WHERE "id" = $2`, {
+      bind: [new Date(Date.now() - 61 * 60_000), session.sessionId],
+    });
+    await reconcileWorktrees([row]);
+    expect([(await worktreeOf(session.sessionId)).status, existsSync(path)]).toEqual([
+      'abandoned',
+      false,
+    ]);
+    expect(await git(repoPath(world.project), ['worktree', 'list', '--porcelain'])).not.toContain(
+      'prunable',
+    );
+    const next = await caller();
+    expect((await next.call('mcp__hub__worktree_create', { branch: 'agent/reused' })).error).toBe(
+      false,
+    );
+    expect((await next.call('mcp__hub__git_sync')).error).toBe(false);
+  });
+});
