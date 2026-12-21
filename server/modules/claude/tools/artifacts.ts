@@ -176,6 +176,22 @@ const frameLines = (frames: ArtifactWritten['frames']): string =>
     ? 'No frames.'
     : frames.map((frame) => `- Frame ${frame.id}: ${JSON.stringify(frame.label)}`).join('\n');
 
+const shareLines = (shares: ArtifactWritten['shares']): string => {
+  if (shares.length === 0) return '';
+  const lines = shares.map((share) => {
+    const who =
+      share.access === 'public' ? 'PUBLIC: anyone with the link can read it' : 'shared by email';
+    const follows =
+      share.pinnedVersion === null
+        ? 'it follows every save'
+        : `it stays frozen at version ${share.pinnedVersion}, so this save did not reach it`;
+    const failed =
+      share.publishError === null ? '' : ` THIS SAVE DID NOT REACH IT (${share.publishError}).`;
+    return `- ${share.url} (${who}; ${follows}).${failed}`;
+  });
+  return `\nThis artifact is shared outside the hub, so what you save is published there:\n${lines.join('\n')}`;
+};
+
 export const artifactCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof createSchema>> =>
   tool('artifact_create', ARTIFACT_CREATE_DESCRIPTION, createSchema, async (input) => {
     try {
@@ -193,7 +209,7 @@ export const artifactUpdateTool = (ops: HubOps): ReturnType<typeof tool<typeof u
     try {
       const saved = await ops.artifactUpdate(input);
       return toolText(
-        `Artifact ${saved.id} is at version ${saved.version}. Link: ${saved.link}\nFrames:\n${frameLines(saved.frames)}`,
+        `Artifact ${saved.id} is at version ${saved.version}. Link: ${saved.link}\nFrames:\n${frameLines(saved.frames)}${shareLines(saved.shares)}`,
       );
     } catch (error) {
       return failure('Artifact not updated', error);
