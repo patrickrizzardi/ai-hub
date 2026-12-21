@@ -94,8 +94,8 @@ const stoppedAfterCancel = new WeakSet<Turn>();
 const cancelAsked = new WeakSet<Turn>();
 
 const noteCancels = (turn: Turn): Turn => {
-  const cancel = turn.cancel;
-  turn.cancel = () => {
+  const { cancel } = turn;
+  turn.cancel = (): void => {
     cancelAsked.add(turn);
     cancel();
   };
@@ -265,6 +265,7 @@ export const register = (
   const said = new Set<string>();
   const sole = soleMessage(prompt);
   if (sole !== null && carried.length === 0) sayFor(said, openingId, textOf(sole), from);
+  for (const id of carried) if (words.has(id)) said.add(id);
   onSent?.(openingId);
   const turn = noteCancels(start(prompt, resume, carried, { runId, openingId }));
   running.set(sessionId, { turn, userId, agentId, noted, said, start });
@@ -277,9 +278,9 @@ export const register = (
   sessionRunning({ sessionId, userId, agentId });
   markBusy(sessionId);
   const record = openRun({ runId, sessionId, userId });
-  const settle = (): void => {
+  const settle = (carriedOn = false): void => {
     forgetOpening(sessionId, openingId);
-    for (const id of said) words.delete(id);
+    if (!carriedOn) for (const id of said) words.delete(id);
     if (running.get(sessionId)?.turn === turn) {
       forgetToolCalls(sessionId);
       running.delete(sessionId);
@@ -299,8 +300,9 @@ export const register = (
   // the runner has already emitted the error event when done rejects
   turn.done.then(
     (result) => {
-      settle();
-      if (!interruptCarriesLeftovers(turn, result)) {
+      const carriedOn = interruptCarriesLeftovers(turn, result);
+      settle(carriedOn);
+      if (!carriedOn) {
         // a turn stopped before its spawn is always cancelled: its first message goes with it
         if (result.unopened !== undefined) takeSender(result.unopened.id);
         for (const message of result.undelivered) {
@@ -401,6 +403,17 @@ export const startAfterStop = (
 
 // Sends a held text into the running turn under its id, noted like any message sent into it; false
 // when it is a message for a new turn or the turn refused it (it has ended).
+export const sayHeld = (message: Held): void => {
+  if ('text' in message) {
+    words.set(message.id, { text: textOf(message.text), from: message.from });
+    return;
+  }
+  const sole = soleMessage(message.prompt);
+  if (sole !== null && message.carried.length === 0) {
+    words.set(message.id, { text: textOf(sole), from: message.from });
+  }
+};
+
 export const sendHeld = (entry: Running, message: Held): boolean => {
   if (!('text' in message)) return false;
   const id = entry.turn.send(message.text, message.id);

@@ -6,7 +6,7 @@ import { holding } from './holdState';
 import type { Held, Hold } from './holdState';
 import { countsChanged } from './turnCounts';
 import { running } from './turnRegistry';
-import { register, sendHeld } from './turns';
+import { register, sayHeld, sendHeld } from './turns';
 
 export interface Released {
   count: number;
@@ -41,6 +41,7 @@ const handOver = (sessionId: string, hold: Hold): Released => {
   });
   const [only] = blocks;
   const { start, owner, resume } = hold.next;
+  for (const message of left) sayHeld(message);
   register({ ...owner, from: last.from }, start, {
     prompt: blocks.length === 1 && typeof only === 'string' ? only : blocks,
     resume,

@@ -8,6 +8,7 @@ import type { Held, NextStart } from './holdState';
 import { sessionChanged } from './holdWake';
 import { isBusy } from './sessionBusy';
 import { countsChanged } from './turnCounts';
+import { forgetWords } from './turnWords';
 
 export const holdDeliveries = (sessionId: string, userId: number, by: Holder): void => {
   const hold = holding.get(sessionId);
@@ -33,6 +34,9 @@ export const dropHeld = (sessionId: string, by: Release): number => {
   const keepsMessages = by === 'killByAgent' && stillHeld;
   const dropped = keepsMessages ? 0 : hold.held.length;
   if (!keepsMessages) {
+    for (const message of hold.held) {
+      forgetWords([message.id, ...('carried' in message ? message.carried : [])]);
+    }
     hold.held = [];
     hold.next = null;
     forgetAllHeld(sessionId);

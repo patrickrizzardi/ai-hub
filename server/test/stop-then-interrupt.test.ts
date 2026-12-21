@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Turn, TurnResult } from '../modules/claude/execute';
+import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import type { StartTurn } from '../modules/sessions/turns';
 import { startScratchDatabase } from './harness';
 import { settleHubWork } from './settleHubWork';
@@ -15,6 +16,9 @@ import type { ScratchDatabase } from './harness';
 let db: ScratchDatabase;
 let turns: typeof import('../modules/sessions/turns');
 let interrupted: typeof import('../modules/sessions/startInterrupted');
+let heldStore: typeof import('../modules/sessions/heldStore');
+let held: typeof import('../modules/sessions/heldHandOver');
+let noting: typeof import('../modules/sessions/noting');
 let Session: typeof import('../database/models/Session').default;
 let userId: number;
 let accountId: number;
@@ -28,6 +32,9 @@ beforeAll(async () => {
   ({ default: Session } = await import('../database/models/Session'));
   turns = await import('../modules/sessions/turns');
   interrupted = await import('../modules/sessions/startInterrupted');
+  held = await import('../modules/sessions/heldHandOver');
+  heldStore = await import('../modules/sessions/heldStore');
+  noting = await import('../modules/sessions/noting');
 });
 
 afterAll(async () => {
@@ -73,7 +80,11 @@ const startRecorder = (): {
   const start: StartTurn = (prompt, _resume, carried, { openingId }) => {
     prompts.push(prompt);
     const { promise, resolve } = Promise.withResolvers<TurnResult>();
-    const turn: Turn = { send: () => null, cancel: () => undefined, done: promise };
+    const turn: Turn = {
+      send: (_message, id) => id ?? crypto.randomUUID(),
+      cancel: () => undefined,
+      done: promise,
+    };
     started.push({
       turn,
       openingId,
@@ -153,5 +164,60 @@ describe('a Stop and an interrupt on one turn', () => {
       ['first, not stopped', 'the interrupt'],
     ]);
     await endLastTurn(recorder);
+  });
+});
+
+describe('a message carried into the next turn', () => {
+  // What the live chat gets when the model takes the message: the event execute.ts emits for a carried
+  // id, through the wrapper every turn's events pass (noting.ts).
+  const deliveredWords = (sessionId: string, id: string): string | undefined => {
+    const events: Array<SessionEvent> = [];
+    noting.noting(
+      (event) => events.push(event),
+      (event) => event,
+    )({ type: 'messageDelivered', id, sessionId });
+    const [event] = events;
+    return event?.type === 'messageDelivered' ? event.text : undefined;
+  };
+
+  // Bug caught: a message an interrupt carries into the next turn is delivered with no words, so a page
+  // that did not send it shows nothing until the turn is stored.
+  test('Medium: an interrupt carries the words of the stopped turn’s messages with their delivery', async () => {
+    const sessionId = await newSession();
+    const recorder = startRecorder();
+    turns.deliver({ sessionId, userId, agentId: 1 }, 'first, never opened', recorder.start, true);
+    const [first] = recorder.started;
+    if (first === undefined) throw new Error('the first turn did not start');
+    const sentInto = turns.sendInto(sessionId, 'sent while it waited', null);
+    if (sentInto === null) throw new Error('the first turn took no message');
+    const stopping = turns.stopTurn(sessionId);
+    if (stopping === null) throw new Error('the first turn was no longer running');
+    first.endStopped([{ id: sentInto, text: 'sent while it waited' }]);
+    await interruptWith(sessionId, 'the interrupt', recorder.start, stopping);
+    expect([
+      deliveredWords(sessionId, first.openingId),
+      deliveredWords(sessionId, sentInto),
+    ]).toEqual(['first, never opened', 'sent while it waited']);
+    await endLastTurn(recorder);
+  });
+
+  // Bug caught: the same on a resume, where the held messages start one turn as its carried ids.
+  test('Medium: a resume carries the words of the messages it held with their delivery', async () => {
+    const sessionId = await newSession();
+    const recorder = startRecorder();
+    turns.holdDeliveries(sessionId, userId, 'owner');
+    const heldIds: Array<string> = [];
+    for (const text of ['held one', 'held two']) {
+      turns.deliver(
+        { sessionId, userId, agentId: 1, onSent: (id) => heldIds.push(id) },
+        text,
+        recorder.start,
+        true,
+      );
+    }
+    expect(held.releaseDeliveries(sessionId, 'owner')).toMatchObject({ count: 2, started: true });
+    expect(heldIds.map((id) => deliveredWords(sessionId, id))).toEqual(['held one', 'held two']);
+    await endLastTurn(recorder);
+    await heldStore.flushed(sessionId);
   });
 });

@@ -10,3 +10,7 @@ export const takeWords = (id: string): { text: string; from: string | null } | u
   words.delete(id);
   return kept;
 };
+
+export const forgetWords = (ids: Array<string>): void => {
+  for (const id of ids) words.delete(id);
+};
