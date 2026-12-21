@@ -469,7 +469,10 @@ test('Medium: the view stays where it was when a reconnect empties and refills t
     hubTurnArrives(store, 'h1', '#3340', 'The tracking has started.');
     await screen.findByRole('button', { name: /Jump to latest/ });
     const heldAt = scroller.scrollTop;
-    expect(scroller.scrollHeight - viewHeight - heldAt).toBe(rowHeight);
+    const startedRowReplyNameAndReply = 3;
+    expect(scroller.scrollHeight - viewHeight - heldAt).toBe(
+      startedRowReplyNameAndReply * rowHeight,
+    );
 
     act(() => {
       store.dispatch({ type: 'reset' });
