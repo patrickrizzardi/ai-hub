@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { HEAD_SHA, realBrowser, startDriverFixture } from './browserDriverFixture';
@@ -190,12 +188,13 @@ const endEveryOpenDrive = async (): Promise<void> => {
   await endAllDrives('testSetup');
 };
 
-const fakeBrowser = (videoPath: string | null) => {
+const fakeBrowser = () => {
   const page = {
     setDefaultTimeout: () => undefined,
     setDefaultNavigationTimeout: () => undefined,
     on: () => undefined,
-    video: () => (videoPath === null ? null : { path: async () => videoPath }),
+    url: () => 'http://localhost/',
+    screenshot: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
   };
   const context = {
     on: () => undefined,
@@ -231,7 +230,7 @@ describe('a drive whose run ends while its browser starts', () => {
     const launching = Promise.withResolvers<void>();
     const closed: Array<string> = [];
     kit.useBrowserEnvironmentForTests({
-      chromium: { connectOverCDP: async () => fakeBrowser(null) } as never,
+      chromium: { connectOverCDP: async () => fakeBrowser() } as never,
       launchBrowser: async () => {
         launching.resolve();
         await launch.promise;
@@ -265,11 +264,9 @@ describe('a drive the agent never ends', () => {
   ): Promise<void> => {
     const kit = await import('../modules/browserDriver/kit');
     await endEveryOpenDrive();
-    const video = join(tmpdir(), `browser-driver-timer-${crypto.randomUUID()}.webm`);
-    await Bun.write(video, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]));
     const closed: Array<string> = [];
     kit.useBrowserEnvironmentForTests({
-      chromium: { connectOverCDP: async () => fakeBrowser(video) } as never,
+      chromium: { connectOverCDP: async () => fakeBrowser() } as never,
       launchBrowser: async () => fakeLaunchedBrowser(closed),
     });
     try {
@@ -278,6 +275,13 @@ describe('a drive the agent never ends', () => {
       jest.useRealTimers();
       kit.useBrowserEnvironmentForTests(null);
     }
+  };
+
+  const recordAScreenshot = async (owner: DriverOwner): Promise<void> => {
+    const { driveOfSession } = await import('../modules/browserDriver/drives');
+    const started = await driveOfSession(owner);
+    if (!started.ok) throw new Error(started.message);
+    expect((await started.value.drive.screenshot('Recorded', false)).ok).toBe(true);
   };
 
   const endedRow = async (sessionId: string) => {
@@ -295,7 +299,7 @@ describe('a drive the agent never ends', () => {
       const { driveOfSession, openDriveCount } = await import('../modules/browserDriver/drives');
       const { IDLE_END_MS } = await import('../modules/browserDriver/limits');
       jest.useFakeTimers();
-      expect((await driveOfSession(next)).ok).toBe(true);
+      await recordAScreenshot(next);
       jest.advanceTimersByTime(IDLE_END_MS - MINUTE);
       expect((await driveOfSession(next)).ok).toBe(true);
       jest.advanceTimersByTime(IDLE_END_MS - MINUTE);
@@ -316,7 +320,7 @@ describe('a drive the agent never ends', () => {
       const { driveOfSession, openDriveCount } = await import('../modules/browserDriver/drives');
       const { IDLE_END_MS, MAX_DRIVE_MS } = await import('../modules/browserDriver/limits');
       jest.useFakeTimers();
-      expect((await driveOfSession(next)).ok).toBe(true);
+      await recordAScreenshot(next);
       const step = IDLE_END_MS - MINUTE;
       let elapsed = 0;
       for (; elapsed + step < MAX_DRIVE_MS; elapsed += step) {

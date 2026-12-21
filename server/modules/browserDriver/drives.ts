@@ -52,6 +52,7 @@ export const endSessionDrive = async (
   sessionId: string,
   reason: string,
   own = false,
+  keep: 'store' | 'discard' = 'store',
 ): Promise<DriveOutcome | null> => {
   const entry = live.get(sessionId);
   if (entry === undefined) {
@@ -59,7 +60,7 @@ export const endSessionDrive = async (
     return null;
   }
   forget(sessionId, entry);
-  const outcome = await entry.drive.end(reason);
+  const outcome = await entry.drive.end(reason, keep);
   if (!own) endedNotes.set(sessionId, describeEnd(reason, outcome));
   return outcome;
 };

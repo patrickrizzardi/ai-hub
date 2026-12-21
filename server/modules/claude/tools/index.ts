@@ -18,6 +18,7 @@ import {
   browserStartDriveTool,
   browserTypeTool,
 } from './browser';
+import { browserRunScriptTool } from './browserScript';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { askUserQuestionTool } from './askUserQuestion';
 import { changeProjectTool } from './changeProject';
@@ -203,6 +204,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__browser_click: (ops) => asMember(browserClickTool(ops)),
   mcp__hub__browser_end_drive: (ops) => asMember(browserEndDriveTool(ops)),
   mcp__hub__browser_navigate: (ops) => asMember(browserNavigateTool(ops)),
+  mcp__hub__browser_run_script: (ops) => asMember(browserRunScriptTool(ops)),
   mcp__hub__browser_screenshot: (ops) => asMember(browserScreenshotTool(ops)),
   mcp__hub__browser_snapshot: (ops) => asMember(browserSnapshotTool(ops)),
   mcp__hub__browser_start_drive: (ops) => asMember(browserStartDriveTool(ops)),
@@ -476,6 +478,7 @@ const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits)
         click: notForUse,
         type: notForUse,
         screenshot: notForUse,
+        runScript: notForUse,
         endDrive: notForUse,
       },
       apiDrive: notForUse,

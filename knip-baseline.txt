@@ -245,7 +245,6 @@ exports server/modules/claude/tools/browser.ts BROWSER_SCREENSHOT_DESCRIPTION
 exports server/modules/claude/tools/browser.ts BROWSER_SNAPSHOT_DESCRIPTION
 exports server/modules/claude/tools/browser.ts BROWSER_START_DRIVE_DESCRIPTION
 exports server/modules/claude/tools/browser.ts BROWSER_TYPE_DESCRIPTION
-exports server/modules/claude/tools/browser.ts endText
 exports server/modules/claude/tools/browser.ts startText
 exports server/modules/claude/tools/changeProject.ts CHANGE_PROJECT_DESCRIPTION
 exports server/modules/claude/tools/consultAgent.ts CONSULT_AGENT_DESCRIPTION
