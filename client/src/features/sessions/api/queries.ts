@@ -67,6 +67,12 @@ export const useSessionTrees = (ids: ReadonlyArray<string>): ReadonlyArray<Sessi
 /** The most the transcript route returns in one page. */
 const pageSize = 1_000;
 
+const reachedIndex = (
+  after: number | undefined,
+  entriesRead: number,
+  messages: ReadonlyArray<TranscriptEntry>,
+): number => (entriesRead === 0 ? (after ?? -1) + pageSize : (messages.at(-1)?.index ?? 0));
+
 /** The same entry as the server sent it: entries are plain JSON, built in a fixed key order. */
 const sameEntry = (a: TranscriptEntry, b: TranscriptEntry): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -98,14 +104,16 @@ export const useTranscript = (
       let total = held?.total ?? 0;
       // the entry held last, which the first page must start with
       let resume = messages.at(-1);
+      let skipTo: number | undefined = undefined;
       for (;;) {
         const last = messages.at(-1)?.index;
-        const after = resume === undefined || last === undefined ? last : last - 1;
-        const page = await request<Transcript>(
+        const after: number | undefined =
+          skipTo ?? (resume === undefined || last === undefined ? last : last - 1);
+        const page: Transcript = await request<Transcript>(
           'GET',
           `/sessions/${id}/messages?limit=${pageSize}${after === undefined || after < 0 ? '' : `&after=${after}`}`,
         );
-        let fresh = page.messages;
+        let fresh: Array<TranscriptEntry> = page.messages;
         if (resume !== undefined) {
           const [first, ...rest] = fresh;
           const moved = first === undefined || !sameEntry(first, resume);
@@ -118,7 +126,9 @@ export const useTranscript = (
         }
         messages = [...messages, ...fresh];
         ({ total } = page);
-        if (fresh.length === 0 || (messages.at(-1)?.index ?? 0) >= page.total - 1) {
+        const reached = reachedIndex(after, fresh.length, messages);
+        skipTo = fresh.length === 0 ? reached : undefined;
+        if (reached >= page.total - 1) {
           return { messages, total };
         }
       }
