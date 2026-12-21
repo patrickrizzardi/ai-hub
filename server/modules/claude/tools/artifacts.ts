@@ -25,7 +25,7 @@ import { escapePromptText } from '../../notes/promptText';
 
 export const ARTIFACT_CREATE_DESCRIPTION = `Make an artifact (a mockup, page, document, or variants to compare), saved as version 1. Use one frame for a single page and several for variants. The frames are the tabs, in the order given. A refused frame refuses the whole call and nothing is made. Answers with the artifact's id, version 1, its link, and each frame's id and label (artifact_update takes the frame ids).`;
 
-export const ARTIFACT_UPDATE_DESCRIPTION = `Change an artifact: its frames and title, in one all-or-nothing call: a refused entry changes nothing and the refusal names it. Changes apply in this order: remove, update, add. A call that adds, updates or removes makes exactly one new version and keeps the earlier ones, so the owner's marks stay pinned to the version and frame they were drawn on; a title alone makes no version; a call with nothing to change is refused. add puts new frames after the existing ones. update changes a frame's label and content, once per frame per call; a frame's kind cannot change, so remove the frame and add one. To change part of a frame send edits, much cheaper than resending the page: they apply in order, starting from the frame's content at the latest version. An edit that cannot apply refuses the whole call, naming the frame id, the edit's position (from 0) and how many times oldText matched; so does a result that is empty or over 2 MB. remove drops a frame from the new version on (older versions keep it); removing the last frame is refused unless the same call adds one; updating or removing a video or screenshot frame, which the hub records, is refused. Answers with the version, its link and each frame's id and label. The owner's open viewer reloads at once. It cannot change the project, delete an artifact or a version, or answer or delete marks.`;
+export const ARTIFACT_UPDATE_DESCRIPTION = `Change an artifact: its frames and title, in one all-or-nothing call: a refused entry changes nothing and the refusal names it. Changes apply in this order: remove, update, add. A call that adds, updates or removes makes exactly one new version and keeps the earlier ones, so the owner's marks stay pinned to the version and frame they were drawn on; a title alone makes no version; a call with nothing to change is refused. add puts new frames after the existing ones. update changes a frame's label and content, once per frame per call; a frame's kind cannot change, so remove the frame and add one. To change part of a frame send edits, much cheaper than resending the page: they apply in order, starting from the frame's content at the latest version. An edit that cannot apply refuses the whole call, naming the frame id, the edit's position (from 0) and how many times oldText matched; so does a result that is empty or over 2 MB. remove drops a frame from the new version on (older versions keep it); removing the last frame is refused unless the same call adds one; updating or removing a video or screenshot frame, which the hub records, is refused. Answers with the version, its link and each frame's id and label, and, when the owner shared the artifact outside the hub, a line per share saying whether it is public or by email, whether it follows every save or is frozen at a version, and whether this save reached it. Every save republishes the shares that follow the artifact, so what you save is visible there at once. The owner's open viewer reloads at once. It cannot change the project, delete an artifact or a version, or answer or delete marks.`;
 
 export const ARTIFACT_READ_DESCRIPTION = `Read-only: an artifact at one version: its frames, with the owner's marks on them. Answers with its title, project, creator, latest version, and every frame at the version asked with its id, label, kind, width (the page width the side-by-side view draws it at) and content (up to 2 MB per frame; a screenshot frame, which the hub records, is shown as an image after its header line (one too large, or past 8 MB of images together, is named under NOT SHOWN: report it as unchecked); a video frame cannot be viewed, so a recording drive's route log is given with its screenshots; a repo frame shows its file as read now, headed by its project, path, ref and commit, or the reason the file cannot be shown), then the marks grouped by frame label, each with its shape and place in its frame's own pixels, the version it was drawn on, the element under it (selector and text snippet) and the owner's comment. Use it when the owner gives you an artifact link or id, or says they marked something up. It does not mark anything as sent, and marks the owner attached to a chat message reach you with that message anyway, in the same format. A version the artifact does not have is refused, naming the versions it has.`;
 
@@ -176,6 +176,22 @@ const frameLines = (frames: ArtifactWritten['frames']): string =>
     ? 'No frames.'
     : frames.map((frame) => `- Frame ${frame.id}: ${JSON.stringify(frame.label)}`).join('\n');
 
+const shareLines = (shares: ArtifactWritten['shares']): string => {
+  if (shares.length === 0) return '';
+  const lines = shares.map((share) => {
+    const who =
+      share.access === 'public' ? 'PUBLIC: anyone with the link can read it' : 'shared by email';
+    const follows =
+      share.pinnedVersion === null
+        ? 'it follows every save'
+        : `it stays frozen at version ${share.pinnedVersion}, so this save did not reach it`;
+    const failed =
+      share.publishError === null ? '' : ` THIS SAVE DID NOT REACH IT (${share.publishError}).`;
+    return `- ${share.url} (${who}; ${follows}).${failed}`;
+  });
+  return `\nThis artifact is shared outside the hub, so what you save is published there:\n${lines.join('\n')}`;
+};
+
 export const artifactCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof createSchema>> =>
   tool('artifact_create', ARTIFACT_CREATE_DESCRIPTION, createSchema, async (input) => {
     try {
@@ -193,7 +209,7 @@ export const artifactUpdateTool = (ops: HubOps): ReturnType<typeof tool<typeof u
     try {
       const saved = await ops.artifactUpdate(input);
       return toolText(
-        `Artifact ${saved.id} is at version ${saved.version}. Link: ${saved.link}\nFrames:\n${frameLines(saved.frames)}`,
+        `Artifact ${saved.id} is at version ${saved.version}. Link: ${saved.link}\nFrames:\n${frameLines(saved.frames)}${shareLines(saved.shares)}`,
       );
     } catch (error) {
       return failure('Artifact not updated', error);

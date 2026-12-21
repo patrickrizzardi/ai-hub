@@ -1,0 +1,67 @@
+import * as v from 'valibot';
+
+const shareAccesses = ['public', 'email'] as const;
+export type ShareAccessKind = (typeof shareAccesses)[number];
+
+const SHARE_EMAILS_MAX = 50;
+
+const ShareEmailSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.toLowerCase(),
+  v.maxLength(254),
+  v.email('Must be an email address'),
+);
+
+const ShareEmailsSchema = v.pipe(
+  v.array(ShareEmailSchema),
+  v.maxLength(SHARE_EMAILS_MAX, `At most ${SHARE_EMAILS_MAX} emails`),
+  v.transform((emails) => [...new Set(emails)]),
+);
+
+const VersionSchema = v.pipe(v.number(), v.integer(), v.minValue(1));
+
+const ExpiresAtSchema = v.pipe(v.string(), v.isoTimestamp('Must be an ISO 8601 timestamp'));
+
+export const ArtifactShareCreateSchema = v.pipe(
+  v.strictObject({
+    access: v.picklist(shareAccesses),
+    emails: v.optional(ShareEmailsSchema),
+    version: v.optional(VersionSchema),
+    expiresAt: v.optional(v.nullable(ExpiresAtSchema)),
+  }),
+  v.check(
+    (input) => (input.access === 'email') === (input.emails ?? []).length > 0,
+    'An email share needs at least one email, and a public share takes none',
+  ),
+);
+
+export const ArtifactSharePatchSchema = v.pipe(
+  v.strictObject({
+    emails: v.optional(ShareEmailsSchema),
+    version: v.optional(v.nullable(VersionSchema)),
+    expiresAt: v.optional(v.nullable(ExpiresAtSchema)),
+  }),
+  v.check(
+    (input) =>
+      input.emails !== undefined || input.version !== undefined || input.expiresAt !== undefined,
+    'Give at least one of emails, version, expiresAt',
+  ),
+);
+
+export interface ArtifactShareView {
+  id: string;
+  artifactId: string;
+  linkId: string;
+  url: string;
+  access: ShareAccessKind;
+  emails: Array<string>;
+  pinnedVersion: number | null;
+  publishedVersion: number | null;
+  lastPublishError: string | null;
+  expiresAt: Date | null;
+  revokedAt: Date | null;
+  status: 'active' | 'expired' | 'revoked';
+  createdAt: Date;
+  updatedAt: Date;
+}

@@ -1,3 +1,5 @@
+import { ARTIFACT_CSP } from '@shared/validation/ArtifactCsp';
+
 import { describeElement } from './describeElement';
 
 /*
@@ -15,17 +17,6 @@ import { describeElement } from './describeElement';
  *                {type:'scroll', scrollX, scrollY}   on load, on scroll and resize, and again after the
  *                page rewrites itself with document.open()
  */
-export const ARTIFACT_CSP = [
-  "default-src 'none'",
-  "script-src 'unsafe-inline'",
-  "style-src 'unsafe-inline'",
-  'img-src data: blob:',
-  'font-src data:',
-  "connect-src 'none'",
-  "form-action 'none'",
-  "frame-src 'none'",
-  "base-uri 'none'",
-].join('; ');
 
 /** Runs inside the frame. Self-contained: its source text is what the frame executes. */
 const installReporter = (

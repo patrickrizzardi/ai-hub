@@ -3,6 +3,13 @@ import { httpStatusCode } from 'yinzerflow';
 import { getArtifact, listArtifacts, listArtifactsMadeBy } from '../../modules/artifacts/artifacts';
 import { unwrapArtifact } from '../../modules/artifacts/errors';
 import { createMark, deleteMark } from '../../modules/artifacts/marks';
+import {
+  createShare,
+  listShares,
+  republishShare,
+  revokeShare,
+  updateShare,
+} from '../../modules/artifacts/share/shares';
 import { ownedSession, sessionsInTreeAndHandOffChain } from '../../modules/sessions/sessions';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
@@ -52,6 +59,49 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
   api.delete('/artifacts/:id/marks/:markId', async (ctx: AuthedContext) =>
     unwrapArtifact(
       await deleteMark(ctx.state.userId, ctx.request.params?.['id'] ?? '', idParam(ctx, 'markId')),
+    ),
+  );
+
+  api.get('/artifacts/:id/shares', async (ctx: AuthedContext) =>
+    unwrapArtifact(await listShares(ctx.state.userId, ctx.request.params?.['id'] ?? '')),
+  );
+
+  api.post('/artifacts/:id/shares', async (ctx: AuthedContext) => {
+    const share = unwrapArtifact(
+      await createShare(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+    );
+    ctx.response.setStatusCode(httpStatusCode.created);
+    return share;
+  });
+
+  api.patch('/artifacts/:id/shares/:shareId', async (ctx: AuthedContext) =>
+    unwrapArtifact(
+      await updateShare(
+        ctx.state.userId,
+        ctx.request.params?.['id'] ?? '',
+        ctx.request.params?.['shareId'] ?? '',
+        ctx.request.body,
+      ),
+    ),
+  );
+
+  api.delete('/artifacts/:id/shares/:shareId', async (ctx: AuthedContext) =>
+    unwrapArtifact(
+      await revokeShare(
+        ctx.state.userId,
+        ctx.request.params?.['id'] ?? '',
+        ctx.request.params?.['shareId'] ?? '',
+      ),
+    ),
+  );
+
+  api.post('/artifacts/:id/shares/:shareId/republish', async (ctx: AuthedContext) =>
+    unwrapArtifact(
+      await republishShare(
+        ctx.state.userId,
+        ctx.request.params?.['id'] ?? '',
+        ctx.request.params?.['shareId'] ?? '',
+      ),
     ),
   );
 };

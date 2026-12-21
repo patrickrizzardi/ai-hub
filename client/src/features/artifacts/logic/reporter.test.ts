@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
-import { ARTIFACT_CSP, guardArtifactHtml } from './reporter';
+import { ARTIFACT_CSP } from '@shared/validation/ArtifactCsp';
+
+import { guardArtifactHtml } from './reporter';
 
 const policy = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">`;
 
