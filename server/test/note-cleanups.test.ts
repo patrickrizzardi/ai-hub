@@ -137,7 +137,8 @@ const seedNote = async (seed: Seed): Promise<number> => {
       trigger: seed.trigger ?? 'ALWAYS',
       share: seed.share ?? 'none',
       roleIds: seed.roleIds ?? [],
-      projectId: seed.projectId === undefined ? project : seed.projectId,
+      projectIds:
+        seed.projectId === undefined ? [project] : seed.projectId === null ? [] : [seed.projectId],
     },
     { kind: 'owner' },
   );
@@ -153,7 +154,12 @@ const seedNote = async (seed: Seed): Promise<number> => {
 
 const noteRow = async (id: number): Promise<Json> => {
   const { default: Note } = await import('../database/models/Note');
-  return (await Note.findByPk(id))?.get({ plain: true });
+  const { default: NoteProject } = await import('../database/models/NoteProject');
+  const row = (await Note.findByPk(id))?.get({ plain: true });
+  const links = await NoteProject.findAll({ where: { noteId: id }, order: [['projectId', 'ASC']] });
+  return row === undefined
+    ? row
+    : { ...row, projectIds: links.map((link) => Number(link.projectId)) };
 };
 
 const startCleanup = async (agentId: number, asUser = user, projectId = project): Promise<Json> =>
@@ -513,7 +519,7 @@ describe('approving a cleanup', () => {
       title: 'Merged topics',
       trigger: 'ALWAYS',
       share: 'none',
-      projectId: project,
+      projectIds: [project],
       archivedAt: null,
     });
     expect(merged.headerTokens).toBe(merge.headerTokens);
@@ -521,7 +527,7 @@ describe('approving a cleanup', () => {
       expect((await noteRow(id)).archivedAt).not.toBeNull();
     }
     const narrowed = await noteRow(made.own[2] ?? 0);
-    expect(narrowed.projectId).toBe(project);
+    expect(narrowed.projectIds).toEqual([project]);
     expect(narrowed.archivedAt).toBeNull();
     // a second approval is refused: the proposal was decided
     const again = await h.api(user, 'POST', `/api/v1/note-cleanups/${item.id}/approve`, {

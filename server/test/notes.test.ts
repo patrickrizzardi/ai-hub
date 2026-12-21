@@ -130,7 +130,15 @@ describe('audience query', () => {
   ): Promise<boolean> => {
     const result = await audience.findAudienceNotes({ userId: w.user, agentId, projectId });
     if (!result.ok) throw result.error;
-    return result.value.some((note) => note.id === noteId);
+    const ofAgents = await audience.findAudienceNotesForAgents({
+      userId: w.user,
+      agentIds: [agentId],
+      projectId,
+    });
+    if (!ofAgents.ok) throw ofAgents.error;
+    const single = result.value.some((note) => note.id === noteId);
+    expect(ofAgents.value.get(agentId)?.some((note) => note.id === noteId)).toBe(single);
+    return single;
   };
 
   // each case makes its own note; `by` is the agent that owns it, `roles` the roles it is shared with
@@ -185,7 +193,7 @@ describe('audience query', () => {
     {
       name: "a project note is seen only in that project's sessions",
       by: 'viewer',
-      note: (s) => ({ projectId: s.p1 }),
+      note: (s) => ({ projectIds: [s.p1] }),
       looks: [
         ['viewer', 'p1', true],
         ['viewer', 'p2', false],
@@ -195,11 +203,30 @@ describe('audience query', () => {
     {
       name: 'a global note is seen in every project and in a session with none',
       by: 'viewer',
-      note: () => ({ projectId: null }),
+      note: () => ({ projectIds: [] }),
       looks: [
         ['viewer', 'p1', true],
         ['viewer', 'p2', true],
         ['viewer', null, true],
+      ],
+    },
+    {
+      name: 'a note of a set of projects is seen in a session of any project in the set, and by none outside it or with no project',
+      by: 'viewer',
+      note: (s) => ({ projectIds: [s.p1, s.p2] }),
+      looks: [
+        ['viewer', 'p1', true],
+        ['viewer', 'p2', true],
+        ['viewer', null, false],
+      ],
+    },
+    {
+      name: 'a note of a set that leaves a project out is not seen in that project',
+      by: 'viewer',
+      note: (s) => ({ projectIds: [s.p2] }),
+      looks: [
+        ['viewer', 'p1', false],
+        ['viewer', 'p2', true],
       ],
     },
     {
@@ -280,11 +307,11 @@ describe('budget use', () => {
         title: 'Everyone',
         share: 'all',
       }),
-      alwaysOn('In one', { projectId: w.p1 }),
+      alwaysOn('In one', { projectIds: [w.p1] }),
       // not loaded: another agent's private note, a RELEVANCE note, another project's
       createNote(w.user, w.peer, { trigger: 'ALWAYS', title: 'Private to peer' }),
       alwaysOn('Relevance only', { trigger: 'RELEVANCE' }),
-      alwaysOn('Elsewhere', { projectId: w.p2 }),
+      alwaysOn('Elsewhere', { projectIds: [w.p2] }),
     ]);
     // not loaded: an archived one
     await h.api(w.user, 'POST', `/api/v1/notes/${archived.id}/archive`);
@@ -347,7 +374,7 @@ describe('budget overview', () => {
       trigger: 'ALWAYS',
       title: 'Stranger everyone',
       share: 'all',
-      projectId: strangerProject,
+      projectIds: [strangerProject],
     });
     const res = await h.api(w.user, 'GET', '/api/v1/notes/budget/overview');
     expect(res.status).toBe(200);
@@ -365,7 +392,7 @@ describe('budget overview', () => {
     await Promise.all([
       createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'Own' }),
       createNote(w.user, w.peer, { trigger: 'ALWAYS', title: 'Everyone', share: 'all' }),
-      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'In one', projectId: w.p1 }),
+      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'In one', projectIds: [w.p1] }),
     ]);
     await measureNotes();
     await h.api(w.user, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, { tokens: 77 });
@@ -464,9 +491,15 @@ describe('budget use and the audience query', () => {
         title: 'Role B in two',
         share: 'role',
         roleIds: [w.roleB],
-        projectId: w.p2,
+        projectIds: [w.p2],
       }),
-      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'In one', projectId: w.p1 }),
+      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'In one', projectIds: [w.p1] }),
+      createNote(w.user, w.peer, {
+        trigger: 'ALWAYS',
+        title: 'Set of two',
+        share: 'all',
+        projectIds: [w.p1, w.p2],
+      }),
       createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'Expiring', expiresAt: future() }),
       createNote(w.user, w.viewer, { trigger: 'RELEVANCE', title: 'Not always-on' }),
     ]);
@@ -709,10 +742,79 @@ describe('REST', () => {
     const theirProject = await h.newProject(w.other, 'Theirs');
     const refused = [
       await createNote(w.user, theirAgent, {}, 400),
-      await createNote(w.user, w.viewer, { projectId: theirProject }, 400),
+      await createNote(w.user, w.viewer, { projectIds: [theirProject] }, 400),
       await createNote(w.user, w.viewer, { share: 'role', roleIds: [theirRole] }, 400),
     ];
-    expect(refused.map((body) => body.issues[0].path)).toEqual(['agentId', 'projectId', 'roleIds']);
+    expect(refused.map((body) => body.issues[0].path)).toEqual([
+      'agentId',
+      'projectIds',
+      'roleIds',
+    ]);
+  });
+});
+
+describe('notes of a set of projects over REST', () => {
+  test('High tier, data integrity: the set is written, listed under each project, and outlives all but its last project', async () => {
+    const w = await world();
+    const [lone, spare] = await Promise.all([
+      h.newProject(w.user, 'Lone'),
+      h.newProject(w.user, 'Spare'),
+    ]);
+    const idsOf = async (query: string): Promise<Array<number>> =>
+      ((await h.api(w.user, 'GET', `/api/v1/notes?${query}`)).json.notes as Array<Json>).map(
+        (note) => note.id,
+      );
+    const global = await createNote(w.user, w.viewer);
+    const pair = await createNote(w.user, w.viewer, { projectIds: [w.p2, w.p1, w.p1] });
+    const onlyLone = await createNote(w.user, w.viewer, { projectIds: [lone] });
+    const withSpare = await createNote(w.user, w.viewer, { projectIds: [w.p1, spare] });
+    expect(pair.projectIds).toEqual([w.p1, w.p2]);
+    expect(pair).not.toHaveProperty('projectId');
+
+    const widened = await h.api(w.user, 'PUT', `/api/v1/notes/${global.id}`, {
+      title: global.title,
+      readWhen: global.readWhen,
+      body: global.body,
+      trigger: 'RELEVANCE',
+      version: 1,
+      projectIds: [w.p2],
+    });
+    expect(widened.status).toBe(200);
+    expect(widened.json.projectIds).toEqual([w.p2]);
+
+    const own = `agentId=${w.viewer}`;
+    expect(await idsOf(`${own}&projectId=${w.p1}`)).toEqual([withSpare.id, pair.id]);
+    expect(await idsOf(`${own}&projectId=${w.p2}`)).toEqual([pair.id, global.id]);
+    expect(await idsOf(`${own}&projectId=none`)).not.toContain(global.id);
+
+    expect((await h.api(w.user, 'DELETE', `/api/v1/projects/${spare}`)).status).toBe(204);
+    expect((await h.api(w.user, 'GET', `/api/v1/notes/${withSpare.id}`)).json).toMatchObject({
+      projectIds: [w.p1],
+      archivedAt: null,
+    });
+    expect((await h.api(w.user, 'DELETE', `/api/v1/projects/${lone}`)).status).toBe(204);
+    expect((await h.api(w.user, 'GET', `/api/v1/notes/${onlyLone.id}`)).status).toBe(404);
+  });
+
+  test('High tier, untrusted input: another user’s project in a set is refused naming projectIds, on create and on update', async () => {
+    const w = await world();
+    const theirs = await h.newProject(w.other, 'Theirs');
+    const mine = await createNote(w.user, w.viewer, { projectIds: [w.p1] });
+    const refusedCreate = await createNote(w.user, w.viewer, { projectIds: [w.p1, theirs] }, 400);
+    expect(refusedCreate.issues[0].path).toBe('projectIds');
+    const refusedUpdate = await h.api(w.user, 'PUT', `/api/v1/notes/${mine.id}`, {
+      title: mine.title,
+      readWhen: mine.readWhen,
+      body: mine.body,
+      trigger: 'RELEVANCE',
+      version: 1,
+      projectIds: [theirs],
+    });
+    expect(refusedUpdate.status).toBe(400);
+    expect(refusedUpdate.json.issues[0].path).toBe('projectIds');
+    expect((await h.api(w.user, 'GET', `/api/v1/notes/${mine.id}`)).json.projectIds).toEqual([
+      w.p1,
+    ]);
   });
 });
 
@@ -748,7 +850,7 @@ describe('paging GET /notes', () => {
   // skips matching notes or lists notes the filter excludes.
   test('filters narrow every page, and the cursor pages within them', async () => {
     const w = await world();
-    const inProject = { projectId: w.p1 };
+    const inProject = { projectIds: [w.p1] };
     const oldest = (await createNote(w.user, w.viewer, inProject)).id as number;
     await createNote(w.user, w.peer);
     const archived = (await createNote(w.user, w.viewer, inProject)).id as number;
