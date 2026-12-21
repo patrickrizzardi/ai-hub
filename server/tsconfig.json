@@ -13,5 +13,5 @@
     }
   },
   "include": ["**/*.ts", "../shared/**/*.ts", "../scripts/**/*.ts", "../hub-share/**/*.ts"],
-  "exclude": ["node_modules", "*.spec.ts"]
+  "exclude": ["node_modules", "*.spec.ts", "../hub-share/viewerMarks/**"]
 }

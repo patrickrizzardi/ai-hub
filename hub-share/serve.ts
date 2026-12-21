@@ -4,7 +4,14 @@ import type { AccessVerifier } from './access';
 import { LINK_ID_PATTERN, parseSnapshot, snapshotFileName } from './snapshot';
 import type { ShareSnapshot } from './snapshot';
 import { marksOfSnapshot, writeMark } from './marks';
-import { DEAD_LINK_POLICY, VIEWER_POLICY, deadLinkPage, viewerPage } from './viewer';
+import {
+  DEAD_LINK_POLICY,
+  VIEWER_MARKS_POLICY,
+  VIEWER_POLICY,
+  deadLinkPage,
+  viewerPage,
+} from './viewer';
+import { withFrameReporter } from './viewerFrames';
 
 export interface ServeOptions {
   dataDirectory: string;
@@ -90,18 +97,25 @@ const emailRefusal = async (
   return { email: verdict.email };
 };
 
-const pageResponse = (request: Request, snapshot: ShareSnapshot, route: Route): Response => {
+const pageResponse = (
+  request: Request,
+  snapshot: ShareSnapshot,
+  route: Route,
+  viewerEmail: string | null,
+): Response => {
   const frameNumber = route.frame === undefined ? 1 : Number(route.frame);
   const chosen = snapshot.frames[frameNumber - 1];
   if (chosen === undefined) return notFound();
   const head = request.method === 'HEAD';
   if (route.raw) {
-    return new Response(head ? null : chosen.html, {
+    const html = snapshot.marks.setting === 'hidden' ? null : withFrameReporter(chosen);
+    return new Response(head ? null : (html ?? chosen.html), {
       headers: securityHeaders(chosen.contentSecurityPolicy, true),
     });
   }
-  return new Response(head ? null : viewerPage(snapshot, route.prefix, frameNumber), {
-    headers: securityHeaders(VIEWER_POLICY, false),
+  const policy = snapshot.marks.setting === 'hidden' ? VIEWER_POLICY : VIEWER_MARKS_POLICY;
+  return new Response(head ? null : viewerPage(snapshot, route.prefix, frameNumber, viewerEmail), {
+    headers: securityHeaders(policy, false),
   });
 };
 
@@ -137,5 +151,5 @@ export const createShareHandler =
     if (route.marks) {
       return marksOfSnapshot(snapshot, options.inboxDirectory ?? null, request.method === 'HEAD');
     }
-    return pageResponse(request, snapshot, route);
+    return pageResponse(request, snapshot, route, verifiedEmail);
   };
