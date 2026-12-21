@@ -1,4 +1,6 @@
 import type { FrameKind } from '@shared/validation/Artifact';
+import { repoRenderOf } from '@shared/validation/RepoRender';
+import type { RepoRender } from '@shared/validation/RepoRender';
 
 import type { RepoLink } from '../api/types';
 
@@ -11,8 +13,6 @@ export const formatClock = (seconds: number): string => {
   const rest = String(whole % 60).padStart(2, '0');
   return `${minutes}:${rest}`;
 };
-
-export type RepoRender = 'markdown' | 'html' | 'text';
 
 export type PageKind = RepoRender | 'screenshot' | 'video' | 'api-exchanges' | 'repoProblem';
 
@@ -46,16 +46,7 @@ export const repoProblemNote = (repo: RepoLink): string | null => {
     : resolves;
 };
 
-export const repoRenderOf = (path: string): RepoRender => {
-  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
-  if (name.endsWith('.md') || name.endsWith('.markdown')) {
-    return 'markdown';
-  }
-  if (name.endsWith('.html') || name.endsWith('.htm')) {
-    return 'html';
-  }
-  return 'text';
-};
+export { repoRenderOf };
 
 export const shortSha = (sha: string): string => sha.slice(0, 7);
 
