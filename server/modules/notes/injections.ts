@@ -40,3 +40,14 @@ export const recordNoteInjections = async (
     );
     return new Set(inserted.map((row) => row.noteId));
   });
+
+export const forgetNoteInjections = async (
+  sessionId: string,
+  noteIds: Array<number>,
+): Promise<NoteResult<void>> =>
+  attempt(async () => {
+    await sequelize.query(
+      `DELETE FROM "sessionNoteInjections" WHERE "sessionId" = $1::uuid AND "noteId" = ANY($2::bigint[])`,
+      { bind: [sessionId, noteIds], type: QueryTypes.DELETE },
+    );
+  });

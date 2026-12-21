@@ -189,12 +189,14 @@ const pickNothing: PickWith = async () => ({ ruleIds: [], model: null, usage: nu
 let pickWith: PickWith = pickNothing;
 const picks: Array<{ message: string; ruleIds: Array<number> }> = [];
 const PICK_TIMEOUT_MS = 200;
+let pickNoteIds: Array<number> = [];
 const fakePicker: RulePicker = {
   model: 'fake-picker',
   timeoutMs: PICK_TIMEOUT_MS,
-  pick: async (message, rules, signal) => {
+  pick: async (message, rules, signal, { notes }) => {
     picks.push({ message, ruleIds: rules.map((rule) => rule.id) });
-    return pickWith(message, rules, signal);
+    const answer = await pickWith(message, rules, signal);
+    return notes.length === 0 ? answer : { ...answer, noteIds: pickNoteIds };
   },
 };
 
@@ -1542,6 +1544,54 @@ describe('relevance-triggered rules', () => {
 
   afterEach(() => {
     pickWith = pickNothing;
+    pickNoteIds = [];
+  });
+
+  // Medium tier. Bug caught (card #931): a rule or note picked for a mid-turn message that a plain
+  // cancel dropped before the model read it, still counted as sent, so no later message of the
+  // session ever sends it.
+  test('sends again the rule and note a cancelled turn dropped with their message', async () => {
+    const u = await setUpAgent();
+    const note = await h.api(u.user, 'POST', '/api/v1/notes', {
+      agentId: u.agentId,
+      title: 'Cancelled note',
+      readWhen: 'Read when building the login endpoint',
+      body: 'cancellednoteword',
+      trigger: 'RELEVANCE',
+    });
+    expect(note.status).toBe(201);
+    const socket = await opened(h.connect(u.user));
+    try {
+      const { sessionId, turn } = await heldSession(socket, u);
+      pickWith = picking(u.login);
+      pickNoteIds = [note.json.id as number];
+      socket.send({ type: 'send', sessionId, text: 'build the login endpoint' });
+      await eventually(async () => turn.sent.length === 1);
+      expect(turn.sent[0]).toContain('relevanceloginword');
+      expect(turn.sent[0]).toContain('cancellednoteword');
+
+      const before = socket.received.length;
+      socket.send({ type: 'cancel', sessionId });
+      await socket.next(
+        (m) =>
+          m.type === 'turnEnd' && m.sessionId === sessionId && socket.received.indexOf(m) >= before,
+      );
+      const { sequelize } = await import('../database/models');
+      await eventually(async () => {
+        const [recorded] = await sequelize.query(
+          `SELECT (SELECT count(*) FROM "sessionRuleInjections" WHERE "sessionId" = '${sessionId}')
+                + (SELECT count(*) FROM "sessionNoteInjections" WHERE "sessionId" = '${sessionId}') AS n`,
+        );
+        return Number((recorded[0] as { n: string }).n) === 0;
+      });
+
+      await sendTurn(socket, { sessionId, text: 'build the login endpoint again' });
+      const prompt = runsOf(sessionId).at(-1)?.prompt;
+      expect(prompt).toContain('relevanceloginword');
+      expect(prompt).toContain('cancellednoteword');
+    } finally {
+      await socket.close();
+    }
   });
 
   // Medium tier (the dispatch flow). Bug caught: a picked rule that never reaches the agent, reaches

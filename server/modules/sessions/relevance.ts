@@ -72,6 +72,7 @@ export interface PickedMessage {
   text: string;
   // the rules appended, in the order sent
   injected: Array<{ id: number; name: string }>;
+  injectedNoteIds: Array<number>;
   // writes the usage row of the pick, if one ran; never throws
   track: () => Promise<void>;
 }
@@ -148,7 +149,7 @@ export const pickRelevantRules = async (
 ): Promise<PickedMessage> => {
   const { rules, notes, text, projectName } = input;
   if (input.skip || (rules.length === 0 && notes.length === 0) || !relevancePickerEnabled()) {
-    return { text, injected: [], track: nothingToTrack };
+    return { text, injected: [], injectedNoteIds: [], track: nothingToTrack };
   }
   // the picks run on the account the session's next turn would (account.ts); asked for once, by
   // whichever call needs it first, and a failure to get it fails both calls, never the message
@@ -216,6 +217,7 @@ export const pickRelevantRules = async (
     injected: [...fresh]
       .sort((a, b) => (a.name < b.name ? -1 : 1))
       .map(({ id, name }) => ({ id, name })),
+    injectedNoteIds: freshNotes.map((note) => note.id),
     track,
   };
 };
