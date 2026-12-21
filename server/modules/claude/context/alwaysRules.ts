@@ -2,7 +2,7 @@ import { renderPromptRule } from '../../library/promptText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import { wrapPart } from '../platformPrompt';
-import { PROMPT_TAGS } from '../promptTags';
+import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
 import type { ContextPiece } from './piece';
 
 /*

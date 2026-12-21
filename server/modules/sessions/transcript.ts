@@ -14,7 +14,7 @@ import { withoutLibraryNote } from '../claude/context/libraryNote';
 import { withoutNotes } from '../claude/context/relevanceNotes';
 import { withoutRules } from '../claude/context/relevanceRules';
 import { isAttachmentBlock } from '../claude/turnInput';
-import { PROMPT_TAGS } from '../claude/promptTags';
+import { PROMPT_TAGS } from '../../../shared/utils/promptTags';
 import { ASK_USER_TOOL, DISPATCH_TOOL, durationBetween, toolLabel } from '../claude/toolEvents';
 import { FILE_COLUMNS, toFile } from '../files/store';
 import type { FileRow } from '../files/store';
