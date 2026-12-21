@@ -107,8 +107,9 @@ const Transcript = ({
 
 /**
  * The right panel (docs/mockups/artifacts.html): the session to chat with, the Chat and Marks
- * tabs, and the composer. Marks not yet sent go with the next message to whichever session is
- * picked: the composer passes the artifact's id and the hub appends them.
+ * tabs, and the composer. Every message passes the artifact's id: the hub follows the chat's
+ * hand-off chain with it (and starts a fresh session when the chain has ended) and appends the
+ * marks not yet sent.
  */
 export const ChatSide = ({
   source,
@@ -145,10 +146,7 @@ export const ChatSide = ({
   }
 
   const send = (): void => {
-    if (
-      session !== undefined &&
-      actions.send(session.id, draft, undefined, unsentMarks > 0 ? source : undefined)
-    ) {
+    if (session !== undefined && actions.send(session.id, draft, undefined, source)) {
       onDraftChange('');
     }
   };

@@ -36,8 +36,9 @@ export interface SessionActions {
   readonly busy: (sessionId: string) => boolean;
   /**
    * Sends `text` with `attached` (finished image and file uploads) attached; false when the socket
-   * was down, so the caller keeps the draft and its attachments. With `marksFrom` the hub appends the unsent marks of every
-   * frame of that artifact, grouped by frame label, to the message.
+   * was down, so the caller keeps the draft and its attachments. With `marksFrom` the hub follows
+   * the artifact's chat chain, and appends the unsent marks of every frame of that artifact,
+   * grouped by frame label, to the message.
    */
   readonly send: (
     sessionId: string,
