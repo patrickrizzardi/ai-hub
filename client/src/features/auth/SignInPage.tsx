@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 import { inBackground } from '@/lib/background';
 
@@ -8,7 +8,7 @@ import { ApiError } from '../library/api/http';
 import { returnPath } from './AuthGate';
 import { useSignIn } from './api/session';
 import { AuthCard } from './components/AuthCard';
-import { AuthField, linkLook } from './components/AuthField';
+import { AuthField } from './components/AuthField';
 import type { Refusal } from './logic/refusal';
 import { refusalOf } from './logic/refusal';
 
@@ -83,14 +83,6 @@ export const SignInPage = (): ReactElement => {
       bannerId={bannerId}
       bannerRef={bannerRef}
       onSubmit={submit}
-      foot={
-        <>
-          New here?{' '}
-          <Link to="/signup" state={location.state} className={linkLook}>
-            Create an account
-          </Link>
-        </>
-      }
     >
       <AuthField
         label="Email"

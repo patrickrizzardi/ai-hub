@@ -4,31 +4,39 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 /*
  * The address the rate limiters count a request under (app.ts, the global limit; http/auth.ts, the
- * sign-up and sign-in limits).
+ * sign-in and password limits).
  *
- * The hub is reached two ways. On its loopback-published port the socket peer is the caller, or
+ * The hub is reached three ways. On its loopback-published port the socket peer is the caller, or
  * Docker's port proxy on this machine. Through the LAN front door (compose.yml `caddy`, docs/lan.md)
  * every request's socket peer is Caddy's container, so keyed on the peer alone everyone on the LAN
  * would share one budget, and ten wrong passwords from anyone would lock everyone out of signing in
- * for a minute.
+ * for a minute. Through the Cloudflare tunnel the request goes Cloudflare, `hub-tunnel` (the
+ * cloudflared connector), Caddy, hub: the socket peer is Caddy again.
  *
  * So a request whose socket peer is the trusted proxy counts under the last address in its
  * X-Forwarded-For, the one the proxy wrote: Caddy trusts no proxy in front of itself, so it replaces
- * any X-Forwarded-For a client sends with that client's own address. From any other peer the header
- * is ignored and the peer counts, so no client can pick its own budget by sending the header. A
- * header from the proxy that does not end in an IP address counts under the proxy. This is the only
- * place that reads the header: the library's own reading is off (app.ts, ipSecurity).
+ * any X-Forwarded-For a client sends with the address it was connected from. From any other peer the
+ * header is ignored and the peer counts, so no client can pick its own budget by sending the header.
+ * A header from the proxy that does not end in an IP address counts under the proxy.
  *
- * The proxy is named, not numbered (HUB_TRUSTED_PROXY_HOST, `caddy` in compose.yml): a container's
- * address can change when it is recreated, so the name is looked up again once the last lookup is
- * LOOKUP_EVERY_MS old, on the next request and without holding it up. A lookup that answers replaces
- * the trusted set; one that says the name does not exist (Caddy not running) or has no address
- * empties it, so nothing is trusted. A lookup that fails any other way, or takes longer than
- * LOOKUP_TIMEOUT_MS, keeps the set the last answer gave: a passing DNS hiccup does not count every
- * LAN client as the proxy. Before the first answer nothing is trusted.
+ * When that address is one of the tunnel connector's, the request is tunnel traffic, and the client
+ * is the one address in CF-Connecting-IP, which Cloudflare's edge sets from the connection it took.
+ * A header that is not one IP address counts under the connector. From any other address the header
+ * is ignored, so a LAN client's own CF-Connecting-IP counts for nothing: its own address is what
+ * Caddy wrote last. This is the only place that reads these headers: the library's own reading is
+ * off (app.ts, ipSecurity).
  *
- * IPv6 addresses are not masked to a prefix as the library's default key masks them: nothing reaches
- * the hub over IPv6 (the compose networks are IPv4, and Caddy is published on one IPv4 address).
+ * Both are named, not numbered (HUB_TRUSTED_PROXY_HOST, `caddy` in compose.yml; TUNNEL_CONNECTOR_HOST
+ * in app.ts): a container's address can change when it is recreated, so a name is looked up again
+ * once its last lookup is LOOKUP_EVERY_MS old, on the next request and without holding it up. A
+ * lookup that answers replaces the trusted set; one that says the name does not exist (the
+ * container not running) or has no address empties it, so nothing is trusted. A lookup that fails
+ * any other way, or takes longer than LOOKUP_TIMEOUT_MS, keeps the set the last answer gave: a
+ * passing DNS hiccup does not count every client as the proxy. Before the first answer nothing is
+ * trusted.
+ *
+ * IPv6 addresses are not masked to a prefix as the library's default key masks them: a tunnel
+ * visitor may come over IPv6, but sits behind Cloudflare Access.
  */
 
 export const LOOKUP_EVERY_MS = 10_000;
@@ -50,22 +58,37 @@ const unmapped = (address: string): string => {
   return lowered.startsWith('::ffff:') && isIP(lowered.slice(7)) === 4 ? lowered.slice(7) : lowered;
 };
 
-// The key for one request: its socket peer, or the client the trusted proxy names.
-export const rateLimitKey = (
-  peer: string,
-  forwardedFor: string | undefined,
-  proxies: ReadonlySet<string>,
-): string => {
-  const from = unmapped(peer);
-  if (!proxies.has(from)) return from;
-  const last = (forwardedFor ?? '').split(',').at(-1)?.trim() ?? '';
-  return isIP(last) === 0 ? from : unmapped(last);
+export type RequestHeaders = Readonly<Record<string, string | undefined>>;
+
+export interface TrustedAddresses {
+  frontDoor: ReadonlySet<string>;
+  connector: ReadonlySet<string>;
+}
+
+const singleAddress = (value: string | undefined): string | undefined => {
+  const trimmed = (value ?? '').trim();
+  return isIP(trimmed) === 0 ? undefined : unmapped(trimmed);
 };
 
+export const rateLimitKey = (
+  peer: string,
+  headers: RequestHeaders,
+  { frontDoor, connector }: TrustedAddresses,
+): string => {
+  const from = unmapped(peer);
+  if (!frontDoor.has(from)) return from;
+  const connectedFrom = singleAddress(headers['x-forwarded-for']?.split(',').at(-1)) ?? from;
+  if (!connector.has(connectedFrom)) return connectedFrom;
+  return singleAddress(headers['cf-connecting-ip']) ?? connectedFrom;
+};
+
+export interface TrustedProxyHosts {
+  frontDoor: string | undefined;
+  connector: string | undefined;
+}
+
 export interface TrustedProxy {
-  // the key for a request from this peer with this X-Forwarded-For; starts a lookup when due
-  keyOf: (peer: string, forwardedFor: string | undefined) => string;
-  // looks the name up now; resolves once the lookup has answered, failed or timed out, never rejects
+  keyOf: (peer: string, headers: RequestHeaders) => string;
   refresh: () => Promise<void>;
 }
 
@@ -74,11 +97,17 @@ export interface TrustedProxyOptions {
   resolve?: Resolve;
 }
 
-export const trustedProxy = (
+interface WatchedName {
+  addresses: () => ReadonlySet<string>;
+  refreshIfDue: () => void;
+  refresh: () => Promise<void>;
+}
+
+const watchName = (
   host: string | undefined,
-  { now = Date.now, resolve = resolveWithDns }: TrustedProxyOptions = {},
-): TrustedProxy => {
-  let proxies: ReadonlySet<string> = new Set();
+  { now = Date.now, resolve = resolveWithDns }: TrustedProxyOptions,
+): WatchedName => {
+  let addresses: ReadonlySet<string> = new Set();
   let lookedUpAt = Number.NEGATIVE_INFINITY;
   let pending: Promise<void> | null = null;
 
@@ -89,12 +118,10 @@ export const trustedProxy = (
         resolve(name),
         sleep(LOOKUP_TIMEOUT_MS, null, { signal: giveUp.signal }).catch(() => null),
       ]);
-      // null: timed out, so the last answer stands
-      if (found !== null) proxies = new Set(found.map(unmapped));
+      if (found !== null) addresses = new Set(found.map(unmapped));
     } catch (error) {
-      // no such name empties the set; any other failure keeps the last answer
       const code = (error as { code?: unknown } | null)?.code;
-      if (typeof code === 'string' && NO_SUCH_NAME.has(code)) proxies = new Set();
+      if (typeof code === 'string' && NO_SUCH_NAME.has(code)) addresses = new Set();
     } finally {
       giveUp.abort();
       lookedUpAt = now();
@@ -109,11 +136,33 @@ export const trustedProxy = (
   };
 
   return {
-    keyOf: (peer, forwardedFor) => {
-      // not awaited, so the request is not held up; refresh never rejects
+    addresses: () => addresses,
+    refreshIfDue: () => {
       if (now() - lookedUpAt >= LOOKUP_EVERY_MS) refresh().catch(() => undefined);
-      return rateLimitKey(peer, forwardedFor, proxies);
     },
     refresh,
+  };
+};
+
+export const trustedProxy = (
+  { frontDoor, connector }: TrustedProxyHosts,
+  options: TrustedProxyOptions = {},
+): TrustedProxy => {
+  const names = {
+    frontDoor: watchName(frontDoor, options),
+    connector: watchName(connector, options),
+  };
+  return {
+    keyOf: (peer, headers) => {
+      names.frontDoor.refreshIfDue();
+      names.connector.refreshIfDue();
+      return rateLimitKey(peer, headers, {
+        frontDoor: names.frontDoor.addresses(),
+        connector: names.connector.addresses(),
+      });
+    },
+    refresh: async () => {
+      await Promise.all([names.frontDoor.refresh(), names.connector.refresh()]);
+    },
   };
 };

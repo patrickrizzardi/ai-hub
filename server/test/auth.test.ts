@@ -386,10 +386,12 @@ describe('sessions', () => {
   });
 
   // Bug caught: the app built with no options (as server.ts builds it) hashing below production's
-  // cost 12, because a test's lower cost became the app's default. A second app on a port of its
-  // own; building it points the hub's push publishers at it, which nothing in this file uses.
-  test('an app built with no options hashes passwords at cost 12', async () => {
+  // cost 12, because a test's lower cost became the app's default; or sign-up open on that app, so
+  // anyone who reaches the hub makes an account. A second app on a port of its own; building it
+  // points the hub's push publishers at it, which nothing in this file uses.
+  test('an app built with no options hashes passwords at cost 12 and refuses sign-up', async () => {
     const { createApp } = await import('../transport/app');
+    const { signUp: signUpDirect } = await import('../modules/auth/users');
     const port = await freePort();
     const harnessPort = Bun.env['PORT'];
     Bun.env['PORT'] = String(port);
@@ -397,13 +399,31 @@ describe('sessions', () => {
     Bun.env['PORT'] = harnessPort;
     await app.listen();
     try {
-      const answer = await fetch(`http://127.0.0.1:${port}/api/v1/auth/signup`, {
+      const refusedEmail = newEmail();
+      const refused = await fetch(`http://127.0.0.1:${port}/api/v1/auth/signup`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: TEST_ORIGIN },
-        body: JSON.stringify({ name: 'Ann', email: newEmail(), password: PASSWORD }),
+        body: JSON.stringify({ name: 'Ann', email: refusedEmail, password: PASSWORD }),
       });
-      expect(answer.status).toBe(201);
-      const { user } = (await answer.json()) as { user: { id: number } };
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual({ error: 'Sign-up is closed.' });
+      expect(refused.headers.getSetCookie()).toEqual([]);
+      expect(await query(`SELECT 1 FROM "users" WHERE "email" = $1`, [refusedEmail])).toEqual([]);
+
+      const { user, token } = await signUpDirect(
+        { name: 'Ann', email: newEmail(), password: PASSWORD },
+        4,
+      );
+      const changed = await fetch(`http://127.0.0.1:${port}/api/v1/auth/password`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: TEST_ORIGIN,
+          cookie: `hub_session=${token}`,
+        },
+        body: JSON.stringify({ currentPassword: PASSWORD, newPassword: 'a new password' }),
+      });
+      expect(changed.status).toBe(204);
       const [stored] = await query<{ password: string }>(
         `SELECT "password" FROM "users" WHERE "id" = $1`,
         [user.id],

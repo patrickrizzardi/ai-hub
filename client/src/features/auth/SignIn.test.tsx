@@ -67,51 +67,16 @@ test('a signed-out visit goes to sign-in, a refusal shows in the banner, and the
   await screen.findByText('Hub page');
 });
 
-// Bug: a 400's field messages are swallowed, shown together in one place or under the wrong field, the password hint stays beside its error, or a taken email shows no way to sign in. Tier: Medium (the create-account user flow).
-test("create account shows each of the hub's field errors under its field, then the taken email, then lands in the app", async () => {
-  const user = userEvent.setup({ delay: null });
+// Bug: the hub refuses sign-up, yet the client still offers it (a link on the sign-in page, or a /signup page that opens), so a visitor is led to a form that can only fail. Tier: Medium (the signed-out user flow).
+test('the sign-in page offers no sign-up, and no /signup page opens', async () => {
   const server = fakeAuthServer([grace]);
-  const { app } = renderAuthApp(server.transport, '/signup');
+  const { app, router } = renderAuthApp(server.transport, '/signin');
   render(app);
 
-  const name = await screen.findByRole('textbox', { name: 'Name' });
-  const email = screen.getByRole('textbox', { name: 'Email' });
-  const password = screen.getByLabelText('Password');
-  await waitFor(() => expect(document.activeElement).toBe(name));
-  expect(descriptionOf(password)).toBe('At least 8 characters.');
-
-  await user.type(email, grace.email);
-  await user.type(password, 'hub2026');
-  await user.click(screen.getByRole('button', { name: 'Create account' }));
-
-  await screen.findByText('Enter your name.');
-  expect(name.getAttribute('aria-invalid')).toBe('true');
-  expect(descriptionOf(name)).toBe('Enter your name.');
-  expect(password.getAttribute('aria-invalid')).toBe('true');
-  expect(descriptionOf(password)).toBe('Password must be at least 8 characters.');
-  expect(screen.queryByText('At least 8 characters.')).toBeNull();
-  expect(email.getAttribute('aria-invalid')).toBeNull();
-  await waitFor(() => expect(document.activeElement).toBe(name));
-
-  await user.type(name, 'Grace Hopper');
-  await user.type(password, ' and more');
-  await user.click(screen.getByRole('button', { name: 'Create account' }));
-
-  await screen.findByText(/That email already has an account\./);
-  expect(email.getAttribute('aria-invalid')).toBe('true');
-  expect(descriptionOf(email)).toBe('That email already has an account. Sign in');
-  expect(name.getAttribute('aria-invalid')).toBeNull();
-
-  await user.clear(email);
-  await user.type(email, 'ada@example.com');
-  await user.click(screen.getByRole('button', { name: 'Create account' }));
-
-  await screen.findByText('Hub page');
-  expect(server.requests.filter((request) => request.path === '/auth/signup').at(-1)).toEqual({
-    method: 'POST',
-    path: '/auth/signup',
-    body: { name: 'Grace Hopper', email: 'ada@example.com', password: 'hub2026 and more' },
-  });
+  await screen.findByRole('button', { name: 'Sign in' });
+  expect(screen.queryByRole('link', { name: /create|sign.?up/i })).toBeNull();
+  await act(async () => router.navigate('/signup'));
+  expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
 });
 
 // Bug: sign out leaves the last user's data in the cache, a sign-in leaves what was cached before it for the new user or keeps the typed password in the mutation cache, or the next sign-in returns to the Account page the last user signed out from instead of the front page. Tier: Medium (the sign-out and sign-in flows).
