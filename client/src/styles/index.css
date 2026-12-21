@@ -112,6 +112,10 @@
   --color-mark-soft: rgb(255 92 200 / 0.14);
   --color-mark-edge: rgb(255 92 200 / 0.45);
   --color-on-mark: #1a0614;
+  --color-mark-ext: #c6ef3e;
+  --color-mark-ext-soft: rgb(198 239 62 / 0.1);
+  --color-mark-ext-edge: rgb(198 239 62 / 0.45);
+  --color-on-mark-ext: #161c02;
   --color-halo: rgb(10 11 13 / 0.85); /* the dark stroke under every pen stroke */
   --color-tip: #20252b;
   --color-scrim: rgb(0 0 0 / 0.55);

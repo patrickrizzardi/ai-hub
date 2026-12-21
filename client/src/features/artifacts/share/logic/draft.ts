@@ -1,3 +1,5 @@
+import type { ShareMarksSetting } from '@shared/validation/ArtifactShare';
+
 import type { ArtifactShare } from '../api';
 import type { ExpiryChoice } from './expiry';
 import { expiresAtOf, relativeChoiceOf, toLocalInput } from './expiry';
@@ -7,6 +9,8 @@ type ShareAccess = ArtifactShare['access'];
 export interface ShareDraft {
   readonly access: ShareAccess | null;
   readonly emails: ReadonlyArray<string>;
+  readonly marks: ShareMarksSetting;
+  readonly marksSteppedDown: boolean;
   readonly pinned: boolean;
   readonly pinnedVersion: number;
   readonly expiry: ExpiryChoice;
@@ -21,12 +25,14 @@ export interface ShareIssue {
 export interface ShareCreateBody {
   readonly access: ShareAccess;
   readonly emails?: Array<string>;
+  readonly marks?: ShareMarksSetting;
   readonly version?: number;
   readonly expiresAt: string | null;
 }
 
 export interface SharePatchBody {
   readonly emails?: Array<string>;
+  readonly marks?: ShareMarksSetting;
   readonly version?: number | null;
   readonly expiresAt?: string | null;
 }
@@ -50,9 +56,23 @@ const startOf = (share: ArtifactShare | null): Pick<ShareDraft, 'expiry' | 'expi
 export const startDraft = (share: ArtifactShare | null, latestVersion: number): ShareDraft => ({
   access: share?.access ?? null,
   emails: share?.emails ?? [],
+  marks: share?.marks ?? 'hidden',
+  marksSteppedDown: false,
   pinned: share !== null && share.pinnedVersion !== null,
   pinnedVersion: share?.pinnedVersion ?? latestVersion,
   ...startOf(share),
+});
+
+export const accessChoice = (draft: ShareDraft, access: ShareAccess): Partial<ShareDraft> => {
+  if (access === 'public' && draft.marks === 'write') {
+    return { access, marks: 'read', marksSteppedDown: true };
+  }
+  return { access, marksSteppedDown: access === 'public' && draft.marksSteppedDown };
+};
+
+export const marksChoice = (marks: ShareMarksSetting): Partial<ShareDraft> => ({
+  marks,
+  marksSteppedDown: false,
 });
 
 export const draftIssues = (draft: ShareDraft, now: number): Array<ShareIssue> => {
@@ -86,6 +106,7 @@ export const draftIssues = (draft: ShareDraft, now: number): Array<ShareIssue> =
 export const createBodyOf = (draft: ShareDraft, now: number): ShareCreateBody => ({
   access: draft.access ?? 'public',
   ...(draft.access === 'email' ? { emails: cleanEmails(draft.emails) } : {}),
+  ...(draft.marks === 'hidden' ? {} : { marks: draft.marks }),
   ...(draft.pinned ? { version: draft.pinnedVersion } : {}),
   expiresAt: expiresAtOf(draft.expiry, draft.expiryDate, now) ?? null,
 });
@@ -106,6 +127,7 @@ export const patchBodyOf = (
   const version = draft.pinned ? draft.pinnedVersion : null;
   const body: SharePatchBody = {
     ...(share.access === 'email' && !sameList(emails, cleanEmails(share.emails)) ? { emails } : {}),
+    ...(draft.marks === share.marks ? {} : { marks: draft.marks }),
     ...(version === share.pinnedVersion ? {} : { version }),
     ...(keptExpiry ? {} : { expiresAt: expiresAtOf(draft.expiry, draft.expiryDate, now) ?? null }),
   };

@@ -1,8 +1,10 @@
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
+import { cx } from '@/lib/cx';
 
 import type { ArtifactFrame, ArtifactMark } from '../api/types';
+import { isOutside } from '../logic/marks';
 import { letterOf } from '../logic/versions';
 import { MarkBadge } from './Atoms';
 import { Row } from './MarkRow';
@@ -41,6 +43,10 @@ export const UnsentStrip = ({
     .map((group) => ({ ...group, marks: group.marks.filter((mark) => mark.sentAt === null) }))
     .filter((group) => group.marks.length > 0);
   const count = withUnsent.reduce((total, group) => total + group.marks.length, 0);
+  const outside = withUnsent.reduce(
+    (total, group) => total + group.marks.filter(isOutside).length,
+    0,
+  );
   return (
     <>
       <b className="font-medium">
@@ -52,7 +58,10 @@ export const UnsentStrip = ({
           <span
             key={group.frame.id}
             title={group.frame.label}
-            className="inline-flex max-w-full items-center gap-1 rounded-chip py-0.5 pr-1 pl-[7px] text-small text-fg ring-1 ring-mark-edge ring-inset"
+            className={cx(
+              'inline-flex max-w-full items-center gap-1 rounded-chip py-0.5 pr-1 pl-[7px] text-small text-fg ring-1 ring-inset',
+              group.marks.every(isOutside) ? 'ring-mark-ext-edge' : 'ring-mark-edge',
+            )}
           >
             <span className="max-w-[170px] truncate font-mono font-semibold">{name}</span>
             {group.marks.map((mark) => (
@@ -63,12 +72,18 @@ export const UnsentStrip = ({
                 onClick={() => onSelectMark(group.frame.id, mark.id)}
                 className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
               >
-                <MarkBadge number={mark.number} />
+                <MarkBadge number={mark.number} outside={isOutside(mark)} />
               </button>
             ))}
           </span>
         );
       })}
+      {outside === 0 ? null : (
+        <span className="inline-flex items-center gap-1 text-small text-mark-ext">
+          <Icon name="userPlus" size={12} />
+          {outside} outside
+        </span>
+      )}
       {withUnsent.some((group) => group.marks.some((mark) => mark.version < version)) ? (
         <span className="ml-auto text-small text-dim">
           earliest made on v
@@ -78,6 +93,19 @@ export const UnsentStrip = ({
     </>
   );
 };
+
+const MarksLegend = (): ReactElement => (
+  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-b border-line px-3.5 py-2.5 text-small text-dim">
+    <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden="true" className="size-3 rounded-round bg-mark" />
+      Yours
+    </span>
+    <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden="true" className="size-3 rounded-[3px] bg-mark-ext" />
+      Outside: people you shared the link with
+    </span>
+  </div>
+);
 
 /** The Marks tab: a group per version that has marks, in tab order, with its Open version. */
 export const MarksList = ({
@@ -95,8 +123,10 @@ export const MarksList = ({
 }): ReactElement => {
   const marked = groups.filter((group) => group.marks.length > 0);
   const bare = groups.filter((group) => group.marks.length === 0);
+  const hasOutside = groups.some((group) => group.marks.some(isOutside));
   return (
     <div className="min-h-0 flex-1 overflow-auto">
+      {hasOutside ? <MarksLegend /> : null}
       {marked.length === 0 ? (
         <div className="grid gap-1.5 px-4 py-6 text-ui text-dim">
           No marks on this artifact yet. Pick a tool above and draw on any version.

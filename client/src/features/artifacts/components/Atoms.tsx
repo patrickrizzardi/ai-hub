@@ -23,21 +23,33 @@ export const KindChip = ({ kind }: { readonly kind: FrameKind }): ReactElement =
   </span>
 );
 
+const badgeLook = (earlier: boolean, outside: boolean): string => {
+  if (outside) {
+    return earlier
+      ? 'text-mark-ext ring-[1.5px] ring-mark-ext-edge ring-inset'
+      : 'bg-mark-ext text-on-mark-ext';
+  }
+  return earlier ? 'text-mark ring-[1.5px] ring-mark-edge ring-inset' : 'bg-mark text-on-mark';
+};
+
 /** A mark's number: the same pink badge on the artifact, in the list and in the composer. */
 export const MarkBadge = ({
   number,
   earlier = false,
+  outside = false,
   className,
 }: {
   readonly number: number;
+  readonly outside?: boolean;
   /** An earlier version's mark: outlined, as it is dashed on the artifact. */
   readonly earlier?: boolean;
   readonly className?: string;
 }): ReactElement => (
   <span
     className={cx(
-      'inline-grid h-5 min-w-5 flex-none place-items-center rounded-[10px] px-[5px] font-mono text-micro font-semibold',
-      earlier ? 'text-mark ring-[1.5px] ring-mark-edge ring-inset' : 'bg-mark text-on-mark',
+      'inline-grid h-5 min-w-5 flex-none place-items-center px-[5px] font-mono text-micro font-semibold',
+      outside ? 'rounded-[3px]' : 'rounded-[10px]',
+      badgeLook(earlier, outside),
       className,
     )}
   >

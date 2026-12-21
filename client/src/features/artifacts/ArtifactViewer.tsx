@@ -21,6 +21,7 @@ import { MarksList, UnsentStrip } from './components/VersionMarks';
 import { ViewerHeader } from './components/ViewerHeader';
 import { SideStage, TabsStage } from './components/ViewerStage';
 import type { MarkTool } from './logic/marks';
+import { outsideCountOf } from './logic/marks';
 import { splitLabels } from './logic/versions';
 import { useLiveCue } from './useLiveCue';
 import { useProofFacts } from './useProofFacts';
@@ -117,6 +118,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
     ]),
   );
   const unsent = marks.filter((mark) => mark.sentAt === null).length;
+  const outsideMarks = outsideCountOf(marks);
   const earlierCount = marks.filter((mark) => mark.version < artifact.version).length;
 
   const showMark = (frameId: string, markId: number): void => {
@@ -137,6 +139,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
     <ChatSide
       source={{ artifactId: artifact.id }}
       totalMarks={marks.length}
+      outsideMarks={outsideMarks}
       unsentMarks={unsent}
       marksPanel={
         <MarksList
@@ -214,6 +217,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
             onEarlier={setEarlier}
             earlierCount={earlierCount}
             total={marks.length}
+            outside={outsideMarks}
             unsent={unsent}
             disabled={activeFrame === undefined}
             offReason={

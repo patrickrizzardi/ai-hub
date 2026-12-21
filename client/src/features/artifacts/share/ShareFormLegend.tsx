@@ -6,12 +6,6 @@ export const Legend = ({ children }: { readonly children: ReactNode }): ReactEle
   <legend className="mb-1.5 p-0 text-label font-medium text-fg">{children}</legend>
 );
 
-export const LaterTag = (): ReactElement => (
-  <span className="rounded-chip bg-surface-3 px-1.5 py-[3px] text-micro font-medium text-prose">
-    Later
-  </span>
-);
-
 export const FieldProblem = ({
   id,
   children,

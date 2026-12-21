@@ -15,6 +15,7 @@ interface MarkToolbarProps {
   readonly onEarlier: (mode: EarlierMarks) => void;
   readonly earlierCount: number;
   readonly total: number;
+  readonly outside: number;
   readonly unsent: number;
   /** An artifact with no version has nothing to mark: the tools are off. */
   readonly disabled?: boolean;
@@ -42,6 +43,7 @@ export const MarkToolbar = ({
   onEarlier,
   earlierCount,
   total,
+  outside,
   unsent,
   disabled = false,
   offReason = null,
@@ -101,6 +103,11 @@ export const MarkToolbar = ({
     )}
     <span className="ml-auto inline-flex items-center gap-1.5 text-small whitespace-nowrap text-dim max-sm:hidden">
       <b className="font-mono font-medium text-fg">{total}</b> {total === 1 ? 'mark' : 'marks'} ·{' '}
+      {outside === 0 ? null : (
+        <>
+          <span className="text-mark-ext">{outside} outside</span> ·{' '}
+        </>
+      )}
       <span className="text-mark">{unsent} not sent</span>
     </span>
   </div>

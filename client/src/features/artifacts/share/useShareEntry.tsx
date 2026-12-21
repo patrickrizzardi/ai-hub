@@ -53,6 +53,7 @@ export const useShareEntry = ({
         id: artifact.id,
         title: artifact.title,
         latestVersion: artifact.latestVersion,
+        outsideMarks: artifact.marks.filter((mark) => mark.source === 'external').length,
         versions: artifact.versions,
       }}
       shares={query}
