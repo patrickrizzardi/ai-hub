@@ -14,7 +14,8 @@ import {
 import type { CertsServer } from './accessTestKit';
 import { createShareHandler } from './serve';
 import type { ShareSnapshot } from './snapshot';
-import { splitLabels } from './viewer';
+import { createHash } from 'node:crypto';
+import { VIEWER_SCRIPT, splitLabels } from './viewer';
 
 const PUBLIC_ID = 'PPPPPPPPPPPPPPPPPPPPPP';
 const EMAIL_ID = 'EEEEEEEEEEEEEEEEEEEEEE';
@@ -97,7 +98,6 @@ describe('High: a share is served only to who it was made for', () => {
     const shellText = await shell.text();
     expect(shellText).toContain(`sandbox="allow-scripts" src="/s/${PUBLIC_ID}/1/frame"`);
     expect(shellText).not.toContain('frozen page');
-    expect(shell.headers.get('content-security-policy')).not.toContain('script-src');
     const response = await get(`/s/${PUBLIC_ID}/1/frame`);
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('<p>frozen page</p>');
@@ -170,14 +170,36 @@ describe('Medium: the viewer page', () => {
     expect(many).toContain('aria-label="Pages"');
     expect(many).toContain(`href="/s/${MANY_ID}/2"`);
     expect(many).toContain('One &lt;b&gt;');
-    expect(many).toContain(`src="/s/${MANY_ID}/1/frame"`);
     const second = await (await get(`/s/${MANY_ID}/2`)).text();
     expect(second).toContain(`aria-current="page" href="/s/${MANY_ID}/2"`);
-    expect(second).toContain(`src="/s/${MANY_ID}/2/frame"`);
     expect(await (await get(`/s/${MANY_ID}/2/frame`)).text()).toBe('<p>second</p>');
     expect((await get(`/s/${MANY_ID}/3`)).status).toBe(404);
     const single = await (await get(`/s/${PUBLIC_ID}`)).text();
     expect(single).not.toContain('aria-label="Pages"');
+  });
+
+  test('every frame loads with the page, sandboxed, and only the chosen one shows', async () => {
+    const second = await (await get(`/s/${MANY_ID}/2`)).text();
+    expect(second).toContain(
+      `<iframe title="One &lt;b&gt;" sandbox="allow-scripts" src="/s/${MANY_ID}/1/frame"></iframe>`,
+    );
+    expect(second).toContain(
+      `<iframe class="on" title="Two" sandbox="allow-scripts" src="/s/${MANY_ID}/2/frame"></iframe>`,
+    );
+    expect(await (await get(`/s/${MANY_ID}/2/frame`)).text()).toBe('<p>second</p>');
+  });
+
+  test('the viewer policy lets only the viewer script run, by its hash, and a lone frame carries none', async () => {
+    const many = await get(`/s/${MANY_ID}`);
+    const policy = many.headers.get('content-security-policy') ?? '';
+    const hash = createHash('sha256').update(VIEWER_SCRIPT).digest('base64');
+    expect(policy).toContain(`script-src 'sha256-${hash}';`);
+    expect(policy).not.toContain('unsafe-inline; ');
+    expect(policy.match(/script-src/gu)).toHaveLength(1);
+    expect(policy).not.toContain('sandbox');
+    const scripts = (await many.text()).match(/<script>(.*?)<\/script>/gsu) ?? [];
+    expect(scripts).toEqual([`<script>${VIEWER_SCRIPT}</script>`]);
+    expect(await (await get(`/s/${PUBLIC_ID}`)).text()).not.toContain('<script');
   });
 
   test('a title with markup is shown as text', async () => {
@@ -199,5 +221,80 @@ describe('High: how frame labels read as tabs', () => {
       names: ['Pause — A', 'Other — B'],
     });
     expect(splitLabels(['Only — one'])).toEqual({ lead: '', names: ['Only — one'] });
+  });
+});
+
+interface PageWindow {
+  document: {
+    body: { innerHTML: string };
+    querySelector: (selector: string) => unknown;
+    querySelectorAll: (selector: string) => ArrayLike<PageElement>;
+  };
+  location: { pathname: string };
+  history: { back: () => void; forward: () => void; pushState: (...args: Array<unknown>) => void };
+  MouseEvent: new (type: string, init: object) => unknown;
+  eval: (code: string) => unknown;
+  happyDOM: { waitUntilComplete: () => Promise<void> };
+}
+interface PageElement {
+  getAttribute: (name: string) => string | null;
+  dispatchEvent: (event: unknown) => boolean;
+}
+
+describe('Medium: switching tabs in the viewer without a reload', () => {
+  const page = (): PageWindow => (globalThis as unknown as { window: PageWindow }).window;
+  const openViewer = async (path: string): Promise<PageWindow> => {
+    const html = await (await get(path)).text();
+    const window = page();
+    window.history.pushState(null, '', path);
+    window.document.body.innerHTML = html.slice(
+      html.indexOf('<body>') + '<body>'.length,
+      html.indexOf('</body>'),
+    );
+    window.eval(VIEWER_SCRIPT);
+    return window;
+  };
+  const attributes = (window: PageWindow, selector: string, attribute: string): Array<string> =>
+    Array.from(
+      window.document.querySelectorAll(selector),
+      (element) => element.getAttribute(attribute) ?? '',
+    );
+  const shown = (window: PageWindow): Array<string> =>
+    attributes(window, '.frames iframe.on', 'src');
+  const currentTabs = (window: PageWindow): Array<string> =>
+    attributes(window, '.tabs a[aria-current="page"]', 'href');
+  const click = (window: PageWindow, tab: number, init: object = {}): boolean => {
+    const link = window.document.querySelectorAll('.tabs a.t')[tab];
+    return (
+      link?.dispatchEvent(
+        new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }),
+      ) ?? true
+    );
+  };
+
+  test('a tab click shows its frame and sets the URL with no navigation, and back and forward follow', async () => {
+    const window = await openViewer(`/s/${MANY_ID}`);
+    const frameBefore = window.document.querySelector('.frames iframe');
+    expect(shown(window)).toEqual([`/s/${MANY_ID}/1/frame`]);
+    expect(click(window, 1)).toBe(false);
+    expect(shown(window)).toEqual([`/s/${MANY_ID}/2/frame`]);
+    expect(currentTabs(window)).toEqual([`/s/${MANY_ID}/2`]);
+    expect(window.location.pathname).toBe(`/s/${MANY_ID}/2`);
+    expect(window.document.querySelector('.frames iframe')).toBe(frameBefore);
+    window.history.back();
+    await window.happyDOM.waitUntilComplete();
+    expect(window.location.pathname).toBe(`/s/${MANY_ID}`);
+    expect(shown(window)).toEqual([`/s/${MANY_ID}/1/frame`]);
+    expect(currentTabs(window)).toEqual([`/s/${MANY_ID}/1`]);
+    window.history.forward();
+    await window.happyDOM.waitUntilComplete();
+    expect(shown(window)).toEqual([`/s/${MANY_ID}/2/frame`]);
+  });
+
+  test('a click that opens a link elsewhere (new tab, modifier key) is left to the browser', async () => {
+    const window = await openViewer(`/s/${MANY_ID}`);
+    expect(click(window, 1, { ctrlKey: true })).toBe(true);
+    expect(click(window, 1, { button: 1 })).toBe(true);
+    expect(shown(window)).toEqual([`/s/${MANY_ID}/1/frame`]);
   });
 });
