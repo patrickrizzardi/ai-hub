@@ -43,7 +43,7 @@ export const ChoiceRow = ({
   >
     <label
       className={cx(
-        'flex items-start gap-2.5 px-2.5 max-sm:min-h-11 max-sm:items-center',
+        'relative flex items-start gap-2.5 px-2.5 max-sm:min-h-11 max-sm:items-center',
         compact ? 'items-center py-1.5' : 'py-[9px]',
         disabled ? 'cursor-not-allowed' : 'cursor-pointer',
       )}
@@ -55,7 +55,7 @@ export const ChoiceRow = ({
         checked={checked}
         disabled={disabled}
         onChange={() => onChoose(value)}
-        className="peer sr-only"
+        className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
       />
       <span
         aria-hidden="true"
