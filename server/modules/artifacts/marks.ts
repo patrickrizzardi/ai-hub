@@ -136,7 +136,7 @@ export const listMarks = async (
 export const claimUnsentMarks = async (
   userId: number,
   artifactId: string,
-  sessionId: string,
+  sessionId: string | null,
 ): Promise<
   ArtifactResult<{
     artifact: { id: string; title: string; latestVersion: number };
@@ -169,11 +169,32 @@ export const claimUnsentMarks = async (
     }),
   );
 
+export const assignSentSession = async (
+  userId: number,
+  sessionId: string,
+  marks: ReadonlyArray<ArtifactMarkView>,
+): Promise<ArtifactResult<number>> =>
+  attempt(async () => {
+    if (marks.length === 0) return 0;
+    const [assigned] = await ArtifactMark.update(
+      { sentSessionId: sessionId },
+      {
+        where: {
+          userId,
+          id: { [Op.in]: marks.map((mark) => mark.id) },
+          sentSessionId: { [Op.is]: null },
+          sentAt: { [Op.not]: null },
+        },
+      },
+    );
+    return assigned;
+  });
+
 // Gives marks back as unsent, for a message to `sessionId` that was refused after it took them.
 // Only marks still sent to that session are touched.
 export const releaseMarks = async (
   userId: number,
-  sessionId: string,
+  sessionId: string | null,
   marks: ReadonlyArray<ArtifactMarkView>,
 ): Promise<ArtifactResult<number>> =>
   attempt(async () => {

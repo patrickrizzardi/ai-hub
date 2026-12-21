@@ -1,5 +1,6 @@
 import type { DriveOutcome } from '../../browserDriver/drive';
 import type { DriveRole } from '../../browserDriver/roles';
+import type { ScriptStep } from '../../browserDriver';
 
 export interface BrowserRole {
   role: DriveRole;
@@ -26,6 +27,18 @@ export interface ScreenshotAnswer {
   note: string | null;
 }
 
+export type ScriptAnswer =
+  | { ok: true; steps: number; seconds: number; outcome: DriveOutcome }
+  | {
+      ok: false;
+      step: number;
+      stepText: string;
+      reason: string;
+      routes: ReadonlyArray<string>;
+      snapshot: string;
+      png: string | null;
+    };
+
 export interface BrowserOps {
   browser: {
     startDrive: (input: {
@@ -40,6 +53,13 @@ export interface BrowserOps {
       label?: string | undefined;
       fullPage: boolean;
     }) => Promise<ScreenshotAnswer>;
+    runScript: (input: {
+      steps: ReadonlyArray<ScriptStep>;
+      prNumber?: number | undefined;
+      headSha?: string | undefined;
+      latencyMs?: number | undefined;
+      dwellMs?: number | undefined;
+    }) => Promise<ScriptAnswer>;
     endDrive: () => Promise<DriveOutcome | null>;
   };
 }

@@ -99,7 +99,7 @@ The Artifacts page is the hub's standard sortable table (as in Usage and Notes),
 
 **Right panel** (400 px, rail colour):
 
-- **Chat with** [session picker]. The default is the session that made the artifact, tagged "Made this".
+- **Chat with** [session picker]. The default is the newest session of the maker's hand-off chain, tagged "Made this". When that session is retired, Chief's next message in the chat starts a fresh session of the same agent in the artifact's project, primed with the artifact and his unsent marks, and the artifact keeps chatting with it.
   - The picker is a listbox with search, grouped "Made this artifact" then "Recent sessions". Each row shows agent, session title, project, last activity and state ("Working" in cyan, "Idle").
   - Its footnote: unsent marks go with the next message to whichever session is picked.
 - **Tabs:** Chat | Marks `6` `3 not sent`.

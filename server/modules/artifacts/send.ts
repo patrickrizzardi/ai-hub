@@ -1,6 +1,6 @@
 import type { ArtifactMarkView } from '../../../shared/validation/Artifact';
 import { formatMarks } from './format';
-import { claimUnsentMarks, releaseMarks } from './marks';
+import { assignSentSession, claimUnsentMarks, releaseMarks } from './marks';
 import { takeInOutsideMarks } from './share/intake';
 
 /*
@@ -16,9 +16,13 @@ import { takeInOutsideMarks } from './share/intake';
 export const withArtifactMarks = async (
   userId: number,
   artifactId: string,
-  sessionId: string,
+  sessionId: string | null,
   text: string,
-): Promise<{ text: string; giveBack: () => Promise<void> }> => {
+): Promise<{
+  text: string;
+  giveBack: () => Promise<void>;
+  assignTo: (sessionId: string) => Promise<void>;
+}> => {
   await takeInOutsideMarks({ artifactId, userId });
   const claimed = await claimUnsentMarks(userId, artifactId, sessionId);
   if (!claimed.ok) {
@@ -34,6 +38,10 @@ export const withArtifactMarks = async (
     giveBack: async () => {
       const released = await releaseMarks(userId, sessionId, given);
       if (!released.ok) console.error('Giving artifact marks back failed', released.error);
+    },
+    assignTo: async (assigned) => {
+      const result = await assignSentSession(userId, assigned, given);
+      if (!result.ok) throw result.error;
     },
   };
 };

@@ -267,8 +267,16 @@ export const ArtifactProofSchema = v.object({
 
 export type ArtifactProofView = v.InferOutput<typeof ArtifactProofSchema>;
 
+const ArtifactChatSchema = v.object({
+  sessionId: v.nullable(v.string()),
+  ended: v.boolean(),
+});
+
+export type ArtifactChatView = v.InferOutput<typeof ArtifactChatSchema>;
+
 export const ArtifactDetailSchema = v.object({
   ...ArtifactSchema.entries,
+  chat: ArtifactChatSchema,
   // the version `frames` are as of
   version: v.number(),
   // the frames present at `version`, in tab order

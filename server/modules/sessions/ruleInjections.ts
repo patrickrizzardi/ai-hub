@@ -33,3 +33,13 @@ export const recordRuleInjections = async (
   );
   return new Set(inserted.map((row) => row.ruleId));
 };
+
+export const forgetRuleInjections = async (
+  sessionId: string,
+  ruleIds: Array<number>,
+): Promise<void> => {
+  await sequelize.query(
+    `DELETE FROM "sessionRuleInjections" WHERE "sessionId" = $1::uuid AND "ruleId" = ANY($2::bigint[])`,
+    { bind: [sessionId, ruleIds], type: QueryTypes.DELETE },
+  );
+};

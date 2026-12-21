@@ -9,6 +9,7 @@ import { TurnError } from '../../modules/claude/runError';
 import { ImageError } from '../../modules/images/errors';
 import { freedAttachmentsOf } from '../../modules/images/send';
 import { LibraryError } from '../../modules/library/errors';
+import { routeArtifactSend } from '../../modules/sessions/artifactChat';
 import { cancelTurn } from '../../modules/sessions/cancelTurn';
 import { dispatch } from '../../modules/sessions/dispatch';
 import { runningTurn } from '../../modules/sessions/turns';
@@ -201,19 +202,43 @@ const subscribe = async (ws: WsSocket, sessionIds: ReadonlyArray<string>): Promi
   }
 };
 
+const routedToArtifactChat = async (
+  userId: number,
+  message: SendMessage,
+  onSent: Sent,
+  attach: (sessionId: string) => (event: SessionEvent) => void,
+): Promise<SendMessage | null> => {
+  const { artifactId, sessionId } = message;
+  if (artifactId === undefined || sessionId === undefined) return message;
+  const route = await routeArtifactSend({
+    userId,
+    artifactId,
+    sessionId,
+    text: message.text ?? '',
+    hasUploads: (message.imageIds?.length ?? 0) + (message.fileIds?.length ?? 0) > 0,
+    skipRelevance: message.skipRelevance ?? false,
+    onSent,
+    attach,
+  });
+  return route.kind === 'started' ? null : { ...message, sessionId: route.sessionId };
+};
+
 // A send: a message to a session that has started, or the first message of a new one.
-const handleSend = async (app: YinzerFlow, ws: WsSocket, message: SendMessage): Promise<void> => {
+const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Promise<void> => {
   const { userId } = ws.data;
   const attach = (sessionId: string): ((event: SessionEvent) => void) => follow(app, ws, sessionId);
+  // the sender alone is told the message was accepted: the session's events go to the channel
+  const onSent: Sent = ({ sessionId, id }) => {
+    reply(ws, { type: 'sent', sessionId, id });
+  };
+  const routed = await routedToArtifactChat(userId, sent, onSent, attach);
+  if (routed === null) return;
+  const message = routed;
   // the schema lets text be missing only on an interrupt, which has no message of its own, and
   // empty on a message of images or files alone
   const { skipRelevance = false, interrupt = false, imageIds = [], fileIds = [] } = message;
   const marked = await withMarksOf(userId, message);
   const { text } = marked;
-  // the sender alone is told the message was accepted: the session's events go to the channel
-  const onSent: Sent = ({ sessionId, id }) => {
-    reply(ws, { type: 'sent', sessionId, id });
-  };
   if (message.sessionId !== undefined) {
     try {
       await dispatch({

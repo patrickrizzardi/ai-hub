@@ -132,6 +132,7 @@ const fakeHub = (
               { id: 'f1', label: 'Drive video', kind: 'video', content: 'media-1', repo: null },
             ],
             proof: null,
+            chat: { sessionId: null, ended: true },
           });
         }
         if (path === '/artifacts/') {

@@ -21,6 +21,7 @@ export const browserBlock: ToolBlock = {
         'browser_click',
         'browser_type',
         'browser_screenshot',
+        'browser_run_script',
         'browser_end_drive',
       ],
       text: WHAT_A_DRIVE_IS,

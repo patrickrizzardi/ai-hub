@@ -805,6 +805,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__browser_click',
       'mcp__hub__browser_end_drive',
       'mcp__hub__browser_navigate',
+      'mcp__hub__browser_run_script',
       'mcp__hub__browser_screenshot',
       'mcp__hub__browser_snapshot',
       'mcp__hub__browser_start_drive',

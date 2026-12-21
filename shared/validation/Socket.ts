@@ -92,7 +92,9 @@ const SendSchema = v.variant('interrupt', [
  *            `fileIds` attaches files the same way (SessionFile.ts): finished file uploads of this
  *            session not yet sent, each once; images and files together are at most
  *            ATTACHMENTS_PER_MESSAGE. A message may be files alone, with `text` empty.
- *            `artifactId` (an artifact's uuid, Artifact.ts; needs a sessionId) attaches every unsent
+ *            `artifactId` (an artifact's uuid, Artifact.ts; needs a sessionId; a session of the artifact's
+ *            chat chain goes to the chain's newest, or starts a fresh one when it is retired,
+ *            modules/sessions/artifactChat.ts) attaches every unsent
  *            mark of that artifact to the message: the hub appends them to the text the agent
  *            reads as structured text (modules/artifacts/format.ts) and marks them sent to this
  *            session, in one transaction; a message that is refused gives them back. An artifact
