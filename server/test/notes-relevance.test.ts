@@ -397,7 +397,7 @@ describe('the notes the picker is offered', () => {
       title: 'Peer to role',
     });
     await noteFor(w.user, w.peer, { title: 'Peer private' });
-    await noteFor(w.user, w.agent, { projectId: w.away, title: 'Other project' });
+    await noteFor(w.user, w.agent, { projectIds: [w.away], title: 'Other project' });
     await noteFor(w.user, w.agent, { trigger: 'ALWAYS', title: 'Always on' });
     await noteFor(w.stranger, w.strangerAgent, { share: 'all', title: 'Stranger to all' });
     const archived = await noteFor(w.user, w.agent, { title: 'Archived' });
@@ -417,6 +417,51 @@ describe('the notes the picker is offered', () => {
         title: 'Own private',
         readWhen: own.readWhen,
       });
+    } finally {
+      await socket.close();
+    }
+  });
+});
+
+describe('the notes of a set of projects offered to the picker', () => {
+  test('High tier, authorization: a set note is offered only in a session whose project is in the set, never in a session with no project', async () => {
+    const w = await world();
+    const third = await h.newProject(w.user, 'Third');
+    const widened = await h.api(
+      w.user,
+      'PUT',
+      `/api/v1/agents/${w.agent}`,
+      agentBody('Helper', [w.home, w.away], [w.role]),
+    );
+    expect(widened.status).toBe(200);
+    const global = await noteFor(w.user, w.agent, { title: 'Global note' });
+    const single = await noteFor(w.user, w.agent, { projectIds: [w.home], title: 'Home only' });
+    const withHome = await noteFor(w.user, w.agent, {
+      projectIds: [w.home, third],
+      title: 'Home and third',
+    });
+    const withoutHome = await noteFor(w.user, w.agent, {
+      projectIds: [w.away, third],
+      title: 'Away and third',
+    });
+    const socket = h.connect(w.user);
+    await socket.opened;
+    try {
+      const offeredIn = async (projectId: number | null): Promise<Array<number>> => {
+        const before = shown.length;
+        await send(
+          socket,
+          projectId === null ? { agentId: w.agent } : { agentId: w.agent, projectId },
+          'anything',
+        );
+        const [call] = shown.slice(before);
+        return (call?.notes ?? []).map((note) => note.id).toSorted((a, b) => a - b);
+      };
+      const sorted = (...notes: Array<Json>): Array<number> =>
+        notes.map((note) => note.id as number).toSorted((a, b) => a - b);
+      expect(await offeredIn(w.home)).toEqual(sorted(global, single, withHome));
+      expect(await offeredIn(w.away)).toEqual(sorted(global, withoutHome));
+      expect(await offeredIn(null)).toEqual(sorted(global));
     } finally {
       await socket.close();
     }

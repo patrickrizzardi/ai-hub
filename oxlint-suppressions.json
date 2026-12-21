@@ -6001,7 +6001,7 @@
   },
   "server/database/models/Note.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 6
     }
   },
   "server/database/models/NoteCleanup.ts": {

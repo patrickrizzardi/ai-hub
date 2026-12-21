@@ -30,7 +30,7 @@ export const fieldOrder: ReadonlyArray<DraftField> = [
   'readWhen',
   'body',
   'roleIds',
-  'projectId',
+  'projectIds',
   'expiresAt',
 ];
 

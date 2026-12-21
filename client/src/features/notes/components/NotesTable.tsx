@@ -146,7 +146,7 @@ const Row = ({
       </span>
       <span role="cell" className={cx('min-w-0 leading-[1.35]', dim, `@max-[901px]/list:hidden`)}>
         {names.sharing(note)}
-        <small className="block text-small text-dim">{names.where(note.projectId)}</small>
+        <small className="block text-small text-dim">{names.where(note.projectIds)}</small>
       </span>
       <span role="cell" className={`@max-[901px]/list:col-start-2 @max-[901px]/list:row-start-1`}>
         {archived ? <ArchivedTag /> : <TriggerTag trigger={note.trigger} />}
@@ -174,7 +174,7 @@ const Row = ({
         <ItemId id={note.id} />
         <span>{names.agent(note.agentId)}</span>
         <span>
-          {names.sharing(note)} · {names.where(note.projectId)}
+          {names.sharing(note)} · {names.where(note.projectIds)}
         </span>
         <span>
           <span className="font-mono text-prose">{cost ?? '—'}</span> tok {costWhen}

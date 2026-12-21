@@ -106,6 +106,9 @@ const answers = (extra: Record<string, unknown> = {}): Record<string, unknown> =
   ...extra,
 });
 
+const ascending = (...ids: Array<number>): Array<number> =>
+  ids.toSorted((first, second) => first - second);
+
 const idOf = (text: string): number => Number(/note (\d+)/.exec(text)?.[1]);
 
 let single = 0;
@@ -114,6 +117,7 @@ let roleless = 0;
 let peer = 0;
 let bystander = 0;
 let archivist = 0;
+let reach = 0;
 
 beforeAll(async () => {
   h = await startHarness({
@@ -139,13 +143,14 @@ beforeAll(async () => {
     h.newProject(user, 'One'),
     h.newProject(user, 'Two'),
   ]);
-  [single, several, roleless, peer, bystander, archivist] = await Promise.all([
+  [single, several, roleless, peer, bystander, archivist, reach] = await Promise.all([
     h.newAgent(user, { name: 'Single', roleIds: [roleA] }),
     h.newAgent(user, { name: 'Several', roleIds: [roleA, roleB] }),
     h.newAgent(user, { name: 'Roleless' }),
     h.newAgent(user, { name: 'Peer', roleIds: [roleA] }),
     h.newAgent(user, { name: 'Bystander' }),
     h.newAgent(user, { name: 'Archivist', tools: ['mcp__hub__read_archived_notes'] }),
+    h.newAgent(user, { name: 'Reach', projectIds: [projectOne, projectTwo] }),
   ]);
 });
 
@@ -180,13 +185,18 @@ describe('create_note answers', () => {
         who: single,
         project: projectOne,
         input: {},
-        expected: { projectId: projectOne, share: 'none', trigger: 'RELEVANCE', expiresAt: null },
+        expected: {
+          projectIds: [projectOne],
+          share: 'none',
+          trigger: 'RELEVANCE',
+          expiresAt: null,
+        },
       },
       {
         who: single,
         project: projectOne,
         input: { appliesTo: 'any-project' },
-        expected: { projectId: null },
+        expected: { projectIds: [] },
       },
       {
         who: single,
@@ -218,6 +228,18 @@ describe('create_note answers', () => {
         input: { whoElseActs: 'agents-sharing-my-role', role: 'builder' },
         expected: { share: 'role', roleIds: [roleB] },
       },
+      {
+        who: reach,
+        project: projectOne,
+        input: { appliesTo: 'these-projects', projectIds: [projectTwo, projectOne, projectTwo] },
+        expected: { projectIds: ascending(projectOne, projectTwo) },
+      },
+      {
+        who: reach,
+        project: null,
+        input: { appliesTo: 'these-projects', projectIds: [projectTwo] },
+        expected: { projectIds: [projectTwo] },
+      },
     ];
     await Promise.all(
       rows.map(async ({ who, project, input, expected }) => {
@@ -227,7 +249,9 @@ describe('create_note answers', () => {
         const stored = await noteRow(idOf(made.text));
         const view = (await import('../modules/notes/notes')).findNote;
         const read = await view(user, idOf(made.text));
-        expect(read.ok && { ...stored, roleIds: read.value.roleIds }).toMatchObject({
+        expect(
+          read.ok && { ...stored, roleIds: read.value.roleIds, projectIds: read.value.projectIds },
+        ).toMatchObject({
           agentId: who,
           ...expected,
         });
@@ -403,6 +427,131 @@ describe('always-on budget across projects', () => {
     await setBudget(tight, 0);
     const allowed = await session.call('create_note', global);
     expect(allowed.error).toBe(false);
+  });
+});
+
+describe('notes of a set of projects', () => {
+  test('High tier, data integrity: these-projects stores the set, update re-scopes it both ways, and the set decides who reads the note', async () => {
+    const author = await caller(user, reach, projectOne);
+    const inSet = await caller(user, reach, projectTwo);
+    const outsideSet = await caller(user, reach, null);
+    const made = await author.call(
+      'create_note',
+      answers({ appliesTo: 'these-projects', projectIds: [projectOne, projectTwo] }),
+    );
+    expect(made.error).toBe(false);
+    const id = idOf(made.text);
+    expect(made.text).toContain(`projects ${ascending(projectOne, projectTwo).join(', ')}`);
+    expect((await inSet.call('read_note', { noteId: id })).error).toBe(false);
+    expect((await outsideSet.call('read_note', { noteId: id })).error).toBe(true);
+
+    const narrowed = await author.call('update_note', {
+      noteId: id,
+      version: 1,
+      appliesTo: 'these-projects',
+      projectIds: [projectOne],
+    });
+    expect(narrowed.error).toBe(false);
+    expect((await inSet.call('read_note', { noteId: id })).error).toBe(true);
+    expect((await author.call('read_note', { noteId: id })).error).toBe(false);
+
+    const widened = await author.call('update_note', {
+      noteId: id,
+      version: 2,
+      appliesTo: 'any-project',
+    });
+    expect(widened.error).toBe(false);
+    expect((await outsideSet.call('read_note', { noteId: id })).error).toBe(false);
+
+    const single = await author.call('update_note', {
+      noteId: id,
+      version: 3,
+      appliesTo: 'this-project',
+    });
+    expect(single.error).toBe(false);
+    expect((await outsideSet.call('read_note', { noteId: id })).error).toBe(true);
+
+    const untouched = await author.call('update_note', {
+      noteId: id,
+      version: 4,
+      title: 'Renamed set',
+    });
+    expect(untouched.error).toBe(false);
+    expect((await author.call('read_note', { noteId: id })).text).toContain(
+      `project ${projectOne};`,
+    );
+  });
+
+  test('High tier, untrusted input: every refused set answer names its failure and saves or changes nothing', async () => {
+    const author = await caller(user, reach, projectOne);
+    const noAccess = await caller(user, single, projectOne);
+    const kept = await author.call(
+      'create_note',
+      answers({ appliesTo: 'these-projects', projectIds: [projectOne, projectTwo] }),
+    );
+    const keptId = idOf(kept.text);
+    const before = await noteCount();
+    const refusals: Array<[Caller, string, Record<string, unknown>, RegExp]> = [
+      [author, 'create', answers({ appliesTo: 'these-projects' }), /needs projectIds/],
+      [
+        author,
+        'create',
+        answers({ appliesTo: 'these-projects', projectIds: [] }),
+        /needs projectIds/,
+      ],
+      [
+        author,
+        'create',
+        answers({ projectIds: [projectOne] }),
+        /only for appliesTo "these-projects"/,
+      ],
+      [
+        author,
+        'create',
+        answers({ appliesTo: 'any-project', projectIds: [projectOne] }),
+        /only for appliesTo "these-projects"/,
+      ],
+      [
+        author,
+        'create',
+        answers({ appliesTo: 'these-projects', projectIds: [projectOne, projectTwo + 9_999_999] }),
+        new RegExp(
+          `cannot use project ${projectTwo + 9_999_999}.*can use: ${ascending(projectOne, projectTwo).join(', ')}`,
+        ),
+      ],
+      [
+        noAccess,
+        'create',
+        answers({ appliesTo: 'these-projects', projectIds: [projectOne] }),
+        /cannot use project.*can use: none/,
+      ],
+      [author, 'update', { noteId: keptId, version: 1, projectIds: [projectOne] }, /give both/],
+      [
+        author,
+        'update',
+        { noteId: keptId, version: 1, appliesTo: 'these-projects' },
+        /needs projectIds/,
+      ],
+      [
+        noAccess,
+        'update',
+        { noteId: keptId, version: 1, appliesTo: 'these-projects', projectIds: [projectOne] },
+        /written by another agent|No such note/,
+      ],
+    ];
+    const results = await Promise.all(
+      refusals.map(async ([who, kind, input]) =>
+        who.call(kind === 'create' ? 'create_note' : 'update_note', input),
+      ),
+    );
+    refusals.forEach(([, , , message], i) => {
+      expect({ error: results[i]?.error, text: results[i]?.text }).toEqual({
+        error: true,
+        text: expect.stringMatching(message),
+      });
+    });
+    expect(await noteCount()).toBe(before);
+    expect(await noteRow(keptId)).toMatchObject({ version: 1 });
   });
 });
 

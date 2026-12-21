@@ -3,6 +3,7 @@ import type { Transaction, WhereOptions } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import Note from '../../database/models/Note';
+import NoteProject from '../../database/models/NoteProject';
 import NoteRole from '../../database/models/NoteRole';
 import Project from '../../database/models/Project';
 import Role from '../../database/models/Role';
@@ -52,7 +53,7 @@ const options = (transaction: Transaction | undefined): { transaction?: Transact
 
 const idsOf = (rows: ReadonlyArray<{ id: number }>): Array<number> => rows.map((row) => row.id);
 
-// The notes with the ids of their roles, the shape the API returns. One query for the whole list.
+// The notes with their role and project ids, as the API returns them; two queries for the list.
 export const viewsOfNotes = async (
   rows: ReadonlyArray<Note>,
   transaction?: Transaction,
@@ -68,15 +69,19 @@ export const viewsOfAttributes = async (
   transaction?: Transaction,
 ): Promise<Array<NoteView>> => {
   if (rows.length === 0) return [];
-  const links = await NoteRole.findAll({
-    where: { noteId: idsOf(rows) },
-    ...options(transaction),
-  });
+  const [roleLinks, projectLinks] = await Promise.all([
+    NoteRole.findAll({ where: { noteId: idsOf(rows) }, ...options(transaction) }),
+    NoteProject.findAll({ where: { noteId: idsOf(rows) }, ...options(transaction) }),
+  ]);
   return rows.map((row) => ({
     ...row,
-    roleIds: links
+    roleIds: roleLinks
       .filter((link) => link.noteId === row.id)
       .map((link) => link.roleId)
+      .sort((first, second) => first - second),
+    projectIds: projectLinks
+      .filter((link) => link.noteId === row.id)
+      .map((link) => link.projectId)
       .sort((first, second) => first - second),
   }));
 };
@@ -108,16 +113,19 @@ const lockNote = async (userId: number, id: number, transaction: Transaction): P
 // Refuses (400) a project, agent or role that is not the user's, naming the field.
 const assertOwned = async (
   userId: number,
-  refs: { agentId?: number; projectId: number | null; roleIds: ReadonlyArray<number> },
+  refs: { agentId?: number; projectIds: ReadonlyArray<number>; roleIds: ReadonlyArray<number> },
   transaction: Transaction,
 ): Promise<void> => {
   if (refs.agentId !== undefined) {
     const agents = await Agent.count({ where: { id: refs.agentId, userId }, transaction });
     if (agents === 0) throw invalidField('agentId', 'No such agent');
   }
-  if (refs.projectId !== null) {
-    const projects = await Project.count({ where: { id: refs.projectId, userId }, transaction });
-    if (projects === 0) throw invalidField('projectId', 'No such project');
+  if (refs.projectIds.length > 0) {
+    const projects = await Project.count({
+      where: { id: [...refs.projectIds], userId },
+      transaction,
+    });
+    if (projects !== refs.projectIds.length) throw invalidField('projectIds', 'No such project');
   }
   if (refs.roleIds.length > 0) {
     const roles = await Role.count({ where: { id: [...refs.roleIds], userId }, transaction });
@@ -135,6 +143,19 @@ const replaceRoles = async (
   await NoteRole.destroy({ where: { noteId }, transaction });
   await NoteRole.bulkCreate(
     roleIds.map((roleId) => ({ noteId, roleId, userId })),
+    { transaction },
+  );
+};
+
+const replaceProjects = async (
+  userId: number,
+  noteId: number,
+  projectIds: ReadonlyArray<number>,
+  transaction: Transaction,
+): Promise<void> => {
+  await NoteProject.destroy({ where: { noteId }, transaction });
+  await NoteProject.bulkCreate(
+    projectIds.map((projectId) => ({ noteId, projectId, userId })),
     { transaction },
   );
 };
@@ -216,13 +237,14 @@ export const createNoteInTransaction = async (
   editor: NoteEditor,
   transaction: Transaction,
 ): Promise<NoteView> => {
-  const { roleIds, ...fields } = input;
-  await assertOwned(userId, { ...fields, roleIds }, transaction);
+  const { roleIds, projectIds, ...fields } = input;
+  await assertOwned(userId, { agentId: fields.agentId, projectIds, roleIds }, transaction);
   const created = await Note.create(
     { ...fields, userId, lastConfirmedAt: new Date(), ...editedBy(editor) },
     { transaction },
   );
   await replaceRoles(userId, created.id, roleIds, transaction);
+  await replaceProjects(userId, created.id, projectIds, transaction);
   return viewOfNote(created, transaction);
 };
 
@@ -255,7 +277,7 @@ export const updateNoteInTransaction = async (
   input: NoteUpdate,
   { editor, transaction }: { editor: NoteEditor; transaction: Transaction },
 ): Promise<NoteView> => {
-  const { roleIds, version, projectId, expiresAt, ...fields } = input;
+  const { roleIds, version, projectIds, expiresAt, ...fields } = input;
   const current = await lockNote(userId, id, transaction);
   if (current.version !== version) {
     throw new NoteError(
@@ -264,12 +286,10 @@ export const updateNoteInTransaction = async (
       { current: await viewOfNote(current, transaction) },
     );
   }
-  const nextProjectId = projectId === undefined ? current.projectId : projectId;
-  await assertOwned(userId, { projectId: nextProjectId, roleIds }, transaction);
+  await assertOwned(userId, { projectIds: projectIds ?? [], roleIds }, transaction);
   const [, [updated]] = await Note.update(
     {
       ...fields,
-      projectId: nextProjectId,
       ...(expiresAt === undefined ? {} : { expiresAt }),
       lastConfirmedAt: new Date(),
       ...editedBy(editor),
@@ -279,6 +299,7 @@ export const updateNoteInTransaction = async (
   );
   if (updated === undefined) throw noSuchNote();
   await replaceRoles(userId, id, roleIds, transaction);
+  if (projectIds !== undefined) await replaceProjects(userId, id, projectIds, transaction);
   return viewOfNote(updated, transaction);
 };
 
@@ -388,14 +409,21 @@ export const findNotes = async (userId: number, query: unknown): Promise<NoteRes
   const parsed = parseInput(NoteListQuerySchema, query ?? {});
   if (!parsed.ok) return parsed;
   const { agentId, projectId, state, before, limit } = parsed.value;
-  const where: WhereOptions<NoteAttributes> = {
-    userId,
-    ...(agentId === undefined ? {} : { agentId }),
-    ...(projectId === undefined ? {} : { projectId }),
-    ...(before === undefined ? {} : { id: { [Op.lt]: before } }),
-    ...(state === 'all' ? {} : { archivedAt: state === 'active' ? null : { [Op.ne]: null } }),
-  };
   return attempt(async () => {
+    const idConditions: Array<WhereOptions<NoteAttributes>> = [];
+    if (before !== undefined) idConditions.push({ id: { [Op.lt]: before } });
+    if (projectId === null) {
+      idConditions.push({ id: { [Op.notIn]: literal('(SELECT "noteId" FROM "noteProjects")') } });
+    } else if (projectId !== undefined) {
+      const links = await NoteProject.findAll({ where: { projectId, userId } });
+      idConditions.push({ id: links.map((link) => link.noteId) });
+    }
+    const where: WhereOptions<NoteAttributes> = {
+      userId,
+      ...(agentId === undefined ? {} : { agentId }),
+      ...(state === 'all' ? {} : { archivedAt: state === 'active' ? null : { [Op.ne]: null } }),
+      [Op.and]: idConditions,
+    };
     const rows = await Note.findAll({ where, order: [['id', 'DESC']], limit: limit + 1 });
     const page = rows.slice(0, limit);
     const last = page.at(-1);

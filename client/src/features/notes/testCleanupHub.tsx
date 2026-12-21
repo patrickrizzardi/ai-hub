@@ -57,7 +57,7 @@ export const fakeCleanupHub = (notesServer: NotesServer): CleanupHub => {
       ? {
           id,
           agentId: 0,
-          projectId: null,
+          projectIds: [],
           title: '',
           readWhen: '',
           trigger: 'ALWAYS',

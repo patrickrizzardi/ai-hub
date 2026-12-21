@@ -32,7 +32,7 @@ const valueOf = (draft: NoteDraft, field: ConflictField, names: Names): string =
     case 'sharing':
       return names.sharing({ share: draft.share, roleIds: draft.roleIds });
     case 'where':
-      return names.where(draft.projectId);
+      return names.where(draft.projectIds);
     case 'expires':
     default:
       return draft.expiresOn === '' ? 'Never' : draft.expiresOn;

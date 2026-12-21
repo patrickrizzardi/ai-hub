@@ -2,7 +2,7 @@ import type { NoteTrigger } from '@shared/validation/Note';
 
 import type { Agent } from '../../library/api/types';
 import type { BudgetRow, Note } from '../api/types';
-import { reaches } from './notes';
+import { appliesInProject, reaches } from './notes';
 
 /*
  * What the Budget tab, the over-budget banner and the form's impact box decide, as pure functions.
@@ -135,7 +135,7 @@ export const carsOf = (
         note.archivedAt === null &&
         note.trigger === 'ALWAYS' &&
         reaches(note, agent) &&
-        (note.projectId === null || note.projectId === projectId),
+        appliesInProject(note, projectId),
     )
     .sort(
       (a, b) =>
@@ -168,7 +168,7 @@ export interface ImpactDraft {
   readonly readWhenLine: string;
   readonly share: Note['share'];
   readonly roleIds: ReadonlyArray<number>;
-  readonly projectId: number | null;
+  readonly projectIds: ReadonlyArray<number>;
   readonly trigger: NoteTrigger;
 }
 
@@ -196,10 +196,10 @@ export const approximateHeaderTokens = (title: string, readWhenLine: string): nu
   Math.ceil(`${title}\n${readWhenLine}`.length / 4);
 
 const countsFor = (
-  note: Pick<Note, 'agentId' | 'share' | 'roleIds' | 'projectId'>,
+  note: Pick<Note, 'agentId' | 'share' | 'roleIds' | 'projectIds'>,
   agent: Agent,
   row: BudgetRow,
-): boolean => reaches(note, agent) && (note.projectId === null || note.projectId === row.projectId);
+): boolean => reaches(note, agent) && appliesInProject(note, row.projectId);
 
 /**
  * What saving the draft does to every agent's use: the note's current header (when it is a live
@@ -245,7 +245,7 @@ export const impactOf = (
           agentId: owner,
           share: draft.share,
           roleIds: [...draft.roleIds],
-          projectId: draft.projectId,
+          projectIds: [...draft.projectIds],
         },
         agent,
         row,

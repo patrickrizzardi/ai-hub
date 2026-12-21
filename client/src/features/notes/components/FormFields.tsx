@@ -24,7 +24,7 @@ export const fieldIds: Record<DraftField, string> = {
   readWhen: 'note-read-when',
   body: 'note-body',
   roleIds: 'note-roles',
-  projectId: 'note-project',
+  projectIds: 'note-project',
   expiresAt: 'note-expires',
 };
 
@@ -272,7 +272,7 @@ export const SharingField = (
   </FormGroup>
 );
 
-type WhereMode = 'every' | 'one';
+type WhereMode = 'every' | 'some';
 
 export const WhereField = ({
   draft,
@@ -280,10 +280,12 @@ export const WhereField = ({
   change,
   projects,
 }: FieldProps & { readonly projects: ReadonlyArray<Project> }): ReactElement => {
-  const options: Array<SelectOption> = projects.map((project) => ({
-    value: String(project.id),
-    label: project.name,
-  }));
+  const toggle = (projectId: number, on: boolean): void =>
+    change({
+      projectIds: on
+        ? [...draft.projectIds, projectId]
+        : draft.projectIds.filter((one) => one !== projectId),
+    });
   return (
     <FormGroup label="Where">
       <SegmentedControl<WhereMode>
@@ -291,26 +293,41 @@ export const WhereField = ({
         framed
         segments={[
           { value: 'every', label: 'Every project' },
-          { value: 'one', label: 'One project', disabled: projects.length === 0 },
+          { value: 'some', label: 'Some projects', disabled: projects.length === 0 },
         ]}
-        value={draft.projectId === null ? 'every' : 'one'}
+        value={draft.projectIds.length === 0 ? 'every' : 'some'}
         onValueChange={(mode) =>
-          change({ projectId: mode === 'every' ? null : (projects[0]?.id ?? null) })
+          change({ projectIds: mode === 'every' ? [] : projects.slice(0, 1).map(({ id }) => id) })
         }
       />
-      {draft.projectId === null ? null : (
-        <div className="max-w-[280px]">
-          <Select
-            id={fieldIds.projectId}
-            aria-label="Project"
-            options={options}
-            value={String(draft.projectId)}
-            onValueChange={(value) => change({ projectId: Number(value) })}
-          />
+      {draft.projectIds.length === 0 ? null : (
+        <div
+          id={fieldIds.projectIds}
+          tabIndex={-1}
+          role="group"
+          aria-label="Projects"
+          className="grid gap-1.5 outline-none"
+        >
+          {projects.map((project) => {
+            const checked = draft.projectIds.includes(project.id);
+            return (
+              <label
+                key={project.id}
+                className="flex cursor-pointer items-center gap-2 text-ui text-prose"
+              >
+                <Checkbox
+                  checked={checked}
+                  disabled={checked && draft.projectIds.length === 1}
+                  onCheckedChange={(on) => toggle(project.id, on)}
+                />
+                {project.name}
+              </label>
+            );
+          })}
         </div>
       )}
-      {errors.projectId === undefined ? null : (
-        <p className="m-0 text-small text-crit">{errors.projectId}</p>
+      {errors.projectIds === undefined ? null : (
+        <p className="m-0 text-small text-crit">{errors.projectIds}</p>
       )}
     </FormGroup>
   );

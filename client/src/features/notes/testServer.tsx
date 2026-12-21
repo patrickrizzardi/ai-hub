@@ -16,7 +16,7 @@ import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import type { Note } from './api/types';
 import { NotesPage } from './NotesPage';
-import { reaches } from './logic/notes';
+import { appliesInProject, reaches } from './logic/notes';
 import { anAgent } from './testFixtures';
 import { fakeSettingsRoute } from '../settings/testServer';
 
@@ -47,7 +47,7 @@ export const makeNote = (id: number, overrides: Partial<Note> = {}): Note => ({
   id,
   userId: 1,
   agentId: 1,
-  projectId: null,
+  projectIds: [],
   title: `Note ${id}`,
   readWhen: 'Read when something happens',
   body: `Body of note ${id}.`,
@@ -132,7 +132,7 @@ export const fakeNotesServer = (
             note.archivedAt === null &&
             note.trigger === 'ALWAYS' &&
             reaches(note, anAgent(agent)) &&
-            (note.projectId === null || note.projectId === projectId),
+            appliesInProject(note, projectId),
         );
         return {
           agentId: agent.id,
@@ -221,7 +221,7 @@ export const fakeNotesServer = (
       write({
         ...held,
         ...changes,
-        projectId: changes.projectId === undefined ? held.projectId : changes.projectId,
+        projectIds: changes.projectIds ?? held.projectIds,
         expiresAt: expiresAt === undefined ? held.expiresAt : (expiresAt?.toISOString() ?? null),
         version: held.version + 1,
         updatedAt: new Date().toISOString(),

@@ -21,7 +21,7 @@ const keysOf: Record<ConflictField, ReadonlyArray<keyof NoteDraft>> = {
   body: ['body'],
   trigger: ['trigger'],
   sharing: ['share', 'roleIds'],
-  where: ['projectId'],
+  where: ['projectIds'],
   expires: ['expiresOn'],
 };
 

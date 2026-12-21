@@ -155,7 +155,7 @@ export const NoteReadView = ({
       <div className="flex flex-wrap gap-1.5">
         {archived ? <ArchivedTag /> : <TriggerTag trigger={note.trigger} />}
         <Tag>{names.sharing(note)}</Tag>
-        <Tag>{names.where(note.projectId)}</Tag>
+        <Tag>{names.where(note.projectIds)}</Tag>
         {needsLook(note, now) ? <UnconfirmedFlag days={days} /> : null}
       </div>
       <dl className="m-0 grid grid-cols-[130px_minmax(0,1fr)] gap-x-3.5 gap-y-[7px] text-ui max-[640px]:grid-cols-1 max-[640px]:gap-y-0.5">
@@ -185,7 +185,9 @@ export const NoteReadView = ({
         <span className="text-small font-semibold tracking-[0.04em] text-dim uppercase">
           Reaches <span className="font-mono">{audience.length}</span>{' '}
           {audience.length === 1 ? 'agent' : 'agents'} ·{' '}
-          {note.projectId === null ? 'in every project' : `in ${names.project(note.projectId)}`}
+          {note.projectIds.length === 0
+            ? 'in every project'
+            : `in ${note.projectIds.map(names.project).join(', ')}`}
         </span>
         <div className="flex flex-wrap gap-1.5">
           {audience.map((agent) => (
