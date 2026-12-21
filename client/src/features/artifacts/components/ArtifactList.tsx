@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { Icon } from '@/components/ui/Icon';
 import { ItemId } from '@/components/ui/ItemId';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
@@ -16,8 +17,9 @@ import type { SortState } from '@/lib/sort';
 import type { ApiError } from '../../library/api/http';
 import type { ArtifactRow } from '../api/types';
 import type { ListRow } from '../logic/list';
-import { sortKinds, updatedText } from '../logic/list';
+import { defaultSort, sortKinds, updatedText } from '../logic/list';
 import { AgentRing, KindChip } from './Atoms';
+import { SharingTag } from './SharingTag';
 
 /*
  * The Artifacts list: a sortable table (cards on a phone), one row each, a click anywhere on a row
@@ -25,9 +27,12 @@ import { AgentRing, KindChip } from './Atoms';
  * their loading, error and empty states are one.
  */
 
+const sharingSort: SortState = { key: 'sharing', direction: 'desc' };
+
 const allColumns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
   { label: 'Id', key: 'id' },
   { label: 'Title', key: 'title' },
+  { label: 'Sharing', key: 'sharing' },
   { label: 'Kind', key: 'kind' },
   { label: 'Frames', key: 'frames', end: true },
   { label: 'Project', key: 'project' },
@@ -170,6 +175,9 @@ export const ArtifactList = ({
                       {artifact.title}
                     </Link>
                   </td>
+                  <td className="border-b border-line px-3.5 whitespace-nowrap">
+                    <SharingTag artifact={artifact} />
+                  </td>
                   <td className="border-b border-line px-3.5">
                     <span className="inline-flex gap-1.5">
                       {artifact.kinds.map((kind) => (
@@ -207,6 +215,17 @@ export const ArtifactList = ({
             </tbody>
           )}
         </table>
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-small text-dim sm:hidden">
+          Sort
+          <FilterChip
+            framed
+            pressed
+            onPressedChange={() => onSortChange(sort.key === 'sharing' ? defaultSort : sharingSort)}
+            className="min-h-11"
+          >
+            {sort.key === 'sharing' ? 'Sharing, most open first' : 'Updated, newest first'}
+          </FilterChip>
+        </div>
         <ul className="m-0 list-none p-0 sm:hidden">
           {shown.map(({ artifact, agent, project }) => (
             <li key={artifact.id}>
@@ -216,6 +235,7 @@ export const ArtifactList = ({
               >
                 <span className="line-clamp-2 text-body font-medium">{artifact.title}</span>
                 <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-dim">
+                  <SharingTag artifact={artifact} showNotShared={false} />
                   <ItemId id={artifact.id} />
                   {artifact.kinds.map((kind) => (
                     <KindChip key={kind} kind={kind} />

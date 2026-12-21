@@ -67,6 +67,8 @@ const detailOf = (frames: Array<Frame>, overrides: Partial<Detail> = {}): Detail
   latestVersion: 1,
   frameCount: frames.length,
   kinds: ['repo'],
+  sharing: 'none',
+  sharedWith: 0,
   archivedAt: null,
   createdAt: '2026-12-08T10:00:00.000Z',
   updatedAt: '2026-12-08T10:00:00.000Z',
