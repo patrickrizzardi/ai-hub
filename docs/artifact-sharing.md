@@ -7,7 +7,7 @@ An owner can publish an artifact to a separate service, `hub-share`, which serve
 - A share belongs to one artifact and one owner. Publishing freezes the artifact's frames at a version into one file, `<linkId>.json`, in the `share_data` volume. `hub-share` reads that file for every request; it holds no database and no hub secret.
 - `linkId` is 128 random bits (22 characters, base64url), made by the hub, kept across republishes.
 - Frames: an `html` frame gets the artifact policy baked in as the first element of the page, as the viewer injects it at render time. A `markdown` frame is rendered with raw html escaped under a no-script policy. A `repo` frame is read once, at publish, at its ref's present commit. Recordings (`video`, `screenshot`, `api-exchanges`) are left out.
-- `hub-share` also sends the page's policy as a `Content-Security-Policy` header with `sandbox allow-scripts`, plus `nosniff`, `no-referrer`, `no-store` and `noindex`.
+- `hub-share` sends each frame's policy as a `Content-Security-Policy` header with `sandbox allow-scripts`, plus `nosniff`, `no-referrer`, `no-store` and `noindex`. The viewer page and the dead-link page carry no script and no sandbox header: a sandboxed parent would give its iframe's requests no cookie, and the Access cookie is how an email share's frame is let through.
 
 ## Access modes and paths
 
@@ -16,7 +16,7 @@ An owner can publish an artifact to a separate service, `hub-share`, which serve
 | `public` | `<origin>/s/<linkId>` | anyone with the link                                                                |
 | `email`  | `<origin>/e/<linkId>` | a visitor whose Cloudflare Access JWT carries an email on the share's `emails` list |
 
-A share is served only under the path of its own mode; the other path answers 404. Cloudflare Access sits in front of `/e/*` only, and `hub-share` still verifies the JWT itself. One frame is served at the share's URL; with several, the URL lists them and frame _n_ is at `<url>/<n>`.
+A share is served only under the path of its own mode; the other path answers 404. Cloudflare Access sits in front of `/e/*` only, and `hub-share` still verifies the JWT itself. The share's URL opens the viewer page: a bar with the title and "View only", a row of frame tabs when there are two or more frames, and the chosen frame in a sandboxed iframe (`allow-scripts`). Frame _n_'s viewer page is at `<url>/<n>` and the frame itself, which the iframe loads, at `<url>/<n>/frame`. Every 404 shows the same "This link doesn't work" page, so a stranger cannot tell an expired link from a mistyped one.
 
 `hub-share` answers, for `GET` and `HEAD` only (405 otherwise):
 
