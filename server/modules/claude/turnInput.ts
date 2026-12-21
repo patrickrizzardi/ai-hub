@@ -247,3 +247,12 @@ export const createTurnInput = (): TurnInput => {
 
   return { iterable: generate(), push, close };
 };
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const uuidOf = (id: string): UUID => {
+  if (!UUID_PATTERN.test(id)) {
+    throw new Error(`A leftover message was sent with an id that is not a uuid: ${id}`);
+  }
+  return id as UUID;
+};

@@ -306,6 +306,47 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(second.undelivered).toEqual([]);
   });
 
+  // Medium tier. Bug caught (seen live): a message the owner sent into a running turn waits in the
+  // chat as "queued" under the id the hub told the page. The CLI never started it, so the next turn
+  // carried it, but that turn reported its first message delivered under a fresh id: the page never
+  // matched it, and the message showed twice, delivered and still queued.
+  test('never started by the CLI: its new turn reports it delivered under the id the sender was told', async () => {
+    const lead = await seat();
+    const { deliver } = await import('../modules/sessions/turns');
+    const told: Array<string> = [];
+    scripts.push(
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield* answer('final answer to Chief');
+        deliver(
+          { ...owned(lead.sessionId), onSent: (id) => told.push(id) },
+          WAKE,
+          lead.start,
+          true,
+        );
+        const wake = await prompt.next();
+        yield lifecycle(wake.value.uuid ?? '', 'queued');
+        yield result();
+        for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+          // the CLI ends with its input without starting the message
+        }
+      },
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield result();
+      },
+    );
+    deliver(owned(lead.sessionId), 'hello', lead.start, false);
+    await until(() => lead.turns.length === 2);
+    await (lead.turns[1] as Turn).done;
+    expect(told).toHaveLength(1);
+    expect(deliveredIds(lead.events)).toContain(told[0] ?? '');
+  });
+
   // Bug asked about (Medium tier): the message is sent a moment after readStream settled the turn
   // (control finished, pending taken), before the turn's done resolves. send() must answer null so
   // turns.ts starts a turn for it, instead of pushing it into a CLI that is about to be closed.
