@@ -57,7 +57,7 @@ export const writeSnapshot = async (snapshot: ShareSnapshot): Promise<void> => {
   } catch (error) {
     throw new ShareWriteError(
       `The share file could not be written: ${writeFailureReason(error)}`,
-      'failed',
+      'conflict',
       { cause: error },
     );
   }

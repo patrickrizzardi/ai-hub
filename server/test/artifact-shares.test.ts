@@ -370,7 +370,8 @@ describe('Medium: a save is never lost to a failed republish', () => {
     const refused = await withShareRoot('/dev/null/share', async () =>
       h.api(owner(), 'POST', republish),
     );
-    expect(refused.status).toBe(500);
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toBe(FOLDER_UNUSABLE);
     expect(await onlyShare(id)).toMatchObject({ lastPublishError: FOLDER_UNUSABLE });
     expect((await h.api(owner(), 'POST', republish)).json).toMatchObject({
       lastPublishError: null,

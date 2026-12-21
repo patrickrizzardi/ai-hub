@@ -46,7 +46,7 @@ All under `/api/v1`, signed-in owner only. An artifact or share of another user 
 - A save never fails because a republish failed. The share keeps its old pages, `lastPublishError` says why, in plain words, naming the frame where one is at fault (a failed save, a failed `POST .../republish` and a failed catch-up all record it) and `publishedVersion` lags the artifact's latest version until the next save or `POST .../republish` succeeds.
 - Revoke removes the file first, so a failure to remove it leaves the share active, never revoked and still served. The row stays as a record.
 - `status` is `active`, `expired` (past `expiresAt`) or `revoked`.
-- Errors: 400 invalid input, or nothing shareable (a repo frame that cannot be read, a version with only recordings); 404; 409 a revoked or expired share changed, or a pinned share republished.
+- Errors: 400 invalid input, or nothing shareable (a repo frame that cannot be read, a version with only recordings); 404; 409 a revoked or expired share changed, a pinned share republished, or the share file could not be written (the message says why).
 
 The agent's `artifact_update` reply lists each active share (public or email, follows or frozen at a version, whether the save reached it).
 
