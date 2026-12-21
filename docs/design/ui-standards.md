@@ -363,7 +363,6 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 ## Still open
 
 - Per-turn plan share: a turn in a session shows tokens and dollars only. The SDK reports no plan share per turn; the Usage page's shares of the week are estimates from each account's newest weekly plan-limit report, so a per-turn "% of weekly" would be that same estimate, which no session view shows.
-- Server work Publish on a pinned share depends on: `POST …/republish` refuses pinned shares (409) today; it must refreeze the marks on the pinned version and leave the pages alone.
 - Hub globe: the orbit concept is real; its rendering is a placeholder.
 - Roles need their own table, separate from the project tags table: tags are labels, roles change what an agent loads.
 - Server work the agents view depends on: the session socket sends only thinking, answer, context, cost, delivery, turn end and error. It also needs tool calls, command output, and dispatches, and a session needs a link to the session that dispatched it. Pause needs the hub to hold an agent before its next tool call, since the SDK has no pause of its own.
