@@ -149,27 +149,31 @@ export const useRowWindow = ({ keys, estimate, countKeys }: RowWindowInput): Row
     );
     return heightBetween(heights, 0, index);
   }, []);
-  const { noteAnchor, holdAnchor, trackExtent, readerScrolled } = useAnchorHold({
-    scroller,
-    list,
-    elements,
-    pinned,
-    following,
-    refresh,
-    offsetOfRow,
-  });
+  const { noteAnchor, holdAnchor, trackExtent, readerScrolled, readerScrolledUnseen } =
+    useAnchorHold({
+      scroller,
+      list,
+      elements,
+      pinned,
+      following,
+      refresh,
+      offsetOfRow,
+    });
+
+  const followEnd = useCallback((): boolean => {
+    const element = scroller.current;
+    if (element === null || readerScrolledUnseen()) {
+      return false;
+    }
+    element.scrollTop = element.scrollHeight;
+    return true;
+  }, [readerScrolledUnseen]);
 
   const follow = useCallback((): void => {
-    const element = scroller.current;
-    if (element === null) {
-      return;
-    }
-    if (following()) {
-      element.scrollTop = element.scrollHeight;
-    } else {
+    if (!(following() && followEnd())) {
       holdAnchor();
     }
-  }, [holdAnchor, following]);
+  }, [holdAnchor, following, followEnd]);
 
   const onResize = useCallback(
     (resized: ReadonlyArray<ResizeObserverEntry>): void => {
@@ -191,8 +195,7 @@ export const useRowWindow = ({ keys, estimate, countKeys }: RowWindowInput): Row
         }
       }
       if (moved) {
-        if (pinned.current && scroller.current !== null) {
-          scroller.current.scrollTop = scroller.current.scrollHeight;
+        if (pinned.current && followEnd()) {
           noteAnchor();
         } else {
           holdAnchor();
@@ -201,7 +204,7 @@ export const useRowWindow = ({ keys, estimate, countKeys }: RowWindowInput): Row
         refresh();
       }
     },
-    [holdAnchor, noteAnchor, trackExtent, refresh],
+    [holdAnchor, noteAnchor, followEnd, trackExtent, refresh],
   );
 
   const observe = useCallback(

@@ -406,7 +406,7 @@ const sendMessage = (store: LiveStore, text: string): void => {
   });
 };
 
-test('Medium: the view follows a hub-started turn until Chief scrolls up, and following resumes when he reaches the bottom by hand or with the arrow (bug: hub turns were never followed and following never came back)', async () => {
+test('Medium: the view follows a hub-started turn until Chief scrolls up, and following resumes when he reaches the bottom by hand or with the arrow (bugs: hub turns were never followed and following never came back; a scroll-up whose event had not fired yet was undone by the next render)', async () => {
   const { scroller, store } = await openChiefChat();
   stub(window, 'matchMedia', {
     value: (): object => ({ matches: true }),
@@ -444,6 +444,13 @@ test('Medium: the view follows a hub-started turn until Chief scrolls up, and fo
   await screen.findByText('Done.');
   expect(scroller.scrollTop).toBe(scroller.scrollHeight);
   noArrow();
+
+  const readerTop = scroller.scrollHeight - viewHeight - 10 * rowHeight;
+  scroller.scrollTop = readerTop;
+  hubTurnArrives(store, 'h6', '#3345', 'Archived.');
+  await screen.findByRole('button', { name: /Jump to latest/ });
+  expect(scroller.scrollTop).toBe(readerTop);
+  await scrollTo(scroller, 'end');
 
   const turn = await screen.findByRole('button', {
     name: /Hub.*A task board card you watch changed: #3340/,
