@@ -46,7 +46,7 @@
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/canvas/{collisions.ts,gutterPlan.ts,outerRoutes.ts,routeKit.ts,routing.ts}",
       "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,ChipInput.tsx,CodeBlock.tsx,Composer.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,KeyValueList.tsx,ListItem.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,QuestionCard.tsx,QueuedMessage.tsx,SearchBox.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/**",
@@ -105,7 +105,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,EmptyState.tsx,Field.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,Spinner.tsx,StatusDot.tsx,TextInput.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -156,7 +156,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,EmptyState.tsx,Field.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,SaveState.tsx,SealedTokenRow.tsx,SegmentedControl.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -207,7 +207,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CopyButton.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,Icon.tsx,IconButton.tsx,ItemId.tsx,KeyValueList.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,SegmentedControl.tsx,Spinner.tsx,StatusDot.tsx,TextInput.tsx,Tooltip.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -257,7 +257,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,ApprovalBox.tsx,Avatar.tsx,Badge.tsx,Banner.tsx,Breadcrumb.tsx,BulkBar.tsx,Button.tsx,Checkbox.tsx,ChipInput.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,Composer.tsx,CopyButton.tsx,DenseRow.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EditorFrame.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,KeyValueList.tsx,KindTag.tsx,Legend.tsx,LineNote.tsx,ListItem.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,MixedValue.tsx,NoteTag.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,RoleChip.tsx,SaveState.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,TokenSummary.tsx,ToolChip.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -306,7 +306,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,EmptyState.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,Spinner.tsx,StatusDot.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -355,7 +355,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CopyButton.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,Highlight.tsx,Icon.tsx,IconButton.tsx,ItemId.tsx,KeyValueList.tsx,KindTag.tsx,ListItem.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,Panel.tsx,RoleChip.tsx,SearchBox.tsx,SegmentedControl.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,ToolChip.tsx,Tooltip.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -414,7 +414,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,EmptyState.tsx,Field.tsx,FilterChip.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,Select.tsx,Spinner.tsx,StatusDot.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -468,7 +468,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,BulkBar.tsx,Button.tsx,Checkbox.tsx,ChipInput.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,CopyButton.tsx,DenseRow.tsx,Dialog.tsx,EditorFrame.tsx,EmptyState.tsx,Field.tsx,FilterChip.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,KeyValueList.tsx,Legend.tsx,ListItem.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,MixedValue.tsx,NoteTag.tsx,Panel.tsx,RoleChip.tsx,SaveState.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,TokenSummary.tsx,ToolChip.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -530,7 +530,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,ChipInput.tsx,CopyButton.tsx,Dialog.tsx,EmptyState.tsx,Field.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,SealedTokenRow.tsx,SegmentedControl.tsx,Select.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,ToolChip.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -583,7 +583,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CopyButton.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,FilterChip.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,KeyValueList.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,TextInput.tsx,Tooltip.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -640,7 +640,7 @@
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/canvas/{Canvas.tsx,CanvasControls.tsx,CanvasNotice.tsx,LineLayer.tsx,Minimap.tsx,collisions.ts,gutterPlan.ts,outerRoutes.ts,paths.ts,routeKit.ts,routing.ts,useCanvasCamera.ts,useCanvasInput.ts,view.ts}",
       "client/src/components/ui/{AgentStatus.tsx,AgentTree.tsx,Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,Combobox.tsx,DenseRow.tsx,Dialog.tsx,EmptyState.tsx,Field.tsx,FilterChip.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,KeyValueList.tsx,Legend.tsx,ListItem.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,Panel.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextInput.tsx,TokenSummary.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -701,7 +701,7 @@
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/canvas/{collisions.ts,gutterPlan.ts,outerRoutes.ts,routeKit.ts,routing.ts}",
       "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,Avatar.tsx,Badge.tsx,Banner.tsx,Breadcrumb.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,Composer.tsx,CopyButton.tsx,DenseRow.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,KeyValueList.tsx,Legend.tsx,ListItem.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,Pager.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,SaveState.tsx,SealedTokenRow.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,Splitter.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,TokenSummary.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx,WordMarks.tsx,ZoneHeader.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/**",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/ProjectArtifacts.tsx",
@@ -780,7 +780,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CopyButton.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,Spinner.tsx,StatusDot.tsx,Tooltip.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,media.ts,queries.ts,types.ts}",
@@ -834,7 +834,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,Field.tsx,FilterChip.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,Panel.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -891,7 +891,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,RequiredCard.tsx,SealedTokenRow.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx,WordMarks.tsx,ZoneHeader.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -944,7 +944,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,CopyButton.tsx,Dialog.tsx,EmptyState.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,TextInput.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -999,7 +999,7 @@
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/canvas/{collisions.ts,gutterPlan.ts,outerRoutes.ts,routeKit.ts,routing.ts}",
       "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,Avatar.tsx,Badge.tsx,Banner.tsx,Breadcrumb.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,Composer.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,KeyValueList.tsx,ListItem.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/**",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,queries.ts,types.ts}",
@@ -1060,7 +1060,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,EmptyState.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,SegmentedControl.tsx,Select.tsx,Spinner.tsx,StatusDot.tsx,TextInput.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -1112,7 +1112,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,Field.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx,WordMarks.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
@@ -1165,7 +1165,7 @@
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,EmptyState.tsx,FilterChip.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,Tabs.tsx,TextInput.tsx,Tooltip.tsx}",
-      "client/src/features/agentControls/api/**",
+      "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{ControlsRows.tsx,ControlsSheet.tsx,KillDialog.tsx,KillToast.tsx,ListStatus.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/{cache.ts,types.ts}",
