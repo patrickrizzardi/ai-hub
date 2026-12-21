@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import type { attachedHubTools } from '../../../shared/validation/Claude';
 import type { DriveOwner } from '../browserDriver/drive';
 import { driveOfSession, endSessionDrive } from '../browserDriver/drives';
+import { runScriptDrive } from '../browserDriver';
 import type { DriveStarted, PullRequestGiven } from '../browserDriver/drives';
 import { MAX_SCREENSHOT_RETURNED_BYTES } from '../browserDriver/limits';
 import type { DriveResult } from '../browserDriver/result';
@@ -68,6 +69,29 @@ export const browserOps = (caller: HubCaller & { agentId: number }): Pick<HubOps
               ? Buffer.from(taken.data).toString('base64')
               : null,
           note,
+        };
+      },
+      runScript: async ({ steps, prNumber, headSha, latencyMs, dwellMs }) => {
+        await stillGranted(caller, 'mcp__hub__browser_run_script');
+        const ran = unwrap(
+          await runScriptDrive(await ownerOf(), {
+            steps,
+            pullRequest: { prNumber, prHeadSha: headSha },
+            latencyMs,
+            dwellMs,
+          }),
+        );
+        if (ran.ok) return ran;
+        const { failure } = ran;
+        return {
+          ok: false,
+          step: failure.step,
+          stepText: failure.stepText,
+          reason: failure.reason,
+          routes: ran.routes,
+          snapshot: failure.snapshot,
+          png:
+            failure.screenshot === null ? null : Buffer.from(failure.screenshot).toString('base64'),
         };
       },
       endDrive: async () => {

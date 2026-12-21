@@ -64,15 +64,29 @@ export const OTHER_TOOLS = {
     category: 'browser',
     label: 'Browser Click',
     description: 'Clicks the one element with a given role and accessible name in the drive',
-    useFor: 'use for clicking an element of the recorded browser by its accessible name',
-    lookAlikes: [{ notFor: 'typing text', instead: ['browser_type'] }],
+    useFor: 'use for clicking one element of the recorded browser',
+    lookAlikes: [
+      { notFor: 'typing text', instead: ['browser_type'] },
+      { notFor: 'a whole proof', instead: ['browser_run_script'] },
+    ],
   },
   mcp__hub__browser_type: {
     category: 'browser',
     label: 'Browser Type',
     description: 'Fills the one field with a given role and accessible name in the drive',
-    useFor: 'use for typing into a field of the recorded browser by its accessible name',
-    lookAlikes: [{ notFor: 'clicking', instead: ['browser_click'] }],
+    useFor: 'use for typing into one field of the recorded browser',
+    lookAlikes: [
+      { notFor: 'clicking', instead: ['browser_click'] },
+      { notFor: 'a whole proof', instead: ['browser_run_script'] },
+    ],
+  },
+  mcp__hub__browser_run_script: {
+    category: 'browser',
+    label: 'Browser Run Script',
+    description:
+      "Runs a list of steps in a fresh browser drive at human pace, in one call, and stores the take as the pull request's proof",
+    useFor: 'use for a recorded UI proof as one scripted run',
+    lookAlikes: [{ notFor: 'one action', instead: ['browser_click', 'browser_type'] }],
   },
   mcp__hub__browser_screenshot: {
     category: 'browser',

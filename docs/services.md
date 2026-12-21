@@ -572,7 +572,7 @@ tools. A drive is one tab in a 1280 by 720 window.
 
 ### The tools
 
-Seven hub tools in the catalog's Browser group, granted by attaching them on the agent's Tools tab
+Eight hub tools in the catalog's Browser group, granted by attaching them on the agent's Tools tab
 like the services tools (`attachedHubTools`, `shared/validation/Claude.ts`); each call checks the
 grant again (`sessions/hubBrowser.ts`). Their descriptions in `claude/tools/browser.ts` are all the
 agent is told.
@@ -585,6 +585,7 @@ agent is told.
 | `browser_click`       | Clicks the one element with the given role and exactly the given accessible name                                            |
 | `browser_type`        | Replaces the text of the one field with that role and name, optionally presses Enter                                        |
 | `browser_screenshot`  | Takes a PNG and keeps it in the recording, numbered in order                                                                |
+| `browser_run_script`  | Runs a step list in a fresh drive and stores the take as the proof; see "Scripted drive" below                              |
 | `browser_end_drive`   | Ends the drive, stores the recording and answers with the proof artifact's id, the routes visited and the screenshot count  |
 
 Every tool except `browser_end_drive` opens the session's drive when none is open, so no start call
@@ -598,18 +599,35 @@ closed at once, service workers are blocked and downloads are refused.
 
 All are constants in `browserDriver/limits.ts`; none is an environment variable.
 
-| Limit                                   | Value                                                                                            |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Drives at once, hub-wide                | 4; one per session                                                                               |
-| A drive ends after no browser call for  | 10 minutes                                                                                       |
-| A drive ends this long after it began   | 30 minutes                                                                                       |
-| Screenshots per drive                   | 40, each at most 10 MB, 80 MB in all                                                             |
-| Screenshot returned to the agent inline | at most 2 MiB; a larger one is stored and not returned                                           |
-| Video stored                            | at most 50 MB; over that only the screenshots are kept                                           |
-| A page load / a click or type           | 20 seconds / 10 seconds                                                                          |
-| Settling after an action                | the route unchanged for 300 ms, at most 10 seconds, then up to 2 seconds for the network to idle |
-| Browser start                           | 20 seconds to answer on DevTools                                                                 |
-| First-use kit download                  | a call waits 60 seconds, then is refused with "try again in a minute"                            |
+| Limit                                   | Value                                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Drives at once, hub-wide                | 4; one per session                                                                                            |
+| A drive ends after no browser call for  | 10 minutes                                                                                                    |
+| A drive ends this long after it began   | 30 minutes                                                                                                    |
+| Screenshots per drive                   | 40, each at most 10 MB, 80 MB in all                                                                          |
+| Screenshot returned to the agent inline | at most 2 MiB; a larger one is stored and not returned                                                        |
+| Video stored                            | at most 50 MB; over that only the screenshots are kept                                                        |
+| A page load / a click or type           | 20 seconds / 10 seconds                                                                                       |
+| Settling after an action                | the route unchanged for 300 ms, at most 10 seconds, then the page's DOM quiet for 250 ms, at most 1.5 seconds |
+| Browser start                           | 20 seconds to answer on DevTools                                                                              |
+| First-use kit download                  | a call waits 60 seconds, then is refused with "try again in a minute"                                         |
+
+### Scripted drive
+
+`browser_run_script` takes `steps` (1 to 50), optional `prNumber` and `headSha`, `latencyMs` (0 to
+2000, default none) and `dwellMs` (0 to 3000, default 500). A step is `go {url}`, `click {target}`,
+`type {target, text, submit?}`, `select {target, option}`, `press {key}` or `expect {target}`; a
+target is one of `{role, name}`, `{label}` or `{text}`, all exact. The first step must be `go`.
+The call replaces the session's open drive (its recording is discarded), runs the steps in a fresh
+one and ends it, so a take holds one run. The video is a `page.screencast` that starts after the
+first `go` has rendered, with Playwright's animated pointer; keys are typed 70 ms apart; each step
+waits for the screen to settle (`browserDriver/settle.ts`), never for the network. `latencyMs`
+slows every request through the browser's network emulation and exists only for a script that
+shows a loading state on purpose; `dwellMs` is a viewing pause, not network time.
+
+A failed step stops the run and answers with the step number, the step as written, the reason, the
+routes visited, a snapshot and a PNG. Nothing is stored: the drive ends `failed` (`scriptFailed`),
+which `door verdict` does not count, so the pull request has no proof from it; a clean rerun does.
 
 A drive ends on `browser_end_drive`, the idle or 30-minute limit, the end of the session's run
 (`runEnded`), a browser crash, or the hub stopping (SIGINT or SIGTERM end every drive,
