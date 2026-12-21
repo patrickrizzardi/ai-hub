@@ -1,7 +1,34 @@
+import { createHash } from 'node:crypto';
 import type { ShareSnapshot } from './snapshot';
 
-export const VIEWER_POLICY =
-  "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'";
+export const VIEWER_SCRIPT = `(function(){
+var tabs=[].slice.call(document.querySelectorAll('.tabs a.t'));
+var frames=[].slice.call(document.querySelectorAll('.frames iframe'));
+var show=function(number){
+if(number<1||number>frames.length)return;
+tabs.forEach(function(tab,position){
+var current=position+1===number;
+tab.classList.toggle('on',current);
+if(current)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
+});
+frames.forEach(function(frame,position){frame.classList.toggle('on',position+1===number);});
+};
+var numberAt=function(path){var match=/^\\/[se]\\/[^/]+(?:\\/([0-9]+))?\\/?$/.exec(path);return match&&match[1]?Number(match[1]):1;};
+tabs.forEach(function(tab,position){
+tab.addEventListener('click',function(event){
+if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+event.preventDefault();
+if(numberAt(location.pathname)===position+1)return;
+history.pushState(null,'',tab.getAttribute('href'));
+show(position+1);
+});
+});
+window.addEventListener('popstate',function(){show(numberAt(location.pathname));});
+})();`;
+
+const VIEWER_SCRIPT_HASH = createHash('sha256').update(VIEWER_SCRIPT).digest('base64');
+
+export const VIEWER_POLICY = `default-src 'none'; script-src 'sha256-${VIEWER_SCRIPT_HASH}'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'`;
 export const DEAD_LINK_POLICY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'";
 
 const LABEL_SEPARATOR = ' — ';
@@ -57,6 +84,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh}
 .tabs .t b{font-family:'Geist Mono',ui-monospace,monospace;font-weight:500}
 .tabs .lead{align-self:center;color:var(--dim);font-size:12.5px;white-space:nowrap;margin-right:6px}
 iframe{flex:1;min-height:0;width:100%;border:0;background:#fff}
+.frames{position:relative;flex:1;min-height:0}
+.frames iframe{position:absolute;inset:0;height:100%;visibility:hidden}
+.frames iframe.on{visibility:visible}
 @media (max-width:700px){.bar{padding:8px 12px;align-items:flex-start;flex-wrap:wrap;min-height:48px}.tabs .t{height:44px}.tabs .lead{display:none}}
 `;
 
@@ -78,6 +108,16 @@ const tabLabel = (name: string): string => {
     : `<b>${htmlEscape(match[1] ?? '')}</b> ${htmlEscape(match[2] ?? '')}`;
 };
 
+const frameStack = (snapshot: ShareSnapshot, prefix: string, frameNumber: number): string => {
+  const frames = snapshot.frames
+    .map((frame, position) => {
+      const current = position + 1 === frameNumber;
+      return `<iframe${current ? ' class="on"' : ''} title="${htmlEscape(frame.label)}" sandbox="allow-scripts" src="/${prefix}/${snapshot.linkId}/${position + 1}/frame"></iframe>`;
+    })
+    .join('');
+  return `<div class="frames">${frames}</div>`;
+};
+
 const frameTabs = (snapshot: ShareSnapshot, prefix: string, frameNumber: number): string => {
   if (snapshot.frames.length < 2) return '';
   const { lead, names } = splitLabels(snapshot.frames.map((frame) => frame.label));
@@ -95,12 +135,11 @@ export const viewerPage = (
   prefix: string,
   frameNumber: number,
 ): string => {
-  const frame = snapshot.frames[frameNumber - 1];
-  const frameTitle = frame === undefined ? snapshot.title : frame.label;
+  const script = snapshot.frames.length > 1 ? `<script>${VIEWER_SCRIPT}</script>` : '';
   return page(
     snapshot.title,
     VIEWER_STYLE,
-    `<header class="bar"><h1 class="ttl">${htmlEscape(snapshot.title)}</h1><span class="sp"></span><span class="ro">${ICON_LOCK} View only</span></header>${frameTabs(snapshot, prefix, frameNumber)}<iframe title="${htmlEscape(frameTitle)}" sandbox="allow-scripts" src="/${prefix}/${snapshot.linkId}/${frameNumber}/frame"></iframe>`,
+    `<header class="bar"><h1 class="ttl">${htmlEscape(snapshot.title)}</h1><span class="sp"></span><span class="ro">${ICON_LOCK} View only</span></header>${frameTabs(snapshot, prefix, frameNumber)}${frameStack(snapshot, prefix, frameNumber)}${script}`,
   );
 };
 
