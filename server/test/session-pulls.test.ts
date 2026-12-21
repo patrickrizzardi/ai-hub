@@ -204,7 +204,7 @@ describe('the pull requests a session tree opened', () => {
           projectId: world.project,
           name: 'Shop',
           state: 'failed',
-          error: 'GitHub refused it: Bad Gateway.',
+          error: 'GitHub refused it (HTTP 502): Bad Gateway.',
         },
       ],
     });

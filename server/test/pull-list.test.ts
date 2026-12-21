@@ -349,7 +349,7 @@ describe('the pull request list of a project', () => {
     expect(v.parse(ProjectPullsSchema, answer.json)).toMatchObject({
       projectId: world.project,
       state: 'failed',
-      error: 'GitHub refused it: Bad Gateway.',
+      error: 'GitHub refused it (HTTP 502): Bad Gateway.',
       pulls: [],
       closedTruncated: false,
     });
