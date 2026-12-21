@@ -181,11 +181,9 @@ export const useRowWindow = ({ keys, estimate, foot, countKeys }: RowWindowInput
   const onResize = useCallback(
     (resized: ReadonlyArray<ResizeObserverEntry>): void => {
       let moved = false;
-      let viewportResized = false;
       for (const { target } of resized) {
         if (target === scroller.current) {
           moved = true;
-          viewportResized = true;
           continue;
         }
         const key = (target as HTMLElement).dataset['rowKey'];
@@ -200,7 +198,7 @@ export const useRowWindow = ({ keys, estimate, foot, countKeys }: RowWindowInput
         }
       }
       if (moved) {
-        if (viewportResized && pinned.current && scroller.current !== null) {
+        if (pinned.current && scroller.current !== null) {
           scroller.current.scrollTop = scroller.current.scrollHeight;
           noteAnchor();
         } else {
