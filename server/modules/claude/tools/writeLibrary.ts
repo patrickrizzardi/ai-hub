@@ -205,6 +205,14 @@ const projectInput = {
     .describe('The new description, on one line; empty clears it'),
 };
 
+const textNoteText = (
+  { how, field }: NonNullable<ProposeOutcome['textNote']>,
+  replacedChangeId: number | null,
+): string =>
+  how === 'editsOnPending'
+    ? ` Your edits were applied on top of change ${replacedChangeId}'s ${field}, so the new change holds its edit and yours.`
+    : ` Warning: change ${replacedChangeId} held an edit of the ${field} that is gone unless the new text includes it.`;
+
 // What the call answers once the change is filed: a new card, one that replaced a waiting request
 // of the same job (naming the other agents whose text on it is gone), or the card it was merged into
 // and who else wrote to it.
@@ -212,6 +220,7 @@ export const submittedText = ({
   changeId,
   replacedChangeId,
   replacedAuthors,
+  textNote,
   foldedInto,
   authors,
 }: ProposeOutcome): string => {
@@ -228,7 +237,8 @@ export const submittedText = ({
         ? `It replaced change ${replacedChangeId}, which was still waiting (yours), so the owner has one inbox item for this and it is your newest version.${alsoHolds}`
         : `It replaced change ${replacedChangeId}, which was still waiting and was written by ${replacedAuthors.join(', ')}, not you (the same job as you). Your change was built from your fields alone, so what change ${replacedChangeId} set that you did not give is gone from the owner's card, and they were told by a hub message. The owner has one inbox item for this and it is your version.${alsoHolds}`;
   }
-  return `Submitted as change ${changeId} for the owner's approval. ${outcome} You will get a message with the decision.`;
+  const text = textNote === null ? '' : textNoteText(textNote, replacedChangeId);
+  return `Submitted as change ${changeId} for the owner's approval. ${outcome}${text} You will get a message with the decision.`;
 };
 
 // The proposal's edits, or the refusal when edits and version are not given together.

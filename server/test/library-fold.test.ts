@@ -1581,3 +1581,138 @@ describe('a write changes part of a long text with edits', () => {
     );
   });
 });
+
+describe('an agent’s second write while its own change waits keeps the first edit', () => {
+  const FIRST_EDITED = withLine(FIVE_TEXT, 0, 'ONE');
+
+  interface Editable {
+    tool: 'write_agent' | 'write_rule' | 'write_runbook';
+    field: 'definition' | 'content';
+    idField: 'agentId' | 'ruleId' | 'runbookId';
+    create: (world: World) => Promise<number>;
+  }
+
+  const editables: Array<Editable> = [
+    {
+      tool: 'write_runbook',
+      field: 'content',
+      idField: 'runbookId',
+      create: ({ user }) =>
+        createdId(user, 'runbooks', {
+          name: 'Ship',
+          description: 'How to ship',
+          content: FIVE_TEXT,
+          roleIds: [],
+        }),
+    },
+    {
+      tool: 'write_rule',
+      field: 'content',
+      idField: 'ruleId',
+      create: ({ user }) => createdId(user, 'rules', ruleBody()),
+    },
+    {
+      tool: 'write_agent',
+      field: 'definition',
+      idField: 'agentId',
+      create: ({ user }) => h.newAgent(user, { name: 'Editable', tools: ['Read'] }),
+    },
+  ];
+
+  for (const { tool, field, idField, create } of editables) {
+    test(`High: ${tool} loses no pending edit: edits made while its own change waits apply on top of that change`, async () => {
+      const w = await world();
+      const target = await create(w);
+      const live = field === 'definition' ? 'You are Editable.' : FIVE_TEXT;
+      const firstEdit =
+        field === 'definition'
+          ? { oldText: 'Editable', newText: 'Exact' }
+          : { oldText: 'one', newText: 'ONE' };
+      const secondEdit =
+        field === 'definition'
+          ? { oldText: 'You are', newText: 'You were' }
+          : { oldText: 'three', newText: 'THREE' };
+      const first = submitted(
+        await w.alice.call(tool, {
+          [idField]: target,
+          reason: 'first',
+          version: textVersion(live),
+          edits: [firstEdit],
+        }),
+      );
+      const answer = await w.alice.call(tool, {
+        [idField]: target,
+        reason: 'second',
+        version: textVersion(live),
+        edits: [secondEdit],
+      });
+      const second = submitted(answer);
+      expect(second).toMatchObject({ merged: false, replaced: first.id });
+      expect(textOf(answer)).toContain(`on top of change ${first.id}`);
+      expect(await pendingIds(w.user)).toEqual([second.id]);
+      const card = await detailOf(w.user, second.id);
+      const expected =
+        field === 'definition'
+          ? 'You were Exact.'
+          : withLine(withLine(FIVE_TEXT, 0, 'ONE'), 2, 'THREE');
+      expect(card.proposed[field]).toBe(expected);
+      expect(card.base[field]).toBe(live);
+      expect((await detailOf(w.user, first.id)).status).toBe('replaced');
+    });
+  }
+
+  test('High: an edit that no longer fits the waiting change’s text is refused, so the waiting change is not replaced', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const first = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'first',
+        version: textVersion(FIVE_TEXT),
+        edits: [{ oldText: 'one', newText: 'ONE' }],
+      }),
+    );
+    const refused = await w.alice.call('write_rule', {
+      ruleId: rule,
+      reason: 'second',
+      version: textVersion(FIVE_TEXT),
+      edits: [{ oldText: 'one', newText: 'uno' }],
+    });
+    expect([refused.isError, textOf(refused)]).toEqual([
+      true,
+      expect.stringContaining(`change ${first.id}`),
+    ]);
+    expect(await pendingIds(w.user)).toEqual([first.id]);
+    expect((await detailOf(w.user, first.id)).proposed.content).toBe(FIRST_EDITED);
+  });
+
+  test('High: a whole text that replaces the author’s waiting edit warns that the edit is gone', async () => {
+    const w = await world();
+    const runbook = await createdId(w.user, 'runbooks', {
+      name: 'Ship',
+      description: 'How to ship',
+      content: FIVE_TEXT,
+      roleIds: [],
+    });
+    const first = submitted(
+      await w.alice.call('write_runbook', {
+        runbookId: runbook,
+        reason: 'first',
+        version: textVersion(FIVE_TEXT),
+        edits: [{ oldText: 'one', newText: 'ONE' }],
+      }),
+    );
+    const whole = withLine(FIVE_TEXT, 2, 'THREE');
+    const answer = await w.alice.call('write_runbook', {
+      runbookId: runbook,
+      reason: 'second',
+      content: whole,
+    });
+    const second = submitted(answer);
+    expect(second).toMatchObject({ merged: false, replaced: first.id });
+    expect(textOf(answer)).toContain(
+      `change ${first.id} held an edit of the content that is gone unless the new text includes it`,
+    );
+    expect((await detailOf(w.user, second.id)).proposed.content).toBe(whole);
+  });
+});

@@ -18,7 +18,6 @@ import {
   clearAsked,
   countPendingAuthored,
   isAuthor,
-  storedAuthorsOf,
 } from './changeAuthors';
 import type { AuthorEntry, StoredAuthor } from './changeAuthors';
 import { entryOf, foldProposal, givenFields, isFoldable, rebuildAround } from './changeFold';
@@ -28,7 +27,7 @@ import { publishFiled } from './changeFiled';
 import type { Filed, Proposed } from './changeFiled';
 import { LibraryError } from './errors';
 import { withEditsApplied } from './itemEdits';
-import { sameJobAuthors } from './sameJob';
+import { revisionOf, editsStart, textNoteFor } from './changeRevision';
 
 /*
  * Proposing a Library change or a delete: a new request, a fold into the item's pending request, or
@@ -457,6 +456,7 @@ interface ReplaceCard {
   // every author row of the card, oldest first, and the positions of those that are the proposer's job
   authors: Array<StoredAuthor>;
   sameJob: ReadonlySet<number>;
+  editedOnOwn: boolean;
   reason: string;
   transaction: Transaction;
 }
@@ -479,6 +479,7 @@ const replaceCard = async ({
   card,
   authors,
   sameJob,
+  editedOnOwn,
   reason,
   transaction,
 }: ReplaceCard): Promise<Filed> => {
@@ -563,6 +564,7 @@ const replaceCard = async ({
     replaced,
     replacedAuthors: await agentNamesOf(userId, [...goneFrom], transaction),
     foldedInto: null,
+    ...textNoteFor(proposal, authors, sameJob, editedOnOwn),
     told: {
       replacedId: card.id,
       byId: row.id,
@@ -598,9 +600,10 @@ const withEdits = (
   asked: LibraryChangeProposal,
   base: LibraryChangeFields | null,
   card: LibraryChange | null,
+  own: { id: number; proposed: LibraryChangeFields } | null,
 ): LibraryChangeProposal => {
   if (asked.textEdits !== undefined) assertOnPending(asked, card);
-  return withEditsApplied(asked, base, card);
+  return withEditsApplied(asked, base, card, own);
 };
 
 export const proposeChange = async (
@@ -627,9 +630,13 @@ export const proposeChange = async (
     // an update's card is found by its item, so edits can start from it before the fields are merged
     const early =
       targetId === null
-        ? undefined
+        ? null
         : await cardOf(userId, { kind: asked.kind, operation, targetId, name: null }, transaction);
-    const proposal = withEdits(asked, base, early ?? null);
+    const { revision: earlyRevision, own } = await editsStart(
+      { userId, proposer, transaction },
+      { asked, base, card: early },
+    );
+    const proposal = withEdits(asked, base, early, own);
     const context = { userId, transaction };
     // an org request is judged over the card's edits when there is one, so it is read after
     let fresh: LibraryChangeFields | null =
@@ -648,11 +655,10 @@ export const proposeChange = async (
     if (card !== null) {
       // Naming the card in onPending asks to write on top of it, which is a fold; so does a card sent
       // back to its authors: it stays one card they redo, not a new one every time.
-      const authors = await storedAuthorsOf(userId, card.id, transaction);
-      const sameJob =
-        proposal.onPending === undefined && card.clash === null
-          ? await sameJobAuthors(userId, proposer, authors, transaction)
-          : new Set<number>();
+      const { authors, sameJob } =
+        card === early && earlyRevision !== null
+          ? earlyRevision
+          : await revisionOf({ userId, proposer, proposal, card, transaction });
       const step = {
         proposer,
         proposal,
@@ -664,7 +670,9 @@ export const proposeChange = async (
         reason,
         transaction,
       };
-      return sameJob.size > 0 ? replaceCard({ ...step, authors, sameJob }) : foldIntoCard(step);
+      return sameJob.size > 0
+        ? replaceCard({ ...step, authors, sameJob, editedOnOwn: own !== null })
+        : foldIntoCard(step);
     }
     fresh ??= spec.validate(operation, await spec.merge(base, proposal.fields, context));
     return newCard(
