@@ -137,7 +137,7 @@ describe('publish, follow, pin, revoke, expire', () => {
     const listed = [...index.matchAll(/href="([^"]+)"/gu)].map((match) => match[1] ?? '');
     expect(listed).toHaveLength(3);
 
-    const pageResponse = await fetchShare(`${following.json.url}/1`);
+    const pageResponse = await fetchShare(`${following.json.url}/1/frame`);
     const page = await pageResponse.text();
     expect(page).toContain('<h1>Page one</h1>');
     const policyAt = page.indexOf('Content-Security-Policy');
@@ -146,23 +146,29 @@ describe('publish, follow, pin, revoke, expire', () => {
     expect(page.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"')).toBe(true);
     expect(pageResponse.headers.get('content-security-policy')).toContain("connect-src 'none'");
 
-    const notes = await (await fetchShare(`${following.json.url}/2`)).text();
+    const notes = await (await fetchShare(`${following.json.url}/2/frame`)).text();
     expect(notes).toContain('<h1>Notes</h1>');
     expect(notes).not.toContain('<script>');
     expect(notes).toContain("script-src 'none'");
 
-    expect(await (await fetchShare(`${following.json.url}/3`)).text()).toContain('Repo note one');
+    expect(await (await fetchShare(`${following.json.url}/3/frame`)).text()).toContain(
+      'Repo note one',
+    );
 
     await commitToBranch(world.repo, 'main', { 'docs/note.md': '# Repo note two' });
-    expect(await (await fetchShare(`${following.json.url}/3`)).text()).toContain('Repo note one');
+    expect(await (await fetchShare(`${following.json.url}/3/frame`)).text()).toContain(
+      'Repo note one',
+    );
 
     await save(id, '<!doctype html><h1>Page two</h1>');
     const afterSave = await h.api(owner(), 'GET', shares(id));
     const followingNow = afterSave.json.find((row: { id: string }) => row.id === following.json.id);
     expect(followingNow).toMatchObject({ publishedVersion: 2, lastPublishError: null });
-    expect(await (await fetchShare(`${following.json.url}/1`)).text()).toContain('Page two');
-    expect(await (await fetchShare(`${following.json.url}/3`)).text()).toContain('Repo note two');
-    const stillPinned = await (await fetchShare(`${pinned.json.url}/1`)).text();
+    expect(await (await fetchShare(`${following.json.url}/1/frame`)).text()).toContain('Page two');
+    expect(await (await fetchShare(`${following.json.url}/3/frame`)).text()).toContain(
+      'Repo note two',
+    );
+    const stillPinned = await (await fetchShare(`${pinned.json.url}/1/frame`)).text();
     expect(stillPinned).toContain('Page one');
     expect(stillPinned).not.toContain('Page two');
 
@@ -182,7 +188,7 @@ describe('publish, follow, pin, revoke, expire', () => {
     const revoked = await h.api(owner(), 'DELETE', `${shares(id)}/${pinned.json.id}`);
     expect(revoked.status).toBe(200);
     expect(revoked.json.status).toBe('revoked');
-    expect((await fetchShare(`${pinned.json.url}/1`)).status).toBe(404);
+    expect((await fetchShare(`${pinned.json.url}/1/frame`)).status).toBe(404);
     expect((await h.api(owner(), 'DELETE', `${shares(id)}/${pinned.json.id}`)).json.status).toBe(
       'revoked',
     );
@@ -219,7 +225,7 @@ describe('publish, follow, pin, revoke, expire', () => {
     ).toBe(409);
 
     const before = await (
-      await fetchShare(`${created.json.url}/3`, accessAs('ann@example.co'))
+      await fetchShare(`${created.json.url}/3/frame`, accessAs('ann@example.co'))
     ).text();
     await commitToBranch(world.repo, 'main', { 'docs/note.md': '# Repo note three' });
     const changed = await h.api(owner(), 'PATCH', `${shares(id)}/${created.json.id}`, {
@@ -227,12 +233,12 @@ describe('publish, follow, pin, revoke, expire', () => {
     });
     expect(changed.status).toBe(200);
     const after = await (
-      await fetchShare(`${created.json.url}/3`, accessAs('bob@example.co'))
+      await fetchShare(`${created.json.url}/3/frame`, accessAs('bob@example.co'))
     ).text();
     expect(after).toBe(before);
-    expect((await fetchShare(`${created.json.url}/3`, accessAs('ann@example.co'))).status).toBe(
-      403,
-    );
+    expect(
+      (await fetchShare(`${created.json.url}/3/frame`, accessAs('ann@example.co'))).status,
+    ).toBe(403);
   });
 });
 
@@ -318,12 +324,12 @@ describe('Medium: a save is never lost to a failed republish', () => {
     const failed = (await h.api(owner(), 'GET', shares(id))).json[0];
     expect(failed).toMatchObject({ publishedVersion: 1 });
     expect(failed.lastPublishError).toContain('share file');
-    expect(await (await fetchShare(`${created.json.url}/1`)).text()).toContain('Page one');
+    expect(await (await fetchShare(`${created.json.url}/1/frame`)).text()).toContain('Page one');
 
     const retried = await h.api(owner(), 'POST', `${shares(id)}/${created.json.id}/republish`);
     expect(retried.status).toBe(200);
     expect(retried.json).toMatchObject({ publishedVersion: 2, lastPublishError: null });
-    expect(await (await fetchShare(`${created.json.url}/1`)).text()).toContain('Page three');
+    expect(await (await fetchShare(`${created.json.url}/1/frame`)).text()).toContain('Page three');
   });
 });
 
@@ -342,7 +348,7 @@ describe('Medium: a following share that missed saves catches up when it is chan
     });
     expect(extended.status).toBe(200);
     expect(extended.json).toMatchObject({ publishedVersion: 2, status: 'active' });
-    expect(await (await fetchShare(`${created.json.url}/1`)).text()).toContain('Page missed');
+    expect(await (await fetchShare(`${created.json.url}/1/frame`)).text()).toContain('Page missed');
   });
 });
 
