@@ -10,8 +10,8 @@ export interface Names {
     readonly share: 'none' | 'role' | 'all';
     readonly roleIds: ReadonlyArray<number>;
   }) => string;
-  /** Where a note applies: "Global" or the project's name. */
-  readonly where: (projectId: number | null) => string;
+  /** Where a note applies: "Global", or the names of its projects, comma separated. */
+  readonly where: (projectIds: ReadonlyArray<number>) => string;
 }
 
 export const makeNames = (
@@ -33,6 +33,7 @@ export const makeNames = (
       }
       return note.share === 'all' ? 'Every agent' : `Role · ${note.roleIds.map(role).join(', ')}`;
     },
-    where: (projectId) => (projectId === null ? 'Global' : project(projectId)),
+    where: (projectIds) =>
+      projectIds.length === 0 ? 'Global' : projectIds.map(project).join(', '),
   };
 };

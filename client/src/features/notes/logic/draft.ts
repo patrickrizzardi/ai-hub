@@ -24,15 +24,15 @@ export interface NoteDraft {
   readonly body: string;
   readonly share: NoteShare;
   readonly roleIds: ReadonlyArray<number>;
-  /** null: every project. */
-  readonly projectId: number | null;
+  /** Empty: every project. */
+  readonly projectIds: ReadonlyArray<number>;
   /** A day as the date field holds it (YYYY-MM-DD), or '' for no expiry. */
   readonly expiresOn: string;
   readonly trigger: NoteTrigger;
 }
 
 export type DraftField =
-  'agentId' | 'title' | 'readWhen' | 'body' | 'roleIds' | 'projectId' | 'expiresAt';
+  'agentId' | 'title' | 'readWhen' | 'body' | 'roleIds' | 'projectIds' | 'expiresAt';
 
 export type DraftErrors = Partial<Record<DraftField, string>>;
 
@@ -42,7 +42,7 @@ export const fieldLabels: Record<DraftField, string> = {
   readWhen: 'Read when line',
   body: 'Body',
   roleIds: 'Shared with',
-  projectId: 'Where',
+  projectIds: 'Where',
   expiresAt: 'Expires',
 };
 
@@ -56,7 +56,7 @@ export const emptyDraft = (agentId: number | null = null): NoteDraft => ({
   body: '',
   share: 'none',
   roleIds: [],
-  projectId: null,
+  projectIds: [],
   expiresOn: '',
   trigger: 'RELEVANCE',
 });
@@ -131,7 +131,7 @@ export const draftFromNote = (note: Note): NoteDraft => ({
   body: note.body,
   share: note.share,
   roleIds: note.roleIds,
-  projectId: note.projectId,
+  projectIds: note.projectIds,
   expiresOn: note.expiresAt === null ? '' : dayOf(note.expiresAt),
   trigger: note.trigger,
 });
@@ -146,7 +146,7 @@ export const sameDraft = (a: NoteDraft, b: NoteDraft): boolean =>
   a.body === b.body &&
   a.share === b.share &&
   [...a.roleIds].sort(byNumber).join() === [...b.roleIds].sort(byNumber).join() &&
-  a.projectId === b.projectId &&
+  [...a.projectIds].sort(byNumber).join() === [...b.projectIds].sort(byNumber).join() &&
   a.expiresOn === b.expiresOn &&
   a.trigger === b.trigger;
 
@@ -197,7 +197,7 @@ export const issuesToErrors = (
     body: 'body',
     roleIds: 'roleIds',
     share: 'roleIds',
-    projectId: 'projectId',
+    projectIds: 'projectIds',
     expiresAt: 'expiresAt',
   };
   const errors: DraftErrors = {};
@@ -233,7 +233,7 @@ export const prepareCreate = (draft: NoteDraft): Prepared<NoteCreateBody> => {
       readWhen: readWhenLine(draft),
       body: draft.body,
       trigger: draft.trigger,
-      projectId: draft.projectId,
+      projectIds: [...draft.projectIds],
       expiresAt: draft.expiresOn === '' ? null : expiryOf(draft.expiresOn),
       ...sharing(draft),
     },
@@ -263,7 +263,7 @@ export const prepareUpdate = (
       readWhen: readWhenLine(draft),
       body: draft.body,
       trigger: draft.trigger,
-      projectId: draft.projectId,
+      projectIds: [...draft.projectIds],
       ...(expiryUnchanged
         ? {}
         : { expiresAt: draft.expiresOn === '' ? null : expiryOf(draft.expiresOn) }),

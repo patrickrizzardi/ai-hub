@@ -82,7 +82,7 @@ test('the tab opens on the project with most agents over, and No project comes l
 describe('the strip', () => {
   const frontend = anAgent({ id: 1, name: 'Frontend', roleIds: [10] });
   const notes = [
-    aNote({ id: 1, share: 'none', headerTokens: 40, projectId: 5, confirmedDaysAgo: 10 }),
+    aNote({ id: 1, share: 'none', headerTokens: 40, projectIds: [5], confirmedDaysAgo: 10 }),
     aNote({ id: 2, share: 'all', agentId: 2, headerTokens: 50, confirmedDaysAgo: 3 }),
     aNote({
       id: 3,
@@ -95,7 +95,7 @@ describe('the strip', () => {
     aNote({ id: 4, share: 'all', agentId: 2, headerTokens: 20, confirmedDaysAgo: 60 }),
     // not drawn: another role's, another project's, relevance, archived
     aNote({ id: 5, share: 'role', agentId: 2, roleIds: [99], headerTokens: 9 }),
-    aNote({ id: 6, share: 'all', agentId: 2, headerTokens: 9, projectId: 6 }),
+    aNote({ id: 6, share: 'all', agentId: 2, headerTokens: 9, projectIds: [6] }),
     aNote({ id: 7, trigger: 'RELEVANCE', headerTokens: 9 }),
     aNote({ id: 8, headerTokens: 9, archivedAt: '2026-11-01T00:00:00.000Z' }),
   ];
@@ -149,7 +149,7 @@ describe('the impact of a note on the budgets', () => {
     readWhenLine: `Read when ${'y'.repeat(20)}`,
     share: 'all',
     roleIds: [],
-    projectId: 5,
+    projectIds: [5],
     trigger: 'ALWAYS',
   };
 
@@ -169,8 +169,8 @@ describe('the impact of a note on the budgets', () => {
   // Medium tier. Catches: a note moved to Relevance still counted; a note not yet measured taking
   // tokens off that the hub never added; a global note counted in one project only.
   test('moving a note to Relevance takes its header off, and an unmeasured or archived one takes off nothing', () => {
-    const current = aNote({ id: 9, agentId: 1, share: 'all', projectId: null, headerTokens: 30 });
-    const asRelevance = { ...draft, projectId: null, trigger: 'RELEVANCE' as const };
+    const current = aNote({ id: 9, agentId: 1, share: 'all', projectIds: [], headerTokens: 30 });
+    const asRelevance = { ...draft, projectIds: [], trigger: 'RELEVANCE' as const };
     // both agents carry the 30-token note in their use
     const carrying = rows.map((one) => ({
       ...one,
