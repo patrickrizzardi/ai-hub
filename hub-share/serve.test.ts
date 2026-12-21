@@ -33,7 +33,10 @@ const snapshot = (
   expiresAt: null,
   title: 'A title',
   artifactVersion: 1,
-  frames: [{ label: 'Page', contentSecurityPolicy: POLICY, html: '<p>frozen page</p>' }],
+  frames: [
+    { frameId: null, label: 'Page', contentSecurityPolicy: POLICY, html: '<p>frozen page</p>' },
+  ],
+  marks: { setting: 'hidden', items: [] },
   ...fields,
 });
 
@@ -69,8 +72,8 @@ beforeAll(async () => {
     snapshot({
       linkId: MANY_ID,
       frames: [
-        { label: 'One <b>', contentSecurityPolicy: POLICY, html: '<p>first</p>' },
-        { label: 'Two', contentSecurityPolicy: POLICY, html: '<p>second</p>' },
+        { frameId: null, label: 'One <b>', contentSecurityPolicy: POLICY, html: '<p>first</p>' },
+        { frameId: null, label: 'Two', contentSecurityPolicy: POLICY, html: '<p>second</p>' },
       ],
     }),
   );
