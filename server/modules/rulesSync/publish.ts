@@ -151,6 +151,18 @@ const messageOf = (changes: ReadonlyArray<FileChange>): string =>
     .map(({ path, text }) => `${text === null ? 'delete' : 'write'} ${path}`)
     .join('\n')}\n`;
 
+const changedOnBranch = async (
+  repoDir: string,
+  base: SyncBase,
+  commit: string,
+): Promise<ReadonlyArray<string>> => {
+  const branchPoint = await repoGit.mergeBase(repoDir, base.tip, commit);
+  if (branchPoint === null) {
+    throw new Error(`Rules sync commit ${commit} shares no history with ${base.branch}`);
+  }
+  return (await repoGit.changedPaths(repoDir, branchPoint, commit)).paths;
+};
+
 export type Published = 'sent';
 
 /*
@@ -187,8 +199,7 @@ export const publishToGithub = async (
     branch,
     prNumber: open?.prNumber ?? null,
   });
-  const changed = await repoGit.changedPaths(repoDir, base.tip, commit);
-  const body = rulesSyncBody(changed.paths);
+  const body = rulesSyncBody(await changedOnBranch(repoDir, base, commit));
   let number = open?.prNumber ?? null;
   if (number === null) {
     const created = await githubApi.request<{ number: number }>(
@@ -279,7 +290,7 @@ export const publishToHubRepo = async (
       branch,
       prNumber: null,
     });
-    const { paths } = await repoGit.changedPaths(repoDir, base.tip, commit);
+    const paths = await changedOnBranch(repoDir, base, commit);
     const fields = requestFields(project, 'localMerge', {
       name: `Merge ${branch} into ${base.branch} in ${project.name}`,
       branch,
