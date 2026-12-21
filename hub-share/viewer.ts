@@ -56,7 +56,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh}
 .tabs .t:hover{color:var(--fg)}
 .tabs .t b{font-family:'Geist Mono',ui-monospace,monospace;font-weight:500}
 .tabs .lead{align-self:center;color:var(--dim);font-size:12.5px;white-space:nowrap;margin-right:6px}
-iframe{flex:1;min-height:0;width:100%;border:0;background:var(--region)}
+iframe{flex:1;min-height:0;width:100%;border:0;background:#fff}
 @media (max-width:700px){.bar{padding:8px 12px;align-items:flex-start;flex-wrap:wrap;min-height:48px}.tabs .t{height:44px}.tabs .lead{display:none}}
 `;
 
