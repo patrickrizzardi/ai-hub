@@ -425,3 +425,72 @@ test('Medium: a hub turn that scrolls Chief away from his reading, or arrives wi
     screen.getAllByRole('button', { name: /Hub.*A task board card you watch changed: #3340/ }),
   ).toHaveLength(2);
 });
+
+const clampScrollLikeABrowser = (scroller: HTMLElement): (() => void) => {
+  const before = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+  if (before?.get === undefined || before.set === undefined) {
+    throw new Error('Element.prototype has no scrollTop accessor to clamp');
+  }
+  const { get, set } = before;
+  const lastTop = (): number => Math.max(0, scroller.scrollHeight - viewHeight);
+  Object.defineProperty(Element.prototype, 'scrollTop', {
+    configurable: true,
+    get(this: Element): number {
+      const held = get.call(this) as number;
+      return this === scroller ? Math.min(held, lastTop()) : held;
+    },
+    set(this: Element, value: number) {
+      set.call(this, this === scroller ? Math.min(value, lastTop()) : value);
+    },
+  });
+  return (): void => {
+    Object.defineProperty(Element.prototype, 'scrollTop', before);
+  };
+};
+
+const streamAnswerBlocks = (store: LiveStore, count: number): void => {
+  act(() => {
+    for (let block = 0; block < count; block += 1) {
+      store.dispatch({
+        type: 'event',
+        event: { type: 'answer', sessionId: rootId, block, text: `Live narration ${block}` },
+        at: Date.now(),
+      });
+    }
+  });
+};
+
+test('Medium: the view stays where it was when a reconnect empties and refills the live rows (bug: the browser pushed the reader up the chat for good)', async () => {
+  const { scroller, store } = await openChiefChat();
+  const restoreScrollTop = clampScrollLikeABrowser(scroller);
+  try {
+    streamAnswerBlocks(store, 10);
+    await screen.findByText('Live narration 9');
+    hubTurnArrives(store, 'h1', '#3340', 'The tracking has started.');
+    await screen.findByRole('button', { name: /Jump to latest/ });
+    const heldAt = scroller.scrollTop;
+    const startedRowReplyNameAndReply = 3;
+    expect(scroller.scrollHeight - viewHeight - heldAt).toBe(
+      startedRowReplyNameAndReply * rowHeight,
+    );
+
+    act(() => {
+      store.dispatch({ type: 'reset' });
+    });
+    await act(async (): Promise<void> => {
+      fireEvent.scroll(scroller);
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('Live narration 9')).toBeNull();
+
+    streamAnswerBlocks(store, 10);
+    hubTurnArrives(store, 'h1', '#3340', 'The tracking has started.');
+    await screen.findByText('Live narration 9');
+    await act(async (): Promise<void> => {
+      await Promise.resolve();
+    });
+    expect(scroller.scrollTop).toBe(heldAt);
+  } finally {
+    restoreScrollTop();
+  }
+});

@@ -99,3 +99,19 @@ export const heightBetween = (sizes: ReadonlyArray<number>, from: number, to: nu
   }
   return total;
 };
+
+export const sizesOf = (
+  keys: ReadonlyArray<string>,
+  estimate: (index: number) => number,
+  measured: ReadonlyMap<string, number>,
+  guessed: Map<string, number>,
+): Array<number> =>
+  keys.map((key, index) => {
+    const known = measured.get(key) ?? guessed.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const guess = estimate(index);
+    guessed.set(key, guess);
+    return guess;
+  });
