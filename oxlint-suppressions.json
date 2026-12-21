@@ -2116,7 +2116,7 @@
   },
   "client/src/features/library/api/useReconnectingSocket.ts": {
     "local/no-prose-comments": {
-      "count": 21
+      "count": 6
     }
   },
   "client/src/features/library/bulk/BulkEditor.tsx": {
