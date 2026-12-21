@@ -133,18 +133,15 @@ describe('a Stop and an interrupt on one turn', () => {
   const stopThenSend = (
     sessionId: string,
     recorder: ReturnType<typeof startRecorder>,
-  ): { stopping: NonNullable<ReturnType<typeof turns.stopTurn>>; endStopped: () => void } => {
+  ): { endStopped: () => void } => {
     turns.deliver({ sessionId, userId, agentId: 1 }, 'first, to be stopped', recorder.start, true);
     const [first] = recorder.started;
     const before = turns.sendInto(sessionId, 'sent before the Stop', null);
     if (first === undefined || before === null) throw new Error('the first turn did not start');
     turns.runningTurn(sessionId)?.cancel();
     const after = turns.sendInto(sessionId, 'sent after the Stop', null);
-    const stopping = turns.stopTurn(sessionId);
-    if (after === null || stopping === null)
-      throw new Error('the first turn was no longer running');
+    if (after === null) throw new Error('the first turn was no longer running');
     return {
-      stopping,
       endStopped: () => {
         first.endStopped([
           { id: before, text: 'sent before the Stop' },
@@ -154,13 +151,20 @@ describe('a Stop and an interrupt on one turn', () => {
     };
   };
 
+  const interruptStopped = (sessionId: string): NonNullable<ReturnType<typeof turns.stopTurn>> => {
+    const stopping = turns.stopTurn(sessionId);
+    if (stopping === null) throw new Error('the first turn was no longer running');
+    return stopping;
+  };
+
   // Bug caught: the interrupt that follows a plain Stop before the stopped turn has ended carries the
   // messages the owner stopped into the next turn, so they run anyway; and a fix that drops what the
   // owner sent after the Stop with them.
   test('Medium: an interrupt after a plain Stop carries what was sent after it, and only that', async () => {
     const sessionId = await newSession();
     const recorder = startRecorder();
-    const { stopping, endStopped } = stopThenSend(sessionId, recorder);
+    const { endStopped } = stopThenSend(sessionId, recorder);
+    const stopping = interruptStopped(sessionId);
     endStopped();
     await interruptWith(sessionId, 'the interrupt', recorder.start, stopping);
     expect(recorder.prompts).toEqual([
@@ -175,9 +179,22 @@ describe('a Stop and an interrupt on one turn', () => {
   test('Medium: a Force send after a plain Stop delivers what was sent after it', async () => {
     const sessionId = await newSession();
     const recorder = startRecorder();
-    const { stopping, endStopped } = stopThenSend(sessionId, recorder);
+    const { endStopped } = stopThenSend(sessionId, recorder);
+    const stopping = interruptStopped(sessionId);
     endStopped();
     await interruptWith(sessionId, null, recorder.start, stopping);
+    expect(recorder.prompts).toEqual(['first, to be stopped', 'sent after the Stop']);
+    await endLastTurn(recorder);
+  });
+
+  // Bug caught: a message sent after a plain Stop, with no interrupt following, is dropped with the
+  // stopped turn though the chat shows it queued, so the owner's message is lost.
+  test('Medium: a message sent after a plain Stop is delivered in a new turn once the stopped turn ends', async () => {
+    const sessionId = await newSession();
+    const recorder = startRecorder();
+    const { endStopped } = stopThenSend(sessionId, recorder);
+    endStopped();
+    await recorder.started[0]?.turn.done;
     expect(recorder.prompts).toEqual(['first, to be stopped', 'sent after the Stop']);
     await endLastTurn(recorder);
   });

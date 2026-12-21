@@ -325,7 +325,7 @@ export const register = (
       for (const message of result.undelivered) {
         if (carries(message.id)) continue;
         const sender = takeSender(message.id);
-        if (!result.cancelled) {
+        if (!result.cancelled || sentAfterCancel.get(turn)?.has(message.id) === true) {
           deliver(
             { sessionId, userId, agentId, from: sender, id: message.id },
             message.text,
