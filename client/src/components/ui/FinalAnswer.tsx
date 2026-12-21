@@ -24,7 +24,7 @@ interface FinalAnswerProps {
  */
 export const FinalAnswer = ({ source, duration, tokens, cost }: FinalAnswerProps): ReactElement => (
   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 pl-6">
-    <Markdown source={source} />
+    <Markdown source={source} size="chat" />
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-0.5 font-mono text-small leading-none text-faint">
       <span className="flex items-center gap-1 font-sans text-ok">
         <Icon name="check" size={13} />
