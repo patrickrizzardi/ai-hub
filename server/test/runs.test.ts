@@ -321,6 +321,36 @@ describe('how a run ends', () => {
   });
 });
 
+describe('a close that fails', () => {
+  // High tier (data integrity). Bug caught (card #1407): a run whose close write failed was
+  // forgotten with endedAt null, so its session read idle beside an open row until the next restart
+  // closed it as failed, and its tool calls were captured only then.
+  test('is tried again until the row is closed, and the run is announced closed once', async () => {
+    const sessionId = await newSession();
+    const c = controlled();
+    const runId = startWith(sessionId, c.turn);
+    await runsWhen(sessionId, (rows) => rows.length === 1);
+    const announced = new Promise<void>((resolve) => {
+      runLog.onRunClosed((run) => {
+        if (run.sessionId === sessionId) resolve();
+      });
+    });
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    const closeWrite = spyOn(Run, 'update').mockRejectedValueOnce(new Error('database went away'));
+    try {
+      c.end(result({ blocks: [{ kind: 'answer', text: 'done' }] }));
+      await announced;
+      const [closed] = await runsWhen(sessionId, allClosed(1));
+      expect(closed).toMatchObject({ runId, outcome: 'finished', reply: 'done' });
+      expect(closeWrite).toHaveBeenCalledTimes(2);
+      expect(runLog.hasUnclosedRun(sessionId)).toBe(false);
+    } finally {
+      closeWrite.mockRestore();
+      logged.mockRestore();
+    }
+  });
+});
+
 describe('the start-up close', () => {
   // High tier. Bug caught: a run a restart cut off left open (the session reads running forever),
   // closed with no reason, or a closed run rewritten with the restart's outcome.
