@@ -255,7 +255,7 @@ const PausingBar = ({
       )}
     >
       <Spinner size={12} tone="warn" label={stopping ? 'Stopping' : 'Pausing'} />
-      <b className="font-semibold whitespace-nowrap">
+      <b className="min-w-0 truncate font-semibold">
         {stopping ? 'Stopping…' : 'Pausing…'}
         {progress === null
           ? ''
@@ -336,7 +336,7 @@ const HeldBar = ({
           </>
         )}
       </span>
-      <span className="hidden whitespace-nowrap max-sm:inline">{state.held} waiting</span>
+      <span className="hidden min-w-0 truncate max-sm:inline">{state.held} waiting</span>
       <span className="ml-auto" />
       <span className="flex items-center gap-1.5 max-sm:gap-1">
         <KillAllButton onClick={verbs.openKill} onAmber />
@@ -378,7 +378,7 @@ const ResumingBar = ({
         {held === 0 ? '' : `delivering ${plural(held, 'waiting message')} in order · `}
         {plural(starting, 'agent')} starting
       </span>
-      <span className="hidden font-mono text-meta whitespace-nowrap text-dim max-sm:inline">
+      <span className="hidden min-w-0 truncate font-mono text-meta text-dim max-sm:inline">
         {plural(held, 'message')}
       </span>
       <span className="ml-auto" />
