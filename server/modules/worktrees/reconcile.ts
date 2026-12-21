@@ -412,6 +412,7 @@ const sweep = async (): Promise<void> => {
       if ((await Worktree.count({ where: { path, status: { [Op.in]: LIVE } } })) > 0) return;
       console.warn(`Removing worktree folder ${path}, which no live worktree names`);
       await removeTree(path);
+      if (named !== null) await repoGit.pruneWorktrees(repoPath(named.projectId));
     };
     await (named === null ? removeIfUnnamed() : withProjectLock(named.projectId, removeIfUnnamed));
   }
