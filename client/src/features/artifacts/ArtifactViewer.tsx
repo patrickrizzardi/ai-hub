@@ -26,6 +26,7 @@ import { splitLabels } from './logic/versions';
 import { useLiveCue } from './useLiveCue';
 import { useProofFacts } from './useProofFacts';
 import { useSessionChat } from './useSessionChat';
+import { OutOfDateEdge } from './share/OutOfDateEdge';
 import { useShareEntry } from './share/useShareEntry';
 import { useToolKeys } from './useToolKeys';
 
@@ -69,12 +70,19 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const activeFrame = frames.find((frame) => frame.id === pickedId) ?? frames[0];
   const view: ViewMode = narrow || frames.length < 2 ? 'tabs' : wantedView;
   const sideBySide = view === 'side';
+  const showMark = (frameId: string, markId: number): void => {
+    setSelectedMark({ frameId, markId });
+    setPickedId(frameId);
+    setReveal((held) => ({ markId, nonce: (held?.nonce ?? 0) + 1 }));
+    setSheet(false);
+  };
   const shareEntry = useShareEntry({
     artifact,
     wide,
     view,
     onTab: setTab,
     onView: setWantedView,
+    onShowMark: showMark,
   });
 
   const chat = useSessionChat(artifact.createdBySessionId, () =>
@@ -121,12 +129,6 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const outsideMarks = outsideCountOf(marks);
   const earlierCount = marks.filter((mark) => mark.version < artifact.version).length;
 
-  const showMark = (frameId: string, markId: number): void => {
-    setSelectedMark({ frameId, markId });
-    setPickedId(frameId);
-    setReveal((held) => ({ markId, nonce: (held?.nonce ?? 0) + 1 }));
-    setSheet(false);
-  };
   const markDrawn = (frameId: string, markId: number): void => {
     setSelectedMark({ frameId, markId });
     setTab('marks');
@@ -238,27 +240,34 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
                 sideOffered={!narrow}
                 panelId={panelId}
               />
-              {sideBySide ? (
-                <SideStage
-                  shared={shared}
-                  frames={frames}
-                  names={nameById}
-                  activeId={activeFrame.id}
-                  unsentByFrame={unsentByFrame}
-                  onActivate={setPickedId}
-                />
-              ) : (
-                <TabsStage
-                  shared={shared}
-                  frame={activeFrame}
-                  proofFacts={proofFacts}
-                  panel={
-                    frames.length < 2
-                      ? null
-                      : { id: panelId, labelledBy: `${panelId}-tab-${activeFrame.id}` }
-                  }
-                />
-              )}
+              <OutOfDateEdge
+                artifactId={artifact.id}
+                behind={shareEntry.behind}
+                marks={artifact.marks}
+                onShowMark={showMark}
+              >
+                {sideBySide ? (
+                  <SideStage
+                    shared={shared}
+                    frames={frames}
+                    names={nameById}
+                    activeId={activeFrame.id}
+                    unsentByFrame={unsentByFrame}
+                    onActivate={setPickedId}
+                  />
+                ) : (
+                  <TabsStage
+                    shared={shared}
+                    frame={activeFrame}
+                    proofFacts={proofFacts}
+                    panel={
+                      frames.length < 2
+                        ? null
+                        : { id: panelId, labelledBy: `${panelId}-tab-${activeFrame.id}` }
+                    }
+                  />
+                )}
+              </OutOfDateEdge>
             </>
           )}
         </div>

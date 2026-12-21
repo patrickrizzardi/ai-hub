@@ -158,6 +158,7 @@ const paths = {
       <path d="M14 3v4h4M12 17v-6M9.5 13.5L12 11l2.5 2.5" />
     </>
   ),
+  publish: <path d="M12 16.5V3.75M6.75 9 12 3.75 17.25 9M3.75 15.75v4.5h16.5v-4.5" />,
   // a stack of disks: the databases and caches the hub runs
   database: (
     <>

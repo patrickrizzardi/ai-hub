@@ -12,6 +12,7 @@ import { AccessSection, ExpirySection, VersionSection } from './ShareFormSection
 import { MarksSection } from './ShareMarksSection';
 import { ShareNotice } from './ShareNotice';
 import type { ShareFormState } from './useShareForm';
+import type { ShownMark } from './MarkNumbers';
 import { useShareForm } from './useShareForm';
 
 export interface ShareArtifact {
@@ -19,6 +20,7 @@ export interface ShareArtifact {
   readonly title: string;
   readonly latestVersion: number;
   readonly outsideMarks: number;
+  readonly marks: ReadonlyArray<ShownMark>;
   readonly versions: ReadonlyArray<{ readonly version: number; readonly createdAt: string }>;
 }
 

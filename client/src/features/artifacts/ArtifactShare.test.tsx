@@ -80,6 +80,7 @@ const createdShare = (body: Record<string, unknown> | null): ArtifactShare => ({
   publishedVersion: 3,
   lastPublishError: null,
   lastIntakeError: null,
+  link: { predatesMarks: false, missingMarks: [], marksUpTo: null, publishedAt: null },
   marks: (body?.['marks'] as ArtifactShare['marks'] | undefined) ?? 'hidden',
   expiresAt: body?.['expiresAt'] as string | null,
   revokedAt: null,
@@ -112,6 +113,18 @@ const shareAnswer = (
     }));
     return json(store.shares[0]);
   }
+  if (method === 'POST' && path === `${SHARE_BASE}/${SHARE_ID}/republish`) {
+    store.shares = store.shares.map((share) => ({
+      ...share,
+      link: {
+        predatesMarks: false,
+        missingMarks: [],
+        marksUpTo: '2026-12-21T15:05:00.000Z',
+        publishedAt: '2026-12-21T15:30:00.000Z',
+      },
+    }));
+    return json(store.shares[0]);
+  }
   if (method === 'DELETE' && path === `${SHARE_BASE}/${SHARE_ID}`) {
     store.shares = store.shares.map((share) => ({
       ...share,
@@ -132,9 +145,11 @@ const otherAnswer = (method: string, path: string): Response => {
   return json({ error: `No fake route for ${method} ${path}` }, 404);
 };
 
-const fakeHub = (): { readonly transport: Transport; readonly sent: Array<Sent> } => {
+const fakeHub = (
+  shares: Array<ArtifactShare> = [],
+): { readonly transport: Transport; readonly sent: Array<Sent> } => {
   const sent: Array<Sent> = [];
-  const store: ShareStore = { shares: [] };
+  const store: ShareStore = { shares };
   return {
     sent,
     transport: {
@@ -279,4 +294,33 @@ test('Share tab: marks setting. Add is off on a public link, steps down with a n
   const patched = hub.sent.find((request) => request.method === 'PATCH');
   expect(patched?.body).toEqual({ marks: 'hidden' });
   expect(screen.getByRole('group', { name: 'Share link' }).textContent).toContain('Hidden');
+});
+
+test('Medium: a link behind on marks shows the dashed edge, and Publish now clears it', async () => {
+  const behind: ArtifactShare = {
+    ...createdShare({ access: 'public', marks: 'read', expiresAt: null }),
+    link: {
+      predatesMarks: false,
+      missingMarks: [4, 5],
+      marksUpTo: '2026-12-21T14:31:00.000Z',
+      publishedAt: '2026-12-21T14:31:00.000Z',
+    },
+  };
+  const hub = fakeHub([behind]);
+  const user = userEvent.setup();
+  render(<Harness transport={hub.transport} />);
+
+  const tag = (await screen.findByText('Not published')).closest('[role=status]');
+  expect(tag?.textContent).toContain('2 of your marks aren’t on the link');
+  await user.click(await screen.findByRole('tab', { name: /Share/ }));
+  const section = await screen.findByRole('region', { name: 'On the link' });
+  expect(section.textContent).toContain('2 of your marks are not on it yet');
+
+  await user.click(within(section).getByRole('button', { name: /Publish now/ }));
+
+  expect(await screen.findByText(/The link matches what you see/)).toBeDefined();
+  expect(screen.queryByText('Not published')).toBeNull();
+  expect(hub.sent.filter((request) => request.method === 'POST')).toEqual([
+    { method: 'POST', path: `${SHARE_BASE}/${SHARE_ID}/republish`, body: null },
+  ]);
 });
