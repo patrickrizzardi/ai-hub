@@ -1,5 +1,5 @@
 import { renderNoteFull, renderNoteHeader } from '../../../shared/utils/noteText';
-import { PROMPT_TAG_NAMES } from '../claude/promptTags';
+import { PROMPT_TAG_NAMES } from '../../../shared/utils/promptTags';
 
 /*
  * Note text as it enters a prompt or a message to an agent. A note's title and reading condition
@@ -76,7 +76,7 @@ export const renderPromptNoteHeader = (note: { title: string; readWhen: string }
     readWhen: escapePromptText(note.readWhen),
   });
 
-// An opening or closing tag of the hub's (claude/promptTags.ts, the list every builder takes its
+// An opening or closing tag of the hub's (shared/utils/promptTags.ts, the list every builder takes its
 // tag from): `<` or a look-alike of it (LOOKALIKE_CHARACTERS: a model reads `＜hub-message＞` as
 // the tag), optional spaces, an optional `/` (or the JSON-escaped `\/`, or a look-alike slash),
 // optional spaces, the name, and then anything but more name (so `<notes-app>` and `<rulesets>` are

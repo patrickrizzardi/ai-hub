@@ -1,7 +1,7 @@
 import { renderPromptRule } from '../../library/promptText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
-import { PROMPT_TAGS } from '../promptTags';
+import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
 
 /*
  * The relevance-triggered rules: each rule of the agent whose trigger is RELEVANCE is sent, once

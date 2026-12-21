@@ -70,13 +70,13 @@ export const summaryOf = (segment: Segment, running: boolean): TurnSummary => {
     : undefined;
   const step = openCall?.kind === 'tool' ? openCall.call.label : undefined;
   const tools = parts.filter((part) => part.kind === 'tool' || part.kind === 'dispatch').length;
-  const reply = lastWords(parts);
+  const startedWith = previewOf(message?.text ?? '');
   return {
     from: who.replace(senderLabel, ''),
     fromHub: who === 'Hub',
     startedAt: message?.sentAt,
     tools,
-    preview: reply === '' ? previewOf(message?.text ?? '') : reply,
+    preview: startedWith === '' ? lastWords(parts) : startedWith,
     state: stateOf(parts, running),
     ...(step === undefined ? {} : { step }),
     ...(failure?.kind === 'notice' ? { failure: failure.text } : {}),

@@ -1,7 +1,7 @@
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { renderPromptNoteHeader } from '../../notes/promptText';
 import { wrapPart } from '../platformPrompt';
-import { PROMPT_TAGS } from '../promptTags';
+import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
 import type { ContextPiece } from './piece';
 
 /*
