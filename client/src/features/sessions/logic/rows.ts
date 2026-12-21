@@ -51,6 +51,9 @@ export type Row =
       readonly open: boolean;
     };
 
+const staysOpenInFoldedTurn = (part: Part): boolean =>
+  part.kind === 'final' || part.kind === 'interim' || part.kind === 'question';
+
 export interface FlattenOptions {
   readonly compact: boolean;
   readonly openTurns: ReadonlySet<string>;
@@ -119,10 +122,9 @@ export const flattenEntries = (
       if (entry.kind !== 'agent') {
         continue;
       }
-      for (const part of entry.parts) {
-        if (part.kind === 'question') {
-          rows.push({ kind: 'part', key: part.key, lead: lead(false), ownerTurn: false, part });
-        }
+      const parts = entry.parts.filter(staysOpenInFoldedTurn);
+      if (parts.length > 0) {
+        pushEntries([{ ...entry, parts }], false);
       }
     }
   });
