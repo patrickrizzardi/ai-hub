@@ -137,7 +137,7 @@ export const ServiceCard = ({
         <div className="flex flex-wrap items-center gap-1.5">
           {versions.map((version, index) => (
             <VersionChip key={version} version={version} isDefault={index === 0}>
-              {enabled ? (
+              {enabled && versions.length > 1 ? (
                 <button
                   type="button"
                   aria-label={`Remove ${version}`}
