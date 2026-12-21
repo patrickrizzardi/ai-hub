@@ -73,8 +73,9 @@ export const AgentRing = ({ name }: { readonly name: string }): ReactElement => 
 );
 
 export interface ArtifactNames {
-  /** The agent's name; "Deleted agent" once it is gone, "Unknown" while the agents load. */
+  /** The agent's name; "Deleted agent" once it is gone. */
   readonly agentName: (agentId: number | null) => string;
+  readonly agentsLoading: boolean;
   /** The project's name, or null for an artifact with none. */
   readonly projectName: (projectId: number | null) => string | null;
 }
@@ -84,6 +85,7 @@ export const useArtifactNames = (): ArtifactNames => {
   const agents = useAgents();
   const projects = useProjects();
   return {
+    agentsLoading: agents.isPending,
     agentName: (agentId) => {
       if (agentId === null) {
         return 'Deleted agent';

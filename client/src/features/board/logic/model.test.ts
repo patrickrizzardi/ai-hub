@@ -17,9 +17,9 @@ import {
   unlockCount,
 } from './model';
 
-// Bug: a status lands in the wrong column, or a card waiting on Patrick sinks below the rest of
+// Bug: a status lands in the wrong column, or a card waiting on the owner sinks below the rest of
 // its status where he would miss it. Tier: High (the grouping every column renders from).
-test('the nine statuses fold into six columns, with the cards waiting on Patrick first', () => {
+test('the nine statuses fold into six columns, with the cards waiting on the owner first', () => {
   const statuses: Array<TaskStatus> = [
     'backlog',
     'queued',

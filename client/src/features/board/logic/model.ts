@@ -29,7 +29,7 @@ const backlogGroup: Group = {
   key: 'backlog',
   label: 'Backlog',
   statuses: ['backlog'],
-  hint: 'Patrick and permitted agents move cards out',
+  hint: 'You and permitted agents move cards out',
 };
 
 export const groups: ReadonlyArray<Group> = [
@@ -209,7 +209,7 @@ export interface ColumnCards {
   readonly count: number;
 }
 
-/** Waiting-on-Patrick cards head their status; the rest keep the order of their ids. */
+/** Waiting-on-the-owner cards head their status; the rest keep the order of their ids. */
 const columnOrder = (a: TaskView, b: TaskView): number =>
   Number(isWaiting(b)) - Number(isWaiting(a)) || a.id - b.id;
 

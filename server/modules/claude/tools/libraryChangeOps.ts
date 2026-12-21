@@ -24,6 +24,7 @@ export interface ProposeOutcome {
   // the names of the agents, other than the caller, whose text on that replaced request is gone
   // from the card (empty when the caller's own was replaced)
   replacedAuthors: Array<string>;
+  textNote: { how: 'editsOnPending' | 'wholeTextOverEdit'; field: string } | null;
   // the card the proposal was folded into (the same as changeId), null for a new card
   foldedInto: number | null;
   // when folded: the names of every agent that wrote to the card

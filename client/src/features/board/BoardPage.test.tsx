@@ -78,7 +78,7 @@ test('the global board reads every project, and a card is created in Backlog and
   render(<BoardHarness transport={server.transport} />);
 
   // every project's board, a lane per project and the No project lane last, with no project switch;
-  // the card waiting on Patrick is called out
+  // the card waiting on the owner is called out
   expect(await screen.findByRole('link', { name: 'Board' })).toBeDefined();
   await findColumn('Doing');
   expect(await within(column('Doing')).findByText('Board schema')).toBeDefined();
@@ -86,6 +86,8 @@ test('the global board reads every project, and a card is created in Backlog and
   expect(screen.getByText('No project')).toBeDefined();
   expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
   expect(screen.getByText('1 waiting on you.')).toBeDefined();
+  expect(screen.getByText('You and permitted agents move cards out')).toBeDefined();
+  expect(screen.queryByText(/Patrick/)).toBeNull();
   expect(server.requests.filter((request) => request.path.startsWith('/board'))).toEqual([
     { method: 'GET', path: '/board', body: undefined },
   ]);
@@ -175,7 +177,7 @@ test('a start is refused while a dependency is open, and the refusal says which 
   expect(within(panel).getByRole('combobox', { name: 'Add a card it waits on' })).toBeDefined();
 });
 
-// Bug: a card cannot be blocked on Patrick, or is blocked with no reason, or the wait does not show
+// Bug: a card cannot be blocked on the owner, or is blocked with no reason, or the wait does not show
 // in the count. Tier: Medium (the Blocked question, the entry to every approval).
 test('block a card on me: a reason is required, then it waits on me', async () => {
   const user = userEvent.setup({ delay: null });

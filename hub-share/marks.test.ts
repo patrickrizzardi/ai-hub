@@ -51,6 +51,7 @@ const snapshotOf = (
   expiresAt: null,
   title: 'Plan',
   artifactVersion: 3,
+  versionMode: null,
   frames: [{ frameId: FRAME_ID, label: 'Page', contentSecurityPolicy: POLICY, html: '<p>x</p>' }],
   marks: {
     setting,

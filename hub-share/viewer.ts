@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ShareSnapshot } from './snapshot';
+import { BAND_STYLE, shareBand } from './viewerBand';
 import { withFrameReporter } from './viewerFrames';
 import { MARKS_STYLE } from './viewerMarks/style';
 import { MARK_LAYER_SCRIPT, MARK_LAYER_SCRIPT_HASH } from './viewerScripts';
@@ -75,7 +76,7 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .ico{width:14px;height:14px;flex:none;display:inline-block;vertical-align:-2px}
 `;
 
-const VIEWER_STYLE = `${BASE_STYLE}
+const VIEWER_STYLE = `${BASE_STYLE}${BAND_STYLE}
 body{display:flex;flex-direction:column;height:100vh;height:100dvh}
 .bar{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 16px;background:var(--rail);border-bottom:1px solid var(--line-solid);flex:none}
 .ttl{font-weight:600;font-size:14px;min-width:0;overflow-wrap:anywhere;line-height:1.25;margin:0}
@@ -143,10 +144,11 @@ export const viewerPage = (
 ): string => {
   const script = snapshot.frames.length > 1 ? `<script>${VIEWER_SCRIPT}</script>` : '';
   const header = `<header class="bar"><h1 class="ttl">${htmlEscape(snapshot.title)}</h1><span class="sp"></span><span class="ro">${ICON_LOCK} View only</span></header>`;
+  const band = shareBand(snapshot);
   const tabs = frameTabs(snapshot, prefix, frameNumber);
   const frames = frameStack(snapshot, prefix, frameNumber);
   if (snapshot.marks.setting === 'hidden') {
-    return page(snapshot.title, VIEWER_STYLE, `${header}${tabs}${frames}${script}`);
+    return page(snapshot.title, VIEWER_STYLE, `${header}${band}${tabs}${frames}${script}`);
   }
   const emailAttribute =
     snapshot.marks.setting === 'write' && viewerEmail !== null
@@ -155,7 +157,7 @@ export const viewerPage = (
   return page(
     snapshot.title,
     `${VIEWER_STYLE}${MARKS_STYLE}`,
-    `${header}${tabs}<div class="tools" hidden></div><div class="view"><div class="stage">${frames}<svg class="ink" aria-hidden="true"></svg></div><aside class="panel" aria-label="Marks" hidden></aside></div>${script}<script>${MARK_LAYER_SCRIPT}</script>`,
+    `${header}${band}${tabs}<div class="tools" hidden></div><div class="view"><div class="stage">${frames}<svg class="ink" aria-hidden="true"></svg></div><aside class="panel" aria-label="Marks" hidden></aside></div>${script}<script>${MARK_LAYER_SCRIPT}</script>`,
     ` data-marks="${snapshot.marks.setting}" data-version="${snapshot.artifactVersion}"${emailAttribute}`,
   );
 };

@@ -48,7 +48,7 @@ const startDetail = (): Detail => ({
   projectId: null,
   title: 'Pause all / Resume all',
   createdBySessionId: null,
-  createdByAgentId: null,
+  createdByAgentId: 7,
   latestVersion: 1,
   frameCount: 3,
   kinds: ['html'],
@@ -114,6 +114,10 @@ const outsideMark = (): Detail['marks'][number] => ({
 
 const fakeHub = (
   withOutside = false,
+  agents: { readonly list: Array<{ id: number; name: string }>; readonly ready: Promise<void> } = {
+    list: [],
+    ready: Promise.resolve(),
+  },
 ): { readonly transport: Transport; readonly posted: Array<Posted> } => {
   const detail = startDetail();
   if (withOutside) detail.marks.push(outsideMark());
@@ -146,7 +150,11 @@ const fakeHub = (
         if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) {
           return json(detail);
         }
-        if (method === 'GET' && ['/artifacts', '/agents', '/projects'].includes(path)) {
+        if (method === 'GET' && path === '/agents') {
+          await agents.ready;
+          return json(agents.list);
+        }
+        if (method === 'GET' && ['/artifacts', '/projects'].includes(path)) {
           return json([]);
         }
         if (method === 'GET' && path.startsWith('/sessions?')) {
@@ -325,6 +333,23 @@ test('versions open as tabs, a mark saves on its own version, and Side by side m
   await user.click(screen.getByRole('button', { name: 'Tabs' }));
   const tabCBack = await screen.findByRole('tab', { name: /Status bar/ });
   expect(tabCBack.getAttribute('aria-selected')).toBe('true');
+});
+
+test('Low: a loading agent list read as "Made by Unknown agent"; the bar says the agent is loading, never "Unknown agent", until the agent list answers', async () => {
+  let release: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const hub = fakeHub(false, { list: [{ id: 7, name: 'Frontend Engineer' }], ready });
+  render(<Harness transport={hub.transport} />);
+
+  await screen.findByRole('tablist', { name: 'Versions' });
+  expect(screen.getByText(/Loading the agent…/)).toBeDefined();
+  expect(screen.queryByText(/Unknown agent/)).toBeNull();
+
+  release();
+  expect(await screen.findByText(/Made by Frontend Engineer/)).toBeDefined();
+  expect(screen.queryByText(/Loading the agent…/)).toBeNull();
 });
 
 test('outside marks: the tab counts them, the row is tagged Outside with the full email and the comment as text, the toolbar counts them', async () => {
