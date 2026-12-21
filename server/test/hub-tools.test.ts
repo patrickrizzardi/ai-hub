@@ -1847,6 +1847,24 @@ describe('library changes wait for the owner', () => {
       )
     ).prompt;
 
+  const hasSeen = (sessionId: string, words: string): boolean =>
+    runs.some(
+      (run) =>
+        run.sessionId === sessionId &&
+        (run.blocks.some((block) => block.includes(words)) ||
+          run.sent.some((sent) => sent.includes(words))),
+    );
+
+  // True when the session was never handed `words`: a later message to the same session is
+  // delivered first, and the hub hands a session its messages in the order they were sent.
+  const neverTold = async (user: number, sessionId: string, words: string): Promise<boolean> => {
+    const barrier = `BARRIER ${crypto.randomUUID()}`;
+    const { sendHubMessage } = await import('../modules/sessions/dispatch');
+    await sendHubMessage(user, sessionId, barrier, null);
+    await until(() => (hasSeen(sessionId, barrier) ? true : undefined));
+    return !hasSeen(sessionId, words);
+  };
+
   interface ApplyCase {
     kind: Kind;
     tool: string;
@@ -2098,9 +2116,14 @@ describe('library changes wait for the owner', () => {
       expect(approved.json.proposed).toEqual(expected);
       expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
       if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
-      expect(await toldOf(run.sessionId, `Your change ${id} to ${c.kind}`)).toContain(
-        `was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`,
-      );
+      const applied = `Your change ${id} to ${c.kind}`;
+      if (targetId === null) {
+        expect(await toldOf(run.sessionId, applied)).toContain(
+          `was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`,
+        );
+      } else {
+        expect(await neverTold(w.user, run.sessionId, applied)).toBe(true);
+      }
 
       const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
       expect(again.map((answer) => answer.status)).toEqual([409, 409]);
@@ -2420,6 +2443,58 @@ describe('library changes wait for the owner', () => {
       ...(stored as object),
       definition: 'Be careful.',
     });
+  });
+
+  const foldedCreate = async (w: World) => {
+    const [first, second] = [await writer(w, 'First'), await writer(w, 'Second')];
+    const earlier = changeId(await first.call('write_runbook', newRunbook));
+    folded(await second.call('write_runbook', newRunbook));
+    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${earlier}`)).json;
+    const [proposer, author] =
+      detail.proposerSessionId === first.run.sessionId ? [first, second] : [second, first];
+    return { id: earlier, proposer: proposer.run.sessionId, author: author.run.sessionId };
+  };
+
+  // High tier (token cost: every wake of a finished session costs about 200k tokens of cache
+  // read). Bug caught: an applied create that starts the author sessions that only wrote to the
+  // card, or that fails to start the proposer, which needs the new item's id; a rejection that
+  // leaves a session unaware.
+  test('an applied create starts only its proposer, not the other authors of the card', async () => {
+    const w = await setUp();
+    const { id, proposer, author } = await foldedCreate(w);
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    expect(await toldOf(proposer, `Your change ${id} to runbook Ship`)).toContain(
+      'was approved and applied; it is now runbook',
+    );
+    expect(await neverTold(w.user, author, `Your change ${id} to runbook Ship`)).toBe(true);
+  });
+
+  test('a rejected create starts every session that wrote to the card', async () => {
+    const w = await setUp();
+    const { id, proposer, author } = await foldedCreate(w);
+    expect((await decide(w.user, id, 'reject')).status).toBe(200);
+    for (const sessionId of [proposer, author]) {
+      expect(await toldOf(sessionId, `Your change ${id} to runbook Ship was rejected`)).toContain(
+        'was rejected',
+      );
+    }
+  });
+
+  test('an applied update reaches a session whose run is going, into that run', async () => {
+    const w = await setUp();
+    const agentId = await extraAgent(w, 'Busy', ['Read', ...WRITE_TOOLS]);
+    const gate = `busy${crypto.randomUUID()}`;
+    const run = await startOwn(w.user, agentId, w.alpha, `GATE ${gate} write`);
+    const rule = await created(w.user, 'rule', ruleBody('Tone'));
+    const id = changeId(
+      await toolsOf(run)('write_rule', { ruleId: rule, reason: 'clearer', content: 'Plain.' }),
+    );
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    const sent = await until(() =>
+      run.sent.find((text) => text.includes(`Your change ${id} to rule Tone was approved`)),
+    );
+    expect(sent).toContain('was approved and applied');
+    release(gate);
   });
 
   // High tier (data integrity). Bug caught: a rejection that applies the change, loses the owner's
@@ -2751,8 +2826,12 @@ describe('library changes wait for the owner', () => {
       ]);
       expect(await itemFields(w.user, c.kind, itemId)).toBe(404);
       expect(
-        await toldOf(run.sessionId, `Your change ${id} to ${c.kind} ${name} was approved`),
-      ).toContain(`was approved and applied; the ${c.kind} is deleted and no longer exists.`);
+        await neverTold(
+          w.user,
+          run.sessionId,
+          `Your change ${id} to ${c.kind} ${name} was approved`,
+        ),
+      ).toBe(true);
     },
   );
 
@@ -3029,9 +3108,7 @@ describe('library changes wait for the owner', () => {
     expect((await h.api(w.user, 'GET', `/api/v1/agents/${reviewer}`)).json.grantedHubTools).toEqual(
       ['mcp__hub__ask_agent', ...alwaysOnHubTools].toSorted(),
     );
-    expect(await toldOf(run.sessionId, `Your change ${id} to the org chart`)).toContain(
-      'was approved and applied. This message is from the hub',
-    );
+    expect(await neverTold(w.user, run.sessionId, `Your change ${id} to the org chart`)).toBe(true);
     await socket.close();
   });
 
@@ -3165,11 +3242,12 @@ describe('library changes wait for the owner', () => {
       'Write plainly.',
     );
     expect(
-      await toldOf(
+      await neverTold(
+        w.user,
         run.sessionId,
-        `Your change ${id} to rule Tone was approved and applied; it is now rule ${rule}.`,
+        `Your change ${id} to rule Tone was approved and applied`,
       ),
-    ).toStartWith('<hub-message>');
+    ).toBe(true);
     const pushed = await until(() => {
       const rows = socket.received.filter((m: { type: string }) => m.type === 'rowUpdated');
       const changes = rows
