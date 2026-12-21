@@ -3,6 +3,9 @@ import { useCallback, useRef } from 'react';
 
 import { pinThreshold } from './useEndTracking';
 
+const ownScrollWindowMs = 500;
+const maxOwnTops = 8;
+
 interface AnchorHoldInput {
   readonly scroller: RefObject<HTMLDivElement | null>;
   readonly list: RefObject<HTMLDivElement | null>;
@@ -31,8 +34,16 @@ export const useAnchorHold = ({
 }: AnchorHoldInput): AnchorHold => {
   const anchor = useRef<{ readonly key: string; readonly offset: number } | null>(null);
   const extent = useRef({ height: 0, top: 0 });
-  const ownScrollPending = useRef(false);
+  const ownTops = useRef<Array<{ readonly top: number; readonly at: number }>>([]);
   const viewDisplaced = useRef(false);
+
+  const expectScrollEventAt = useCallback((top: number): void => {
+    const now = performance.now();
+    ownTops.current = [
+      ...ownTops.current.filter(({ at }) => now - at < ownScrollWindowMs),
+      { top, at: now },
+    ].slice(-maxOwnTops);
+  }, []);
 
   const noteAnchor = useCallback((): void => {
     const element = scroller.current;
@@ -64,10 +75,12 @@ export const useAnchorHold = ({
       const above = listTop - element.getBoundingClientRect().top + element.scrollTop;
       const before = element.scrollTop;
       element.scrollTop = Math.max(0, above + rowOffset - held.offset);
-      ownScrollPending.current ||= element.scrollTop !== before;
+      if (element.scrollTop !== before) {
+        expectScrollEventAt(element.scrollTop);
+      }
       refresh();
     },
-    [list, offsetOfRow, refresh],
+    [list, offsetOfRow, refresh, expectScrollEventAt],
   );
 
   const holdAnchor = useCallback((): void => {
@@ -86,11 +99,13 @@ export const useAnchorHold = ({
     if (Math.abs(shift) >= 1) {
       const before = element.scrollTop;
       element.scrollTop += shift;
-      ownScrollPending.current ||= element.scrollTop !== before;
+      if (element.scrollTop !== before) {
+        expectScrollEventAt(element.scrollTop);
+      }
     } else {
       viewDisplaced.current = false;
     }
-  }, [scroller, elements, bringAnchorBack]);
+  }, [scroller, elements, bringAnchorBack, expectScrollEventAt]);
 
   const trackExtent = useCallback((): void => {
     const element = scroller.current;
@@ -100,21 +115,24 @@ export const useAnchorHold = ({
     const { scrollHeight, scrollTop, clientHeight } = element;
     const before = extent.current;
     extent.current = { height: scrollHeight, top: scrollTop };
-    if (following() || viewDisplaced.current) {
+    if (following()) {
       return;
     }
-    if (scrollHeight > before.height) {
-      pinned.current = scrollHeight - scrollTop - clientHeight < pinThreshold;
-    } else if (scrollHeight < before.height && scrollTop < before.top) {
-      ownScrollPending.current = true;
+    const pushedUp = scrollHeight < before.height && scrollTop < before.top;
+    if (pushedUp) {
+      expectScrollEventAt(scrollTop);
       viewDisplaced.current = true;
+    } else if (scrollHeight > before.height && !viewDisplaced.current) {
+      pinned.current = scrollHeight - scrollTop - clientHeight < pinThreshold;
     }
-  }, [scroller, following, pinned]);
+  }, [scroller, following, pinned, expectScrollEventAt]);
 
   const readerScrolled = useCallback(
     (element: HTMLElement): void => {
-      const ours = ownScrollPending.current;
-      ownScrollPending.current = false;
+      const now = performance.now();
+      const ours = ownTops.current.some(
+        ({ top, at }) => top === element.scrollTop && now - at < ownScrollWindowMs,
+      );
       extent.current = { height: element.scrollHeight, top: element.scrollTop };
       if (ours) {
         return;
