@@ -81,7 +81,7 @@ const receive = (socket: SocketLike, data: string): void =>
 const drop = (socket: SocketLike): void => socket.onclose?.({ code: 1006 } as CloseEvent);
 
 // Bug: every live hook opened its own /api/v1/ws, about 11 per page load, tripping the per-IP rate limit on fast navigation. Tier: Medium (the transport of every live page).
-test('hooks of one page share one socket, a late hook is told it is open, and the last to leave closes it', () => {
+test('hooks of one page share one socket, a late hook is told it is open, and the last to leave closes it', async () => {
   const page = newPage();
   const early = recorder();
   const late = recorder();
@@ -96,11 +96,28 @@ test('hooks of one page share one socket, a late hook is told it is open, and th
   expect(late.opens).toEqual([false]);
 
   first.unsubscribe();
-  expect(page.sockets[0]?.closed).toBe(false);
   second.unsubscribe();
+  await Promise.resolve();
   expect(page.sockets[0]?.closed).toBe(false);
   third.unsubscribe();
+  await Promise.resolve();
   expect(page.sockets[0]?.closed).toBe(true);
+});
+
+// Bug: React's dev double-run of an effect (unsubscribe, then subscribe in the same tick) closed the page's socket while it was still connecting and opened a second one. Tier: Medium (page load).
+test('a hook that leaves and is replaced in the same tick keeps the socket', async () => {
+  const page = newPage();
+  const pool = poolFor(page.opener);
+  const first = pool.subscribe(recorder(), undefined);
+  first.unsubscribe();
+  const replacement = recorder();
+  pool.subscribe(replacement, undefined);
+  await Promise.resolve();
+
+  expect(page.sockets).toHaveLength(1);
+  expect(page.sockets[0]?.closed).toBe(false);
+  open(page.sockets[0] as SocketLike);
+  expect(replacement.opens).toEqual([false]);
 });
 
 // Bug: with one socket for the page, the reply to a send reached every hook, so a second hook took another page's refusal as its own. Tier: Medium (the chat's send path).

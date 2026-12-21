@@ -68,6 +68,7 @@ export class SocketPool {
   private openedAt: number | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined = undefined;
   private waiting: SocketRetry | null = null;
+  private running = false;
 
   private readonly onBrowserReturn = (): void => {
     if (document.visibilityState !== 'hidden') {
@@ -83,7 +84,8 @@ export class SocketPool {
     const entry: Entry = { subscriber, dropped: false, hasSent: false };
     this.onSessionLost = onSessionLost;
     this.entries.add(entry);
-    if (this.entries.size === 1) {
+    if (!this.running) {
+      this.running = true;
       window.addEventListener('online', this.onBrowserReturn);
       document.addEventListener('visibilitychange', this.onBrowserReturn);
       this.connect();
@@ -110,9 +112,18 @@ export class SocketPool {
         this.sendOwners.splice(index, 1);
       }
     }
-    if (this.entries.size > 0) {
+    if (this.entries.size === 0) {
+      queueMicrotask(() => {
+        this.stopIfEmpty();
+      });
+    }
+  }
+
+  private stopIfEmpty(): void {
+    if (this.entries.size > 0 || !this.running) {
       return;
     }
+    this.running = false;
     window.removeEventListener('online', this.onBrowserReturn);
     document.removeEventListener('visibilitychange', this.onBrowserReturn);
     clearTimeout(this.timer);
