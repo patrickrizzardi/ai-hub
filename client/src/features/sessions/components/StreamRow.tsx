@@ -22,6 +22,7 @@ import { ArtifactLinkCards } from '../../artifacts/components/ArtifactLinkCards'
 import { useTranscript } from '../api/queries';
 import { useAnswerQuestion } from '../api/questions';
 import type { SessionTreeEntry } from '../api/types';
+import { splitHubBlocks } from '../logic/hubBlocks';
 import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
@@ -478,40 +479,62 @@ const bodyOf = (props: StreamRowProps): ReactElement => {
   }
   const { entry } = row;
   const who = entry.undelivered ? `${entry.who} · not delivered` : entry.who;
-  const message = (
-    <>
-      <UserMessage
-        source={entry.text}
-        who={who}
-        whoTip={entry.whoTip}
-        undelivered={entry.undelivered}
-        fill={compact}
-        {...(entry.images.length + entry.files.length === 0
-          ? {}
-          : {
-              attachments: <MessageAttachments images={entry.images} files={entry.files} />,
-            })}
-      />
-      <ArtifactLinkCards text={entry.text} align="end" />
-    </>
-  );
+  const { typed, blocks } = isFromOwner(entry)
+    ? splitHubBlocks(entry.text)
+    : { typed: entry.text, blocks: [] };
   const attached = entry.images.length + entry.files.length;
-  // the word for what a message of attachments alone carries: images alone read as they always did
+  const message =
+    typed === '' && attached === 0 && blocks.length > 0 ? null : (
+      <>
+        <UserMessage
+          source={typed}
+          who={who}
+          whoTip={entry.whoTip}
+          undelivered={entry.undelivered}
+          fill={compact}
+          {...(attached === 0
+            ? {}
+            : {
+                attachments: <MessageAttachments images={entry.images} files={entry.files} />,
+              })}
+        />
+        <ArtifactLinkCards text={typed} align="end" />
+      </>
+    );
   const attachedNoun = ((): string => {
     if (entry.files.length === 0) return 'image';
     return entry.images.length === 0 ? 'file' : 'attachment';
   })();
   const preview =
-    entry.text.trim() === '' && attached > 0
+    typed.trim() === '' && attached > 0
       ? `${attached} ${attached === 1 ? attachedNoun : `${attachedNoun}s`}`
-      : entry.text;
-  // Another agent's or the hub's message folds in every view; only the owner's own words stay open.
-  return compact || !isFromOwner(entry) ? (
-    <Folded rowKey={row.key} icon={<Icon name="user" size={14} />} name={who} text={preview}>
-      {message}
-    </Folded>
-  ) : (
-    message
+      : typed;
+  const folded =
+    message !== null && (compact || !isFromOwner(entry)) ? (
+      <Folded rowKey={row.key} icon={<Icon name="user" size={14} />} name={who} text={preview}>
+        {message}
+      </Folded>
+    ) : (
+      message
+    );
+  if (blocks.length === 0) {
+    return folded ?? <></>;
+  }
+  return (
+    <>
+      {folded}
+      {blocks.map((block, position) => (
+        <Folded
+          key={`${block.tag}-${position}`}
+          rowKey={`${row.key}/hub-block-${position}`}
+          icon={<Icon name="hub" size={14} />}
+          name={`Hub added · ${block.tag}`}
+          text={block.text}
+        >
+          <UserMessage source={block.text} who="Hub" whoTip="The hub added this to your message." />
+        </Folded>
+      ))}
+    </>
   );
 };
 

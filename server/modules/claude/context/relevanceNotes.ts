@@ -1,6 +1,6 @@
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { renderPromptNoteFull } from '../../notes/promptText';
-import { PROMPT_TAGS } from '../promptTags';
+import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
 import { compareNotes } from './noteIndex';
 
 /*
