@@ -1,4 +1,4 @@
-export type ShareAccess = 'public' | 'email';
+type ShareAccess = 'public' | 'email';
 
 export interface SnapshotFrame {
   label: string;
@@ -32,7 +32,7 @@ const isFrame = (value: unknown): value is SnapshotFrame =>
   typeof value['html'] === 'string';
 
 export const parseSnapshot = (text: string): ShareSnapshot | null => {
-  let value: unknown;
+  let value: unknown = null;
   try {
     value = JSON.parse(text);
   } catch {

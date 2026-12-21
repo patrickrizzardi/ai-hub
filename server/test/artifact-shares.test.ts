@@ -19,12 +19,6 @@ import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
-/*
- * Sharing an artifact (modules/artifacts/share/, hub-share/): the hub writes the frozen file, the
- * real hub-share handler serves it from the same folder, through the real HTTP layer and a real
- * database and git repository; only Cloudflare's key list is a stand-in server.
- */
-
 const LIMITS: HubToolLimits = { toolTimeoutMs: 10_000, waitMs: 7_000 };
 const ORIGIN = 'https://share.example.test';
 const api = '/api/v1';

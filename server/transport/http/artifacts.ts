@@ -62,7 +62,6 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
     ),
   );
 
-  // Shares outside the hub (shared/validation/ArtifactShare.ts): a frozen copy hub-share serves.
   api.get('/artifacts/:id/shares', async (ctx: AuthedContext) =>
     unwrapArtifact(await listShares(ctx.state.userId, ctx.request.params?.['id'] ?? '')),
   );

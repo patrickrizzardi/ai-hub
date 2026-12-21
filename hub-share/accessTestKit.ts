@@ -73,7 +73,9 @@ export const startCertsServer = (initial: Array<SigningKey>): CertsServer => {
       broken = next;
     },
     stop: () => {
-      void server.stop(true);
+      server
+        .stop(true)
+        .catch((error: unknown) => console.error('Stopping the certs server failed', error));
     },
   };
 };

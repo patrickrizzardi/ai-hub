@@ -122,7 +122,6 @@ export interface ArtifactWritten {
   artifact: ArtifactView;
   version: number;
   frames: Array<FrameName>;
-  // the artifact's active shares after this write, which an agent is told about (share/shares.ts)
   shares: Array<ShareNote>;
 }
 

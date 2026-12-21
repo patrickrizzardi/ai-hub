@@ -67,16 +67,13 @@ export interface ArtifactWritten {
   version: number;
   link: string;
   frames: Array<{ id: string; label: string }>;
-  // the artifact's active shares outside the hub, which the owner made (empty when there are none)
   shares: Array<ArtifactShareNote>;
 }
 
-export interface ArtifactShareNote {
+interface ArtifactShareNote {
   access: 'public' | 'email';
   url: string;
-  // the version it stays frozen at; null: it follows every save
   pinnedVersion: number | null;
-  // why the save did not reach it; null when it did (or when it is pinned)
   publishError: string | null;
 }
 

@@ -7,12 +7,6 @@ import { ArtifactError } from '../errors';
 import type { StoredFrame } from '../frames';
 import { readRepoLink } from '../repoFrames';
 
-/*
- * Freezing: turns the frames of one artifact version into pages that need nothing from the hub or the repo
- * once written. Every page carries its policy in a <meta> as its first element, so a copy saved off the
- * share keeps it; hub-share also sends the same policy as a header.
- */
-
 const escapeHtml = (text: string): string =>
   text
     .replaceAll('&', '&amp;')
@@ -24,12 +18,7 @@ const escapeHtml = (text: string): string =>
 const policyMeta = (policy: string): string =>
   `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
 
-/*
- * The policy goes right after a leading doctype, before anything the agent wrote, as the viewer
- * does (client/src/features/artifacts/logic/reporter.ts guardArtifactHtml): the parser makes the
- * html and head elements itself when it meets the meta.
- */
-export const bakePolicyIntoHtml = (html: string): string => {
+const bakePolicyIntoHtml = (html: string): string => {
   const doctype = /^\s*<!doctype[^>]*>/iu.exec(html);
   const end = doctype === null ? 0 : doctype[0].length;
   return html.slice(0, end) + policyMeta(ARTIFACT_CSP) + html.slice(end);
@@ -40,9 +29,9 @@ const SAFE_HREF = /^(https?:|mailto:|#|\/|\.)/iu;
 const markdown = new Marked({
   gfm: true,
   renderer: {
-    html: ({ text }) => escapeHtml(text),
+    html: ({ text }): string => escapeHtml(text),
   },
-  walkTokens: (token) => {
+  walkTokens: (token): void => {
     if ((token.type === 'link' || token.type === 'image') && !SAFE_HREF.test(token.href)) {
       token.href = '';
     }
@@ -54,10 +43,10 @@ const PAGE_STYLE = `body{font:16px/1.55 system-ui,sans-serif;max-width:760px;mar
 const staticPage = (title: string, body: string): string =>
   `<!doctype html><html><head><meta charset="utf-8">${policyMeta(STATIC_PAGE_CSP)}<meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head><body>${body}</body></html>`;
 
-export const markdownPage = (title: string, source: string): string =>
+const markdownPage = (title: string, source: string): string =>
   staticPage(title, markdown.parse(source, { async: false }));
 
-export const textPage = (title: string, source: string): string =>
+const textPage = (title: string, source: string): string =>
   staticPage(title, `<pre>${escapeHtml(source)}</pre>`);
 
 const frozenHtml = (label: string, html: string): SnapshotFrame => ({
@@ -72,15 +61,7 @@ const frozenStatic = (label: string, html: string): SnapshotFrame => ({
   html,
 });
 
-/*
- * One frame as a frozen page, or null for a frame the share leaves out: a proof recording (video,
- * screenshot, api-exchanges) is media the hub keeps for its owner. A repo frame is read now, at its
- * ref's present commit; a file that cannot be read refuses the whole publish naming the frame.
- */
-export const freezeFrame = async (
-  userId: number,
-  frame: StoredFrame,
-): Promise<SnapshotFrame | null> => {
+const freezeFrame = async (userId: number, frame: StoredFrame): Promise<SnapshotFrame | null> => {
   if (isHubFrameKind(frame.kind)) return null;
   if (frame.kind === 'html') return frozenHtml(frame.label, frame.content);
   if (frame.kind === 'markdown') {

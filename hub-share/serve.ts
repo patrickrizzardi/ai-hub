@@ -68,50 +68,68 @@ const readSnapshotFile = async (
   return parseSnapshot(await readFile(file, 'utf8'));
 };
 
+interface Route {
+  prefix: 's' | 'e';
+  linkId: string;
+  frame: string | undefined;
+}
+
+const routeOf = (request: Request): Route | null => {
+  const { prefix, linkId, frame } = PATH_PATTERN.exec(new URL(request.url).pathname)?.groups ?? {};
+  if (prefix !== 's' && prefix !== 'e') return null;
+  if (linkId === undefined || !LINK_ID_PATTERN.test(linkId)) return null;
+  return { prefix, linkId, frame };
+};
+
+const emailRefusal = async (
+  snapshot: ShareSnapshot,
+  verifier: AccessVerifier | null,
+  request: Request,
+): Promise<Response | null> => {
+  if (verifier === null) return refusal(503, 'Email shares are not set up');
+  const verdict = await verifier.verify(request.headers.get(ACCESS_JWT_HEADER));
+  if (!verdict.ok) {
+    return verdict.reason === 'unavailable'
+      ? refusal(503, verdict.detail)
+      : refusal(401, verdict.detail);
+  }
+  if (!snapshot.emails.includes(verdict.email)) {
+    return refusal(403, 'This email is not on the list for this share');
+  }
+  return null;
+};
+
+const pageResponse = (request: Request, snapshot: ShareSnapshot, route: Route): Response => {
+  const { frames } = snapshot;
+  const only = frames.length === 1 ? frames[0] : undefined;
+  if (route.frame === undefined && only === undefined) {
+    return new Response(indexPage(snapshot, route.prefix), {
+      headers: securityHeaders(INDEX_POLICY),
+    });
+  }
+  const chosen = route.frame === undefined ? only : frames[Number(route.frame) - 1];
+  if (chosen === undefined) return notFound();
+  return new Response(request.method === 'HEAD' ? null : chosen.html, {
+    headers: securityHeaders(chosen.contentSecurityPolicy),
+  });
+};
+
 export const createShareHandler =
   (options: ServeOptions) =>
   async (request: Request): Promise<Response> => {
-    if (request.method !== 'GET' && request.method !== 'HEAD')
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
       return refusal(405, 'Method not allowed');
-    const match = PATH_PATTERN.exec(new URL(request.url).pathname);
-    const { prefix, linkId, frame } = match?.groups ?? {};
-    if (
-      prefix === undefined ||
-      linkId === undefined ||
-      (prefix !== 's' && prefix !== 'e') ||
-      !LINK_ID_PATTERN.test(linkId)
-    ) {
-      return notFound();
     }
-    const snapshot = await readSnapshotFile(options.dataDirectory, linkId);
-    if (snapshot === null || snapshot.linkId !== linkId) return notFound();
-    if (snapshot.access !== PREFIX_ACCESS[prefix]) return notFound();
+    const route = routeOf(request);
+    if (route === null) return notFound();
+    const snapshot = await readSnapshotFile(options.dataDirectory, route.linkId);
+    if (snapshot === null || snapshot.linkId !== route.linkId) return notFound();
+    if (snapshot.access !== PREFIX_ACCESS[route.prefix]) return notFound();
     const nowMs = (options.now ?? Date.now)();
     if (snapshot.expiresAt !== null && Date.parse(snapshot.expiresAt) <= nowMs) return notFound();
-
     if (snapshot.access === 'email') {
-      if (options.verifier === null) return refusal(503, 'Email shares are not set up');
-      const verdict = await options.verifier.verify(request.headers.get(ACCESS_JWT_HEADER));
-      if (!verdict.ok) {
-        return verdict.reason === 'unavailable'
-          ? refusal(503, verdict.detail)
-          : refusal(401, verdict.detail);
-      }
-      if (!snapshot.emails.includes(verdict.email)) {
-        return refusal(403, 'This email is not on the list for this share');
-      }
+      const refused = await emailRefusal(snapshot, options.verifier, request);
+      if (refused !== null) return refused;
     }
-
-    const frames = snapshot.frames;
-    const only = frames.length === 1 ? frames[0] : undefined;
-    if (frame === undefined && only === undefined) {
-      return new Response(indexPage(snapshot, prefix), {
-        headers: securityHeaders(INDEX_POLICY),
-      });
-    }
-    const chosen = frame === undefined ? only : frames[Number(frame) - 1];
-    if (chosen === undefined) return notFound();
-    return new Response(request.method === 'HEAD' ? null : chosen.html, {
-      headers: securityHeaders(chosen.contentSecurityPolicy),
-    });
+    return pageResponse(request, snapshot, route);
   };

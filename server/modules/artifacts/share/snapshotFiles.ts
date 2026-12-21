@@ -4,13 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { LINK_ID_PATTERN, parseSnapshot, snapshotFileName } from '../../../../hub-share/snapshot';
 import type { ShareSnapshot } from '../../../../hub-share/snapshot';
 
-/*
- * The hub's half of the folder it shares with hub-share: the hub writes, hub-share mounts it
- * read-only, and no network joins them. One file per share, `<linkId>.json`, holds everything the
- * share serves, so a write is one rename and a reader sees the old file or the new one, never half.
- */
-
-export const shareDataRoot = (): string => {
+const shareDataRoot = (): string => {
   const root = resolve(Bun.env['SHARE_DATA_ROOT'] ?? '/share-data');
   if (!isAbsolute(root) || root === '/') {
     throw new Error('SHARE_DATA_ROOT must be an absolute path other than the filesystem root');
@@ -25,7 +19,6 @@ const snapshotPath = (linkId: string): string => {
   return join(shareDataRoot(), snapshotFileName(linkId));
 };
 
-// World-readable on purpose: hub-share runs as another user and holds nothing the pages do not.
 const FILE_MODE = 0o644;
 const FOLDER_MODE = 0o755;
 

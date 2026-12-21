@@ -1,7 +1,7 @@
 import { createPublicKey, verify } from 'node:crypto';
-import type { JsonWebKeyInput, KeyObject } from 'node:crypto';
+import type { KeyObject } from 'node:crypto';
 
-export type AccessVerdict =
+type AccessVerdict =
   | { ok: true; email: string }
   | { ok: false; reason: 'unauthenticated' | 'unavailable'; detail: string };
 
@@ -46,7 +46,7 @@ const keysFrom = (body: unknown): Map<string, KeyObject> => {
   if (!Array.isArray(listed)) throw new Error('The certs have no keys list');
   for (const entry of listed) {
     if (!isRecord(entry) || entry['kty'] !== 'RSA' || typeof entry['kid'] !== 'string') continue;
-    keys.set(entry['kid'], createPublicKey({ key: entry, format: 'jwk' } as JsonWebKeyInput));
+    keys.set(entry['kid'], createPublicKey({ key: entry, format: 'jwk' }));
   }
   return keys;
 };
@@ -68,7 +68,7 @@ export const createAccessVerifier = (options: AccessVerifierOptions): AccessVeri
   let refreshing: Promise<void> | null = null;
 
   const refresh = async (): Promise<void> => {
-    refreshing ??= (async () => {
+    refreshing ??= (async (): Promise<void> => {
       try {
         keys = keysFrom(await fetchCerts(certsUrl));
       } finally {
@@ -127,12 +127,13 @@ export const createAccessVerifier = (options: AccessVerifierOptions): AccessVeri
       }
       const header = decodeJson(headerPart);
       const claims = decodeJson(claimsPart);
-      if (header === null || claims === null)
+      if (header === null || claims === null) {
         return unauthenticated('The Access token is malformed');
+      }
       if (header['alg'] !== 'RS256' || typeof header['kid'] !== 'string') {
         return unauthenticated('The Access token is not signed with RS256');
       }
-      let key: KeyObject | null;
+      let key: KeyObject | null = null;
       try {
         key = await keyFor(header['kid']);
       } catch (error) {
