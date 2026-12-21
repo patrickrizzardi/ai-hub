@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
-import { BANK } from '../../shared/planning/brainstorm';
+import { BANK, PROBES } from '../../shared/planning/brainstorm';
 import type { PlanSessionView } from '../../shared/validation/PlanSession';
 import { bankLines } from '../modules/claude/tools/planBankText';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
@@ -3085,6 +3085,15 @@ describe('the owner asked in chat first, on a card when away', () => {
       const { default: Task } = await import('../database/models/Task');
       const card = await Task.findOne({ where: { planSessionId: session.id } });
       expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'patrick' });
+      // Bug caught (card #2436): the Inbox card for a chat question nobody answered led with
+      // "You did not answer in the chat" instead of the question and its options.
+      const probe = PROBES[0];
+      expect(card?.title).toBe(`Brainstorm B1, ${probe?.title}: ${probe?.ask}`);
+      expect(card?.blockedReason?.split('\n')[0]).toBe(`**B1 ${probe?.title}**`);
+      expect(card?.blockedReason?.indexOf(probe?.ask ?? '')).toBeLessThan(
+        card?.blockedReason?.indexOf('**On this card**') ?? -1,
+      );
+      expect(`${card?.title}${card?.notes}${card?.blockedReason}`).not.toContain('did not answer');
       expect(await session.answer('B2', { ask: true })).toContain("waits on the owner's answer");
     } finally {
       await socket.close();
