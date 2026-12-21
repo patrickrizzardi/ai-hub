@@ -20,8 +20,6 @@ interface RowWindowInput {
   readonly estimate: (index: number) => number;
   /** Whatever is drawn below the rows: when it changes there is new content at the end to follow. */
   readonly foot: unknown;
-  readonly followsEnd: boolean;
-  readonly sent: ReadonlyArray<string>;
   readonly countKeys: ReadonlyArray<string>;
 }
 
@@ -61,18 +59,11 @@ const clamp = (range: RowRange, count: number): RowRange => {
  * estimated before a row has ever been drawn), so the scrollbar and the content below keep their
  * places. The view stays put while that happens: the first row in view is remembered with its
  * distance from the top edge, and any layout change above it (an estimate becoming a measurement, a
- * row above resizing) is cancelled out by moving the scroll position the same amount. At the end of
- * the chat the view follows new content of the owner's own turn; scrolled up, or at the end of
- * another's, it is left alone.
+ * row above resizing) is cancelled out by moving the scroll position the same amount. The view
+ * follows all new content from the page load until the reader scrolls up; reaching the end again,
+ * by hand or with `jumpToEnd`, resumes it. Nothing else changes it, sending a message included.
  */
-export const useRowWindow = ({
-  keys,
-  estimate,
-  foot,
-  followsEnd,
-  sent,
-  countKeys,
-}: RowWindowInput): RowWindow => {
+export const useRowWindow = ({ keys, estimate, foot, countKeys }: RowWindowInput): RowWindow => {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const measured = useRef(new Map<string, number>());
@@ -85,9 +76,6 @@ export const useRowWindow = ({
   // new content is being followed until the window it needs is in the page and still
   const settling = useRef(true);
   const committed = useRef<RowRange>({ start: 0, end: 0 });
-  const followable = useRef(followsEnd);
-  const landing = useRef(true);
-  const sentBefore = useRef<ReadonlySet<string> | null>(null);
   const { end, reportEnd, jumpToEnd } = useEndTracking(scroller, pinned, countKeys);
 
   const sizes = sizesOf(keys, estimate, measured.current, guessed.current);
@@ -99,10 +87,7 @@ export const useRowWindow = ({
     ),
   );
 
-  const following = useCallback(
-    (): boolean => pinned.current && (followable.current || landing.current),
-    [],
-  );
+  const following = useCallback((): boolean => pinned.current, []);
 
   /** Where the view is, in the terms `windowRange` takes: every row's height, and the view's top edge and height. */
   const viewNow = useCallback((): {
@@ -153,9 +138,6 @@ export const useRowWindow = ({
     const next = windowRange(view.heights, view.top, view.viewport, committed.current);
     if (sameRange(next, committed.current)) {
       settling.current = false;
-      if (latest.current.keys.length > 0) {
-        landing.current = false;
-      }
     } else {
       setRange(next);
     }
@@ -289,15 +271,6 @@ export const useRowWindow = ({
   // new content at the end is followed while the window settles; scrolled up, the view holds its place
   useLayoutEffect((): void => {
     latest.current = { keys, estimate };
-    followable.current = followsEnd;
-    const fresh =
-      sentBefore.current === null ? [] : sent.filter((key) => !sentBefore.current?.has(key));
-    sentBefore.current = new Set(sent);
-    if (fresh.length > 0) {
-      pinned.current = true;
-      followable.current = true;
-      settling.current = true;
-    }
     if (followed.current.keys !== keys || followed.current.foot !== foot) {
       followed.current = { keys, foot };
       settling.current = true;

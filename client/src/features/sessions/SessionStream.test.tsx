@@ -384,34 +384,66 @@ const hubTurnArrives = (store: LiveStore, id: string, card: string, reply: strin
   });
 };
 
-test('Medium: a hub turn that scrolls Chief away from his reading, or arrives with no arrow: its folded starter row and the open reply land past the view without moving it, and the arrow counts the turn and jumps to it', async () => {
+const noArrow = (): void => {
+  expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+};
+
+const scrollUp = async (scroller: HTMLElement, rows: number): Promise<number> => {
+  await scrollTo(scroller, scroller.scrollHeight - viewHeight - rows * rowHeight);
+  return scroller.scrollTop;
+};
+
+const sendMessage = (store: LiveStore, text: string): void => {
+  act(() => {
+    store.dispatch({
+      type: 'sent',
+      sessionId: rootId,
+      text,
+      busy: false,
+      at: Date.now(),
+      order: 0,
+    });
+  });
+};
+
+test('Medium: the view follows a hub-started turn until Chief scrolls up, and following resumes when he reaches the bottom by hand or with the arrow (bug: hub turns were never followed and following never came back)', async () => {
   const { scroller, store } = await openChiefChat();
   stub(window, 'matchMedia', {
     value: (): object => ({ matches: true }),
   });
-  await scrollTo(scroller, scroller.scrollHeight - viewHeight);
-  const heldAt = scroller.scrollTop;
 
   hubTurnArrives(store, 'h1', '#3340', 'The tracking has started.');
+  await screen.findByText('The tracking has started.');
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  noArrow();
 
+  const heldAt = await scrollUp(scroller, 10);
+  await screen.findByRole('button', { name: 'Jump to latest' });
+  hubTurnArrives(store, 'h2', '#3341', 'Moved to needs review.');
   const arrow = await screen.findByRole('button', { name: 'Jump to latest, 1 new' });
   expect(scroller.scrollTop).toBe(heldAt);
-  const startedRowReplyNameAndReply = 3;
-  expect(scroller.scrollHeight - viewHeight - scroller.scrollTop).toBe(
-    startedRowReplyNameAndReply * rowHeight,
-  );
 
-  hubTurnArrives(store, 'h2', '#3341', 'Moved to needs review.');
-  await screen.findByRole('button', { name: 'Jump to latest, 2 new' });
-  expect(scroller.scrollTop).toBe(heldAt);
-
-  fireEvent.click(arrow);
+  await scrollTo(scroller, 'end');
+  noArrow();
+  hubTurnArrives(store, 'h3', '#3342', 'Reviewed.');
+  await screen.findByText('Reviewed.');
   expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  noArrow();
+
+  await scrollUp(scroller, 10);
+  hubTurnArrives(store, 'h4', '#3343', 'Merged.');
+  fireEvent.click(await screen.findByRole('button', { name: /Jump to latest, 1 new/ }));
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  expect(arrow.isConnected).toBe(true);
   await act(async (): Promise<void> => {
     fireEvent.scroll(scroller);
     await Promise.resolve();
   });
-  expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+  noArrow();
+  hubTurnArrives(store, 'h5', '#3344', 'Done.');
+  await screen.findByText('Done.');
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  noArrow();
 
   const turn = await screen.findByRole('button', {
     name: /Hub.*A task board card you watch changed: #3340/,
@@ -421,9 +453,20 @@ test('Medium: a hub turn that scrolls Chief away from his reading, or arrives wi
   fireEvent.click(turn);
   expect(turn.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getAllByText('The tracking has started.')).toHaveLength(1);
-  expect(
-    screen.getAllByRole('button', { name: /Hub.*A task board card you watch changed: #3340/ }),
-  ).toHaveLength(2);
+});
+
+test('Medium: sending a message while scrolled up leaves the view where Chief was reading, and while following it stays at the end (bug: a send jumped him away from what he was reading)', async () => {
+  const { scroller, store } = await openChiefChat();
+
+  sendMessage(store, 'first while following');
+  await screen.findByText('first while following');
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  noArrow();
+
+  const heldAt = await scrollUp(scroller, 10);
+  sendMessage(store, 'second while reading');
+  await screen.findByRole('button', { name: /Jump to latest/ });
+  expect(scroller.scrollTop).toBe(heldAt);
 });
 
 const clampScrollLikeABrowser = (scroller: HTMLElement): (() => void) => {
@@ -466,13 +509,10 @@ test('Medium: the view stays where it was when a reconnect empties and refills t
   try {
     streamAnswerBlocks(store, 10);
     await screen.findByText('Live narration 9');
+    await scrollUp(scroller, 5);
     hubTurnArrives(store, 'h1', '#3340', 'The tracking has started.');
     await screen.findByRole('button', { name: /Jump to latest/ });
     const heldAt = scroller.scrollTop;
-    const startedRowReplyNameAndReply = 3;
-    expect(scroller.scrollHeight - viewHeight - heldAt).toBe(
-      startedRowReplyNameAndReply * rowHeight,
-    );
 
     act(() => {
       store.dispatch({ type: 'reset' });
@@ -490,6 +530,33 @@ test('Medium: the view stays where it was when a reconnect empties and refills t
       await Promise.resolve();
     });
     expect(scroller.scrollTop).toBe(heldAt);
+  } finally {
+    restoreScrollTop();
+  }
+});
+
+test('Medium: a reconnect that empties and refills the live rows keeps a following view following', async () => {
+  const { scroller, store } = await openChiefChat();
+  const restoreScrollTop = clampScrollLikeABrowser(scroller);
+  try {
+    streamAnswerBlocks(store, 10);
+    await screen.findByText('Live narration 9');
+    act(() => {
+      store.dispatch({ type: 'reset' });
+    });
+    await act(async (): Promise<void> => {
+      fireEvent.scroll(scroller);
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('Live narration 9')).toBeNull();
+
+    streamAnswerBlocks(store, 10);
+    await screen.findByText('Live narration 9');
+    await act(async (): Promise<void> => {
+      await Promise.resolve();
+    });
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight - viewHeight);
+    noArrow();
   } finally {
     restoreScrollTop();
   }

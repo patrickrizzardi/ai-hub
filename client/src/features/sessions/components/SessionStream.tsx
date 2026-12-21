@@ -32,7 +32,7 @@ import { createOpenRows } from '../logic/openRows';
 import type { ToolCall } from '../logic/tools';
 import { hasStoppableStep, openTool, toolCalls } from '../logic/tools';
 import { assembleTranscript } from '../logic/transcript';
-import { countsAsNew, endIsOwners, estimateRow, flattenEntries } from '../logic/rows';
+import { countsAsNew, estimateRow, flattenEntries } from '../logic/rows';
 import { useRowWindow } from '../useRowWindow';
 import { JumpToEnd } from './JumpToEnd';
 import { MessageAttachments } from './MessageAttachments';
@@ -201,15 +201,6 @@ export const SessionStream = ({
     () => (compact ? [] : rows.filter(countsAsNew).map((row) => row.key)),
     [rows, compact],
   );
-  const sent = useMemo(
-    () => [
-      ...rows.flatMap((row) =>
-        row.kind === 'user' && row.ownerTurn && row.entry.sentAt === undefined ? [row.key] : [],
-      ),
-      ...live.queued.map((item) => item.key),
-    ],
-    [rows, live.queued],
-  );
   const estimate = useCallback(
     (index: number) => {
       const row = rows[index];
@@ -222,8 +213,6 @@ export const SessionStream = ({
       keys,
       estimate,
       foot: live.queued,
-      followsEnd: compact || live.queued.length > 0 || endIsOwners(rows),
-      sent,
       countKeys,
     });
   useContentsModel({ rows, scroller, reveal, onContents });

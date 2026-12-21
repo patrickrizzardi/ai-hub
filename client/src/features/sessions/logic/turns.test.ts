@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
-import { countsAsNew, endIsOwners, flattenEntries } from './rows';
+import { countsAsNew, flattenEntries } from './rows';
 import type { Entry } from './transcript';
 import { segmentsOf } from './turns';
 
@@ -96,7 +96,6 @@ test('Medium: the lead’s reply folded into a hub-started turn row, or a hub tu
     'turn-2',
   ]);
   expect(folded.filter(countsAsNew).map((row) => row.key)).toEqual(['q', 'h/turn', 'turn-1']);
-  expect(endIsOwners(folded)).toBe(false);
 
   const opened = flattenEntries(entries, { ...options, openTurns: new Set(['h/turn']) });
   expect(keys(opened)).toEqual([
@@ -110,6 +109,4 @@ test('Medium: the lead’s reply folded into a hub-started turn row, or a hub tu
     'turn-1',
     'turn-2',
   ]);
-  expect(endIsOwners(opened)).toBe(false);
-  expect(endIsOwners(flattenEntries(entries.slice(0, 2), options))).toBe(true);
 });

@@ -136,8 +136,6 @@ export const countsAsNew = (row: Row): boolean =>
   (row.kind === 'user' && row.ownerTurn) ||
   (row.kind === 'part' && row.part.kind === 'question');
 
-export const endIsOwners = (rows: ReadonlyArray<Row>): boolean => rows.at(-1)?.ownerTurn ?? true;
-
 const sameCall = (a: ToolCall, b: ToolCall): boolean => {
   if (a === b) {
     return true;

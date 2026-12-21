@@ -133,13 +133,17 @@ export const useAnchorHold = ({
       const ours = ownTops.current.some(
         ({ top, at }) => top === element.scrollTop && now - at < ownScrollWindowMs,
       );
+      const topBefore = extent.current.top;
       extent.current = { height: element.scrollHeight, top: element.scrollTop };
       if (ours) {
         return;
       }
       viewDisplaced.current = false;
-      pinned.current =
-        element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold;
+      if (element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold) {
+        pinned.current = true;
+      } else if (element.scrollTop < topBefore) {
+        pinned.current = false;
+      }
       noteAnchor();
     },
     [pinned, noteAnchor],
