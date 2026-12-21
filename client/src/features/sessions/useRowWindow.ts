@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { RowRange } from './logic/window';
 import { heightBetween, sameRange, sizesOf, windowRange } from './logic/window';
 import { useAnchorHold } from './useAnchorHold';
-import { pinThreshold, useEndTracking } from './useEndTracking';
+import { useEndTracking } from './useEndTracking';
 import type { EndTracking } from './useEndTracking';
 
 /** The view's height until the scroller has been measured. */
@@ -161,7 +161,28 @@ export const useRowWindow = ({
     }
   }, [measureDrawn, viewNow]);
 
-  const { noteAnchor, holdAnchor } = useAnchorHold({ scroller, list, elements });
+  const offsetOfRow = useCallback((key: string): number | null => {
+    const index = latest.current.keys.indexOf(key);
+    if (index === -1) {
+      return null;
+    }
+    const heights = sizesOf(
+      latest.current.keys,
+      latest.current.estimate,
+      measured.current,
+      guessed.current,
+    );
+    return heightBetween(heights, 0, index);
+  }, []);
+  const { noteAnchor, holdAnchor, trackExtent, readerScrolled } = useAnchorHold({
+    scroller,
+    list,
+    elements,
+    pinned,
+    following,
+    refresh,
+    offsetOfRow,
+  });
 
   const follow = useCallback((): void => {
     const element = scroller.current;
@@ -203,10 +224,11 @@ export const useRowWindow = ({
         } else {
           holdAnchor();
         }
+        trackExtent();
         refresh();
       }
     },
-    [holdAnchor, noteAnchor, refresh],
+    [holdAnchor, noteAnchor, trackExtent, refresh],
   );
 
   const observe = useCallback(
@@ -237,14 +259,11 @@ export const useRowWindow = ({
 
   const onScroll = useCallback(
     (event: UIEvent<HTMLDivElement>): void => {
-      const element = event.currentTarget;
-      pinned.current =
-        element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold;
-      noteAnchor();
+      readerScrolled(event.currentTarget);
       refresh();
       reportEnd();
     },
-    [noteAnchor, refresh, reportEnd],
+    [readerScrolled, refresh, reportEnd],
   );
 
   // the pane resizing changes how many rows the view needs
@@ -286,6 +305,7 @@ export const useRowWindow = ({
     if (settling.current || !following()) {
       follow();
     }
+    trackExtent();
     reportEnd();
   });
   // the rows that changed, or the window that was drawn, can move the window
