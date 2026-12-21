@@ -272,6 +272,9 @@ export const artifactReadTool = (ops: HubOps): ReturnType<typeof tool<typeof rea
           ...notShownLines(read.notShown),
           '',
           marks,
+          ...read.intakeProblems.map(
+            (problem) => `Outside marks may be missing: ${escapePromptText(problem)}`,
+          ),
           '',
           ...(read.frames.length === 0 ? ['No frames at this version.'] : []),
         ];

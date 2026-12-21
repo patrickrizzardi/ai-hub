@@ -105,6 +105,8 @@ export const viewOfMark = (row: ArtifactMark): ArtifactMarkView => ({
   createdAt: row.createdAt,
   sentAt: row.sentAt,
   sentSessionId: row.sentSessionId,
+  source: row.source,
+  authorEmail: row.authorEmail,
 });
 
 export const publishArtifact = (view: ArtifactView): void => {

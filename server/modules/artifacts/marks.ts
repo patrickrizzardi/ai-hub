@@ -1,9 +1,10 @@
 import { Op } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Artifact from '../../database/models/Artifact';
 import ArtifactMark from '../../database/models/ArtifactMark';
 import { ArtifactMarkInputSchema } from '../../../shared/validation/Artifact';
-import type { ArtifactMarkView } from '../../../shared/validation/Artifact';
+import type { ArtifactMarkView, MarkShape } from '../../../shared/validation/Artifact';
 import { frameExistsAt, frameNamesOf } from './frames';
 import type { FrameNames } from './frames';
 import { viewOfMark } from './artifacts';
@@ -26,6 +27,14 @@ import type { ArtifactResult } from './errors';
  * artifact takes it (claimUnsentMarks); a mark already sent cannot be deleted, since the agent has
  * read it.
  */
+
+const nextMarkNumber = async (artifactId: string, transaction: Transaction): Promise<number> => {
+  const last = (await ArtifactMark.max('number', {
+    where: { artifactId },
+    transaction,
+  })) as number | null;
+  return (last ?? 0) + 1;
+};
 
 // Saves a mark and answers the full row. The artifact's row is locked while the mark's number (the
 // next one of the artifact) is worked out, so two marks at once get two numbers.
@@ -52,16 +61,12 @@ export const createMark = async (
       if (!(await frameExistsAt(artifactId, frameId, version, transaction))) {
         throw noSuchFrame(`No frame ${frameId} in this artifact at version ${version}`);
       }
-      const last = (await ArtifactMark.max('number', {
-        where: { artifactId },
-        transaction,
-      })) as number | null;
       const row = await ArtifactMark.create(
         {
           artifactId,
           frameId,
           userId,
-          number: (last ?? 0) + 1,
+          number: await nextMarkNumber(artifactId, transaction),
           version,
           shape,
           comment,
@@ -185,3 +190,63 @@ export const releaseMarks = async (
     );
     return released;
   });
+
+export interface OutsideMarkInput {
+  userId: number;
+  artifactId: string;
+  shareId: string;
+  submissionId: string;
+  authorEmail: string;
+  frameId: string;
+  version: number;
+  shape: MarkShape;
+  comment: string;
+  elementSelector: string | null;
+  elementSnippet: string | null;
+  createdAt: Date;
+}
+
+export const createOutsideMark = async (
+  input: OutsideMarkInput,
+): Promise<ArtifactResult<ArtifactMarkView | null>> =>
+  attempt(async () =>
+    sequelize.transaction(async (transaction) => {
+      const artifact = await Artifact.findOne({
+        where: { id: input.artifactId, userId: input.userId },
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
+      if (artifact === null) throw noSuchArtifact();
+      const known = await ArtifactMark.count({
+        where: { shareId: input.shareId, submissionId: input.submissionId },
+        transaction,
+      });
+      if (known > 0) return null;
+      if (input.version > artifact.latestVersion) {
+        throw invalidField('version', `This artifact has versions 1 to ${artifact.latestVersion}`);
+      }
+      if (!(await frameExistsAt(input.artifactId, input.frameId, input.version, transaction))) {
+        throw noSuchFrame(`No frame ${input.frameId} in this artifact at version ${input.version}`);
+      }
+      const row = await ArtifactMark.create(
+        {
+          artifactId: input.artifactId,
+          frameId: input.frameId,
+          userId: input.userId,
+          number: await nextMarkNumber(input.artifactId, transaction),
+          version: input.version,
+          shape: input.shape,
+          comment: input.comment,
+          elementSelector: input.elementSelector,
+          elementSnippet: input.elementSnippet,
+          createdAt: input.createdAt,
+          source: 'external',
+          authorEmail: input.authorEmail,
+          shareId: input.shareId,
+          submissionId: input.submissionId,
+        },
+        { transaction },
+      );
+      return viewOfMark(row);
+    }),
+  );

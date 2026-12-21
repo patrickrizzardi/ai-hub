@@ -7,7 +7,10 @@ import {
   ArtifactShareCreateSchema,
   ArtifactSharePatchSchema,
 } from '../../../../shared/validation/ArtifactShare';
-import type { ArtifactShareView } from '../../../../shared/validation/ArtifactShare';
+import type {
+  ArtifactShareView,
+  ShareMarksSetting,
+} from '../../../../shared/validation/ArtifactShare';
 import type { ShareSnapshot } from '../../../../hub-share/snapshot';
 import {
   ArtifactError,
@@ -19,7 +22,8 @@ import {
 } from '../errors';
 import type { ArtifactResult } from '../errors';
 import { framesAt } from '../frames';
-import { freezeFrames } from './freeze';
+import { freezeFrames, freezeMarks } from './freeze';
+import { takeInOutsideMarks } from './intake';
 import {
   newLinkId,
   readSnapshot,
@@ -58,9 +62,11 @@ const viewOfShare = (share: ArtifactShare): ArtifactShareView => ({
   url: shareUrl(share),
   access: share.access,
   emails: share.emails,
+  marks: share.marks,
   pinnedVersion: share.pinnedVersion,
   publishedVersion: share.publishedVersion,
   lastPublishError: share.lastPublishError,
+  lastIntakeError: share.lastIntakeError,
   expiresAt: share.expiresAt,
   revokedAt: share.revokedAt,
   status: statusOf(share, new Date()),
@@ -128,12 +134,14 @@ interface PublishInput {
   version: number;
   access: ArtifactShare['access'];
   emails: Array<string>;
+  marks: ShareMarksSetting;
   expiresAt: Date | null;
 }
 
 const publish = async (input: PublishInput, transaction: Transaction): Promise<void> => {
-  const { artifact, linkId, version, access, emails, expiresAt } = input;
+  const { artifact, linkId, version, access, emails, marks, expiresAt } = input;
   const stored = await framesAt(artifact.id, version, transaction);
+  const frames = await freezeFrames(artifact.userId, stored);
   const snapshot: ShareSnapshot = {
     format: 1,
     linkId,
@@ -142,7 +150,8 @@ const publish = async (input: PublishInput, transaction: Transaction): Promise<v
     expiresAt: expiresAt === null ? null : expiresAt.toISOString(),
     title: artifact.title,
     artifactVersion: version,
-    frames: await freezeFrames(artifact.userId, stored),
+    frames,
+    marks: await freezeMarks(artifact.id, version, marks, frames),
   };
   await writeSnapshot(snapshot);
 };
@@ -154,7 +163,7 @@ export const createShare = async (
 ): Promise<ArtifactResult<ArtifactShareView>> => {
   const parsed = parseInput(ArtifactShareCreateSchema, input);
   if (!parsed.ok) return parsed;
-  const { access, emails = [], version: pinned } = parsed.value;
+  const { access, emails = [], marks = 'hidden', version: pinned } = parsed.value;
   const linkId = newLinkId();
   const result = await attempt(async () => {
     shareOrigin();
@@ -162,7 +171,7 @@ export const createShare = async (
     return sequelize.transaction(async (transaction) => {
       const artifact = await lockedArtifact(userId, artifactId, transaction);
       const version = checkedVersion(artifact, pinned ?? artifact.latestVersion);
-      await publish({ artifact, linkId, version, access, emails, expiresAt }, transaction);
+      await publish({ artifact, linkId, version, access, emails, marks, expiresAt }, transaction);
       return ArtifactShare.create(
         {
           linkId,
@@ -170,6 +179,7 @@ export const createShare = async (
           userId,
           access,
           emails,
+          marks,
           pinnedVersion: pinned ?? null,
           publishedVersion: version,
           expiresAt,
@@ -229,8 +239,12 @@ export const updateShare = async (
       if (patch.emails?.length === 0) {
         throw invalidField('emails', 'An email share needs at least one email');
       }
+      if (patch.marks === 'write' && share.access === 'public') {
+        throw invalidField('marks', 'Only an email share can take marks and comments from viewers');
+      }
       const next = {
         emails: patch.emails ?? share.emails,
+        marks: patch.marks ?? share.marks,
         expiresAt: expiresAt === undefined ? share.expiresAt : expiresAt,
         pinnedVersion: pinnedVersionAfter(artifact, share.pinnedVersion, patch.version),
       };
@@ -262,11 +276,23 @@ export const updateShare = async (
         if (published === null) {
           await publishNow();
           republished = true;
+        } else if (patch.marks !== undefined && published.frames.some((f) => f.frameId === null)) {
+          await publishNow();
+          republished = true;
         } else {
           await writeSnapshot({
             ...published,
             emails: next.emails,
             expiresAt: next.expiresAt === null ? null : next.expiresAt.toISOString(),
+            marks:
+              patch.marks === undefined
+                ? published.marks
+                : await freezeMarks(
+                    artifact.id,
+                    published.artifactVersion,
+                    next.marks,
+                    published.frames,
+                  ),
           });
         }
       }
@@ -288,6 +314,7 @@ export const revokeShare = async (
   artifactId: string,
   shareId: string,
 ): Promise<ArtifactResult<ArtifactShareView>> => {
+  if (SHARE_ID.test(shareId)) await takeInOutsideMarks({ shareId, userId });
   const result = await attempt(async () =>
     sequelize.transaction(async (transaction) => {
       await lockedArtifact(userId, artifactId, transaction);
@@ -324,6 +351,7 @@ const republishOne = async (
         version: artifact.latestVersion,
         access: share.access,
         emails: share.emails,
+        marks: share.marks,
         expiresAt: share.expiresAt,
       },
       transaction,

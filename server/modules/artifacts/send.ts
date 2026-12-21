@@ -1,6 +1,7 @@
 import type { ArtifactMarkView } from '../../../shared/validation/Artifact';
 import { formatMarks } from './format';
 import { claimUnsentMarks, releaseMarks } from './marks';
+import { takeInOutsideMarks } from './share/intake';
 
 /*
  * The artifact half of the owner's chat message (shared/validation/Socket.ts `artifactId`): takes
@@ -18,6 +19,7 @@ export const withArtifactMarks = async (
   sessionId: string,
   text: string,
 ): Promise<{ text: string; giveBack: () => Promise<void> }> => {
+  await takeInOutsideMarks({ artifactId, userId });
   const claimed = await claimUnsentMarks(userId, artifactId, sessionId);
   if (!claimed.ok) {
     throw claimed.error.kind === 'failed' && claimed.error.cause !== undefined

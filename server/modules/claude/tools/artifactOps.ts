@@ -100,6 +100,7 @@ export interface ArtifactReadAnswer {
   // to show
   marksText: string;
   markCount: number;
+  intakeProblems: Array<string>;
   // the hub-recorded screenshots shown as images, in tab order (artifacts/proof/view.ts)
   images: Array<{ frameId: string; label: string; mimeType: string; data: string }>;
   // screenshots left out of `images`, each with the reason; a reader reports them as unchecked
