@@ -7,11 +7,16 @@ import {
 import type { NoteCleanupChange } from '../../../shared/validation/NoteCleanup';
 import {
   findDuplicateTitle,
-  projectOfAnswer,
+  projectsOfAnswer,
   shareOfAnswers,
   triggerOfAnswer,
 } from '../claude/tools/noteAnswers';
-import type { AppliesTo, HeldRole, NoteSharing, WhoElseActs } from '../claude/tools/noteAnswers';
+import type {
+  CleanupAppliesTo,
+  HeldRole,
+  NoteSharing,
+  WhoElseActs,
+} from '../claude/tools/noteAnswers';
 import { fail, NoteError, parseInput, succeed } from './errors';
 import { escapePromptText } from './promptText';
 import type { NoteResult } from './errors';
@@ -40,7 +45,7 @@ export type ProposedChange =
       readWhen: string;
       body: string;
       mustNeverBeMissed: boolean;
-      appliesTo: AppliesTo;
+      appliesTo: CleanupAppliesTo;
       whoElseActs: WhoElseActs;
       role?: string | undefined;
       reason: string;
@@ -120,8 +125,8 @@ const resolveNarrow = (
     narrowed.trigger = 'RELEVANCE';
   }
   if (change.toThisProject === true) {
-    if (note.projectId !== null) {
-      return refuse(position, 'narrow', `note ${note.id} belongs to one project already.`);
+    if (note.projectIds.length === 1 && note.projectIds[0] === context.projectId) {
+      return refuse(position, 'narrow', `note ${note.id} belongs to this project only already.`);
     }
     if (context.projectId === null) {
       return refuse(
@@ -157,7 +162,7 @@ const resolveMerge = (
   change: Extract<ProposedChange, { kind: 'merge' }>,
   context: CleanupContext,
 ): NoteResult<NoteCleanupChange> => {
-  const project = projectOfAnswer(change.appliesTo, context.projectId);
+  const project = projectsOfAnswer(change.appliesTo, context.projectId, undefined);
   if (!project.ok) return refuse(position, 'merge', project.error.message);
   const sharing = shareOfAnswers(change.whoElseActs, change.role, context.heldRoles);
   if (!sharing.ok) return refuse(position, 'merge', sharing.error.message);
@@ -170,7 +175,7 @@ const resolveMerge = (
     trigger,
     share: sharing.value.share,
     roleIds: sharing.value.roleIds,
-    projectId: project.value,
+    projectIds: project.value,
   });
   if (!note.ok) {
     const issues = note.error.issues.map(({ path, message }) => `${path}: ${message}`).join('; ');
@@ -197,7 +202,7 @@ const resolveMerge = (
     trigger,
     share: note.value.share,
     roleIds: note.value.roleIds,
-    projectId: note.value.projectId,
+    projectId: note.value.projectIds[0] ?? null,
     reason: change.reason,
     headerTokens: null,
     contentTokens: null,

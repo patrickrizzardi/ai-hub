@@ -67,7 +67,7 @@ export const noteIdsOfChanges = (changes: ReadonlyArray<NoteCleanupChange>): Arr
 const noteCleanupNote = (view: NoteView): NoteCleanupNote => ({
   id: view.id,
   agentId: view.agentId,
-  projectId: view.projectId,
+  projectIds: view.projectIds,
   title: view.title,
   readWhen: view.readWhen,
   trigger: view.trigger,
@@ -82,7 +82,7 @@ const noteCleanupNote = (view: NoteView): NoteCleanupNote => ({
 const goneNote = (id: number): NoteCleanupNote => ({
   id,
   agentId: 0,
-  projectId: null,
+  projectIds: [],
   title: '',
   readWhen: '',
   trigger: 'RELEVANCE',
@@ -373,7 +373,7 @@ const narrowedUpdate = (current: NoteView, change: NoteCleanupNarrow): unknown =
   trigger: change.trigger ?? current.trigger,
   share: change.share ?? current.share,
   roleIds: change.share === undefined ? current.roleIds : (change.roleIds ?? []),
-  projectId: change.projectId ?? current.projectId,
+  projectIds: change.projectId === undefined ? current.projectIds : [change.projectId],
 });
 
 interface Applied {
@@ -460,7 +460,7 @@ const mergedNote = (
   trigger: change.trigger,
   share: change.share,
   roleIds: change.roleIds,
-  projectId: change.projectId,
+  projectIds: change.projectId === null ? [] : [change.projectId],
   expiresAt: null,
 });
 

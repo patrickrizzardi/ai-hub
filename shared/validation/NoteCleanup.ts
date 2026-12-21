@@ -13,7 +13,8 @@ import { NoteReadWhenSchema, NoteShareSchema, NoteTitleSchema, NoteTriggerSchema
  *    `noteIds` is archived. The new note has the trigger, share, roles and project given here.
  *  - 'narrow': the note keeps its text and owner and reaches fewer sessions. Only the fields present
  *    change: `trigger` 'RELEVANCE' (always-on to relevance), `share` ('role' with `roleIds`, or
- *    'none': a smaller audience) and `projectId` (a global note to one project).
+ *    'none': a smaller audience) and `projectId` (a global note, or a note of several projects, to one
+ *    project: the session's).
  * Every touched note is one the agent's sessions load: its own, shared with its role, or shared with
  * every agent, global or of the session's project. A note is touched by at most one change.
  *
@@ -92,7 +93,8 @@ export type NoteCleanupNarrow = v.InferOutput<typeof NarrowChangeSchema>;
 export const NoteCleanupNoteSchema = v.object({
   id: v.number(),
   agentId: v.number(),
-  projectId: v.nullable(v.number()),
+  // empty: a global note
+  projectIds: v.array(v.number()),
   title: v.string(),
   readWhen: v.string(),
   trigger: NoteTriggerSchema,

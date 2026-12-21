@@ -9,7 +9,6 @@ export default class Note
   declare readonly id: number;
   declare readonly userId: number;
   declare readonly agentId: number;
-  declare readonly projectId: number | null;
   declare readonly title: string;
   declare readonly readWhen: string;
   declare readonly body: string;
@@ -34,7 +33,7 @@ Note.init(
   {
     id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
     // The composite keys in migration 97 carry userId, so a note can only name its own user's
-    // agent and project.
+    // agent.
     userId: {
       type: DataTypes.BIGINT,
       allowNull: false,
@@ -42,8 +41,6 @@ Note.init(
       onDelete: 'CASCADE',
     },
     agentId: { type: DataTypes.BIGINT, allowNull: false },
-    // null for a global note
-    projectId: { type: DataTypes.BIGINT, allowNull: true },
     title: { type: DataTypes.TEXT, allowNull: false },
     readWhen: { type: DataTypes.TEXT, allowNull: false },
     body: { type: DataTypes.TEXT, allowNull: false },

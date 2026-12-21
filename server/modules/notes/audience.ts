@@ -13,8 +13,9 @@ import type { NoteResult } from './errors';
  *  - it is the user's, and not archived, and not expired (`expiresAt` is empty or after `now`;
  *    a note past its date is out of every audience from that moment, before the expiry pass
  *    archives it);
- *  - it is global (projectId null) or belongs to the session's project: a session with no
- *    project sees global notes only, and no project's note ever reaches another project's session;
+ *  - it is global (it names no project) or the session's project is one of the projects it names
+ *    (noteProjects): a session with no project sees global notes only, and a note never reaches a
+ *    session whose project is not in its set;
  *  - it is the agent's own note, or it is shared with every agent ('all'), or it is shared by role
  *    ('role') and the agent holds one of the roles it is shared with right now: a role removed
  *    from the agent, or deleted, takes the note out of the audience at once, because the
@@ -36,7 +37,13 @@ const audienceRule = (agentColumn: string): string => `
        n."userId" = $userId::bigint
        AND n."archivedAt" IS NULL
        AND (n."expiresAt" IS NULL OR n."expiresAt" > $now::timestamptz)
-       AND (n."projectId" IS NULL OR n."projectId" = $projectId::bigint)
+       AND (
+         NOT EXISTS (SELECT 1 FROM "noteProjects" AS named WHERE named."noteId" = n."id")
+         OR EXISTS (
+           SELECT 1 FROM "noteProjects" AS named
+            WHERE named."noteId" = n."id" AND named."projectId" = $projectId::bigint
+         )
+       )
        AND ($trigger::text IS NULL OR n."trigger" = $trigger::text)
        AND (
          n."agentId" = ${agentColumn}

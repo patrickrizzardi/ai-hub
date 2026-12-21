@@ -21,12 +21,15 @@ const refuse = <T>(message: string): NoteResult<T> => fail(new NoteError(message
 
 export const neededByAnswers = ['people', 'agents'] as const;
 export const howLongTrueAnswers = ['lasting', 'short-lived'] as const;
-export const appliesToAnswers = ['this-project', 'any-project'] as const;
+export const appliesToAnswers = ['this-project', 'any-project', 'these-projects'] as const;
+// A notes cleanup proposal answers one project or none; a set of projects is the author's to write.
+export const cleanupAppliesToAnswers = ['this-project', 'any-project'] as const;
 export const whoElseActsAnswers = ['only-me', 'agents-sharing-my-role', 'every-agent'] as const;
 
 export type NeededBy = (typeof neededByAnswers)[number];
 export type HowLongTrue = (typeof howLongTrueAnswers)[number];
 export type AppliesTo = (typeof appliesToAnswers)[number];
+export type CleanupAppliesTo = (typeof cleanupAppliesToAnswers)[number];
 export type WhoElseActs = (typeof whoElseActsAnswers)[number];
 
 // A role the author holds, as the roles table has it.
@@ -83,17 +86,36 @@ export const futureExpiry = (expiresAt: string, now: Date): NoteResult<string> =
     : succeed(expiresAt);
 };
 
-// The project of a note, from the answer to "one project or any".
-export const projectOfAnswer = (
+/*
+ * The projects of a note, from the answer to "this project, any, or these". An empty list is a
+ * global note. `projectIds` goes only with "these-projects" and is then required; it is returned
+ * as a unique ascending list. Whether the agent may use those projects is the caller's to check
+ * (sessions/hubNotes.ts).
+ */
+export const projectsOfAnswer = (
   appliesTo: AppliesTo,
   sessionProjectId: number | null,
-): NoteResult<number | null> => {
-  if (appliesTo === 'any-project') return succeed(null);
-  return sessionProjectId === null
-    ? refuse(
-        'This session has no project, so "this-project" has no project to name. Answer appliesTo "any-project" to write a global note.',
-      )
-    : succeed(sessionProjectId);
+  projectIds: ReadonlyArray<number> | undefined,
+): NoteResult<Array<number>> => {
+  if (appliesTo !== 'these-projects') {
+    if (projectIds !== undefined) {
+      return refuse(
+        `projectIds is only for appliesTo "these-projects"; you answered "${appliesTo}". Leave projectIds out.`,
+      );
+    }
+    if (appliesTo === 'any-project') return succeed([]);
+    return sessionProjectId === null
+      ? refuse(
+          'This session has no project, so "this-project" has no project to name. Answer appliesTo "any-project" to write a global note, or "these-projects" with projectIds.',
+        )
+      : succeed([sessionProjectId]);
+  }
+  if (projectIds === undefined || projectIds.length === 0) {
+    return refuse(
+      'appliesTo "these-projects" needs projectIds: the ids of the projects the note applies to (list_projects shows them). Nothing was saved.',
+    );
+  }
+  return succeed([...new Set(projectIds)].sort((first, second) => first - second));
 };
 
 const roleNames = (roles: ReadonlyArray<HeldRole>): string =>

@@ -7,7 +7,7 @@ import {
 } from '../../../../shared/validation/NoteCleanup';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
-import { appliesToAnswers, whoElseActsAnswers } from './noteAnswers';
+import { cleanupAppliesToAnswers, whoElseActsAnswers } from './noteAnswers';
 
 /*
  * propose_notes_cleanup: served only in a notes cleanup session (shared/validation/NoteCleanup.ts;
@@ -44,7 +44,7 @@ const mergeChange = z.object({
   readWhen: z.string(),
   body: z.string(),
   mustNeverBeMissed: z.boolean(),
-  appliesTo: z.enum(appliesToAnswers),
+  appliesTo: z.enum(cleanupAppliesToAnswers),
   whoElseActs: z.enum(whoElseActsAnswers),
   role: z.string().optional(),
   reason,

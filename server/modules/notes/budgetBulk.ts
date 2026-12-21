@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import AgentRole from '../../database/models/AgentRole';
 import Note from '../../database/models/Note';
+import NoteProject from '../../database/models/NoteProject';
 import NoteRole from '../../database/models/NoteRole';
 import ProjectNoteBudget from '../../database/models/ProjectNoteBudget';
 import type { NoteBudgetUse } from '../../../shared/validation/Note';
@@ -12,7 +13,7 @@ import type { NoteResult } from './errors';
 /*
  * The always-on budget use of many scopes at once, in a number of queries that does not depend on
  * how many scopes there are: the budget rows, the hub-wide budget, the user's live always-on notes,
- * the roles those notes are shared with and the roles the scopes' agents hold (five queries). This
+ * the roles and projects those notes name and the roles the scopes' agents hold (six queries). This
  * is the one computation of the budget: budget.ts noteBudgetUse (one scope) calls it too. Its
  * audience test is audience.ts's rule applied in memory, and the tests hold the two to the same
  * answers.
@@ -21,22 +22,23 @@ import type { NoteResult } from './errors';
 interface LoadedNotes {
   notes: Array<Note>;
   rolesOfNote: Map<number, Set<number>>;
+  projectsOfNote: Map<number, Set<number>>;
   rolesOfAgent: Map<number, Set<number>>;
 }
 
-const groupRoles = (
-  links: ReadonlyArray<{ key: number; roleId: number }>,
+const groupLinked = (
+  links: ReadonlyArray<{ key: number; linkedId: number }>,
 ): Map<number, Set<number>> => {
   const grouped = new Map<number, Set<number>>();
-  for (const { key, roleId } of links) {
-    const roles = grouped.get(key) ?? new Set<number>();
-    roles.add(roleId);
-    grouped.set(key, roles);
+  for (const { key, linkedId } of links) {
+    const linked = grouped.get(key) ?? new Set<number>();
+    linked.add(linkedId);
+    grouped.set(key, linked);
   }
   return grouped;
 };
 
-// O(notes + role links) time and memory; three queries.
+// O(notes + role and project links) time and memory; four queries.
 const loadAlwaysOn = async (
   userId: number,
   agentIds: ReadonlyArray<number>,
@@ -52,26 +54,37 @@ const loadAlwaysOn = async (
     order: [['id', 'ASC']],
   });
   const roleNoteIds = notes.filter((note) => note.share === 'role').map((note) => note.id);
-  const [noteLinks, agentLinks] = await Promise.all([
+  const [noteLinks, agentLinks, projectLinks] = await Promise.all([
     roleNoteIds.length === 0
       ? Promise.resolve([])
       : NoteRole.findAll({ where: { userId, noteId: roleNoteIds } }),
     agentIds.length === 0
       ? Promise.resolve([])
       : AgentRole.findAll({ where: { userId, agentId: [...agentIds] } }),
+    notes.length === 0
+      ? Promise.resolve([])
+      : NoteProject.findAll({ where: { userId, noteId: notes.map((note) => note.id) } }),
   ]);
   return {
     notes,
-    rolesOfNote: groupRoles(noteLinks.map((link) => ({ key: link.noteId, roleId: link.roleId }))),
-    rolesOfAgent: groupRoles(
-      agentLinks.map((link) => ({ key: link.agentId, roleId: link.roleId })),
+    projectsOfNote: groupLinked(
+      projectLinks.map((link) => ({ key: link.noteId, linkedId: link.projectId })),
+    ),
+    rolesOfNote: groupLinked(
+      noteLinks.map((link) => ({ key: link.noteId, linkedId: link.roleId })),
+    ),
+    rolesOfAgent: groupLinked(
+      agentLinks.map((link) => ({ key: link.agentId, linkedId: link.roleId })),
     ),
   };
 };
 
 // audience.ts's rule, for one note and one scope.
 const inAudience = (note: Note, scope: AudienceScope, loaded: LoadedNotes): boolean => {
-  if (note.projectId !== null && note.projectId !== scope.projectId) return false;
+  const projects = loaded.projectsOfNote.get(note.id);
+  if (projects !== undefined && (scope.projectId === null || !projects.has(scope.projectId))) {
+    return false;
+  }
   if (note.agentId === scope.agentId || note.share === 'all') return true;
   if (note.share !== 'role') return false;
   const noteRoles = loaded.rolesOfNote.get(note.id);
@@ -81,7 +94,7 @@ const inAudience = (note: Note, scope: AudienceScope, loaded: LoadedNotes): bool
 };
 
 /*
- * `noteBudgetUse` for each scope, in the scopes' order. Five queries whatever the number of scopes;
+ * `noteBudgetUse` for each scope, in the scopes' order. Six queries whatever the number of scopes;
  * O(scopes x always-on notes) time in memory, O(notes) memory.
  */
 export const noteBudgetUses = async (

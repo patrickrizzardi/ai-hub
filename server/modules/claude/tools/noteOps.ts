@@ -15,8 +15,8 @@ export interface NoteShown {
   id: number;
   title: string;
   readWhen: string;
-  // the project the note belongs to; null for a global note
-  projectId: number | null;
+  // the projects the note applies to, ascending; empty for a global note
+  projectIds: Array<number>;
   share: NoteShare;
   // the names of the roles a 'role' note is shared with
   roleNames: Array<string>;
@@ -70,6 +70,8 @@ export interface NoteCreateInput {
   howLongTrue: HowLongTrue;
   expiresAt?: string | undefined;
   appliesTo: AppliesTo;
+  // the projects of appliesTo "these-projects"; left out with the other answers
+  projectIds?: Array<number> | undefined;
   whoElseActs: WhoElseActs;
   role?: string | undefined;
   mustNeverBeMissed: boolean;
@@ -88,6 +90,7 @@ export interface NoteUpdateInput {
   // a time sets the expiry, null clears it
   expiresAt?: string | null | undefined;
   appliesTo?: AppliesTo | undefined;
+  projectIds?: Array<number> | undefined;
   whoElseActs?: WhoElseActs | undefined;
   role?: string | undefined;
   mustNeverBeMissed?: boolean | undefined;

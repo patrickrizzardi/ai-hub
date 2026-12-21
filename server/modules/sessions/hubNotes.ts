@@ -29,11 +29,11 @@ import {
   findDuplicateTitle,
   futureExpiry,
   NOTE_BODY_TOKENS_MAX,
-  projectOfAnswer,
+  projectsOfAnswer,
   shareOfAnswers,
   triggerOfAnswer,
 } from '../claude/tools/noteAnswers';
-import type { HeldRole } from '../claude/tools/noteAnswers';
+import type { AppliesTo, HeldRole } from '../claude/tools/noteAnswers';
 import type {
   NoteBudgetAfter,
   NoteCost,
@@ -57,6 +57,7 @@ import {
   findEveryNote,
   findNote,
   updateNote,
+  viewsOfAttributes,
 } from '../notes/notes';
 import { renderPromptNoteFull, renderPromptNoteHeader } from '../notes/promptText';
 import { stillGranted } from './hubGrant';
@@ -107,6 +108,27 @@ export const orRefuse = <T>(result: NoteResult<T>): T => {
     );
   }
   throw new HubToolError(error.message);
+};
+
+/*
+ * The projects a note may name: each must be one the agent may use (agentProjectIds), so a note
+ * cannot be scoped to, or hide itself in, a project the agent has no access to. The refusal names
+ * the ids it may use.
+ */
+const reachableProjectsOf = async (
+  caller: Caller,
+  appliesTo: AppliesTo,
+  projectIds: Array<number>,
+): Promise<Array<number>> => {
+  if (appliesTo !== 'these-projects') return projectIds;
+  const usable = await agentProjectIds(caller.userId, caller.agentId);
+  const refused = projectIds.filter((projectId) => !usable.includes(projectId));
+  if (refused.length > 0) {
+    throw new HubToolError(
+      `You cannot use ${refused.length === 1 ? 'project' : 'projects'} ${refused.join(', ')}. The projects you can use: ${usable.length === 0 ? 'none' : usable.join(', ')}. Nothing was saved.`,
+    );
+  }
+  return projectIds;
 };
 
 // The same text for a note that does not exist and one outside the caller's reach, so it reveals neither.
@@ -171,15 +193,11 @@ const actorLabel = (
   return agentId === callerAgentId ? 'you' : `agent ${agentId}`;
 };
 
-const shownOf = (
-  note: NoteAttributes,
-  roleNames: Array<string>,
-  callerAgentId: number,
-): NoteShown => ({
+const shownOf = (note: NoteView, roleNames: Array<string>, callerAgentId: number): NoteShown => ({
   id: note.id,
   title: note.title,
   readWhen: note.readWhen,
-  projectId: note.projectId,
+  projectIds: note.projectIds,
   share: note.share,
   roleNames,
   trigger: note.trigger,
@@ -204,11 +222,14 @@ const showAll = async (
   caller: Caller,
   notes: ReadonlyArray<NoteAttributes>,
 ): Promise<Array<NoteShown>> => {
-  const names = await roleNamesOf(
-    caller.userId,
-    notes.map((note) => note.id),
-  );
-  return notes.map((note) => shownOf(note, names.get(note.id) ?? [], caller.agentId));
+  const [names, views] = await Promise.all([
+    roleNamesOf(
+      caller.userId,
+      notes.map((note) => note.id),
+    ),
+    viewsOfAttributes(notes),
+  ]);
+  return views.map((view) => shownOf(view, names.get(view.id) ?? [], caller.agentId));
 };
 
 const showView = (view: NoteView, roleNames: Array<string>, callerAgentId: number): NoteShown =>
@@ -300,17 +321,22 @@ export const assertBodyWithinLimit = (bodyTokens: number): void => {
 };
 
 /*
- * The scopes an always-on write is judged in: the session's own, and, for a global note (which
- * loads in every project the agent works in), each other project the agent is attached to, so the
- * note cannot push the agent over a lower override of a project the write was not made in. The
- * session's scope is first.
+ * The scopes an always-on write is judged in: for a global note (which loads in every project the
+ * agent works in) the session's own and each other project the agent is attached to, for a note of
+ * several projects each of them, so the note cannot push the agent over a lower override of a
+ * project the write was not made in. The session's scope is first when the note loads in it.
  */
 const budgetScopesOf = async (
   caller: Caller,
   scope: AudienceScope,
-  noteProjectId: number | null,
+  noteProjectIds: ReadonlyArray<number>,
 ): Promise<Array<AudienceScope>> => {
-  if (noteProjectId !== null) return [scope];
+  if (noteProjectIds.length > 0) {
+    const sessionFirst = (projectId: number): number => (projectId === scope.projectId ? 0 : 1);
+    return [...noteProjectIds]
+      .sort((first, second) => sessionFirst(first) - sessionFirst(second))
+      .map((projectId) => ({ ...scope, projectId }));
+  }
   const others = (await agentProjectIds(caller.userId, caller.agentId)).filter(
     (projectId) => projectId !== scope.projectId,
   );
@@ -319,7 +345,7 @@ const budgetScopesOf = async (
 
 // The note an always-on write replaces: what it counts for now, in the scopes it loads in.
 interface ReplacedNote {
-  projectId: number | null;
+  projectIds: ReadonlyArray<number>;
   headerTokens: number;
 }
 
@@ -335,9 +361,9 @@ interface ReplacedNote {
 const checkBudget = async (
   caller: Caller,
   scope: AudienceScope,
-  write: { projectId: number | null; headerTokens: number; replaced: ReplacedNote | null },
+  write: { projectIds: ReadonlyArray<number>; headerTokens: number; replaced: ReplacedNote | null },
 ): Promise<NoteBudgetAfter> => {
-  const scopes = await budgetScopesOf(caller, scope, write.projectId);
+  const scopes = await budgetScopesOf(caller, scope, write.projectIds);
   const uses = orRefuse(await noteBudgetUses(caller.userId, scopes));
   const usedAfter = (
     judged: AudienceScope,
@@ -345,7 +371,8 @@ const checkBudget = async (
   ): { replacing: number; after: number } => {
     const replacing =
       write.replaced !== null &&
-      (write.replaced.projectId === null || write.replaced.projectId === judged.projectId)
+      (write.replaced.projectIds.length === 0 ||
+        (judged.projectId !== null && write.replaced.projectIds.includes(judged.projectId)))
         ? write.replaced.headerTokens
         : 0;
     return { replacing, after: usedTokens - replacing + write.headerTokens };
@@ -370,12 +397,15 @@ const checkBudget = async (
       );
     }
   }
-  // the session's scope is first; it is always judged
-  const [sessionUse] = uses;
-  if (sessionUse === undefined) throw new Error('The budget check judged no scope');
+  // the first scope is the session's when the note loads in it; it is always judged
+  const [firstUse] = uses;
+  const [firstScope] = scopes;
+  if (firstUse === undefined || firstScope === undefined) {
+    throw new Error('The budget check judged no scope');
+  }
   return {
-    usedTokens: usedAfter(scope, sessionUse.usedTokens).after,
-    budgetTokens: sessionUse.budgetTokens,
+    usedTokens: usedAfter(firstScope, firstUse.usedTokens).after,
+    budgetTokens: firstUse.budgetTokens,
   };
 };
 
@@ -397,7 +427,11 @@ const noteCreate =
     orRefuse(checkNeededBy(input.neededBy));
     const scope = await scopeOf(caller);
     const expiresAt = orRefuse(expiryOfAnswers(input.howLongTrue, input.expiresAt, new Date()));
-    const projectId = orRefuse(projectOfAnswer(input.appliesTo, scope.projectId));
+    const projectIds = await reachableProjectsOf(
+      caller,
+      input.appliesTo,
+      orRefuse(projectsOfAnswer(input.appliesTo, scope.projectId, input.projectIds)),
+    );
     const roles = input.whoElseActs === 'agents-sharing-my-role' ? await rolesHeldBy(caller) : [];
     const { share, roleIds } = orRefuse(shareOfAnswers(input.whoElseActs, input.role, roles));
     const trigger = triggerOfAnswer(input.mustNeverBeMissed);
@@ -411,7 +445,7 @@ const noteCreate =
       trigger,
       share,
       roleIds,
-      projectId,
+      projectIds,
       expiresAt,
     };
     const note = orRefuse(parseInput(NoteInputSchema, raw));
@@ -425,7 +459,7 @@ const noteCreate =
       const budget =
         trigger === 'ALWAYS'
           ? await checkBudget(caller, scope, {
-              projectId,
+              projectIds,
               headerTokens: cost.headerTokens,
               replaced: null,
             })
@@ -490,7 +524,7 @@ interface UpdatedNote {
   trigger: NoteTrigger;
   share: NoteShare;
   roleIds: Array<number>;
-  projectId: number | null;
+  projectIds: Array<number>;
   expiresAt?: string | null;
 }
 
@@ -541,10 +575,19 @@ const updatedFields = async (
     input.mustNeverBeMissed,
   ];
   if (given.every((field) => field === undefined)) throw new HubToolError(NOTHING_TO_CHANGE);
-  const projectId =
+  if (input.appliesTo === undefined && input.projectIds !== undefined) {
+    throw new HubToolError(
+      'projectIds goes with appliesTo "these-projects"; give both, or leave projectIds out.',
+    );
+  }
+  const projectIds =
     input.appliesTo === undefined
-      ? current.projectId
-      : orRefuse(projectOfAnswer(input.appliesTo, scope.projectId));
+      ? current.projectIds
+      : await reachableProjectsOf(
+          caller,
+          input.appliesTo,
+          orRefuse(projectsOfAnswer(input.appliesTo, scope.projectId, input.projectIds)),
+        );
   const sharing =
     input.whoElseActs === undefined
       ? orRefuse(keepShare(current, input.role))
@@ -566,7 +609,7 @@ const updatedFields = async (
         : triggerOfAnswer(input.mustNeverBeMissed),
     share: sharing.share,
     roleIds: sharing.roleIds,
-    projectId,
+    projectIds,
     ...expiryOfUpdate(input.expiresAt),
   };
 };
@@ -607,13 +650,13 @@ const noteUpdate =
     );
     const replaced =
       current.trigger === 'ALWAYS'
-        ? { projectId: current.projectId, headerTokens: current.headerTokens ?? 0 }
+        ? { projectIds: current.projectIds, headerTokens: current.headerTokens ?? 0 }
         : null;
     const write = async (): Promise<{ view: NoteView; budget: NoteBudgetAfter | null }> => {
       const budget =
         raw.trigger === 'ALWAYS'
           ? await checkBudget(caller, scope, {
-              projectId: raw.projectId,
+              projectIds: raw.projectIds,
               headerTokens: cost.headerTokens,
               replaced,
             })
@@ -671,7 +714,11 @@ const archivedNotesRead =
     const scope = await scopeOf(caller);
     const own = orRefuse(
       await findEveryNote(caller.userId, { agentId: String(caller.agentId), state: 'archived' }),
-    ).filter((note) => note.projectId === null || note.projectId === scope.projectId);
+    ).filter(
+      (note) =>
+        note.projectIds.length === 0 ||
+        (scope.projectId !== null && note.projectIds.includes(scope.projectId)),
+    );
     if (id === undefined) {
       const names = await roleNamesOf(
         caller.userId,
