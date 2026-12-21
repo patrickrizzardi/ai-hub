@@ -89,6 +89,8 @@ test('a first open re-reads the library but not the lists the shell keeps; a rec
 
 // Bug: a socket the hub closes as soon as it opens (a rate limit, a refusal) retried every second forever, each open re-reading every query the page shows, because any open reset the delay; or a socket that stayed open for a while waiting the long delay after it drops. Tier: Medium (reconnect of every live page), a bug that shipped.
 test('a socket closed as soon as it opens backs off to the cap, and one that stayed open retries at once', () => {
+  const realRandom = Math.random;
+  Math.random = (): number => 0.5;
   const start = new Date('2026-11-03T12:00:00.000Z');
   setSystemTime(start);
   const { sockets } = mountSocket();
@@ -97,12 +99,13 @@ test('a socket closed as soon as it opens backs off to the cap, and one that sta
     sockets[n]?.onclose?.(new CloseEvent('close'));
     retries.at(-1)?.();
   }
-  expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
+  expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 10_000, 10_000, 10_000]);
 
   sockets[7]?.onopen?.(new Event('open'));
-  setSystemTime(new Date(start.getTime() + 30_000));
+  setSystemTime(new Date(start.getTime() + 5_000));
   sockets[7]?.onclose?.(new CloseEvent('close'));
   expect(delays.at(-1)).toBe(1_000);
+  Math.random = realRandom;
 });
 
 // Bug: a frame that is not a well-formed rowUpdated reaches the cache and swaps a malformed row in, or a well-formed worktree frame is dropped for its string times. Tier: Medium (untrusted input at the socket boundary).

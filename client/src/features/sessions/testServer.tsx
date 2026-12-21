@@ -22,6 +22,7 @@ import type {
   TranscriptToolResult,
   TranscriptToolUse,
 } from './api/types';
+import { fireRetriesAfter } from '../library/api/fireRetries';
 import { SessionsPage } from './SessionsPage';
 import { sessionsReadFake } from './sessionsReadFake';
 import { imageRoutes, questionRoute, rootId, stamp } from './testRoutes';
@@ -207,7 +208,7 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
     },
     reconnect: async () =>
       act(async () => {
-        socket.onclose?.(new Event('close') as CloseEvent);
+        fireRetriesAfter(() => socket.onclose?.(new Event('close') as CloseEvent));
         socket.onopen?.(new Event('open'));
         await settle();
       }),
