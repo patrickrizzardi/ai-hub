@@ -45,6 +45,8 @@ import { applyFrameEdits } from './edits';
 import { proofOf } from './proof/read';
 import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './frames';
 import type { FrameState, FrameSummary, StoredFrame } from './frames';
+import { NOT_SHARED, sharingOfArtifacts } from './sharing';
+import type { SharingSummary } from './sharing';
 import { readRepoLink } from './repoFrames';
 import type { RepoLink } from './repoFrames';
 import { republishAfterSave } from './share/shares';
@@ -77,7 +79,11 @@ export interface ArtifactActor {
   agentId: number | null;
 }
 
-export const viewOfArtifact = (row: ArtifactRow, summary: FrameSummary): ArtifactView => ({
+export const viewOfArtifact = (
+  row: ArtifactRow,
+  summary: FrameSummary,
+  sharing: SharingSummary,
+): ArtifactView => ({
   id: row.id,
   userId: row.userId,
   projectId: row.projectId,
@@ -87,6 +93,8 @@ export const viewOfArtifact = (row: ArtifactRow, summary: FrameSummary): Artifac
   latestVersion: row.latestVersion,
   frameCount: summary.frameCount,
   kinds: summary.kinds,
+  sharing: sharing.sharing,
+  sharedWith: sharing.sharedWith,
   archivedAt: row.archivedAt,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
@@ -279,7 +287,11 @@ export const insertArtifact = async (
   }
   const summaries = await summariesAtLatest([artifact.id], transaction);
   return {
-    artifact: viewOfArtifact(artifact, summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] }),
+    artifact: viewOfArtifact(
+      artifact,
+      summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] },
+      NOT_SHARED,
+    ),
     version: 1,
     frames: placed.map(nameOf),
     shares: [],
@@ -599,8 +611,13 @@ export const updateArtifact = async (
         { transaction },
       );
       const summaries = await summariesAtLatest([saved.id], transaction);
+      const sharings = await sharingOfArtifacts([saved.id], transaction);
       return {
-        artifact: viewOfArtifact(saved, summaries.get(saved.id) ?? { frameCount: 0, kinds: [] }),
+        artifact: viewOfArtifact(
+          saved,
+          summaries.get(saved.id) ?? { frameCount: 0, kinds: [] },
+          sharings.get(saved.id) ?? NOT_SHARED,
+        ),
         version,
         frames: [...state.values()].toSorted((a, b) => a.position - b.position).map(nameOf),
         shares: [],
@@ -615,11 +632,19 @@ export const updateArtifact = async (
   };
 };
 
-// The views of artifact rows, each with its frame count and kinds read in one query.
+// The views of artifact rows: their frame counts and kinds in one query, their sharing in another.
 const viewsOf = async (rows: Array<Artifact>): Promise<Array<ArtifactView>> => {
-  const summaries = await summariesAtLatest(rows.map((row) => row.id));
+  const ids = rows.map((row) => row.id);
+  const [summaries, sharings] = await Promise.all([
+    summariesAtLatest(ids),
+    sharingOfArtifacts(ids),
+  ]);
   return rows.map((row) =>
-    viewOfArtifact(row, summaries.get(row.id) ?? { frameCount: 0, kinds: [] }),
+    viewOfArtifact(
+      row,
+      summaries.get(row.id) ?? { frameCount: 0, kinds: [] },
+      sharings.get(row.id) ?? NOT_SHARED,
+    ),
   );
 };
 
@@ -691,7 +716,7 @@ const detailOf = async (
     throw invalidField('version', `This artifact has versions 1 to ${artifact.latestVersion}`);
   }
   const inTransaction = transaction === undefined ? {} : { transaction };
-  const [frames, versions, marks, summaries, proof] = await Promise.all([
+  const [frames, versions, marks, summaries, sharings, proof] = await Promise.all([
     framesAt(artifact.id, version, transaction).then(async (stored) =>
       Promise.all(stored.map(async (frame) => viewOfFrame(artifact.userId, frame))),
     ),
@@ -710,10 +735,15 @@ const detailOf = async (
       ...inTransaction,
     }),
     summariesAtLatest([artifact.id], transaction),
+    sharingOfArtifacts([artifact.id], transaction),
     proofOf(artifact.id, transaction),
   ]);
   return {
-    ...viewOfArtifact(artifact, summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] }),
+    ...viewOfArtifact(
+      artifact,
+      summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] },
+      sharings.get(artifact.id) ?? NOT_SHARED,
+    ),
     version,
     frames,
     versions: versions.map((row) => ({
