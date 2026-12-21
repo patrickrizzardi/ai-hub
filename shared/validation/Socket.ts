@@ -14,6 +14,7 @@ import type {
 } from './LiveWork';
 
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
+const ScopeKeySchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100));
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 // The text of one message to a session, as the chat sends it; a lesson sent to an agent
 // (Lesson.ts LessonSendSchema) is held to the same limit.
@@ -129,9 +130,14 @@ const SendSchema = v.variant('interrupt', [
  * controlsWatch   follows the live data of a Stop or Kill dialog (AgentControls.ts): `scope` is
  *            {kind:'all'} or {kind:'agent', sessionId}; the server answers with a `controlsPreview`
  *            at once and again on every change in the set, until controlsUnwatch, a new
- *            controlsWatch (it replaces the old one) or the connection closes. A session that is
- *            not the user's is an `error`
- * controlsUnwatch  ends the connection's watch; nothing happens when it has none
+ *            controlsWatch with the same `scopeKey` (it replaces the old one) or the connection
+ *            closes. `scopeKey` (1 to 100 characters) is optional: a connection holds one watch per
+ *            key, so a page can watch several scopes at once, and a message with no key is the
+ *            original single watch, which a keyless controlsWatch replaces and a keyless
+ *            controlsUnwatch ends. A controlsPreview names its scope. A session that is not the
+ *            user's is an `error`
+ * controlsUnwatch  ends the connection's watch of `scopeKey` (or its keyless watch); nothing
+ *            happens when it has none
  * liveWatch  follows a project's live work data (LiveWork.ts): answered with liveWatching, then
  *            presence, worktreeLive and collisions messages for that project until liveUnwatch or the
  *            connection closes. A project that is not the user's is an `error`
@@ -152,8 +158,12 @@ export const ClientMessageSchema = v.pipe(
         v.maxLength(SUBSCRIBE_BATCH_MAX),
       ),
     }),
-    v.object({ type: v.literal('controlsWatch'), scope: ControlsScopeSchema }),
-    v.object({ type: v.literal('controlsUnwatch') }),
+    v.object({
+      type: v.literal('controlsWatch'),
+      scope: ControlsScopeSchema,
+      scopeKey: v.optional(ScopeKeySchema),
+    }),
+    v.object({ type: v.literal('controlsUnwatch'), scopeKey: v.optional(ScopeKeySchema) }),
     LiveWatchSchema,
     LiveUnwatchSchema,
     v.object({ type: v.literal('ping') }),

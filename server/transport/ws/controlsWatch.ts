@@ -10,8 +10,9 @@ import type { WsSocket } from './register';
 
 /*
  * The live Stop and Kill dialogs (shared/validation/Socket.ts controlsWatch, controlsUnwatch;
- * shared/validation/AgentControls.ts ControlsPreview). A connection has at most one watch: its target
- * set, checked to be the user's when it is made. The connection is answered with a controlsPreview at
+ * shared/validation/AgentControls.ts ControlsPreview). A connection has one watch per scopeKey the client
+ * names, and one more for a client that names none (the original single watch): each is a target set,
+ * checked to be the user's when it is made. The connection is answered with a controlsPreview at
  * once, and with a fresh one whenever something in the hub that the preview shows changes: a run
  * starts or ends, a tool call opens or closes, a hold is placed or released, a message is held or
  * dropped. Those signals come per user or per session, so a change is pushed to the user's watching
@@ -27,7 +28,16 @@ interface Watch {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-const watches = new WeakMap<WsSocket, Watch>();
+const UNNAMED = Symbol('unnamed');
+type WatchKey = string | typeof UNNAMED;
+
+const watches = new WeakMap<WsSocket, Map<WatchKey, Watch>>();
+
+const watchesOf = (ws: WsSocket): Map<WatchKey, Watch> => {
+  const own = watches.get(ws) ?? new Map<WatchKey, Watch>();
+  watches.set(ws, own);
+  return own;
+};
 
 // The connections with a watch, for the change signals to look through; a closed one is dropped.
 const watching = new Set<WsSocket>();
@@ -35,7 +45,7 @@ const watching = new Set<WsSocket>();
 const send = async (ws: WsSocket, watch: Watch): Promise<void> => {
   const preview = await controlsPreview(watch.userId, watch.scope);
   // the watch may have been replaced or ended, or the connection closed, while the preview was read
-  if (!isOpen(ws) || watches.get(ws) !== watch) return;
+  if (!isOpen(ws) || ![...watchesOf(ws).values()].includes(watch)) return;
   const message: ServerMessage = { type: 'controlsPreview', preview };
   ws.send(JSON.stringify(message));
 };
@@ -53,8 +63,9 @@ const schedule = (ws: WsSocket, watch: Watch): void => {
 
 const scheduleUser = (userId: number): void => {
   for (const ws of watching) {
-    const watch = watches.get(ws);
-    if (watch?.userId === userId) schedule(ws, watch);
+    for (const watch of watchesOf(ws).values()) {
+      if (watch.userId === userId) schedule(ws, watch);
+    }
   }
 };
 
@@ -65,29 +76,44 @@ onTurnEnd(({ userId }) => {
 // a tool call's signal names the session only; any watch may show it, so every watch re-reads
 onToolCallsChange(() => {
   for (const ws of watching) {
-    const watch = watches.get(ws);
-    if (watch !== undefined) schedule(ws, watch);
+    for (const watch of watchesOf(ws).values()) schedule(ws, watch);
   }
 });
 
-export const unwatchControls = (ws: WsSocket): void => {
-  const watch = watches.get(ws);
+const keyOf = (scopeKey: string | undefined): WatchKey => scopeKey ?? UNNAMED;
+
+const dropWatch = (ws: WsSocket, key: WatchKey): void => {
+  const own = watches.get(ws);
+  const watch = own?.get(key);
   if (watch?.timer) clearTimeout(watch.timer);
-  watches.delete(ws);
-  watching.delete(ws);
+  own?.delete(key);
+  if (own?.size === 0) {
+    watches.delete(ws);
+    watching.delete(ws);
+  }
+};
+
+export const unwatchControls = (ws: WsSocket): void => {
+  for (const key of [...(watches.get(ws)?.keys() ?? [])]) dropWatch(ws, key);
 };
 
 /*
- * Starts the connection's watch of `scope`, replacing its earlier one, and answers with the first
- * preview. Throws LibraryError notFound when the scope's session is not the user's (the caller
- * answers it like any refused message), leaving the earlier watch as it was.
+ * Starts the connection's watch of `scope` under `scopeKey` (no key is the original single watch),
+ * replacing the earlier watch of that key, and answers with the first preview. Throws LibraryError
+ * notFound when the scope's session is not the user's (the caller answers it like any refused
+ * message), leaving the earlier watch as it was.
  */
-export const watchControls = async (ws: WsSocket, scope: ControlsScope): Promise<void> => {
+export const watchControls = async (
+  ws: WsSocket,
+  scope: ControlsScope,
+  scopeKey?: string,
+): Promise<void> => {
   const { userId } = ws.data;
   if (scope.kind === 'agent') await ownedSession(userId, scope.sessionId);
-  unwatchControls(ws);
+  const key = keyOf(scopeKey);
+  dropWatch(ws, key);
   const watch: Watch = { scope, userId, timer: null };
-  watches.set(ws, watch);
+  watchesOf(ws).set(key, watch);
   if (isOpen(ws)) watching.add(ws);
   await send(ws, watch);
 };
@@ -97,6 +123,6 @@ export const handleControlsMessage = async (
   ws: WsSocket,
   message: Extract<ClientMessage, { type: 'controlsWatch' | 'controlsUnwatch' }>,
 ): Promise<void> => {
-  if (message.type === 'controlsWatch') await watchControls(ws, message.scope);
-  else unwatchControls(ws);
+  if (message.type === 'controlsWatch') await watchControls(ws, message.scope, message.scopeKey);
+  else dropWatch(ws, keyOf(message.scopeKey));
 };
