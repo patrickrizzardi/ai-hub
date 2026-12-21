@@ -779,11 +779,6 @@
       "count": 19
     }
   },
-  "client/src/features/auth/CreateAccountPage.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/features/auth/SignIn.test.tsx": {
     "local/no-prose-comments": {
       "count": 9
@@ -801,12 +796,12 @@
   },
   "client/src/features/auth/components/AuthCard.tsx": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 5
     }
   },
   "client/src/features/auth/components/AuthField.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/features/auth/components/PasswordCard.tsx": {
@@ -11962,7 +11957,7 @@
   },
   "server/transport/clientAddress.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 5
     }
   },
   "server/transport/errors.ts": {

@@ -172,6 +172,18 @@ explicit origins carry the port, since a browser sends it in Origin and Host whe
   for a moment keeps the last address, and one that finds no `caddy` trusts nothing. Caddy trusts no proxy in front of itself, so it
   replaces any `X-Forwarded-For` a client sends with the client's real address
   (`server/transport/clientAddress.ts`). The hub's access log still shows Caddy's address.
+- **Through the Cloudflare tunnel, the client is `CF-Connecting-IP`.** A visit from outside goes
+  Cloudflare, the `hub-tunnel` connector (cloudflared, on the `edge` network), Caddy, the hub, so
+  the hub's peer is Caddy again and the last `X-Forwarded-For` entry Caddy wrote is the connector's
+  address. Only when that address is one `hub-tunnel` resolves to (looked up like `caddy`, the name
+  is `TUNNEL_CONNECTOR_HOST` in `server/transport/app.ts`) does the hub count the request under
+  its `CF-Connecting-IP`, when that is one valid IP address, and else under the connector. A LAN
+  client sends its own `CF-Connecting-IP` too, but Caddy writes the client's own address last, so
+  the header counts for nothing. With no `hub-tunnel` container the name does not resolve and
+  nothing is read from that header.
+- **Nobody can sign up.** `POST /auth/signup` answers 403 `Sign-up is closed.` and the client has
+  no sign-up page: `SIGN_UP_OPEN` in `server/transport/http/auth.ts` is `false`, and only a code
+  change turns it on. Accounts that exist keep signing in.
 - **The hub and the editors are one site.** Both names are under `redact.digital`, so the browser
   counts an editor page and the hub as the same site, and sends the hub's `SameSite=Strict` cookie
   with requests an editor page makes to the hub. What refuses them is the hub's Origin check:

@@ -3,9 +3,6 @@ import type { ComponentProps, ReactElement, ReactNode, Ref } from 'react';
 import { Field } from '@/components/ui/Field';
 import { TextInput } from '@/components/ui/TextInput';
 
-/** A link inside the auth pages' text: cyan with a dashed-cyan underline, as the mockup draws it. */
-export const linkLook = 'border-0 border-b border-acc-dash text-acc no-underline hover:text-acc-2';
-
 interface AuthFieldProps extends Omit<ComponentProps<'input'>, 'id' | 'ref'> {
   readonly label: string;
   readonly inputRef?: Ref<HTMLInputElement>;

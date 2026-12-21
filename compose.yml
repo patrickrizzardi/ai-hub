@@ -15,7 +15,7 @@ services:
       context: .
     ports:
       # loopback only: the hub serves plain http, where a session cookie can be read and replayed
-      # on the network, and anyone who reaches the port can sign up, while users have no roles yet
+      # on the network, and any signed-in user may change the hub's settings, since users have no roles yet
       # (.claude/plans/parked.md, "Any signed-in user may change the hub's settings"). The LAN
       # reaches it only through `caddy` below, over https (docs/lan.md)
       # HUB_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side

@@ -99,8 +99,8 @@ const ruleSyncStatus: Record<RuleSyncError['kind'], InternalHttpStatusCode> = {
 };
 
 // A sign-in refused is a 401 whatever the reason, so sign-in never says whether the email has an
-// account. Sign-up does say: a taken email is a 409, since sign-up is open and whoever signs up with
-// an address that has an account needs to be told to sign in instead.
+// account. Sign-up does say when it is open (http/auth.ts SIGN_UP_OPEN, closed today): a taken email is
+// a 409, so whoever signs up with an address that has an account is told to sign in instead.
 // A wrong current password on a password change is a 400 under its field, not a 401: the caller
 // is signed in, and a 401 would read as a lost session.
 const authStatus: Record<AuthError['kind'], InternalHttpStatusCode> = {
