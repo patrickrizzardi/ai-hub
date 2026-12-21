@@ -41,6 +41,13 @@ const readEveryNote = async (request: Request): Promise<Array<Note>> => {
       query.set('before', String(before));
     }
     const page: NotePage = await request<NotePage>('GET', `/notes?${query.toString()}`);
+    for (const note of page.notes) {
+      if (!Array.isArray(note.projectIds)) {
+        throw new Error(
+          `The server sent note ${note.id} without projectIds, so it is older than this page. Reload once the server has restarted.`,
+        );
+      }
+    }
     notes.push(...page.notes);
     before = page.nextBefore;
   } while (before !== null);

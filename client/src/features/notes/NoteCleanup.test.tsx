@@ -23,7 +23,7 @@ const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_00
 const seed = (): Array<ReturnType<typeof makeNote>> =>
   Array.from({ length: 9 }, (_, index) =>
     makeNote(index + 1, {
-      projectId: 5,
+      projectIds: [5],
       title: `Always-on note ${index + 1}`,
       lastConfirmedAt: index === 0 ? daysAgo(118.5) : daysAgo(1),
     }),

@@ -84,7 +84,7 @@ describe('validating and preparing a draft', () => {
         readWhen: 'Read when a build fails',
         body: 'Do this.',
         trigger: 'ALWAYS',
-        projectId: null,
+        projectIds: [],
         expiresAt: null,
         share: 'none',
         roleIds: [],
@@ -104,11 +104,11 @@ describe('validating and preparing a draft', () => {
   test('a refusal from the hub lands under the field it names', () => {
     expect(
       issuesToErrors([
-        { path: 'projectId', message: 'No such project' },
+        { path: 'projectIds', message: 'No such project' },
         { path: 'x', message: 'ignored' },
       ]),
     ).toEqual({
-      projectId: 'No such project',
+      projectIds: 'No such project',
     });
   });
 });

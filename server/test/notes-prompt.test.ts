@@ -205,12 +205,12 @@ describe('always-on notes in a started session', () => {
       noteFor(w.user, w.agent),
       noteFor(w.user, w.peer, { share: 'all' }),
       noteFor(w.user, w.peer, { share: 'role', roleIds: [w.held] }),
-      noteFor(w.user, w.agent, { projectId: w.home }),
+      noteFor(w.user, w.agent, { projectIds: [w.home] }),
     ]);
     const outside = await Promise.all([
       noteFor(w.user, w.peer),
       noteFor(w.user, w.peer, { share: 'role', roleIds: [w.unheld] }),
-      noteFor(w.user, w.agent, { projectId: w.away }),
+      noteFor(w.user, w.agent, { projectIds: [w.away] }),
       noteFor(w.user, w.agent, { trigger: 'RELEVANCE' }),
       noteFor(w.stranger, w.strangerAgent, { share: 'all' }),
     ]);
@@ -285,12 +285,12 @@ describe('a note changed after the session started', () => {
         noteFor(w.user, w.agent),
         noteFor(w.user, w.peer, { share: 'all' }),
         noteFor(w.user, w.peer, { share: 'role', roleIds: [w.held] }),
-        noteFor(w.user, w.agent, { projectId: w.home }),
+        noteFor(w.user, w.agent, { projectIds: [w.home] }),
       ]);
       const outside = await Promise.all([
         noteFor(w.user, w.peer),
         noteFor(w.user, w.peer, { share: 'role', roleIds: [w.unheld] }),
-        noteFor(w.user, w.agent, { projectId: w.away }),
+        noteFor(w.user, w.agent, { projectIds: [w.away] }),
         noteFor(w.user, w.agent, { trigger: 'RELEVANCE' }),
         noteFor(w.stranger, w.strangerAgent, { share: 'all' }),
       ]);
@@ -372,8 +372,8 @@ describe('notes in the context breakdown', () => {
     const [mine, shared, homeNote, awayNote, relevance] = await Promise.all([
       noteFor(w.user, w.agent),
       noteFor(w.user, w.peer, { share: 'all' }),
-      noteFor(w.user, w.agent, { projectId: w.home }),
-      noteFor(w.user, w.agent, { projectId: w.away }),
+      noteFor(w.user, w.agent, { projectIds: [w.home] }),
+      noteFor(w.user, w.agent, { projectIds: [w.away] }),
       noteFor(w.user, w.agent, { trigger: 'RELEVANCE' }),
     ]);
     const socket = await opened(h.connect(w.user));

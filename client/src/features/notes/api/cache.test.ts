@@ -76,3 +76,12 @@ test('the list follows nextBefore until the last page, so every note is reached'
   expect(notes.map((note) => note.id)).toEqual([3, 2, 1]);
   expect(asked).toEqual(['/notes?state=all&limit=200', '/notes?state=all&limit=200&before=2']);
 });
+
+// Bug: a page served against a server that still sends a note's single projectId reads
+// note.projectIds.length and crashes the Notes screen. Tier: Medium (untrusted input at the REST boundary).
+test('a note without projectIds fails the list read with an error naming the version skew', async () => {
+  const client = new QueryClient();
+  const old = { ...aNote({ id: 7 }), projectIds: undefined };
+  const request = (async () => ({ notes: [old], nextBefore: null })) as unknown as Request;
+  await expect(loadNotes(client, request)).rejects.toThrow(/note 7 without projectIds/);
+});

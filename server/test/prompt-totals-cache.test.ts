@@ -165,7 +165,6 @@ test('High: a new always-on note reaches the next read', async () => {
   await Note.create({
     userId: world.userId,
     agentId: world.otherAgentId,
-    projectId: null,
     title: 'a note for everyone',
     readWhen: 'Read when testing',
     body: 'body of the note',
@@ -186,7 +185,6 @@ test('High: an always-on note that expires leaves the total at its expiry', asyn
   await Note.create({
     userId: world.userId,
     agentId: world.agentId,
-    projectId: null,
     title: 'a short-lived note',
     readWhen: 'Read when testing',
     body: 'body of the note',

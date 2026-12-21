@@ -9,7 +9,7 @@ import { carsAfter, otherAgentsReached, tokensSaved } from './cleanup';
 const note = (id: number, overrides: Partial<NoteCleanupNote> = {}): NoteCleanupNote => ({
   id,
   agentId: 1,
-  projectId: null,
+  projectIds: [],
   title: `Note ${id}`,
   readWhen: 'when',
   trigger: 'ALWAYS',

@@ -106,7 +106,7 @@ export const noteOfMerge = (
   id: standInId,
   userId: 0,
   agentId,
-  projectId: change.projectId,
+  projectIds: change.projectId === null ? [] : [change.projectId],
   title: change.title,
   readWhen: change.readWhen,
   body: change.body,

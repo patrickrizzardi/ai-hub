@@ -2,6 +2,7 @@ export const TRIGGERS_WRITING_OTHER_TABLES: Record<string, { on: string; writes:
   {
     tasks_end_ssh_access: { on: 'tasks', writes: ['sshAccess'] },
     boardPlans_end_ssh_access: { on: 'boardPlans', writes: ['sshAccess'] },
+    projects_delete_their_notes: { on: 'projects', writes: ['notes'] },
   };
 
 export const TRIGGERS_WRITING_ONLY_THEIR_OWN_TABLE: Array<string> = [

@@ -56,7 +56,7 @@ describe('filterNotes', () => {
     archivedAt: '2026-11-01T00:00:00.000Z',
   });
   const stale = aNote({ id: 7, title: 'Stale', agentId: 1, confirmedDaysAgo: 100 });
-  const inProject = aNote({ id: 8, title: 'In ai-hub', agentId: 1, projectId: 5, share: 'all' });
+  const inProject = aNote({ id: 8, title: 'In ai-hub', agentId: 1, projectIds: [5], share: 'all' });
   const all = [mine, viaRole, everyone, otherRole, privateOfOther, archived, stale, inProject];
   const run = (filters: Partial<typeof noFilters>): Array<string> =>
     titles(filterNotes(all, { ...noFilters, ...filters }, { agents, ownerName, now: NOW }));

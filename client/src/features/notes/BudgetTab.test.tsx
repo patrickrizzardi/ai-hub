@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 // four always-on notes of the Frontend Engineer in ai-hub: 4 x 30 = 120 tokens
 const seed = (): Array<ReturnType<typeof makeNote>> =>
-  [1, 2, 3, 4].map((id) => makeNote(id, { projectId: 5, title: `Always-on note ${id}` }));
+  [1, 2, 3, 4].map((id) => makeNote(id, { projectIds: [5], title: `Always-on note ${id}` }));
 
 const requestsTo = (
   server: ReturnType<typeof fakeNotesServer>,

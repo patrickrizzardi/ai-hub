@@ -75,16 +75,22 @@ export const audienceOf = (note: Note, agents: ReadonlyArray<Agent>): Array<Agen
         a.name.localeCompare(b.name),
     );
 
+export const appliesInProject = (
+  note: Pick<Note, 'projectIds'>,
+  projectId: number | null,
+): boolean =>
+  note.projectIds.length === 0 || (projectId !== null && note.projectIds.includes(projectId));
+
 const inProject = (note: Note, filters: NoteFilters): boolean => {
   if (filters.project === 'every') {
     return true;
   }
   if (filters.project === 'global') {
-    return note.projectId === null;
+    return note.projectIds.length === 0;
   }
   // an agent's "receives" view in a project includes the global notes it loads there too
   const globalToo = filters.agentId !== null && filters.agentMode === 'receives';
-  return note.projectId === filters.project || (globalToo && note.projectId === null);
+  return note.projectIds.includes(filters.project) || (globalToo && note.projectIds.length === 0);
 };
 
 /** What the filters read besides the notes: the agents, an owner's name, and the moment "now" is. */

@@ -1,20 +1,17 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { IdListSchema, IdSchema } from './IdList';
-import {
-  ItemProjectSchema,
-  LibraryContentSchema,
-  LibraryNameSchema,
-  singleLine,
-} from './LibraryItem';
+import { LibraryContentSchema, LibraryNameSchema, singleLine } from './LibraryItem';
 import { queryNumber } from './queryNumber';
 import { TextEditListSchema } from './TextEdit';
 
 /*
  * A note: what an agent wrote down to know again later, kept by the hub (server/modules/notes/).
  * An agent owns each note (`agentId`). `share` says who else sees it: 'none' (the owner only), 'role'
- * (agents that hold one of `roleIds`) or 'all' (every agent of the user). `projectId` null is a
- * global note, seen in every project; otherwise the note is seen only in sessions of that project.
+ * (agents that hold one of `roleIds`) or 'all' (every agent of the user). `projectIds` is the set of
+ * projects the note applies to: empty is a global note, seen in every project and in a session with
+ * no project; otherwise the note is seen only in sessions of one of those projects, and never in a
+ * session with no project.
  * `trigger` says how it reaches the agent: ALWAYS puts its header (title and readWhen) in the
  * prompt up front and counts against the always-on budget; RELEVANCE sends the full text when a
  * model judges it applies, from its title and readWhen alone. `readWhen` is that judgement's
@@ -104,8 +101,6 @@ export const NoteSchema = v.object({
   id: v.number(),
   userId: v.number(),
   agentId: v.number(),
-  // null for a global note
-  projectId: v.nullable(v.number()),
   title: v.string(),
   readWhen: v.string(),
   body: v.string(),
@@ -136,11 +131,13 @@ export const NoteSchema = v.object({
   updatedAt: v.date(),
 });
 
-// A note as the API returns it: the row and the ids of the roles it is shared with (empty unless
-// `share` is 'role').
+// A note as the API returns it: the row, the ids of the roles it is shared with (empty unless
+// `share` is 'role') and the ids of the projects it applies to (empty for a global note), each
+// ascending.
 export const NoteViewSchema = v.object({
   ...NoteSchema.entries,
   roleIds: v.array(v.number()),
+  projectIds: v.array(v.number()),
 });
 
 export type NoteAttributes = v.InferOutput<typeof NoteSchema>;
@@ -149,7 +146,6 @@ export type NoteView = v.InferOutput<typeof NoteViewSchema>;
 export type NoteCreationAttributes = Optional<
   NoteAttributes,
   | 'id'
-  | 'projectId'
   | 'share'
   | 'expiresAt'
   | 'lastConfirmedAt'
@@ -187,13 +183,15 @@ const noteFields = {
   roleIds: v.optional(IdListSchema, []),
 };
 
+const NoteProjectIdsSchema = IdListSchema;
+
 // POST /api/v1/notes: the owner makes a note for one of their agents. Left out, a note is global
-// ('projectId'), never expires ('expiresAt') and is private to its agent ('share').
+// ('projectIds' empty), never expires ('expiresAt') and is private to its agent ('share').
 export const NoteInputSchema = v.pipe(
   v.strictObject({
     ...noteFields,
     agentId: IdSchema,
-    projectId: v.optional(ItemProjectSchema, null),
+    projectIds: v.optional(NoteProjectIdsSchema, []),
     expiresAt: v.optional(NoteExpiresAtSchema, null),
   }),
   v.forward(
@@ -203,13 +201,13 @@ export const NoteInputSchema = v.pipe(
 );
 
 // PUT /api/v1/notes/:id: replaces the note's text, share, trigger and roles, from the version the
-// client read. A `projectId` left out keeps the note's project (null makes it global), and an
+// client read. A `projectIds` left out keeps the note's projects (an empty list makes it global), and an
 // `expiresAt` left out keeps its expiry (null clears it). The owner agent never changes.
 export const NoteUpdateSchema = v.pipe(
   v.strictObject({
     ...noteFields,
     version: IdSchema,
-    projectId: v.optional(ItemProjectSchema),
+    projectIds: v.optional(NoteProjectIdsSchema),
     expiresAt: v.optional(NoteExpiresAtSchema),
   }),
   v.forward(
@@ -243,8 +241,8 @@ export type NoteInput = v.InferOutput<typeof NoteInputSchema>;
 export type NoteUpdate = v.InferOutput<typeof NoteUpdateSchema>;
 
 /*
- * GET /api/v1/notes query: `agentId` lists one agent's notes, `projectId` one project's (an id) or
- * the global ones ('none'), `state` the live notes (default), the archived ones or both. An archived
+ * GET /api/v1/notes query: `agentId` lists one agent's notes, `projectId` the notes of one project
+ * (an id; a note of several projects is listed under each) or the global ones ('none'), `state` the live notes (default), the archived ones or both. An archived
  * note is the owner's to restore; a live one whose expiry has passed is listed until the hub's
  * next expiry pass archives it.
  */
@@ -264,7 +262,7 @@ export const NOTE_PAGE_MAX = 200;
 /*
  * GET /api/v1/notes: newest note first (highest id), a page at a time, as the secrets log pages
  * (Secret.ts SecretEventQuerySchema): `limit` notes (default 50, at most 200) with an id below
- * `before`, narrowed by `agentId`, `projectId` (an id, or 'none' for the global notes) and `state`
+ * `before`, narrowed by `agentId`, `projectId` (an id: the notes whose projects include it; or 'none' for the global notes) and `state`
  * (active, the default, archived or all). The answer is a NotePage: `nextBefore` is the id to send
  * as `before` for the next page, null on the last. A caller that wants every note follows it.
  */

@@ -14,7 +14,7 @@ export const aNote = (
     id: 1,
     userId: 1,
     agentId: 1,
-    projectId: null,
+    projectIds: [],
     title: 'The router lazy-loads every page except Hub',
     readWhen: 'Read when a page flashes blank on first visit',
     body: 'Pages load on demand.',

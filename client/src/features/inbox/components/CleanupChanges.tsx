@@ -85,11 +85,11 @@ const Narrowing = ({
       <dt className="text-dim">Project</dt>
       <dd className="m-0">
         {change.projectId === undefined ? (
-          `${names.where(note?.projectId ?? null)} (unchanged)`
+          `${names.where(note?.projectIds ?? [])} (unchanged)`
         ) : (
           <>
-            <Del>{names.where(note?.projectId ?? null)}</Del> →{' '}
-            <Ins>{names.where(change.projectId)}</Ins>
+            <Del>{names.where(note?.projectIds ?? [])}</Del> →{' '}
+            <Ins>{names.where([change.projectId])}</Ins>
           </>
         )}
       </dd>
@@ -117,7 +117,7 @@ const ArchiveFacts = ({
       {note?.exists === true ? (
         <>
           <span className={tag}>{names.sharing(note)}</span>
-          <span className={tag}>{names.where(note.projectId)}</span>
+          <span className={tag}>{names.where(note.projectIds)}</span>
           {listed !== undefined && needsLook(listed, now) ? (
             <UnconfirmedFlag days={daysSince(listed.lastConfirmedAt, now)} />
           ) : null}
@@ -166,7 +166,8 @@ const ChangeBody = ({
       <div className="grid gap-0.5 border-l-2 border-ok py-1 pl-3">
         <b className="text-body font-semibold">{change.title}</b>
         <small className="text-label text-dim">
-          Read when {change.readWhen} · {names.sharing(change)} · {names.where(change.projectId)} ·{' '}
+          Read when {change.readWhen} · {names.sharing(change)} ·{' '}
+          {names.where(change.projectId === null ? [] : [change.projectId])} ·{' '}
           {triggerWord(change.trigger)} ·{' '}
           <span className="font-mono">{tokens(change.headerTokens)}</span>
         </small>
