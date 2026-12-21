@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onRunScratchEnd } from '../claude/runScratch';
+import { claimSetupForDrive } from '../proofSetup';
 import { Drive } from './drive';
 import type { DriveOutcome, DriveOwner, PullRequestOfDrive } from './drive';
 import { abandonOpenDrives, finishDrive, insertOpenDrive, setDrivePullRequest } from './driveLog';
@@ -100,6 +101,9 @@ const launch = async (
     await finishDrive(driveId, { status: 'failed', endReason: 'launchFailed', artifactId: null });
     return opened;
   }
+  await claimSetupForDrive(owner.sessionId, driveId).catch((error: unknown) => {
+    console.error(`Drive ${driveId}: recording its proof setup phases failed`, error);
+  });
   const maxTimer = setTimeout(() => {
     endLater(owner.sessionId, 'maxDuration');
   }, MAX_DRIVE_MS);

@@ -419,6 +419,7 @@ const startSession = async (
   const { cwd, gitDir } = made ?? launched;
   const text = made === null ? given : `${given}\n\n${made.note}`;
   const options = await buildRunOptions(agent, cwd, title, {
+    sessionId: id,
     hubTools,
     lineContext,
     mode,

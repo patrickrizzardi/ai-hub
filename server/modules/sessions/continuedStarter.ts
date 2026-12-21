@@ -69,6 +69,7 @@ export const continuedStarter = async (
         place.cwd,
         session.title ?? sessionTitle(titleFallback),
         {
+          sessionId,
           hubTools: session.mode === 'consult' ? null : await hubTools(),
           lineContext,
           mode: current.mode,

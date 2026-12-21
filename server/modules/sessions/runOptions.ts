@@ -7,6 +7,7 @@ import { globRules } from '../claude/context/globRules';
 import type { ContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
 import { bashIdleHooks } from '../bashIdle/hook';
+import { proofSetupHooks } from '../proofSetup';
 import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
 import { findMcpServers } from '../mcp/servers';
@@ -46,17 +47,33 @@ import { recordRuleInjections } from './ruleInjections';
  * Every run's turn cap is the hub's Max turns setting (settings/hubSettings.ts), read here for each
  * turn, so a change applies to the next message of every session. No agent has a cap of its own.
  */
+type Hooks = NonNullable<RunOptions['hooks']>;
+
+const mergedHooks = (...sets: Array<Hooks>): Hooks => {
+  const merged: Hooks = {};
+  for (const set of sets) {
+    for (const [event, matchers] of Object.entries(set) as Array<
+      [keyof Hooks, NonNullable<Hooks[keyof Hooks]>]
+    >) {
+      merged[event] = [...(merged[event] ?? []), ...matchers];
+    }
+  }
+  return merged;
+};
+
 export const buildRunOptions = async (
   agent: AgentView,
   cwd: string,
   title: string,
   {
+    sessionId,
     hubTools,
     lineContext,
     mode,
     rows,
     gitDir,
   }: {
+    sessionId: string;
     hubTools: HubToolSet | null;
     lineContext: Array<LineContextBlock>;
     mode: SessionMode;
@@ -91,7 +108,7 @@ export const buildRunOptions = async (
   // sessions have Bash denied by the mode hook, which has the only PreToolUse entry there
   const hooks =
     mode === 'work'
-      ? { ...globHooks, ...bashIdleHooks() }
+      ? mergedHooks(globHooks ?? {}, bashIdleHooks(), proofSetupHooks(sessionId))
       : { ...globHooks, ...modeHooks(() => mode) };
   return {
     model: agent.defaultModel,

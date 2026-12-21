@@ -582,17 +582,22 @@ describe("one user's session, reached by another", () => {
     const forgedAgent = { ...agent.json, userId: b.user, ruleIds, runbookIds };
     // B's agent with A's ids, in a session that names A's project
     const forged = await buildRunOptions(forgedAgent, h.workspaceRoot, 't', {
+      sessionId: crypto.randomUUID(),
       hubTools: null,
       lineContext: [],
       mode: 'work',
       rows: unwrapNote(await loadContextRows(forgedAgent, a.projectId)),
     });
     expect(forged.context).toEqual([]);
-    // no glob rule reached the hooks; the Bash idle guard is the only one a work run has
-    expect(forged.hooks).toEqual(bashIdleHooks());
+    // no glob rule reached the hooks: a work run's only Bash-matched pre-call hooks are the idle
+    // guard and the proof setup marker, and its only post-call hooks are the proof setup ones
+    expect(forged.hooks?.PreToolUse?.map((entry) => entry.matcher)).toEqual(['Bash', 'Bash']);
+    expect(forged.hooks?.PreToolUse?.[0]).toEqual(bashIdleHooks().PreToolUse?.[0]);
+    expect(forged.hooks?.PostToolUse?.map((entry) => entry.matcher)).toEqual(['Bash']);
     // the same ids are injected for their owner, so the empty list above is the filter's doing
     const ownAgent = { ...agent.json, userId: a.user, ruleIds, runbookIds };
     const own = await buildRunOptions(ownAgent, h.workspaceRoot, 't', {
+      sessionId: crypto.randomUUID(),
       hubTools: null,
       lineContext: [],
       mode: 'work',
@@ -741,9 +746,14 @@ describe('a conversation over the session socket', () => {
     expect(second?.prompt).toBe('and again');
     expect([first?.session.userId, second?.session.userId]).toEqual([u.user, u.user]);
     // the hub tools are built fresh for each run, closures and all: their names are what repeats
-    expect({ ...second?.options, hubTools: second?.options.hubTools?.names }).toEqual({
+    expect({
+      ...second?.options,
+      hubTools: second?.options.hubTools?.names,
+      hooks: Object.keys(second?.options.hooks ?? {}),
+    }).toEqual({
       ...first?.options,
       hubTools: first?.options.hubTools?.names,
+      hooks: Object.keys(first?.options.hooks ?? {}),
     });
     // an agent with no runbooks is sent its definition and no runbooks section
     expect(first?.options).toMatchObject({
