@@ -16,6 +16,7 @@ import { createShareHandler } from './serve';
 import type { ShareSnapshot } from './snapshot';
 import { createHash } from 'node:crypto';
 import { VIEWER_SCRIPT, splitLabels } from './viewer';
+import { FRAME_REPORTER_SCRIPT, MARK_LAYER_SCRIPT } from './viewerScripts';
 
 const PUBLIC_ID = 'PPPPPPPPPPPPPPPPPPPPPP';
 const EMAIL_ID = 'EEEEEEEEEEEEEEEEEEEEEE';
@@ -299,5 +300,76 @@ describe('Medium: switching tabs in the viewer without a reload', () => {
     expect(click(window, 1, { ctrlKey: true })).toBe(true);
     expect(click(window, 1, { button: 1 })).toBe(true);
     expect(shown(window)).toEqual([`/s/${MANY_ID}/1/frame`]);
+  });
+});
+
+describe('High: the viewer page with marks on', () => {
+  const BAKED_META = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">`;
+  const SCRIPTED_HTML = `<!doctype html>${BAKED_META}<p>scripted page</p>`;
+  const marksSnapshot = (
+    linkId: string,
+    setting: 'hidden' | 'read' | 'write',
+    html = SCRIPTED_HTML,
+  ): ShareSnapshot =>
+    snapshot({
+      linkId,
+      access: 'email',
+      emails: ['ann@example.co'],
+      marks: { setting, items: [] },
+      frames: [{ frameId: 'frame-1', label: 'Page', contentSecurityPolicy: POLICY, html }],
+    });
+  const READ_ID = 'RRRRRRRRRRRRRRRRRRRRRR';
+  const WRITE_ID = 'WWWWWWWWWWWWWWWWWWWWWW';
+  const OFF_ID = 'OOOOOOOOOOOOOOOOOOOOOO';
+  const PLAIN_ID = 'LLLLLLLLLLLLLLLLLLLLLL';
+
+  beforeAll(async () => {
+    await save(marksSnapshot(READ_ID, 'read'));
+    await save(marksSnapshot(WRITE_ID, 'write'));
+    await save(marksSnapshot(OFF_ID, 'hidden'));
+    await save(marksSnapshot(PLAIN_ID, 'read', '<p>no baked policy</p>'));
+  });
+
+  test('a page with marks allows its two scripts by hash and its own origin for posting, and a hidden one allows neither', async () => {
+    const read = await get(`/e/${READ_ID}`, accessHeader('ann@example.co'));
+    const policy = read.headers.get('content-security-policy') ?? '';
+    const hash = createHash('sha256').update(MARK_LAYER_SCRIPT).digest('base64');
+    expect(policy).toContain(`'sha256-${hash}'`);
+    expect(policy).toContain("connect-src 'self'");
+    expect(policy).not.toContain('unsafe-inline; ');
+    const scripts = (await read.text()).match(/<script>(.*?)<\/script>/gsu) ?? [];
+    expect(scripts).toEqual([`<script>${MARK_LAYER_SCRIPT}</script>`]);
+
+    const hidden = await get(`/e/${OFF_ID}`, accessHeader('ann@example.co'));
+    expect(hidden.headers.get('content-security-policy')).not.toContain('connect-src');
+    const hiddenText = await hidden.text();
+    expect(hiddenText).not.toContain('data-marks');
+    expect(hiddenText).not.toContain('<script');
+  });
+
+  test('the page carries the setting and version, and the viewer email only for add', async () => {
+    const read = await (await get(`/e/${READ_ID}`, accessHeader('ann@example.co'))).text();
+    expect(read).toContain('data-marks="read" data-version="1"');
+    expect(read).not.toContain('data-email');
+    const write = await (await get(`/e/${WRITE_ID}`, accessHeader('Ann@Example.co'))).text();
+    expect(write).toContain('data-marks="write"');
+    expect(write).toContain('data-email="ann@example.co"');
+  });
+
+  test('the frame reporter is added to a scripted frame only when marks are on, and never to a frame with no baked policy', async () => {
+    const scripted = await (
+      await get(`/e/${READ_ID}/1/frame`, accessHeader('ann@example.co'))
+    ).text();
+    expect(scripted).toContain(`${BAKED_META}<script>${FRAME_REPORTER_SCRIPT}</script>`);
+    const off = await (await get(`/e/${OFF_ID}/1/frame`, accessHeader('ann@example.co'))).text();
+    expect(off).toBe(SCRIPTED_HTML);
+    const plain = await (
+      await get(`/e/${PLAIN_ID}/1/frame`, accessHeader('ann@example.co'))
+    ).text();
+    expect(plain).toBe('<p>no baked policy</p>');
+    const shell = await (await get(`/e/${READ_ID}`, accessHeader('ann@example.co'))).text();
+    expect(shell).toContain('data-scripted="1"');
+    const plainShell = await (await get(`/e/${PLAIN_ID}`, accessHeader('ann@example.co'))).text();
+    expect(plainShell).not.toContain('data-scripted');
   });
 });

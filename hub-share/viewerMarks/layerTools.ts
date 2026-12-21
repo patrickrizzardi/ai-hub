@@ -3,7 +3,7 @@ import type { ToolName } from './toolbar';
 import { canAdd } from './layerView';
 import type { LayerContext } from './types';
 
-export const TOOL_KEYS: Record<string, ToolName> = {
+const TOOL_KEYS: Record<string, ToolName> = {
   v: 'interact',
   o: 'circle',
   a: 'arrow',
@@ -11,7 +11,7 @@ export const TOOL_KEYS: Record<string, ToolName> = {
   c: 'pin',
 };
 
-export const pickTool = (context: LayerContext, picked: ToolName): void => {
+const pickTool = (context: LayerContext, picked: ToolName): void => {
   context.state.tool = picked;
   context.actions.render();
 };

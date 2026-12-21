@@ -10,7 +10,7 @@ export interface PageShape {
   points: Array<PagePoint>;
 }
 
-export interface PointBox {
+interface PointBox {
   left: number;
   top: number;
   right: number;

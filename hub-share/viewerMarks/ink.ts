@@ -17,9 +17,9 @@ export interface InkView {
   onSelect: (key: string) => void;
 }
 
-export const OWNER_COLOUR = '#ff5cc8';
-export const OUTSIDE_COLOUR = '#c6ef3e';
-export const HALO = 'rgba(10,11,13,.85)';
+const OWNER_COLOUR = '#ff5cc8';
+const OUTSIDE_COLOUR = '#c6ef3e';
+const HALO = 'rgba(10,11,13,.85)';
 
 const drawPen = (
   group: Element,

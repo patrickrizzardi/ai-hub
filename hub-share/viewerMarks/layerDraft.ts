@@ -113,7 +113,7 @@ const settleSave = async (
   }
 };
 
-export const saveDraft = async (
+const saveDraft = async (
   context: LayerContext,
   comment: string,
   removeLayer: () => void,

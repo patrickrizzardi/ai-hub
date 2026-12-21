@@ -96,7 +96,7 @@ const addRow = (
 };
 
 const addFooter = (panel: Element, view: PanelView, goToFrame: (frame: number) => void): void => {
-  const footer = makeElement('div', 'pfoot', null, panel);
+  const footer = makeElement('div', 'panel-foot', null, panel);
   const elsewhere = new Map<number, number>();
   for (const mark of view.marks) {
     if (mark.frame !== view.frame) {

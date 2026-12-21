@@ -42,7 +42,7 @@ export const MARKS_STYLE = `
 .status,.note{padding:12px 14px;color:var(--prose);font-size:12.5px;margin:0}
 .problem{display:grid;gap:8px;justify-items:start;padding:12px 14px;color:#ff8a80}
 .problem p{margin:0}
-.pfoot{display:grid;gap:4px;padding:12px 14px;color:var(--dim);font-size:12px}
+.panel-foot{display:grid;gap:4px;padding:12px 14px;color:var(--dim);font-size:12px}
 .link{background:none;border:0;padding:0;color:var(--acc);font:inherit;cursor:pointer;text-decoration:underline}
 .btn{height:30px;padding:0 12px;border-radius:3px;border:1px solid var(--line-solid);background:var(--hover);color:var(--fg);font:inherit;cursor:pointer}
 .btn.primary{background:var(--acc);border-color:var(--acc);color:#04131a;font-weight:600}

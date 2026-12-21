@@ -1,17 +1,9 @@
 import type { CommentBox } from './comment';
 import type { PagePoint, PageShape, ShapeType } from './geometry';
+import type { ListedMark, MarksSetting } from './listParse';
 import type { Toolbar, ToolName } from './toolbar';
 
-export type MarksSetting = 'hidden' | 'read' | 'write';
-
-export interface ListedMark {
-  source: 'owner' | 'external';
-  email: string | null;
-  number: number | null;
-  frame: number;
-  shape: PageShape;
-  comment: string;
-}
+export type { MarksSetting };
 
 export interface ShownMark extends ListedMark {
   key: string;
@@ -26,7 +18,7 @@ export interface ElementReport {
   snippet: string | null;
 }
 
-export interface Stroke {
+interface Stroke {
   type: ShapeType;
   points: Array<PagePoint>;
 }
@@ -40,7 +32,7 @@ export interface LayerDraft {
   saving: boolean;
 }
 
-export interface LayerElements {
+interface LayerElements {
   stage: HTMLElement;
   framesBox: HTMLElement;
   ink: SVGSVGElement;
@@ -59,7 +51,7 @@ export interface LayerFrames {
   scrolls: Array<PagePoint>;
 }
 
-export interface LayerState {
+interface LayerState {
   setting: MarksSetting;
   marksOn: boolean;
   tool: ToolName;
@@ -75,14 +67,14 @@ export interface LayerState {
   toolbar: Toolbar | null;
 }
 
-export interface LayerActions {
+interface LayerActions {
   render: () => void;
   selectMark: (key: string) => void;
   goToFrame: (frame: number) => void;
   reload: () => void;
 }
 
-export interface LayerLimits {
+interface LayerLimits {
   nativeWidth: number;
   nativeHeight: number;
   pointsMax: number;
