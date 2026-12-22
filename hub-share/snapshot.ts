@@ -41,6 +41,7 @@ export interface SnapshotMarks {
   setting: ShareMarksSetting;
   items: Array<SnapshotMark>;
   outside?: Array<OutsideOverride>;
+  outsideNumbers?: Record<string, number>;
 }
 
 export interface SnapshotFrame {
@@ -111,6 +112,10 @@ const isOutsideOverride = (value: unknown): value is OutsideOverride =>
   typeof value['asOf'] === 'string' &&
   !Number.isNaN(Date.parse(value['asOf']));
 
+const isOutsideNumbers = (value: unknown): value is Record<string, number> =>
+  isRecord(value) &&
+  Object.values(value).every((number) => typeof number === 'number' && Number.isInteger(number));
+
 const frameOf = (value: unknown): SnapshotFrame | null => {
   if (!isRecord(value) || !isFrameText(value)) return null;
   const { frameId } = value;
@@ -133,7 +138,8 @@ const marksOf = (value: unknown): SnapshotMarks | null => {
     !Array.isArray(value['items']) ||
     !value['items'].every(isSnapshotMark) ||
     (value['outside'] !== undefined &&
-      !(Array.isArray(value['outside']) && value['outside'].every(isOutsideOverride)))
+      !(Array.isArray(value['outside']) && value['outside'].every(isOutsideOverride))) ||
+    (value['outsideNumbers'] !== undefined && !isOutsideNumbers(value['outsideNumbers']))
   ) {
     return null;
   }
@@ -141,6 +147,7 @@ const marksOf = (value: unknown): SnapshotMarks | null => {
     setting: value['setting'],
     items: value['items'],
     ...(value['outside'] === undefined ? {} : { outside: value['outside'] }),
+    ...(value['outsideNumbers'] === undefined ? {} : { outsideNumbers: value['outsideNumbers'] }),
   };
 };
 

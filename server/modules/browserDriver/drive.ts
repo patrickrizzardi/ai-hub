@@ -251,7 +251,9 @@ export class Drive {
 
   async click(role: DriveRole, name: string): Promise<DriveResult<string>> {
     return this.exclusive(async () => {
-      await (await this.target(role, name)).click();
+      const found = await this.target(role, name);
+      await this.take?.glideTo(found);
+      await found.click();
       await this.settle();
       return this.where();
     });
@@ -265,6 +267,7 @@ export class Drive {
   ): Promise<DriveResult<string>> {
     return this.exclusive(async () => {
       const found = await this.target(role, name);
+      await this.take?.glideTo(found);
       await found.fill(text);
       if (submit) await found.press('Enter');
       await this.settle();
@@ -308,6 +311,7 @@ export class Drive {
       return runSteps(this.parts.page, steps, {
         dwellMs: options.dwellMs,
         onFirstPageRendered: async () => this.ensureTake(),
+        glideTo: async (target) => this.take?.glideTo(target),
       });
     });
   }

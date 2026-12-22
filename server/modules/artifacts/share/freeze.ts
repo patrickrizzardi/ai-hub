@@ -143,6 +143,18 @@ const outsideOverrides = async (linkId: string): Promise<Array<OutsideOverride>>
   });
 };
 
+export const outsideNumbersOf = async (linkId: string): Promise<Record<string, number>> => {
+  const share = await ArtifactShare.findOne({ attributes: ['id'], where: { linkId } });
+  if (share === null) return {};
+  const marks = await ArtifactMark.findAll({
+    attributes: ['submissionId', 'number'],
+    where: { shareId: share.id, source: 'external' },
+  });
+  return Object.fromEntries(
+    marks.flatMap((mark) => (mark.submissionId === null ? [] : [[mark.submissionId, mark.number]])),
+  );
+};
+
 export interface MarksToFreeze {
   artifactId: string;
   version: number;
@@ -177,5 +189,6 @@ export const freezeMarks = async ({
         elementSnippet: row.elementSnippet,
       })),
     outside: await outsideOverrides(linkId),
+    outsideNumbers: await outsideNumbersOf(linkId),
   };
 };

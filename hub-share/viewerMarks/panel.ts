@@ -1,3 +1,4 @@
+import type { Badge } from './badgeNumbers';
 import { makeElement } from './dom';
 import { addBadge, addEditRow, addRow, addUndoLine } from './panelRows';
 import type { LoadState, MarksSetting, RowProblem, ShownMark } from './types';
@@ -5,7 +6,7 @@ import type { LoadState, MarksSetting, RowProblem, ShownMark } from './types';
 export interface EditingView {
   id: string;
   frame: number;
-  badge: number;
+  badge: Badge;
   toolName: string;
   element: HTMLElement;
 }
@@ -26,7 +27,7 @@ export interface PanelView {
   undo: {
     frame: number;
     position: number;
-    badge: number;
+    badge: Badge;
     seconds: number;
     note: string | null;
     over: boolean;
