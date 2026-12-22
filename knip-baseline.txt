@@ -644,7 +644,6 @@ exports shared/validation/Claude.ts READ_TOOL_NAME
 exports shared/validation/Claude.ts codingClaudeTools
 exports shared/validation/Claude.ts isAlwaysOnHubTool
 exports shared/validation/Claude.ts isCleanupSessionHubTool
-exports shared/validation/Claude.ts isLibraryChangeHubTool
 exports shared/validation/Claude.ts isSshAccessHubTool
 exports shared/validation/Claude.ts isSshRequestHubTool
 exports shared/validation/ContextBreakdown.ts ContextEntrySchema

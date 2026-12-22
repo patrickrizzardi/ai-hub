@@ -148,11 +148,16 @@ export const LIBRARY_TOOLS = {
   },
   mcp__hub__list_library_changes: {
     category: 'library',
+    label: 'Library List Changes',
+    description: "Lists the agent's own Library change requests and how each stands",
     useFor: 'use for your library requests, listed',
     lookAlikes: [{ notFor: 'one whole', instead: ['read_library_change'] }],
   },
   mcp__hub__read_library_change: {
     category: 'library',
+    label: 'Library Read Change',
+    description:
+      'Reads one Library change request whole, by its number or by the item a pending change waits on',
     useFor: 'use for one library request whole',
     lookAlikes: [{ notFor: 'the list', instead: ['list_library_changes'] }],
   },
@@ -166,6 +171,8 @@ export const LIBRARY_TOOLS = {
   },
   mcp__hub__withdraw_library_change: {
     category: 'library',
+    label: 'Library Withdraw Change',
+    description: "Withdraws the agent's own pending Library change request",
     useFor: 'use for taking back your pending request',
     lookAlikes: [
       { notFor: 'releasing one', instead: ['release_library_change'] },
