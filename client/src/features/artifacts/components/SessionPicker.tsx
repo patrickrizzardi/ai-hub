@@ -9,7 +9,9 @@ import { formatAgo } from '@/lib/duration';
 import { useViewportFit } from '@/lib/useViewportFit';
 
 import type { SessionView } from '../../sessions/api/types';
-import { AgentRing } from './Atoms';
+import type { NameLookup } from '../logic/nameLookup';
+import { nameText, nameOf } from '../logic/nameLookup';
+import { AgentRing, LookedUpName } from './Atoms';
 
 /** The most recent sessions the list offers besides the one that made the artifact. */
 const RECENT_MAX = 15;
@@ -20,8 +22,8 @@ interface SessionPickerProps {
   readonly madeBy: string | null;
   readonly value: string | null;
   readonly onChange: (id: string) => void;
-  readonly agentName: (session: SessionView) => string;
-  readonly projectName: (session: SessionView) => string;
+  readonly agentName: (session: SessionView) => NameLookup;
+  readonly projectName: (session: SessionView) => NameLookup;
 }
 
 const recency = (session: SessionView): number =>
@@ -79,7 +81,7 @@ export const SessionPicker = ({
   const needle = query.trim().toLowerCase();
   const matches = (session: SessionView): boolean =>
     needle === '' ||
-    `${agentName(session)} ${session.title ?? ''} ${projectName(session)}`
+    `${nameOf(agentName(session)) ?? ''} ${session.title ?? ''} ${nameOf(projectName(session)) ?? ''}`
       .toLowerCase()
       .includes(needle);
   const recent = sessions
@@ -106,9 +108,9 @@ export const SessionPicker = ({
           : 'bg-transparent hover:bg-hover',
       )}
     >
-      <AgentRing name={agentName(session)} />
+      <AgentRing name={nameOf(agentName(session))} />
       <span className="truncate">
-        {agentName(session)}
+        <LookedUpName lookup={agentName(session)} thing="agent" />
         {tag === undefined ? null : (
           <span className="ml-1.5 rounded-chip px-1 py-px text-micro text-dim ring-1 ring-line-strong ring-inset">
             {tag}
@@ -125,7 +127,7 @@ export const SessionPicker = ({
         {session.state === 'idle' ? 'Idle' : 'Working'}
       </span>
       <small className="col-span-2 col-start-2 truncate text-small text-dim">
-        {subline(session, projectName(session), now)}
+        {subline(session, nameText(projectName(session), 'project'), now)}
       </small>
     </button>
   );
@@ -149,9 +151,9 @@ export const SessionPicker = ({
           <span className="text-dim">Pick a session</span>
         ) : (
           <>
-            <AgentRing name={agentName(picked)} />
+            <AgentRing name={nameOf(agentName(picked))} />
             <span className="truncate">
-              {agentName(picked)}{' '}
+              <LookedUpName lookup={agentName(picked)} thing="agent" />{' '}
               <small className="text-small text-dim">· {picked.title ?? 'Untitled session'}</small>
             </span>
             {picked.id === madeBy ? (

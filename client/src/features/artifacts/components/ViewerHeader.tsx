@@ -6,6 +6,8 @@ import { ItemId } from '@/components/ui/ItemId';
 import { cx } from '@/lib/cx';
 
 import type { ArtifactDetail } from '../api/types';
+import type { NameLookup } from '../logic/nameLookup';
+import { nameText, unreadNameText } from '../logic/nameLookup';
 import { Button } from '@/components/ui/Button';
 import { KindChip } from './Atoms';
 
@@ -19,8 +21,8 @@ const whenText = (iso: string): string => {
 
 interface ViewerHeaderProps {
   readonly artifact: ArtifactDetail;
-  readonly project: string | null;
-  readonly agent: string | null;
+  readonly project: NameLookup | null;
+  readonly agent: NameLookup;
   /** The agent pushed a new version a moment ago. */
   readonly live: boolean;
   readonly shared: 'public' | 'email' | null;
@@ -66,7 +68,7 @@ export const ViewerHeader = ({
         ))}
         {project === null ? null : (
           <span className="rounded-chip bg-surface-2 px-[7px] py-1 text-small leading-none font-medium text-dim ring-1 ring-line ring-inset">
-            {project}
+            {nameText(project, 'project')}
           </span>
         )}
       </span>
@@ -94,8 +96,8 @@ export const ViewerHeader = ({
     <span className="flex-1" />
     {artifact.proof === null ? (
       <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
-        {agent === null ? 'Loading the agent…' : `Made by ${agent}`} · updated{' '}
-        {whenText(artifact.updatedAt)}
+        {agent.status === 'known' ? `Made by ${agent.name}` : unreadNameText(agent, 'agent')} ·
+        updated {whenText(artifact.updatedAt)}
       </span>
     ) : (
       <>

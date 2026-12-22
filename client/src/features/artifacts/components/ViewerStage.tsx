@@ -6,6 +6,7 @@ import { useElementSize } from '@/lib/useElementSize';
 
 import type { ArtifactDetail, ArtifactFrame, MarkShape } from '../api/types';
 import { COLUMN_MIN_WIDTH, fitScale } from '../logic/versions';
+import type { NameLookup } from '../logic/nameLookup';
 import type { HeadStanding } from '../logic/proofFrames';
 import { ApiExchangesPane } from './ApiExchangesPane';
 import { FramePane } from './FramePane';
@@ -101,7 +102,7 @@ interface TabsStageProps {
 }
 
 export interface ProofFacts {
-  readonly agentName: string | null;
+  readonly agentName: NameLookup | null;
   readonly standing: HeadStanding;
   readonly newestHeadSha: string | null;
 }
