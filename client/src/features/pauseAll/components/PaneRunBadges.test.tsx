@@ -20,6 +20,7 @@ const state: PauseAllState = {
   running: 3,
   runningIds: [askingId, workingId, otherProjectId],
   runningByProject: [],
+  runningLeadIds: [],
   held: 0,
   sessions: [],
   pausedOwn: 0,
