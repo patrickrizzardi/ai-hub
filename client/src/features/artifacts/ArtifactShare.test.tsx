@@ -267,21 +267,41 @@ test('Share tab: create a public link, see the band, pin a version, copy and rev
   expect(hub.sent.some((request) => request.method === 'DELETE')).toBe(true);
 });
 
-test('Share tab: marks setting. Add is off on a public link, steps down with a notice, and saves on an email share', async () => {
+test('High: Share tab. Add stays chosen on a public link, with the guest notice, and the link is created with add and no emails', async () => {
   const hub = fakeHub();
   const user = userEvent.setup();
   render(<Harness transport={hub.transport} />);
 
   await user.click(await screen.findByRole('tab', { name: /Share/ }));
   await user.click(await screen.findByRole('radio', { name: /Only these emails/ }));
+  await user.type(
+    screen.getByRole('textbox', { name: 'Email addresses' }),
+    'dana@northwind-legal.com{Enter}',
+  );
   await user.click(screen.getByRole('radio', { name: /Viewers add them/ }));
+  expect(screen.queryByText('Anyone can add marks.')).toBeNull();
   await user.click(screen.getByRole('radio', { name: /Anyone with the link/ }));
 
-  expect(screen.getByRole('radio', { name: /Viewers see them/ })).toHaveProperty('checked', true);
-  expect(screen.getByRole('radio', { name: /Viewers add them/ })).toHaveProperty('disabled', true);
-  expect(screen.getByText('Marks change to Viewers see them.')).toBeDefined();
-  expect(screen.getByText(/Needs a verified email/)).toBeDefined();
+  const adds = screen.getByRole('radio', { name: /Viewers add them/ });
+  expect(adds).toHaveProperty('checked', true);
+  expect(adds).toHaveProperty('disabled', false);
+  expect(screen.getByText('Anyone can open it and add marks.')).toBeDefined();
+  expect(screen.getByText(/The 1 person on the list no longer needs to sign in/)).toBeDefined();
+  expect(screen.getByText('Anyone can add marks.')).toBeDefined();
 
+  await user.click(screen.getByRole('button', { name: 'Create link' }));
+  expect(await screen.findByText(`https://share.redact.digital/s/${LINK_ID}`)).toBeDefined();
+  const created = hub.sent.find((request) => request.method === 'POST');
+  expect(created?.body).toMatchObject({ access: 'public', marks: 'write' });
+  expect(created?.body).not.toHaveProperty('emails');
+});
+
+test('Share tab: marks setting. Saves add on an email share and changes it to hidden', async () => {
+  const hub = fakeHub();
+  const user = userEvent.setup();
+  render(<Harness transport={hub.transport} />);
+
+  await user.click(await screen.findByRole('tab', { name: /Share/ }));
   await user.click(screen.getByRole('radio', { name: /Only these emails/ }));
   await user.click(screen.getByRole('radio', { name: /Viewers add them/ }));
   await user.type(

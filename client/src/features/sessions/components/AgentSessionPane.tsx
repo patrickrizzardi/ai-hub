@@ -28,15 +28,6 @@ const pathTo = (tree: ReadonlyArray<SessionTreeEntry>, id: string): Array<Sessio
   return path;
 };
 
-/** How many sessions below `id`, at any depth, have a run open: what a hand-off carries over. */
-const runningBelow = (tree: ReadonlyArray<SessionTreeEntry>, id: string): number =>
-  tree.filter(
-    (entry) =>
-      entry.id !== id &&
-      entry.state !== 'idle' &&
-      pathTo(tree, entry.id).some((above) => above.id === id),
-  ).length;
-
 interface AgentSessionPaneProps {
   readonly selected: SessionTreeEntry;
   readonly root: SessionView;
@@ -90,7 +81,7 @@ export const AgentSessionPane = ({
                     session={selected}
                     agentName={agentName(selected)}
                     contextText={context === null ? null : contextLabel(context)}
-                    agentsRunning={runningBelow(tree, selected.id)}
+                    agentsRunning={selected.agentsRunning}
                     request={handOff}
                     chipText="Handing off"
                   />

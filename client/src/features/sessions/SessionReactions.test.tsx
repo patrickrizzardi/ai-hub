@@ -87,7 +87,12 @@ test('a reaction is added from the picker, queues with Force send, turns deliver
   });
 
   await user.click(screen.getByRole('button', { name: 'Force send' }));
-  expect(server.socket.sent.at(-1)).toEqual({ type: 'send', sessionId: rootId, interrupt: true });
+  expect(server.socket.sent.at(-1)).toEqual({
+    type: 'send',
+    sessionId: rootId,
+    interrupt: true,
+    clientId: expect.any(String),
+  });
 
   await server.socket.push({
     type: 'rowUpdated',

@@ -402,6 +402,7 @@ const sendMessage = (store: LiveStore, text: string): void => {
       busy: false,
       at: Date.now(),
       order: 0,
+      clientId: 'send-0',
     });
   });
 };

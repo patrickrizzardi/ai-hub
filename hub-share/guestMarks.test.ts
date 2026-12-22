@@ -367,11 +367,11 @@ describe('High: what a visitor reads of the other visitors marks', () => {
     ).toEqual([
       ['owner', 'owner', null, null, false, undefined],
       ['external', 'guest', 'Ann', null, false, null],
-      ['external', 'verified', 'dana.kowalski', null, false, null],
+      ['external', 'verified', 'd…@northwind-legal.com', null, false, null],
     ]);
     const text = JSON.stringify(asBob);
     expect(text).not.toContain(ANN_GUEST);
-    expect(text).not.toContain('northwind-legal');
+    expect(text).not.toContain('kowalski');
   });
 
   test('a visitor gets their own mark ids, and a verified visitor their own email', async () => {
@@ -384,7 +384,7 @@ describe('High: what a visitor reads of the other visitors marks', () => {
     const asDana = await list(cookieOf('dana@example.co'));
     expect(asDana.viewer).toEqual({ kind: 'verified', email: 'dana@example.co' });
     expect(asDana.marks.filter((entry) => entry['mine'] === true)).toMatchObject([
-      { id: danasMark, email: 'dana@example.co', authorName: 'dana' },
+      { id: danasMark, email: 'dana@example.co', authorName: 'd…@example.co' },
     ]);
   });
 

@@ -1,6 +1,6 @@
 import { needsOwner } from '@/features/org/running/runStates';
 import type { RunningSession } from '@/features/org/running/useRunning';
-import type { SessionView } from '@/features/sessions/api/types';
+import type { PauseAllState } from '@shared/validation/PauseAll';
 
 /** How a project reads in the rail's filter: something wants you, something works, or neither. */
 export type ProjectState = 'need' | 'run' | 'idle';
@@ -24,50 +24,15 @@ export const quietProject: ProjectActivity = {
 };
 
 /**
- * The project a session counts toward: its own, else its nearest ancestor's, going up through the
- * session that dispatched it, or for an observer the session it watches. Null when none up the chain
- * has one, or when the chain leaves the loaded rows.
- */
-const projectOfTree = (
-  session: SessionView,
-  byId: ReadonlyMap<string, SessionView>,
-): number | null => {
-  const seen = new Set<string>();
-  let current: SessionView | undefined = session;
-  while (current !== undefined && !seen.has(current.id)) {
-    if (current.projectId !== null) {
-      return current.projectId;
-    }
-    seen.add(current.id);
-    const above: string | null = current.parentSessionId ?? current.observes;
-    current = above === null ? undefined : byId.get(above);
-  }
-  return null;
-};
-
-/** How many sessions are running in each project's tree, the project's lead and sub-agents included. */
-export const workingByProject = (rows: ReadonlyArray<SessionView>): ReadonlyMap<number, number> => {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const counts = new Map<number, number>();
-  for (const row of rows) {
-    const projectId = row.active ? projectOfTree(row, byId) : null;
-    if (projectId !== null) {
-      counts.set(projectId, (counts.get(projectId) ?? 0) + 1);
-    }
-  }
-  return counts;
-};
-
-/**
  * Each project's activity, by project id; a project with no session held reads `quietProject`. The
- * running count is every working session in the project's tree (`workingByProject`), the other
- * figures come from the sessions the Running view holds.
+ * running count is the server's (`runningByProject` of the Pause all state, the same sessions the
+ * global bar counts as running), the other figures come from the sessions the Running view holds.
  */
 export const activityByProject = (
   sessions: ReadonlyMap<string, RunningSession>,
-  rows: ReadonlyArray<SessionView>,
+  runningByProject: PauseAllState['runningByProject'],
 ): ReadonlyMap<number, ProjectActivity> => {
-  const workingIn = workingByProject(rows);
+  const workingIn = new Map(runningByProject.map((entry) => [entry.projectId, entry.running]));
   const byProject = new Map<number, Array<RunningSession>>();
   for (const session of sessions.values()) {
     if (session.projectId !== null) {

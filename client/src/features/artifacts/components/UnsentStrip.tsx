@@ -6,7 +6,7 @@ import { cx } from '@/lib/cx';
 
 import type { ArtifactMark } from '../api/types';
 import type { ChangeCounts } from '../logic/marks';
-import { changeCountsOf, changesLabelOf, isOutside, sendLabelOf } from '../logic/marks';
+import { changeCountsOf, changesLabelOf, isGuest, isOutside, sendLabelOf } from '../logic/marks';
 import { MarkBadge } from './Atoms';
 
 interface StripSend {
@@ -99,6 +99,8 @@ export const UnsentStrip = ({ marks, send, onSelectMark }: StripProps): ReactEle
   const counts = changeCountsOf(marks);
   const blocked = send.blockedReason !== null;
   const retry = send.failure !== null;
+  const outsideInStrip = marks.filter(isOutside).length;
+  const guestsInStrip = marks.filter(isGuest).length;
   return (
     <div
       role="status"
@@ -112,6 +114,12 @@ export const UnsentStrip = ({ marks, send, onSelectMark }: StripProps): ReactEle
           <Group key={kind.kind} kind={kind} marks={inKind} onSelectMark={onSelectMark} />
         );
       })}
+      {outsideInStrip === 0 ? null : (
+        <span className="inline-flex basis-full items-center gap-1.5 text-small text-dim">
+          <Icon name="userPlus" size={12} className="text-mark-ext" />
+          {outsideInStrip} outside{guestsInStrip === 0 ? '' : ` · ${guestsInStrip} guest`}
+        </span>
+      )}
       <span className="basis-full" />
       <button
         type="button"

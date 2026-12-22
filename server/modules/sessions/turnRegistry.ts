@@ -19,17 +19,13 @@ export const runningTurn = (sessionId: string): Turn | undefined => running.get(
 export const unreadCount = (sessionId: string): number =>
   heldCount(sessionId) + (running.get(sessionId)?.turn.pending?.() ?? 0);
 
-export const runningCount = (userId: number): number => {
-  let count = 0;
-  for (const entry of running.values()) if (entry.userId === userId) count += 1;
-  return count;
-};
-
 export const runningSessionIds = (userId: number): Array<string> => {
   const ids: Array<string> = [];
   for (const [sessionId, entry] of running) if (entry.userId === userId) ids.push(sessionId);
   return ids;
 };
+
+export const runningCount = (userId: number): number => runningSessionIds(userId).length;
 
 export const runningStarter = (
   sessionId: string,

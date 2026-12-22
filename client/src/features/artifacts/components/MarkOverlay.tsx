@@ -16,6 +16,7 @@ export interface DrawnMark {
   readonly earlierTag: string | null;
   readonly selected: boolean;
   readonly outsideTag: string | null;
+  readonly guestTag?: boolean;
   /** Not saved yet: dotted. */
   readonly draft: boolean;
   readonly replaced?: boolean;
@@ -190,10 +191,13 @@ const Badge = ({
           <rect
             x={at.x + 13}
             y={at.y - 8}
-            width={8 + 8 * mark.outsideTag.length}
+            width={8 + 8 * (mark.outsideTag.length + (mark.guestTag === true ? 1 : 0))}
             height={16}
             rx={2}
-            className="fill-halo"
+            className={cx(
+              'fill-halo',
+              mark.guestTag === true && 'stroke-mark-ext [stroke-dasharray:2_2]',
+            )}
           />
           <text
             x={at.x + 17}
@@ -202,6 +206,7 @@ const Badge = ({
             className="fill-mark-ext font-mono text-[10px] font-semibold"
           >
             {mark.outsideTag}
+            {mark.guestTag === true ? <tspan className="fill-prose font-medium">?</tspan> : null}
           </text>
         </>
       )}

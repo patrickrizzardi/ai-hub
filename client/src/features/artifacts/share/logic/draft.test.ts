@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import type { ArtifactShare } from '../api';
 import {
-  accessChoice,
+  emailsGivenUpOnPublic,
   createBodyOf,
   draftIssues,
   marksChoice,
@@ -140,19 +140,20 @@ describe('High: the marks setting', () => {
     });
   });
 
-  it('steps add down to see, with a flag, when the link is made public, and not otherwise', () => {
-    const adding = { ...startDraft(null, 5), access: 'email' as const, ...marksChoice('write') };
-    const stepped = { ...adding, ...accessChoice(adding, 'public') };
-    expect(stepped).toMatchObject({ access: 'public', marks: 'read', marksSteppedDown: true });
-    expect(accessChoice({ ...adding, marks: 'read' }, 'public')).toEqual({
-      access: 'public',
-      marksSteppedDown: false,
-    });
-    expect({ ...stepped, ...accessChoice(stepped, 'email') }).toMatchObject({
-      access: 'email',
-      marks: 'read',
-      marksSteppedDown: false,
-    });
+  it('lets add stay chosen when the link is public, and counts the emails that stop mattering', () => {
+    const adding = {
+      ...startDraft(null, 5),
+      access: 'email' as const,
+      emails: ['a@b.co', 'C@d.co', 'c@d.co'],
+      ...marksChoice('write'),
+    };
+    expect(emailsGivenUpOnPublic(adding)).toBe(0);
+    const made = { ...adding, access: 'public' as const };
+    expect(made.marks).toBe('write');
+    expect(emailsGivenUpOnPublic(made)).toBe(2);
+    expect(emailsGivenUpOnPublic({ ...made, ...marksChoice('read') })).toBe(0);
+    expect(createBodyOf(made, NOW)).toMatchObject({ access: 'public', marks: 'write' });
+    expect(createBodyOf(made, NOW)).not.toHaveProperty('emails');
   });
 
   it('patches only a changed marks setting', () => {

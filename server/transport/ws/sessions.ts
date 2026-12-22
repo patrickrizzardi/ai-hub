@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import type { YinzerFlow } from 'yinzerflow';
-import { ClientMessageSchema } from '../../../shared/validation/Socket';
+import { ClientIdSchema, ClientMessageSchema } from '../../../shared/validation/Socket';
 import type { ClientMessage, ServerMessage } from '../../../shared/validation/Socket';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { ArtifactError } from '../../modules/artifacts/errors';
@@ -90,11 +90,18 @@ const publicMessage = (error: unknown): string => {
   return 'Something went wrong';
 };
 
-const fail = (ws: WsSocket, error: unknown): void => {
+const echoOfRawSend = (frame: unknown): { clientId?: string } => {
+  if (!isSend(frame)) return {};
+  const parsed = v.safeParse(ClientIdSchema, (frame as { clientId?: unknown }).clientId);
+  return parsed.success ? { clientId: parsed.output } : {};
+};
+
+const fail = (ws: WsSocket, error: unknown, echo: { clientId?: string }): void => {
   const freed = freedAttachmentsOf(error);
   reply(ws, {
     type: 'error',
     message: publicMessage(error),
+    ...echo,
     ...(freed === undefined || freed.images.length === 0
       ? {}
       : { freedImageIds: [...freed.images] }),
@@ -247,10 +254,14 @@ const withStuckNote = async (
 // A send: a message to a session that has started, or the first message of a new one.
 const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Promise<void> => {
   const { userId } = ws.data;
+  const echo = sent.clientId === undefined ? {} : { clientId: sent.clientId };
+  const refuse = (message: string): void => {
+    reply(ws, { type: 'error', message, ...echo });
+  };
   const attach = (sessionId: string): ((event: SessionEvent) => void) => follow(app, ws, sessionId);
   // the sender alone is told the message was accepted: the session's events go to the channel
   const onSent: Sent = ({ sessionId, id }) => {
-    reply(ws, { type: 'sent', sessionId, id });
+    reply(ws, { type: 'sent', sessionId, id, ...echo });
   };
   const routed = await routedToArtifactChat(userId, sent, onSent, attach);
   if (routed === null) return;
@@ -262,7 +273,7 @@ const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Pro
   const stuck = await withStuckNote(userId, message, marked.text);
   const text = stuck?.text ?? marked.text;
   if (text === '' && !interrupt && imageIds.length + fileIds.length === 0) {
-    reply(ws, { type: 'error', message: NOTHING_NEW_TO_SEND });
+    refuse(NOTHING_NEW_TO_SEND);
     return;
   }
   if (message.sessionId !== undefined) {
@@ -287,14 +298,11 @@ const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Pro
       console.error('Marking a step stuck after its message was sent failed', error);
     });
   } else if (imageIds.length > 0 || fileIds.length > 0) {
-    reply(ws, {
-      type: 'error',
-      message: 'Images and files go with a message to a session that has started',
-    });
+    refuse('Images and files go with a message to a session that has started');
   } else if (text === '') {
-    reply(ws, { type: 'error', message: 'A new session needs a message' });
+    refuse('A new session needs a message');
   } else if (message.agentId === undefined) {
-    reply(ws, { type: 'error', message: 'A new session needs an agentId' });
+    refuse('A new session needs an agentId');
   } else {
     // no projectId starts a session with no project (sessions/dispatch.ts)
     await dispatch({
@@ -376,7 +384,7 @@ export const registerSessionSocket = (app: YinzerFlow, allowedOrigins: Array<str
           try {
             await handle(app, ws, v.parse(ClientMessageSchema, frame));
           } catch (error) {
-            fail(ws, error);
+            fail(ws, error, echoOfRawSend(frame));
           }
         };
         await (isSend(frame) ? inSendOrder(ws, answer) : answer());

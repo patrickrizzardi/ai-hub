@@ -2,6 +2,8 @@ import { badgeText, badgeWord } from './badgeNumbers';
 import { makeElement } from './dom';
 import { editedLabel } from './editLogic';
 import { makeIcon } from './icons';
+import { addGuestTag } from './guestTag';
+import { isOutside } from './markIdentity';
 import { buildNotice } from './notice';
 import type { EditingView, PanelActions, PanelView } from './panel';
 import { SHAPE_NAMES } from './shapeNames';
@@ -11,11 +13,28 @@ export const addBadge = (parent: Element, outside: boolean, text: string | null)
   makeElement('span', `mb${outside ? ' x' : ''}`, text, parent).setAttribute('aria-hidden', 'true');
 };
 
-const whoOf = (mark: ShownMark): string => {
-  if (mark.email === null) {
-    return 'Owner';
+const labelOf = (mark: ShownMark): string => {
+  if (mark.mine) {
+    return 'You';
   }
-  return mark.mine ? 'You' : mark.email;
+  return mark.author === 'guest' ? (mark.authorName ?? '') : (mark.email ?? mark.authorName ?? '');
+};
+
+const addWho = (meta: Element, mark: ShownMark): void => {
+  if (mark.author === 'owner') {
+    makeElement('span', '', 'Owner', meta);
+    return;
+  }
+  const who = makeElement('span', mark.mine ? 'who-name' : 'em who-name', null, meta);
+  if (mark.author === 'verified' && !mark.mine) {
+    makeIcon('shield', makeElement('span', 'verified-mark', null, who));
+  }
+  who.append(labelOf(mark));
+  if (mark.author === 'guest') {
+    addGuestTag(meta);
+  } else if (mark.mine) {
+    makeIcon('shield', makeElement('span', 'verified-mark', null, meta));
+  }
 };
 
 const addActions = (row: Element, mark: ShownMark, actions: PanelActions): void => {
@@ -36,7 +55,7 @@ const addActions = (row: Element, mark: ShownMark, actions: PanelActions): void 
 
 const addMeta = (row: Element, mark: ShownMark, view: PanelView): void => {
   const meta = makeElement('div', 'm', null, row);
-  makeElement('span', mark.email !== null && !mark.mine ? 'em' : '', whoOf(mark), meta);
+  addWho(meta, mark);
   makeElement('span', '', SHAPE_NAMES[mark.shape.type] ?? mark.shape.type, meta);
   const edited = editedLabel(mark.editedAt, mark.editedByOwner);
   if (edited !== null) {
@@ -58,12 +77,12 @@ export const addRow = (
   const selected = mark.key === view.selectedKey;
   const row = makeElement(
     'div',
-    `row${selected ? ' sel' : ''}${mark.email === null ? '' : ' x'}`,
+    `row${selected ? ' sel' : ''}${isOutside(mark) ? ' x' : ''}`,
     null,
     panel,
   );
   row.dataset['id'] = mark.id ?? '';
-  addBadge(row, mark.email !== null, badgeText(mark.badge));
+  addBadge(row, isOutside(mark), badgeText(mark.badge));
   const pick = makeElement(
     'button',
     'c pick',

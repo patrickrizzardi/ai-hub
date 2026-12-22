@@ -21,10 +21,10 @@ import { effectiveAccounts } from './account';
 import type { EffectiveAccount } from './account';
 import { isAsking } from './questions';
 import { idsWithAncestors, projectLeadIds, runningWindowIds } from './sessionWindows';
-import { onRunChange, unclosedSessionIds } from './runLog';
+import { onRunChange } from './runLog';
 import { holdOf, markWaiting, pauseOf, runActivity } from './runState';
 import { currentToolCall, onToolCallsChange } from './toolCalls';
-import { isPaused, runningStarter } from './turns';
+import { isPaused, runningSessionIds, runningStarter } from './turns';
 import type { RunActivity, WaitReason } from './runState';
 
 /*
@@ -182,7 +182,7 @@ const viewsOfRows = async (rows: Array<SessionRow>): Promise<Array<SessionView>>
   const sessions = rows.map(({ session }) => session);
   const ids = sessions.map((session) => session.id);
   const userId = sessions[0]?.userId ?? null;
-  const running = unclosedSessionIds();
+  const running = userId === null ? [] : runningSessionIds(userId);
   const [activity, accounts, verifications, below, watched] = await Promise.all([
     runActivity(ids),
     userId === null ? new Map<string, EffectiveAccount>() : effectiveAccounts(userId, ids),
