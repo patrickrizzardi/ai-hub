@@ -101,7 +101,7 @@ const lifecycle = (uuid: string, state: string): Frame => ({
   state,
 });
 
-const result = (): Frame => ({
+const result = (usage: Record<string, unknown> = modelUsage): Frame => ({
   type: 'result',
   subtype: 'success',
   is_error: false,
@@ -113,7 +113,7 @@ const result = (): Frame => ({
   num_turns: 1,
   total_cost_usd: 0.001,
   usage: {},
-  modelUsage,
+  modelUsage: usage,
   permission_denials: [],
   uuid: crypto.randomUUID(),
   session_id: 'unused',
@@ -753,5 +753,51 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(hasOwedReport(worker.sessionId)).toBe(false);
     const [again] = await wait();
     expect(again).toMatchObject({ state: 'idle' });
+  });
+});
+
+describe('a late result whose usage cannot be recorded', () => {
+  // Bug (Medium tier: usage drives the spend figures): readStream logged a failed record() of the
+  // drain's result and ended the turn as a normal one, so its tokens and cost went missing with
+  // only a console line. The failing record here is reportedTotals refusing a model id that names
+  // no family.
+  test('fails the turn visibly, naming the result, after recording the first result', async () => {
+    const lead = await seat();
+    const { deliver } = await import('../modules/sessions/turns');
+    const lateResult = result({ 'claude-mystery-9': modelUsage['claude-haiku-5-5'] });
+    scriptsOf(lead).push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield result();
+      const late = await prompt.next();
+      const lateId = late.value.uuid ?? '';
+      yield lifecycle(lateId, 'queued');
+      yield lifecycle(lateId, 'started');
+      yield lateResult;
+      for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+        // the hub ended the CLI's input
+      }
+    });
+    const { default: Usage } = await import('../database/models/Usage');
+    const hookName = `late-usage-${lead.sessionId}`;
+    let sentDuringWrite = false;
+    Usage.addHook('beforeBulkCreate', hookName, (rows) => {
+      if (sentDuringWrite || rows[0]?.get('sessionId') !== lead.sessionId) return;
+      sentDuringWrite = true;
+      deliver(owned(lead.sessionId), WAKE, lead.start, true);
+    });
+    try {
+      deliver(owned(lead.sessionId), 'hello', lead.start, false);
+      await until(() => lead.turns.length === 1);
+      await expect((lead.turns[0] as Turn).done).rejects.toThrow(
+        `late result ${String(lateResult['uuid'])}`,
+      );
+      expect(lead.events.at(-1)).toMatchObject({ type: 'error' });
+      expect(lead.events.some((event) => event.type === 'turnEnd')).toBe(false);
+      expect(await Usage.count({ where: { sessionId: lead.sessionId } })).toBe(1);
+    } finally {
+      Usage.removeHook('beforeBulkCreate', hookName);
+    }
   });
 });

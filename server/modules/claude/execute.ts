@@ -373,9 +373,20 @@ const finishTurn = async (
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
   const results: { outcome: Outcome | null } = { outcome: null };
   // the one place a result is taken in, the drain's too: recorded as usage, then added up
-  const noteResult = async (m: SDKResultMessage): Promise<void> => {
-    const spent = await run.record(m, run.session);
-    results.outcome = addResult(results.outcome, m, spent);
+  const lost: { drainResult: SDKResultMessage | null; cause: unknown } = {
+    drainResult: null,
+    cause: null,
+  };
+  const noteResult = async (m: SDKResultMessage): Promise<boolean> => {
+    try {
+      const spent = await run.record(m, run.session);
+      results.outcome = addResult(results.outcome, m, spent);
+      return true;
+    } catch (cause) {
+      if (results.outcome === null) throw cause;
+      Object.assign(lost, { drainResult: m, cause });
+      return false;
+    }
   };
   const taken: { list: TurnResult['undelivered'] | null } = { list: null };
   // The turn is over: finished and its pending taken with no await between, so a send() that races
@@ -395,7 +406,10 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
       }
       if (m.type === 'result') {
         if (draining) run.drain.close();
-        await noteResult(m);
+        if (!(await noteResult(m))) {
+          settle();
+          break;
+        }
         if (run.pending.size === 0 || results.outcome?.cancelled === true) {
           settle();
           break;
@@ -421,6 +435,12 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     throw new TurnError('The query ended without a result message', { kind: 'no_result' });
   }
   settle();
+  if (lost.drainResult !== null) {
+    throw new TurnError(
+      `The usage of the late result ${lost.drainResult.uuid} could not be recorded, so this session's cost reads low by that turn`,
+      { kind: 'unknown', cause: lost.cause },
+    );
+  }
   // a drain the abort cut off ends with no result of its own, and was still stopped
   const cancelled = outcome.cancelled || (draining && run.aborted());
   return finishTurn({ ...outcome, cancelled }, run, taken.list ?? []);
