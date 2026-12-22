@@ -5,8 +5,10 @@ import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
 import type { ArtifactFrame, ArtifactProof } from '../api/types';
+import type { NameLookup } from '../logic/nameLookup';
 import type { HeadStanding } from '../logic/proofFrames';
 import { formatClock, shortSha } from '../logic/proofFrames';
+import { LookedUpName } from './Atoms';
 
 const dateTimeText = (iso: string): string => {
   const at = new Date(iso);
@@ -42,7 +44,7 @@ const Sha = ({ sha }: { readonly sha: string }): ReactElement => (
 interface ProofMetaStripProps {
   readonly frame: ArtifactFrame;
   readonly proof: ArtifactProof;
-  readonly agentName: string | null;
+  readonly agentName: NameLookup | null;
   readonly durationSeconds: number | null;
   readonly imageSize: { width: number; height: number } | null;
   readonly standing: HeadStanding;
@@ -113,7 +115,11 @@ export const ProofMetaStrip = ({
           >
             {proof.sessionId.slice(0, 8)}…
           </Link>
-          {agentName === null ? null : <span className="text-prose">{agentName}</span>}
+          {agentName === null ? null : (
+            <span className="text-prose">
+              <LookedUpName lookup={agentName} thing="agent" />
+            </span>
+          )}
         </Fact>
       )}
       {proof.prNumber === null ? null : (

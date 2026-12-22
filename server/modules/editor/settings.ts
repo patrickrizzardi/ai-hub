@@ -3,6 +3,7 @@ import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sequelize } from '../../database/models';
 import EditorSettings from '../../database/models/EditorSettings';
+import { isAllowedSetting } from './settingsSchema';
 
 // cspell:words openvscode JSONC
 
@@ -23,17 +24,19 @@ import EditorSettings from '../../database/models/EditorSettings';
  * into the user's editors of every other project, so nothing that can run code may pass through
  * it. readSettingsFile opens it without following a symlink, refuses anything but a regular file of
  * at most MAX_FILE_BYTES, parses it as JSONC (comments and trailing commas, as VS Code writes it),
- * and keeps only filterSettings' share: names on ALLOWED, each a boolean, a finite number or a
- * string of at most MAX_STRING characters, never an array or object, at most MAX_KEYS of them. The
- * allowlist is appearance and editing preferences only; nothing that names a path, a program, its
- * arguments, a shell, a terminal profile, a task, an environment, a URL or a proxy is on it. A file
- * that is missing, refused or does not parse changes nothing.
+ * and keeps only filterSettings' share: names in settingsSchema.ts, each with a value that schema
+ * accepts (a built-in theme, a number in range, one of the setting's choices), at most MAX_KEYS of
+ * them. The list is appearance and editing preferences only; nothing that names a path, a program,
+ * its arguments, a shell, a terminal profile, a task, an environment, a URL or a proxy is on it, and
+ * chat.disableAIFeatures is not: the hub's default stands in every editor. A file that is missing,
+ * refused or does not parse changes nothing.
  *
  * Saving as a delta. One user can have editors open in several projects at once, each with its
  * own file. Each running editor keeps the settings it last seeded or saved (its snapshot); a sync
- * saves only what changed against that snapshot (deltaOf: names set to a new value, names removed)
- * onto the row, in one transaction that locks it (saveDelta), and the snapshot moves on. The row
- * is never replaced whole, so one editor's sync never undoes another's. A value equal to the hub's
+ * saves only what changed against that snapshot (deltaOf: names set to a new value) onto the row,
+ * in one transaction that locks it (saveDelta), and the snapshot moves on. A name gone from the file
+ * is not saved: a sandbox cannot tell the owner's reset from a wipe, so the row only ever gains or
+ * changes values. The row is never replaced whole, so one editor's sync never undoes another's. A value equal to the hub's
  * default is dropped from the row (applyDelta), so the row holds only what the user changed. An
  * editor sees another editor's later changes only at its next launch.
  */
@@ -66,57 +69,10 @@ export const seededSettings = (stored: Settings): Settings => ({
   ...HUB_ENFORCED,
 });
 
-// The settings that may be read back from a sandbox and written into the user's other editors.
-const ALLOWED: ReadonlySet<string> = new Set([
-  'workbench.colorTheme',
-  'workbench.iconTheme',
-  'workbench.productIconTheme',
-  'workbench.preferredDarkColorTheme',
-  'workbench.preferredLightColorTheme',
-  'workbench.preferredHighContrastColorTheme',
-  'workbench.preferredHighContrastLightColorTheme',
-  'window.autoDetectColorScheme',
-  'window.zoomLevel',
-  'editor.fontSize',
-  'editor.fontFamily',
-  'editor.fontLigatures',
-  'editor.fontWeight',
-  'editor.lineHeight',
-  'editor.tabSize',
-  'editor.insertSpaces',
-  'editor.wordWrap',
-  'editor.minimap.enabled',
-  'editor.renderWhitespace',
-  'editor.lineNumbers',
-  'editor.bracketPairColorization.enabled',
-  'editor.cursorStyle',
-  'editor.cursorBlinking',
-  'editor.smoothScrolling',
-  'files.autoSave',
-  'files.autoSaveDelay',
-  'files.trimTrailingWhitespace',
-  'files.insertFinalNewline',
-  'terminal.integrated.fontSize',
-  'terminal.integrated.fontFamily',
-  'explorer.compactFolders',
-  'chat.disableAIFeatures',
-]);
-
 export const MAX_KEYS = 60;
-export const MAX_STRING = 200;
 export const MAX_FILE_BYTES = 256 * 1024;
 // how often a running editor's file is read back
 export const SYNC_EVERY_MS = 60_000;
-
-// Postgres jsonb refuses a NUL and a lone surrogate half, and one such value would fail every save
-// of the editor that holds it, so a string with either, or any other control character, is not kept.
-const isPlainText = (value: string): boolean =>
-  value.isWellFormed() && ![...value].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
-
-const isSettingValue = (value: unknown): value is SettingValue =>
-  typeof value === 'boolean' ||
-  (typeof value === 'number' && Number.isFinite(value)) ||
-  (typeof value === 'string' && value.length <= MAX_STRING && isPlainText(value));
 
 // The share of `raw` the hub keeps (see the header); anything that is not an object keeps nothing.
 export const filterSettings = (raw: unknown): Record<string, SettingValue> => {
@@ -125,7 +81,7 @@ export const filterSettings = (raw: unknown): Record<string, SettingValue> => {
   let count = 0;
   for (const [name, value] of Object.entries(raw)) {
     if (count >= MAX_KEYS) break;
-    if (!ALLOWED.has(name) || !isSettingValue(value)) continue;
+    if (!isAllowedSetting(name, value)) continue;
     kept[name] = value;
     count += 1;
   }
@@ -173,29 +129,22 @@ export const readSettingsFile = async (
 
 export interface Delta {
   set: Record<string, SettingValue>;
-  removed: Array<string>;
 }
 
-// What changed from `before` to `after`: names with a new or different value, and names gone.
+// The names of `after` with a new or different value; a name gone from `after` is not a change.
 export const deltaOf = (before: Settings, after: Settings): Delta => ({
   set: Object.fromEntries(
     Object.entries(after).filter(
       ([name, value]) => !Object.hasOwn(before, name) || before[name] !== value,
     ),
   ),
-  removed: Object.keys(before).filter((name) => !Object.hasOwn(after, name)),
 });
 
-export const isEmptyDelta = (delta: Delta): boolean =>
-  delta.removed.length === 0 && Object.keys(delta.set).length === 0;
+export const isEmptyDelta = (delta: Delta): boolean => Object.keys(delta.set).length === 0;
 
-// The row after `delta`: only the names it touches change, and a value equal to the default goes.
+// The row after `delta`: only the names it sets change, and a value equal to the default goes.
 export const applyDelta = (stored: Settings, delta: Delta): Record<string, SettingValue> => {
-  const removed = new Set(delta.removed);
-  const merged = {
-    ...Object.fromEntries(Object.entries(stored).filter(([name]) => !removed.has(name))),
-    ...delta.set,
-  };
+  const merged = { ...stored, ...delta.set };
   return Object.fromEntries(
     Object.entries(merged).filter(
       ([name, value]) => !Object.hasOwn(HUB_DEFAULTS, name) || HUB_DEFAULTS[name] !== value,

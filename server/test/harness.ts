@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { createConnection } from 'node:net';
+import { createConnection, Server as NetServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { mock } from 'bun:test';
 import type { Sequelize } from 'sequelize';
+import type { YinzerFlow } from 'yinzerflow';
 import * as v from 'valibot';
 import type { startTurn } from '../modules/claude/execute';
 import type { RulePicker } from '../modules/relevance/picker';
@@ -373,12 +374,28 @@ export interface HarnessOptions {
   signUpOpen?: boolean;
 }
 
-export const freePort = async (): Promise<number> => {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response('') });
-  const { port } = probe;
-  await probe.stop(true);
-  if (port === undefined) throw new Error('No free port');
-  return port;
+export const CONSTRUCTION_ONLY_PORT = 1;
+
+export const listenOnFreePort = async (app: YinzerFlow): Promise<number> => {
+  const configuration: unknown = Reflect.get(app, '_configuration');
+  if (typeof configuration !== 'object' || configuration === null || !('port' in configuration)) {
+    throw new Error(
+      "yinzerflow no longer keeps its port in app._configuration.port: update listenOnFreePort (or use the library's own port 0 support)",
+    );
+  }
+  configuration.port = 0;
+  await app.listen();
+  const server: unknown = Reflect.get(app, '_server');
+  if (!(server instanceof NetServer)) {
+    throw new Error(
+      "yinzerflow no longer keeps its listening net.Server in app._server: update listenOnFreePort (or use the library's own bound-port report)",
+    );
+  }
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('The listening server reports no TCP port');
+  }
+  return address.port;
 };
 
 export const runGit = async (cwd: string, args: Array<string>): Promise<void> => {
@@ -540,12 +557,11 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   startOnce();
 
   const { scratch, workspaceRoot, outsideRoot, fixtureRoot, worktreeRoot } = await scratchDirs();
-  const port = await freePort();
 
   // Before the modules that read these once, at import, load (the models, already loaded by the preload, do not).
   Bun.env['PROJECTS_ROOT'] = workspaceRoot;
   Bun.env['WORKTREES_ROOT'] = worktreeRoot;
-  Bun.env['PORT'] = String(port);
+  Bun.env['PORT'] = String(CONSTRUCTION_ONLY_PORT);
   // the limiter is on in the real app; this only keeps a busy test file from tripping it
   Bun.env['RATE_LIMIT_MAX'] = '1000000';
   Bun.env['SECRETS_ENCRYPTION_KEY'] = TEST_SECRETS_KEY;
@@ -571,7 +587,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
       ? {}
       : { trustedProxyHost: options.trustedProxyHost }),
   });
-  await app.listen();
+  const port = await listenOnFreePort(app);
   const baseUrl = `http://127.0.0.1:${port}`;
 
   const newUser = async (): Promise<number> => {

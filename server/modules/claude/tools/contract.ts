@@ -198,7 +198,7 @@ export interface AskedQuestion {
 export type AskOutcome =
   | { state: 'answered'; answer: string }
   // whether the question had reached the agent it was asked of (sessions/questions.ts)
-  | { state: 'unanswered'; delivered: boolean; waitedMs: number };
+  | { state: 'unanswered'; delivered: boolean; takenBack: boolean; waitedMs: number };
 
 export interface StatusEntry {
   sessionId: string;
