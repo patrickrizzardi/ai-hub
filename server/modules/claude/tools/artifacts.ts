@@ -234,7 +234,13 @@ const driveLogLines = (driveLog: ArtifactReadAnswer['driveLog']): Array<string> 
     driveLog.routes.length === 0
       ? 'none'
       : driveLog.routes.map(({ route, at }) => `${route} (${at})`).join(' -> ');
-  return [`Recorded by a browser drive.${pullRequest} Routes visited: ${routes}.`];
+  const made =
+    driveLog.kind === 'script'
+      ? 'a browser_run_script drive (counts as proof)'
+      : 'per-action browser tools (does not count as proof)';
+  return [
+    `Recorded by a browser drive made with ${made}.${pullRequest} Routes visited: ${routes}.`,
+  ];
 };
 
 const notShownLines = (notShown: ArtifactReadAnswer['notShown']): Array<string> =>

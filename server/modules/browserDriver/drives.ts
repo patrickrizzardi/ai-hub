@@ -6,6 +6,7 @@ import { claimSetupForDrive } from '../proofSetup';
 import { Drive } from './drive';
 import type { DriveOutcome, DriveOwner, PullRequestOfDrive } from './drive';
 import { abandonOpenDrives, finishDrive, insertOpenDrive, setDrivePullRequest } from './driveLog';
+import type { DriveKind } from './driveLog';
 import { browserEnvironment } from './kit';
 import { IDLE_END_MS, MAX_DRIVE_MS, MAX_DRIVES_HUB_WIDE } from './limits';
 import { dialOfSession } from './reach';
@@ -83,10 +84,11 @@ const armIdle = (sessionId: string): ReturnType<typeof setTimeout> => {
 const launch = async (
   owner: DriveOwner,
   pullRequest: PullRequestOfDrive,
+  kind: DriveKind,
 ): Promise<DriveResult<Entry>> => {
   const environment = await browserEnvironment();
   if (!environment.ok) return environment;
-  const driveId = await insertOpenDrive({ ...owner, ...pullRequest });
+  const driveId = await insertOpenDrive({ ...owner, ...pullRequest, kind });
   const opened = await Drive.open({
     driveId,
     owner,
@@ -130,6 +132,7 @@ const checkPullRequest = (
 
 export const driveOfSession = async (
   owner: DriveOwner,
+  kind: DriveKind,
   given: PullRequestGiven = {},
 ): Promise<DriveResult<DriveStarted>> => {
   const { sessionId } = owner;
@@ -163,8 +166,9 @@ export const driveOfSession = async (
     );
   }
   const note = takeNote(sessionId);
-  const opening = launch(owner, pullRequest.value).catch((error: unknown): DriveResult<Entry> =>
-    driveRefused(`The drive could not be started: ${messageOf(error)}`),
+  const opening = launch(owner, pullRequest.value, kind).catch(
+    (error: unknown): DriveResult<Entry> =>
+      driveRefused(`The drive could not be started: ${messageOf(error)}`),
   );
   starting.set(sessionId, opening);
   const entry = await opening.finally(() => starting.delete(sessionId));
