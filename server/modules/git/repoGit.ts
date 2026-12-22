@@ -7,6 +7,7 @@ import {
   bare,
   fail,
   hasPath,
+  hasRepo,
   local,
   LOCAL_TIMEOUT_MS,
   localOk,
@@ -163,6 +164,7 @@ export interface RepoGit extends HubRepoGit {
     options?: { keepBranch?: boolean },
   ) => Promise<void>;
   pruneWorktrees: (repoDir: string) => Promise<void>;
+  hasRepo: (repoDir: string) => Promise<boolean>;
   status: (repoDir: string, path: string) => Promise<WorktreeState>;
   diff: (
     repoDir: string,
@@ -222,7 +224,7 @@ export interface RepoGit extends HubRepoGit {
 const CHECKOUT_TIMEOUT_MS = 120_000;
 
 const ensureRepo = async (repoDir: string): Promise<void> => {
-  if (!(await hasPath(join(repoDir, 'HEAD')))) {
+  if (!(await hasRepo(repoDir))) {
     await mkdir(repoDir, { recursive: true });
     // no template: no sample hooks, no info/exclude, nothing the hub did not decide on
     const result = await spawnGit({
@@ -283,7 +285,7 @@ const countNotIn = async (repoDir: string, tip: string, refs: Array<string>): Pr
 };
 
 const pruneWorktrees = async (repoDir: string): Promise<void> => {
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return;
+  if (!(await hasRepo(repoDir))) return;
   const pruned = await bare(repoDir, ['worktree', 'prune'], { writes: true });
   if (!pruned.ok) fail(`worktree prune in ${repoDir}`, pruned);
 };
@@ -324,7 +326,7 @@ const dropWorktree = async (
   { keepBranch = false }: { keepBranch?: boolean } = {},
 ): Promise<void> => {
   await removeTree(path);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return;
+  if (!(await hasRepo(repoDir))) return;
   await pruneWorktrees(repoDir);
   // a metadata folder prune left (its gitdir file gone) is removed by hand
   await rm(worktreeGitDir(repoDir, path), { recursive: true, force: true });
@@ -690,6 +692,7 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
       addWorktree(repoDir, { path, branch, startRef }),
     dropWorktree,
     pruneWorktrees,
+    hasRepo,
     status,
     diff,
     log,

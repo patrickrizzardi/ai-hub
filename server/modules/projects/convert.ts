@@ -7,7 +7,7 @@ import { isBranchName } from '../../../shared/validation/Worktree';
 import { shortSha as short } from '../git/git';
 import { repoGit } from '../git/repoGit';
 import { checkTree, REMOTE_HEAD } from '../git/hubRepo';
-import { hasPath } from '../git/repoGitRun';
+import { hasPath, hasRepo } from '../git/repoGitRun';
 import { shownText } from '../worktrees/errors';
 import { fetchRepo } from '../worktrees/fetch';
 import { HUB_IDENTITY } from '../worktrees/lifecycle';
@@ -155,7 +155,7 @@ interface Plan {
 }
 
 const branchesHeld = async (repoDir: string): Promise<Map<string, string>> => {
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return new Map();
+  if (!(await hasRepo(repoDir))) return new Map();
   const refs = await repoGit.refsUnder(repoDir, 'refs/heads/');
   return new Map([...refs].map(([ref, sha]) => [ref.replace(/^refs\/heads\//, ''), sha]));
 };
@@ -426,7 +426,7 @@ const refreshConverted = async (project: RepoProject, dryRun: boolean): Promise<
 // repository made.
 const cutShort = async (project: RepoProject, workspace: string): Promise<boolean> => {
   const repoDir = repoPath(project.id);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return false;
+  if (!(await hasRepo(repoDir))) return false;
   if (!(await hasPath(workspace))) return true;
   return repoGit.isCheckedOut(repoDir, workspace);
 };

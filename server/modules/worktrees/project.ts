@@ -1,10 +1,9 @@
-import { join } from 'node:path';
 import Project from '../../database/models/Project';
 import { GithubUrlSchema } from '../../../shared/validation/Project';
 import * as v from 'valibot';
 import { SEEDED_REF, UNPUBLISHED_REF } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
-import { hasPath } from '../git/repoGitRun';
+import { hasRepo } from '../git/repoGitRun';
 import { repoPath } from './paths';
 import { relateToGithub } from './relation';
 import { SecretsError } from '../secrets/errors';
@@ -126,7 +125,7 @@ export const unpublishedDefault = async (
 ): Promise<{ branch: string; refusal: string | null } | null> => {
   if (project.github === null) return null;
   const repoDir = repoPath(project.id);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  if (!(await hasRepo(repoDir))) return null;
   if ((await repoGit.tipOf(repoDir, UNPUBLISHED_REF)) === null) return null;
   const branch = await repoGit.localDefault(repoDir);
   const localTip = branch === null ? null : await repoGit.tipOf(repoDir, `refs/heads/${branch}`);
@@ -165,7 +164,7 @@ export const defaultBranchOf = async (projectId: number): Promise<string | null>
   const project = await branchRefsOfProject(projectId);
   if (project === null) return null;
   const repoDir = repoPath(project.id);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  if (!(await hasRepo(repoDir))) return null;
   if (project.github === null) return repoGit.localDefault(repoDir);
   return (await unpublishedDefault(project))?.branch ?? repoGit.remoteDefault(repoDir);
 };

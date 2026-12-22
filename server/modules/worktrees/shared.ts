@@ -1,8 +1,7 @@
 import { mkdir, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { repoGit } from '../git/repoGit';
 import { REMOTE_HEAD } from '../git/hubRepo';
-import { hasPath } from '../git/repoGitRun';
+import { hasPath, hasRepo } from '../git/repoGitRun';
 import { isWorkspacePath } from '../projects/workspace';
 import { repoPath } from './paths';
 import { unpublishedDefault } from './project';
@@ -44,7 +43,7 @@ export const defaultRefOf = (onGithub: boolean): string => (onGithub ? REMOTE_HE
 // (no repository yet, an empty GitHub repository, a default branch never learned).
 export const defaultTip = async (projectId: number, onGithub: boolean): Promise<string | null> => {
   const repoDir = repoPath(projectId);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  if (!(await hasRepo(repoDir))) return null;
   return repoGit.tipOf(repoDir, defaultRefOf(onGithub));
 };
 
@@ -58,7 +57,7 @@ export const sharedGitDir = async (
     return null;
   }
   const repoDir = repoPath(project.id);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  if (!(await hasRepo(repoDir))) return null;
   return (await repoGit.isCheckedOut(repoDir, workspacePath)) ? repoDir : null;
 };
 
