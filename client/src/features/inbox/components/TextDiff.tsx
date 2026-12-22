@@ -131,7 +131,7 @@ export const TextDiff = ({
               {added > 0 && removed > 0 ? ' ' : null}
               {removed > 0 ? <span className="text-crit">−{removed}</span> : null}
             </span>
-            <div className="ml-auto flex flex-wrap items-center gap-2 @max-[520px]/diff:ml-0 @max-[520px]/diff:w-full [&>div]:@max-[520px]/diff:flex-1 [&>div>button]:@max-[520px]/diff:min-h-11 [&>div>button]:@max-[520px]/diff:flex-1">
+            <div className="ml-auto flex flex-wrap items-center gap-2 @max-[520px]/diff:ml-0 @max-[520px]/diff:w-full [&>div]:@max-[520px]/diff:flex-1 [&>div]:@max-[520px]/diff:flex-nowrap [&>div>button]:@max-[520px]/diff:min-h-11 [&>div>button]:@max-[520px]/diff:flex-1 [&>div>button]:@max-[520px]/diff:px-0">
               <SegmentedControl
                 aria-label="Lines shown"
                 framed
