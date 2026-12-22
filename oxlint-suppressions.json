@@ -3111,7 +3111,7 @@
   },
   "client/src/features/projects/projectActivity.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 4
     }
   },
   "client/src/features/projects/railPlacement.ts": {

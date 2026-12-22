@@ -19,6 +19,7 @@ import {
 import { resumeAllDeliveries } from './heldHandOver';
 import { ensureHeldStarters } from './heldRestore';
 import { endQueuedVerifiersOf } from './verifierQueue';
+import { runningByProjectOf } from './runningByProject';
 
 /*
  * The owner's Pause all, Stop all, Kill all and Resume all (shared/validation/PauseAll.ts,
@@ -128,13 +129,16 @@ export const findPauseAll = async (userId: number): Promise<PauseAllState> => {
   const kind = allPaused ? (kindByUser.get(userId) ?? 'stop') : null;
   const pausedAt = allPaused ? (pausedAtByUser.get(userId)?.toISOString() ?? null) : null;
   const toStop = allPaused ? (toStopByUser.get(userId) ?? 0) : 0;
-  const running = runningCount(userId);
+  const runningIds = runningSessionIds(userId);
   const held = heldCountOf(userId);
   const own = heldByOwnPause(userId);
   const sessions = sessionsOf(userId);
-  const { retired, stopped } = await standingOf([
-    ...own.map(({ sessionId }) => sessionId),
-    ...sessions.map(({ sessionId }) => sessionId),
+  const [{ retired, stopped }, runningByProject] = await Promise.all([
+    standingOf([
+      ...own.map(({ sessionId }) => sessionId),
+      ...sessions.map(({ sessionId }) => sessionId),
+    ]),
+    runningByProjectOf(userId, runningIds),
   ]);
   const ownPaused = own
     .filter(({ sessionId }) => !retired.has(sessionId))
@@ -152,7 +156,8 @@ export const findPauseAll = async (userId: number): Promise<PauseAllState> => {
     kind,
     pausedAt,
     toStop,
-    running,
+    running: runningIds.length,
+    runningByProject,
     held: held - waitingOfRetired,
     sessions: sessions.filter(({ sessionId }) => !retired.has(sessionId)),
     pausedOwn: ownPaused.length,

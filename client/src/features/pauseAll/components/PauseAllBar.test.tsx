@@ -46,6 +46,7 @@ const restState: PauseAllState = {
   toStop: 0,
   running: 2,
   held: 0,
+  runningByProject: [],
   pausedOwn: 0,
   ownPaused: [],
   sessions: [],
