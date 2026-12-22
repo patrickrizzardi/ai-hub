@@ -360,6 +360,7 @@ describe('looking a tag up on its registry', () => {
 describe('a settings update that adds an allowed version', () => {
   const settings = async (): Promise<typeof import('../modules/services/settings')> =>
     import('../modules/services/settings');
+  const callerId = 1;
   const catalog = (): ReturnType<typeof createRegistry> =>
     createRegistry([{ ...postgres, imageRegistry: hub() }]);
 
@@ -382,8 +383,7 @@ describe('a settings update that adds an allowed version', () => {
     const missing = await updateServiceSettings(
       'postgres',
       { allowedVersions: ['18', '99'] },
-      catalog(),
-      checker,
+      { callerId, registry: catalog(), tags: checker },
     ).catch((error: unknown) => error as { code?: string; message: string; issues?: unknown });
     expect(missing).toMatchObject({
       code: 'versionNotFound',
@@ -398,8 +398,7 @@ describe('a settings update that adds an allowed version', () => {
     const saved = await updateServiceSettings(
       'postgres',
       { allowedVersions: ['18', '17'] },
-      catalog(),
-      checker,
+      { callerId, registry: catalog(), tags: checker },
     );
     expect([saved.allowedVersions.stored, saved.checked]).toEqual([
       ['18', '17'],
@@ -409,8 +408,7 @@ describe('a settings update that adds an allowed version', () => {
     const invalid = await updateServiceSettings(
       'postgres',
       { allowedVersions: ['evil.io/postgres:18'] },
-      catalog(),
-      checker,
+      { callerId, registry: catalog(), tags: checker },
     ).catch((error: unknown) => error as Error);
     expect([invalid instanceof Error, fake.seen.length]).toEqual([true, seenBefore]);
   });
@@ -436,8 +434,7 @@ describe('a settings update that adds an allowed version', () => {
           meanwhile = updateServiceSettings(
             'postgres',
             { allowedVersions: ['18'] },
-            catalog(),
-            tags,
+            { callerId, registry: catalog(), tags: tags },
           );
           await meanwhile;
         }
@@ -447,8 +444,7 @@ describe('a settings update that adds an allowed version', () => {
     const refused = await updateServiceSettings(
       'postgres',
       { allowedVersions: ['18', '99', '17'] },
-      catalog(),
-      tags,
+      { callerId, registry: catalog(), tags: tags },
     ).then(
       () => ({ code: 'saved' }),
       (error: unknown) => error as { code?: string },

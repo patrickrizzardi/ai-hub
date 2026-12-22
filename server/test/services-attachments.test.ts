@@ -45,6 +45,8 @@ let m: {
 let user = 0;
 let shop = 0;
 let blog = 0;
+let otherUser = 0;
+let otherProject = 0;
 
 interface World {
   servers: FakeServers;
@@ -129,6 +131,15 @@ beforeAll(async () => {
     ).id;
   shop = await project('Shop');
   blog = await project('Blog');
+  otherUser = (await User.create({ email: 'other@test.local', password: 'unused', name: 'b' })).id;
+  otherProject = (
+    await Project.create({
+      userId: otherUser,
+      name: 'Private Launch',
+      githubUrl: null,
+      workspacePath: `/workspaces/${crypto.randomUUID()}`,
+    })
+  ).id;
   m = {
     attachments: await import('../modules/services/attachments'),
     instances: await import('../modules/services/instances'),
@@ -149,7 +160,7 @@ beforeEach(async () => {
   await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets";
     DELETE FROM "serviceInstances"; DELETE FROM "serviceSettings"`);
   for (const service of ['postgres', 'mysql', 'dragonfly']) {
-    await m.settings.updateServiceSettings(service, { enabled: true });
+    await m.settings.updateServiceSettings(service, { enabled: true }, { callerId: user });
   }
   fake.containers.clear();
   fake.volumes.clear();
@@ -272,7 +283,7 @@ describe('attaching', () => {
       name: 'Database password',
       value: 'typed-value-123',
     });
-    await m.settings.updateServiceSettings('dragonfly', { enabled: false });
+    await m.settings.updateServiceSettings('dragonfly', { enabled: false }, { callerId: user });
     return w;
   };
 
@@ -878,14 +889,20 @@ describe('the settings guards', () => {
   // their database; a cleared list whose defaults drop an attached version slipping through.
   test('keep a service on and its versions allowed while attached', async () => {
     const w = world();
-    await m.settings.updateServiceSettings('mysql', { allowedVersions: ['9.7', '8.4'] });
+    await m.settings.updateServiceSettings(
+      'mysql',
+      { allowedVersions: ['9.7', '8.4'] },
+      { callerId: user },
+    );
     await w.attachments.attach(user, shop, { service: 'mysql', version: '8.4' });
-    const off = await errorOf(m.settings.updateServiceSettings('mysql', { enabled: false }));
+    const off = await errorOf(
+      m.settings.updateServiceSettings('mysql', { enabled: false }, { callerId: user }),
+    );
     const removed = await errorOf(
-      m.settings.updateServiceSettings('mysql', { allowedVersions: ['9.7'] }),
+      m.settings.updateServiceSettings('mysql', { allowedVersions: ['9.7'] }, { callerId: user }),
     );
     const cleared = await errorOf(
-      m.settings.updateServiceSettings('mysql', { allowedVersions: null }),
+      m.settings.updateServiceSettings('mysql', { allowedVersions: null }, { callerId: user }),
     );
     expect(
       [off, removed, cleared].map((error) => [(error as { code?: string }).code, error.message]),
@@ -907,7 +924,41 @@ describe('the settings guards', () => {
       '9.7',
       '8.4',
     ]);
-    await m.settings.updateServiceSettings('mysql', { allowedVersions: ['8.4', '9.7', '8.0'] });
+    await m.settings.updateServiceSettings(
+      'mysql',
+      { allowedVersions: ['8.4', '9.7', '8.0'] },
+      { callerId: user },
+    );
+  });
+
+  // High tier (cross-account exposure). Bug caught: a refusal naming another account's projects, so
+  // one account learns what another builds by trying to switch a service off.
+  test("never name another account's project", async () => {
+    const w = world();
+    await m.settings.updateServiceSettings(
+      'mysql',
+      { allowedVersions: ['9.7', '8.4'] },
+      { callerId: user },
+    );
+    await w.attachments.attach(otherUser, otherProject, { service: 'mysql', version: '8.4' });
+    const onlyOthers = await errorOf(
+      m.settings.updateServiceSettings('mysql', { enabled: false }, { callerId: user }),
+    );
+    await w.attachments.attach(user, shop, { service: 'mysql', version: '8.4' });
+    const mixed = await errorOf(
+      m.settings.updateServiceSettings('mysql', { enabled: false }, { callerId: user }),
+    );
+    const version = await errorOf(
+      m.settings.updateServiceSettings('mysql', { allowedVersions: ['9.7'] }, { callerId: user }),
+    );
+    const messages = [onlyOthers, mixed, version].map((error) => error.message);
+    expect(messages.join('\n')).not.toContain('Private Launch');
+    expect(messages.map((message) => message.slice(0, message.indexOf('. Remove')))).toEqual([
+      'MySQL cannot be switched off while 1 project of another account attaches it',
+      'MySQL cannot be switched off while Shop and 1 project of another account attach it',
+      'MySQL 8.4 cannot leave the allowed versions while Shop and 1 project of another account use it',
+    ]);
+    expect(messages[1]).toContain('you can remove only your own');
   });
 });
 

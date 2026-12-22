@@ -75,7 +75,7 @@ hosts are the definition's, a realm on any host the registry does not list is re
 is followed, and an answer is kept 10 minutes (exists) or 1 minute (not found). The same page holds the idle timeout (1 to 1,440 minutes, or 0 for never; the stored
 value, else `HUB_SERVICE_IDLE_MINUTES`, else 30) and shows the instances the signed-in account sees
 (below) with their state, version, port and memory. A service's switch cannot be turned off while any project attaches it, and a
-version cannot be removed from the list while an attachment uses it. Wipe data is blocked while any
+version cannot be removed from the list while an attachment uses it. The refusal names only the caller's own projects and counts other accounts' projects without naming them. Wipe data is blocked while any
 lease holds the instance (a session's, but also an attach or an edit under way); Stop stays
 allowed, since the next turn starts it again. A wipe deletes every database on the instance, which
 is the project's alone, and gives it a new admin password. An instance whose start shows a

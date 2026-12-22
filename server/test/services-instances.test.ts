@@ -47,6 +47,7 @@ import { scratchName } from './template-database';
 
 let db: ScratchDatabase;
 let fake: FakeDaemon;
+let owner = 0;
 let modules: {
   instances: typeof import('../modules/services/instances');
   registry: typeof import('../modules/services/registry');
@@ -183,6 +184,7 @@ beforeAll(async () => {
   const { default: User } = await import('../database/models/User');
   const { default: Project } = await import('../database/models/Project');
   const user = await User.create({ email: 'svc@test.local', password: 'unused', name: 'svc' });
+  owner = user.id;
   const project = await Project.create({
     userId: user.id,
     name: 'Shop',
@@ -200,7 +202,7 @@ beforeAll(async () => {
     project: project.id,
   };
   for (const service of ['postgres', 'mysql', 'dragonfly']) {
-    await modules.settings.updateServiceSettings(service, { enabled: true });
+    await modules.settings.updateServiceSettings(service, { enabled: true }, { callerId: owner });
   }
   await modules.settings.updateServicesSettings({ idleMinutes: 30 });
 });
@@ -965,13 +967,21 @@ describe('the one door', () => {
       version: '1.38.0',
       projectId: modules.project,
     });
-    await modules.settings.updateServiceSettings('dragonfly', { enabled: false });
+    await modules.settings.updateServiceSettings(
+      'dragonfly',
+      { enabled: false },
+      { callerId: owner },
+    );
     try {
       expect(((await errorOf(instances.ensureRunning(instance.id))) as Error).message).toBe(
         'Dragonfly is switched off in Settings › Services',
       );
     } finally {
-      await modules.settings.updateServiceSettings('dragonfly', { enabled: true });
+      await modules.settings.updateServiceSettings(
+        'dragonfly',
+        { enabled: true },
+        { callerId: owner },
+      );
     }
     const refused = await Promise.all([
       errorOf(
@@ -1393,7 +1403,11 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
   // file path; a retired shared instance (a row with no project, migration 96) left running with
   // its data volume, or its row kept once both are gone.
   test('reconcile adopts running containers, waits for unhealthy ones, marks lost ones stopped, retires shared ones, and fails all when the daemon is down', async () => {
-    await modules.settings.updateServiceSettings('mysql', { allowedVersions: ['9.7', '8.4'] });
+    await modules.settings.updateServiceSettings(
+      'mysql',
+      { allowedVersions: ['9.7', '8.4'] },
+      { callerId: owner },
+    );
     const before = make();
     const kept = await before.findOrCreate(postgres18());
     const gone = await before.findOrCreate({
@@ -1444,7 +1458,11 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
       fake.containers.has(sharedName),
       fake.volumes.has(`${sharedName}-data`),
     ]).toEqual(['running', false, 'stopped', 0, false, false]);
-    await modules.settings.updateServiceSettings('mysql', { allowedVersions: null });
+    await modules.settings.updateServiceSettings(
+      'mysql',
+      { allowedVersions: null },
+      { callerId: owner },
+    );
     // the one door takes it over, and waits on its health check
     const waiting = await eventually(
       async () => after.find(late.id),
