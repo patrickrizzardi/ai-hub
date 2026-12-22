@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
@@ -364,7 +364,7 @@ describe('clones that end without a finished row', () => {
   // High tier (data integrity, destructive). Bug caught: a start that leaves a stuck 'cloning'
   // row for good (the client never leaves "cloning", the half-made directory stays), or one that
   // also touches a 'ready' project that has nothing to do with the interrupted clone.
-  test('at start a stuck cloning row becomes failed with fixed text and its directory is gone, and a ready row is untouched', async () => {
+  test('at start a stuck cloning row becomes failed with fixed text and its directory and hub repository are gone, and a ready row is untouched', async () => {
     const user = await h.newUser();
     const { default: Project } = await import('../database/models/Project');
     const { failInterruptedClones } = await import('../modules/projects/projects');
@@ -382,8 +382,11 @@ describe('clones that end without a finished row', () => {
       status: 'cloning',
     });
     const ready = await Project.create({ userId: user, name: 'Fine', workspacePath: readyPath });
+    const stuckRepo = await repoOf(stuck.id);
+    await mkdir(stuckRepo, { recursive: true });
 
     expect(await failInterruptedClones()).toBeGreaterThanOrEqual(1);
+    expect(await exists(stuckRepo)).toBe(false);
 
     await stuck.reload();
     expect(stuck.status).toBe('failed');
@@ -395,6 +398,35 @@ describe('clones that end without a finished row', () => {
     expect(ready.failure).toBeNull();
     expect(ready.workspacePath).toBe(readyPath);
     expect(await exists(join(readyPath, 'half.txt'))).toBe(true);
+  });
+
+  // High tier (data integrity). Bug caught: a local create that failed and then could not delete its
+  // row threw the row's error in place of the create's own, and left the hub repository and the
+  // directory behind with a 'ready' row pointing at nothing.
+  test('a local create that fails, with its row undeletable, removes the rest, marks the row failed and throws its own error', async () => {
+    const user = await h.newUser();
+    const { default: Project } = await import('../database/models/Project');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { saveProject } = await import('../modules/projects/projects');
+    const folders = await readdir(h.workspaceRoot);
+    const commit = spyOn(repoGit, 'commitFolder').mockImplementationOnce(async () => {
+      throw new Error('the first commit failed');
+    });
+    const destroy = spyOn(Project.prototype, 'destroy').mockImplementationOnce(async () => {
+      throw new Error('the row cannot be deleted');
+    });
+    try {
+      await expect(saveProject(user, { name: 'Undeletable' })).rejects.toThrow(
+        'the first commit failed',
+      );
+    } finally {
+      commit.mockRestore();
+      destroy.mockRestore();
+    }
+    const row = await Project.findOne({ where: { userId: user, name: 'Undeletable' } });
+    expect(row?.status).toBe('failed');
+    expect(await exists(await repoOf(row?.id ?? 0))).toBe(false);
+    expect(await readdir(h.workspaceRoot)).toEqual(folders);
   });
 
   // High tier (data integrity). Bug caught: a clone that finishes after its project was deleted

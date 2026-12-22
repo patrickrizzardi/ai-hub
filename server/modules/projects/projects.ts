@@ -106,6 +106,16 @@ const failureText = (error: unknown): string => {
   return error.kind === 'noToken' ? error.message : CLONE_FAILED;
 };
 
+const removeHubRepository = async (projectId: number): Promise<boolean> => {
+  try {
+    await rm(repoPath(projectId), { recursive: true, force: true });
+    return true;
+  } catch (error) {
+    console.error(`Removing the hub repository of failed project ${projectId} failed`, error);
+    return false;
+  }
+};
+
 // A failed clone's half-made directory, removed; false when it could not be, and the row then keeps
 // its path, so deleting the project retries the removal (as failInterruptedClones does).
 const clearFailedClone = async (
@@ -205,13 +215,43 @@ const runClone = async (project: Project): Promise<void> => {
     await makeCheckout(project, token);
   } catch (error) {
     if (!(error instanceof GitError)) console.error(`Cloning project ${project.id} failed`, error);
-    await rm(repoPath(project.id), { recursive: true, force: true }).catch((cleanup: unknown) => {
-      console.error(`Removing the hub repository of failed clone ${project.id} failed`, cleanup);
-    });
+    await removeHubRepository(project.id);
     await finishClone(project, error);
     return;
   }
   await finishClone(project, undefined);
+};
+
+// What a local create that failed leaves is removed step by step, each step on its own: one that
+// fails is logged and never hides the error that failed the create or skips the steps after it. A
+// row that cannot be deleted is marked failed instead, so the owner sees it and can delete it (a
+// local project keeps its path: the table requires a GitHub address or a path).
+const abandonLocalProject = async (
+  project: Project | null,
+  workspacePath: string,
+): Promise<void> => {
+  let rowGone = project === null;
+  if (project !== null) {
+    await removeHubRepository(project.id);
+    try {
+      await project.destroy();
+      rowGone = true;
+    } catch (error) {
+      console.error(`Removing the row of failed project ${project.id} failed`, error);
+    }
+  }
+  try {
+    await removeWorkspace(workspacePath);
+  } catch (error) {
+    console.error(`Removing the directory of failed project ${workspacePath} failed`, error);
+  }
+  if (!rowGone && project !== null) {
+    await project
+      .update({ status: 'failed', failure: 'The project could not be created' })
+      .catch((error: unknown) => {
+        console.error(`Marking failed project ${project.id} failed did not work`, error);
+      });
+  }
 };
 
 export const saveProject = async (userId: number, input: unknown): Promise<Project> => {
@@ -251,11 +291,7 @@ export const saveProject = async (userId: number, input: unknown): Promise<Proje
     await withProjectLock(made.id, async () => makeCheckout(made, null));
     return project;
   } catch (error) {
-    if (project !== null) {
-      await project.destroy();
-      await rm(repoPath(project.id), { recursive: true, force: true });
-    }
-    await removeWorkspace(workspacePath);
+    await abandonLocalProject(project, workspacePath);
     throw error;
   }
 };
@@ -279,6 +315,7 @@ export const failInterruptedClones = async (): Promise<number> => {
           console.error(`Removing the directory of interrupted clone ${project.id} failed`, error);
         }
       }
+      await removeHubRepository(project.id);
       await Project.update(
         {
           status: 'failed',
