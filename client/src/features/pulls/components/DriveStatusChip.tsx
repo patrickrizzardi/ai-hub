@@ -4,7 +4,7 @@ import type { IconName } from '@/components/ui/Icon';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
-import type { DriveStatus } from '../logic/proofModel';
+import type { DriveKind, DriveStatus } from '../logic/proofModel';
 
 const looks: Record<DriveStatus, { word: string; icon: IconName; tone: string }> = {
   finished: { word: 'Finished', icon: 'check', tone: 'bg-ok-soft text-ok ring-ok-edge' },
@@ -33,3 +33,22 @@ export const TagChip = ({ tag }: { readonly tag: string }): ReactElement => (
     {tag}
   </span>
 );
+
+const kindLooks: Record<DriveKind, { word: string; tone: string }> = {
+  script: { word: 'Scripted', tone: 'bg-surface-2 text-fg ring-line' },
+  manual: { word: 'Per-action, not counted', tone: 'bg-warn-wash text-warn ring-warn-hair' },
+};
+
+export const DriveKindChip = ({ kind }: { readonly kind: DriveKind }): ReactElement => {
+  const look = kindLooks[kind];
+  return (
+    <span
+      className={cx(
+        'inline-flex items-center rounded-chip px-[7px] py-[3px] text-small whitespace-nowrap ring-1 ring-inset',
+        look.tone,
+      )}
+    >
+      {look.word}
+    </span>
+  );
+};
