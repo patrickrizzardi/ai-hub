@@ -5353,8 +5353,8 @@ describe("the hub tools in an agent's context breakdown", () => {
   // Low tier, named by the brief: the owner reads the breakdown to see what fills an agent's
   // context outside his control. Bug caught: the hub tools' descriptions and schemas missing from
   // it (or shown for an agent without them), measured from another tool set than the one a run
-  // serves, or the per-use hub texts (the interrupt note, the wake-up, the two nudges while they
-  // are on) not listed or not counted.
+  // serves, or the per-use hub texts (the interrupt note, the wake-up, the question message, the two
+  // nudges while they are on) not listed or not counted.
   test('lists the hub tools as served, and the hub texts each use adds', async () => {
     const w = await setUp();
     const manager = await h.api(w.user, 'GET', `/api/v1/agents/${w.manager}`);
@@ -5377,6 +5377,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     expect(perUse.map((item) => item.kind)).toEqual([
       'interruptNote',
       'wakeUp',
+      'question',
       'runNudge',
       'contextNudge',
     ]);
@@ -5385,7 +5386,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     const { CONTEXT_NUDGE_MESSAGE, RUN_NUDGE_MESSAGE } =
       await import('../modules/sessions/hubMessage');
     const { MID_RUN_MESSAGE_TOKENS } = await import('../modules/claude/context/contextConstants');
-    expect(perUse.slice(2).map((item) => item.tokens)).toEqual([
+    expect(perUse.slice(3).map((item) => item.tokens)).toEqual([
       RUN_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
       CONTEXT_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
     ]);
