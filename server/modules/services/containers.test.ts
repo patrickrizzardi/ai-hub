@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { fakeClock } from '../../test/fakeClock';
 import type { ContainerState, Daemon } from './daemon';
-import { waitHealthy } from './containers';
+import { hasStaleHealthCheck, waitHealthy } from './containers';
+import { registry } from './registry';
 
 /*
  * waitHealthy (containers.ts) against a daemon that answers a scripted list of container states,
@@ -17,6 +18,7 @@ const container = (over: Partial<ContainerState>): ContainerState => ({
   status: 'running',
   health: 'starting',
   healthStartPeriodMs: 600_000,
+  healthTest: null,
   dataInVolume: false,
   startedAt: 0,
   labels: {},
@@ -94,5 +96,27 @@ describe('waitHealthy', () => {
       'It was not healthy after 60 s (its container is running, health none)',
       true,
     ]);
+  });
+});
+
+describe('health check credentials', () => {
+  test('High: a changed admin password fails the health check and the instance goes failed', () => {
+    for (const definition of registry.list()) {
+      expect(definition.healthcheck.test.join(' ')).not.toContain(definition.adminPasswordEnv);
+    }
+  });
+
+  test('High: a stopped container made with the old password-bearing check is made again', () => {
+    const dragonfly = registry.get('dragonfly');
+    const stopped = container({
+      status: 'exited',
+      healthTest: ['CMD-SHELL', 'redis-cli -a "$DFLY_requirepass" --no-auth-warning ping'],
+      env: { [dragonfly.adminPasswordEnv]: 'secret' },
+    });
+    expect(hasStaleHealthCheck(stopped, dragonfly)).toBe(true);
+    expect(
+      hasStaleHealthCheck({ ...stopped, healthTest: dragonfly.healthcheck.test }, dragonfly),
+    ).toBe(false);
+    expect(hasStaleHealthCheck({ ...stopped, status: 'running' }, dragonfly)).toBe(false);
   });
 });
