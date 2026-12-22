@@ -414,6 +414,7 @@ export const stopFailed = async (
   name: string,
   { error, held = [] }: { error: unknown; held?: ReadonlyArray<RedactionEntry> },
 ): Promise<{ reason: string; lines: Array<string> }> => {
+  await daemon.settleAbandoned(name);
   const container = await daemon.inspectContainer(name).catch(() => null);
   const redactor = instanceRedactor(definition, container, held);
   const reason =

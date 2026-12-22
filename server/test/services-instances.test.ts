@@ -984,12 +984,44 @@ describe('the one door', () => {
     );
   });
 
+  // High tier (data integrity: no database container left running behind a failed row). Bug caught:
+  // a container start the hub gave up on (its call timed out) still carried out by the daemon after
+  // the failed start's stop found nothing running, leaving a running container behind a failed row.
+  test('a start the hub timed out on is finished by the daemon before the failed start stops it', async () => {
+    const instances = make({ startTimeoutMs: 1000, daemon: { callTimeoutMs: 20 } });
+    const instance = await instances.findOrCreate(postgres18());
+    let release = (): void => undefined;
+    let reachedStart = (): void => undefined;
+    const reached = new Promise<void>((resolve) => {
+      reachedStart = resolve;
+    });
+    fake.behaviour.hold = {
+      path: /\/start$/,
+      until: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+      reached: reachedStart,
+    };
+    const failed = errorOf(instances.ensureRunning(instance.id));
+    await reached;
+    await Bun.sleep(60);
+    release();
+    expect(((await failed) as Error).message).toContain('did not answer POST');
+    expect([onlyContainer().status, (await instances.find(instance.id)).state]).toEqual([
+      'exited',
+      'failed',
+    ]);
+  });
+
   // High tier (liveness of the lock every action takes). Bug caught: a daemon call or a start hook
   // that never answers holding the instance's lock forever, so every later start dedups onto the
   // hung one and no stop gets through; an answer read whole however large it is; a close (the
   // hub shutting down) leaving an image pull running for up to its ten minutes under the lock.
   test('a hung daemon or hook fails the start in time and frees the lock; answers are capped', async () => {
-    const instances = make({ startTimeoutMs: 100, daemon: { callTimeoutMs: 50 } });
+    const instances = make({
+      startTimeoutMs: 100,
+      daemon: { callTimeoutMs: 50, abandonedSettleMs: 50 },
+    });
     const instance = await instances.findOrCreate(postgres18());
     fake.behaviour.hang = /\/start$/;
     const hung = await errorOf(instances.ensureRunning(instance.id));

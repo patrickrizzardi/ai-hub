@@ -137,7 +137,12 @@ beginning, the hooks 60 seconds of their own once the check passes. Every other 
 stop's grace period more), so a daemon or a hook that hangs fails the start instead of holding it.
 A start whose 60 seconds run out makes no daemon call after the one in flight, and its failure is
 recorded and its container stopped once that call has answered, so the stop is the start's last
-word to the daemon and nothing it began is left running.
+word to the daemon and nothing it began is left running. A container create or start whose 30
+seconds run out is not closed: the hub gives up on it (the start fails) but keeps the request open
+for 60 seconds more, so a daemon that goes on to carry it out answers it, and the failed start's
+stop waits for that answer first. Without that wait the stop found nothing running, and the daemon
+then finished the start behind a `failed` row. A daemon that has not answered after the 60 seconds
+is not waited for further: its container is left to the next reconcile.
 
 The one exception is a container that is running with its health check still `starting` when the
 60 seconds are over: a database replaying its log after a crash (Postgres 18, 4.6 GB of log: 126 s)
