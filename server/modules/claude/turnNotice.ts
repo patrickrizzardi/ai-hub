@@ -30,7 +30,7 @@ type TurnNotice = Extract<SessionEventBody, { type: 'turnNotice' }>;
 
 // Fixed text per kind, safe to show: no model output and nothing the user wrote. A cacheMiss
 // notice carries numbers, so its text is built where it is decided (cacheMiss.ts).
-const sentences: Record<Exclude<TurnNotice['kind'], 'cacheMiss'>, string> = {
+const sentences: Record<Exclude<TurnNotice['kind'], 'cacheMiss' | 'usageUnrecorded'>, string> = {
   classifierStop: 'A safety check stopped this request, so the answer may be incomplete.',
   modelChanged: 'This turn ran on a different model than the agent asked for.',
   stalled:
@@ -117,4 +117,12 @@ export const stallNotice = (): TurnNotice => ({
   requestedModel: null,
   actualModel: null,
   message: sentences.stalled,
+});
+
+export const unrecordedUsageNotice = (resultUuids: Array<string>): TurnNotice => ({
+  type: 'turnNotice',
+  kind: 'usageUnrecorded',
+  requestedModel: null,
+  actualModel: null,
+  message: `The usage of ${resultUuids.length === 1 ? 'result' : 'results'} ${resultUuids.join(', ')} could not be recorded, so this session's cost reads low by ${resultUuids.length === 1 ? 'that result' : 'those results'}.`,
 });

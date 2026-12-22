@@ -43,16 +43,19 @@ interface Totals {
   cost: number;
   cacheRead: number;
   output: number;
+  // absent from a result of a CLI that does not record it
+  thinking?: number;
 }
 
 const MODEL_ID = 'claude-sonnet-5-5';
 
-const modelUsage = ({ cost, cacheRead, output }: Totals): Record<string, unknown> => ({
+const modelUsage = ({ cost, cacheRead, output, thinking }: Totals): Record<string, unknown> => ({
   inputTokens: 0,
   outputTokens: output,
   cacheReadInputTokens: cacheRead,
   cacheCreationInputTokens: 0,
   webSearchRequests: 0,
+  ...(thinking === undefined ? {} : { thinkingTokens: thinking }),
   costUSD: cost / 1_000_000,
   contextWindow: 1_000_000,
   maxOutputTokens: 64_000,
@@ -165,6 +168,54 @@ describe('the row a result is recorded as', () => {
         output: row.outputTokens,
       })),
     ).toEqual(expected);
+  });
+
+  // High tier (money). Bug caught: one counter reading below its baseline (thinkingTokens, absent
+  // from a result of a CLI that does not record it) restarting every counter of the family, so
+  // each row held the process's whole running total instead of the result's share.
+  test('a single counter reading low does not restart the family', async () => {
+    const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
+    const { default: Usage } = await import('../database/models/Usage');
+    const sessionId = await newSession();
+    await recordUsage(
+      resultOf({ cost: 610_000, cacheRead: 1_050_000, output: 20_200 }),
+      { id: sessionId, accountId },
+      baselineFrom([
+        costState({ cost: 600_000, cacheRead: 1_000_000, output: 20_000, thinking: 5_000 }),
+      ]),
+    );
+    const [row] = await Usage.findAll({ where: { sessionId } });
+    expect(row).toMatchObject({
+      costMicros: 10_000,
+      cacheReadTokens: 50_000,
+      outputTokens: 200,
+      thinkingTokens: 0,
+    });
+  });
+
+  // High tier (money). Bug caught: after a result that omitted a counter, the next result counting
+  // that counter from the lower total again and recording the whole of it as its own share.
+  test('a counter that read low and returns is counted from its highest total', async () => {
+    const { trackUsage } = await import('../modules/claude/usage');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const { default: Usage } = await import('../database/models/Usage');
+    const sessionId = await newSession();
+    await sessionStore.append({ projectKey: 'p', sessionId }, [
+      costState({ cost: 600_000, cacheRead: 1_000_000, output: 20_000, thinking: 5_000 }),
+    ]);
+    const tracked = trackUsage(sessionStore);
+    await tracked.store.load({ projectKey: 'p', sessionId });
+    const session = { id: sessionId, accountId };
+    await tracked.record(
+      resultOf({ cost: 610_000, cacheRead: 1_050_000, output: 20_200 }),
+      session,
+    );
+    await tracked.record(
+      resultOf({ cost: 620_000, cacheRead: 1_100_000, output: 20_400, thinking: 5_100 }),
+      session,
+    );
+    const rows = await Usage.findAll({ where: { sessionId }, order: [['id', 'ASC']] });
+    expect(rows.map((row) => row.thinkingTokens)).toEqual([0, 100]);
   });
 
   // High tier (idempotency of a retried write). Bug caught: a retried write of the same result

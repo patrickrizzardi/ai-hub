@@ -17,7 +17,7 @@ import { claimSession, markContextNudged } from './sessionRow';
 import { sessionStore } from './sessionStore';
 import { spawnCli } from './spawnCli';
 import { createBlockStream } from './blockStream';
-import { createDrainReply, startsTurn } from './drainReply';
+import { createDrainReply } from './drainReply';
 import { trackMainFrame } from './mainFrame';
 import type { DrainReply } from './drainReply';
 import type { BlockStream, TurnBlock } from './blockStream';
@@ -43,7 +43,7 @@ import { classifyRunError, TurnError } from './runError';
 import type { RunFailure } from './runError';
 import { createRunWatch } from './runWatch';
 import type { RunWatch, RunWatchActions } from './runWatch';
-import { createModelWatch, stallNotice } from './turnNotice';
+import { createModelWatch, stallNotice, unrecordedUsageNotice } from './turnNotice';
 import type { ModelWatch } from './turnNotice';
 import { createRequestLog } from './requestLog';
 import type { RequestLog } from './requestLog';
@@ -53,9 +53,10 @@ import type { ToolTracker } from './toolEvents';
 import type { HubToolSet } from './tools';
 import { toolchainsBlock } from '../toolchains/prompt';
 import { isCommandLifecycle } from './commandLifecycle';
-import type { CommandLifecycle } from './commandLifecycle';
+import { trackDelivery } from './turnDelivery';
 import { modelFamily, trackUsage } from './usage';
 import { addResult } from './runOutcome';
+import { recordDrainUsage } from './drainUsage';
 import type { Outcome } from './runOutcome';
 import type { TurnTokens, UsageTracker } from './usage';
 
@@ -287,41 +288,13 @@ export interface TurnRun {
   nudgeBegun: (kind: HubNudge['kind']) => void;
 }
 
-/*
- * The model began a pushed message: it is part of the turn now, so it is no longer pending. When the
- * message is the turn's first, the turn can now be interrupted (TurnControl.arm), and the messages
- * it carries from an earlier turn that never delivered them are reported, under the ids that turn
- * gave them, then the first message itself, under its opening id. A nudge the hub pushed is no message of the caller's: its own nudge event goes out
- * instead. Only a lifecycle frame of this turn counts: an interrupted turn's stream is read to its
- * result and no further (readStream), so a message the CLI starts after the stop is never reported
- * by the turn that was stopped.
- */
-const trackDelivery = (c: CommandLifecycle, run: TurnRun, afterResult: boolean): void => {
-  if (c.state !== 'started') return;
-  const nudge = run.hubSent.get(c.command_uuid);
-  if (nudge !== undefined) {
-    run.hubSent.delete(c.command_uuid);
-    run.nudgesTaken.add(nudge.kind);
-    run.nudgeBegun(nudge.kind);
-    run.emit({ type: 'nudge', ...nudge });
-    return;
-  }
-  if (run.pending.delete(c.command_uuid)) {
-    run.emit({ type: 'messageDelivered', id: c.command_uuid, ...startsTurn(afterResult) });
-  } else if (run.opening?.id === c.command_uuid) {
-    for (const id of run.opening.carried) run.emit({ type: 'messageDelivered', id });
-    run.emit({ type: 'messageDelivered', id: run.opening.id });
-    run.opening = null;
-    run.control.arm();
-  }
-};
-
 // Stores the turn's context, then emits the final context and cost (the usage is recorded already,
 // by noteResult). turnEnd is the caller's to emit, so the turn's terminal event stays in one place.
 const finishTurn = async (
   { first: m, last, errored, cancelled, turnMicros, totalMicros, tokens, durationMs }: Outcome,
   run: TurnRun,
   undelivered: TurnResult['undelivered'],
+  unrecorded: Array<string>,
 ): Promise<TurnResult> => {
   const { session, emit } = run;
   run.stream.close();
@@ -353,6 +326,7 @@ const finishTurn = async (
     console.warn(`Session ${session.id}: cacheMiss. ${missNotice.message}`);
     emit(missNotice);
   }
+  if (unrecorded.length > 0) emit(unrecordedUsageNotice(unrecorded));
   // a stall the turn wound down from on its own; one it finished before the stop landed is no stall
   const stalled = run.stalled() && cancelled;
   if (stalled) emit(stallNotice());
@@ -402,8 +376,19 @@ const finishTurn = async (
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
   const results: { outcome: Outcome | null } = { outcome: null };
   // the one place a result is taken in, the drain's too: recorded as usage, then added up
+  const unrecorded: Array<string> = [];
   const noteResult = async (m: SDKResultMessage): Promise<void> => {
-    const spent = await run.record(m, run.session);
+    if (results.outcome === null) {
+      results.outcome = addResult(null, m, await run.record(m, run.session));
+      return;
+    }
+    const { spent, recorded } = await recordDrainUsage(
+      async () => run.record(m, run.session),
+      m,
+      run.session.id,
+      results.outcome.totalMicros,
+    );
+    if (!recorded) unrecorded.push(m.uuid);
     results.outcome = addResult(results.outcome, m, spent);
   };
   const taken: { list: TurnResult['undelivered'] | null } = { list: null };
@@ -452,7 +437,7 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
   settle();
   // a drain the abort cut off ends with no result of its own, and was still stopped
   const cancelled = outcome.cancelled || (draining && run.aborted());
-  return finishTurn({ ...outcome, cancelled }, run, taken.list ?? []);
+  return finishTurn({ ...outcome, cancelled }, run, taken.list ?? [], unrecorded);
 };
 
 // Hands the prompt channel to the spawned subprocess. If that throws, the subprocess has no
