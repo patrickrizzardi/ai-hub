@@ -13,6 +13,7 @@ import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 import { GITHUB_API_ORIGIN, GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * The CI tools and the token's way out of the remote tools, end to end (sessions/hubGitCi.ts,
@@ -199,6 +200,7 @@ const caller = async (limits?: HubToolLimits): Promise<Caller> => {
     agentId: world.agent,
     projectId: world.project,
   });
+  await storeConversationMarker(sessionId);
   const used = limits ?? hubToolLimits(await hubSettings());
   const ops = opsMadeElsewhere(
     { userId: world.user, sessionId, agentId: world.agent },

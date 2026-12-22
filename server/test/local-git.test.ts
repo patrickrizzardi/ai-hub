@@ -8,6 +8,7 @@ import { git, startFakeGithub } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { commitFiles, commitToBranch, everyGitApproval, startHarness } from './harness';
 import type { Harness } from './harness';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * A project with no GitHub repository, whose branches live in the hub's own repository
@@ -138,6 +139,7 @@ const caller = async (): Promise<Caller> => {
     agentId: agent,
     projectId: project,
   });
+  await storeConversationMarker(sessionId);
   const limits = hubToolLimits(await hubSettings());
   const ops = opsMadeElsewhere(
     { userId: user, sessionId, agentId: agent },

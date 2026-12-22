@@ -28,6 +28,7 @@ import {
   routeRequiredChecks,
 } from './readyProject';
 import type { Harness } from './harness';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * The owner's gate on the git tools, and the rules that keep work from being thrown away, end to
@@ -248,6 +249,7 @@ const caller = async (w: World): Promise<Caller> => {
     agentId: w.agent,
     projectId: w.project,
   });
+  await storeConversationMarker(sessionId);
   const limits = hubToolLimits(await hubSettings());
   const moves: Array<string> = [];
   const ops = opsMadeElsewhere(

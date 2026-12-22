@@ -7,6 +7,7 @@ import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import { commitToBranch } from './harness';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * The tools that read git for an agent (git_log with bodies, git_show, git_read), called through the
@@ -118,6 +119,7 @@ const caller = async (): Promise<Caller> => {
     agentId: agent,
     projectId: project,
   });
+  await storeConversationMarker(sessionId);
   const limits = hubToolLimits(await hubSettings());
   const ops = opsMadeElsewhere(
     { userId: user, sessionId, agentId: agent },

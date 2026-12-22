@@ -17,6 +17,7 @@ import type { Message, TurnPrompt } from '../modules/claude/turnInput';
 import { pushStamper } from '../modules/images/send';
 import { startHarness, TEST_ORIGIN } from './harness';
 import type { Harness } from './harness';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * A session's images (modules/images/, shared/validation/SessionImage.ts) through the real app, the
@@ -191,6 +192,7 @@ const newSession = async (user: number, accountId: number, agentId: number): Pro
     noProject: true,
     title: 'Pictures',
   });
+  await storeConversationMarker(sessionId);
   return sessionId;
 };
 
