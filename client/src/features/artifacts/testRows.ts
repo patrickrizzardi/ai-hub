@@ -46,6 +46,7 @@ export const markRow = (number: number, over: Partial<ArtifactMark> = {}): Artif
   source: 'owner',
   authorEmail: null,
   authorName: null,
+  browserCode: null,
   change: 'new',
   sent: null,
   editedAt: null,
