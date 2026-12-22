@@ -1,5 +1,5 @@
 import type { ReactElement, RefCallback } from 'react';
-import { createContext, memo, Profiler, useContext, useMemo, useSyncExternalStore } from 'react';
+import { memo, Profiler, useMemo } from 'react';
 
 import { AgentName, InterimLine, Narration } from '@/components/ui/AgentMessage';
 import { DispatchCard } from '@/components/ui/DispatchCard';
@@ -26,7 +26,6 @@ import { splitHubBlocks } from '../logic/hubBlocks';
 import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
-import type { OpenRows } from '../logic/openRows';
 import {
   agentStatus,
   clockOf,
@@ -44,9 +43,11 @@ import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } fr
 import type { Part } from '../logic/transcript';
 import { isFromOwner } from '../logic/transcript';
 import { DispatchLine } from './DispatchLine';
+import { OpenRowsContext, useRowOpen } from './openRowsContext';
 import { MessageAttachments } from './MessageAttachments';
 import { ShareRefusal } from './ShareRefusal';
 import { TurnRow } from './TurnRow';
+import { WalkthroughPart } from '../walkthroughs/WalkthroughPart';
 import { AgentFiles } from './FileList';
 import { AgentImages, baseName } from './ImageSet';
 import { SuggestionBlock, useObserverSuggestions } from './SuggestionBlock';
@@ -54,18 +55,7 @@ import { FooterReactions, ReactableItems, ReactableText } from '../reactions/Rea
 import { ReactionBubble } from '../reactions/ReactionBubble';
 import { ReactionStatus } from '../reactions/ReactionFooter';
 
-/** The stream's record of which rows are open; see `OpenRows`. */
-export const OpenRowsContext = createContext<OpenRows | null>(null);
-
-/** Whether the row is open, and the way to change it; the state outlives the row being mounted. */
-const useRowOpen = (key: string): readonly [boolean, (open: boolean) => void] => {
-  const rows = useContext(OpenRowsContext);
-  if (rows === null) {
-    throw new Error('A folding row is drawn outside a session stream');
-  }
-  const open = useSyncExternalStore(rows.subscribe, () => rows.isOpen(key));
-  return [open, (next) => rows.setOpen(key, next)];
-};
+export { OpenRowsContext };
 
 /** A dispatch card for one session below this one, kept current by its pushed row. */
 const CardFor = ({
@@ -512,6 +502,8 @@ const partBody = (
       );
     case 'question':
       return <QuestionPart part={part} />;
+    case 'walkthrough':
+      return <WalkthroughPart view={part.view} display={part.display} rowKey={row.key} />;
     case 'notice':
       return (
         <div className="pl-6">

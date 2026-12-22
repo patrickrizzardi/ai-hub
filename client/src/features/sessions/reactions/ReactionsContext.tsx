@@ -26,6 +26,7 @@ interface ReactionProblem {
 }
 
 interface ReactionsApi {
+  readonly sessionId: string;
   readonly agent: string;
   readonly retired: boolean;
   readonly byTarget: ReadonlyMap<string, ReadonlyArray<ReactionView>>;
@@ -78,6 +79,7 @@ export const ReactionsProvider = ({
     const keyOf = (reaction: ReactionView): string =>
       targetKeyOf(reaction.targetKind, reaction.targetId);
     return {
+      sessionId,
       agent,
       retired,
       byTarget: activeByTarget(reactions),
@@ -91,7 +93,7 @@ export const ReactionsProvider = ({
       retry: (reaction): void => retry(reaction, settle(keyOf(reaction))),
       jumpTo,
     };
-  }, [agent, retired, reactions, problem, add, remove, retry, jumpTo]);
+  }, [sessionId, agent, retired, reactions, problem, add, remove, retry, jumpTo]);
   return (
     <ReactionsContext value={api}>
       <ReactionQueueContext value={queue}>{children}</ReactionQueueContext>
