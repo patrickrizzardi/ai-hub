@@ -47,7 +47,11 @@ export const reminderExample = (levels: ReadonlyArray<number>, everyTokens: numb
   return everyTokens === 0 ? `${sizes}, then no more` : sizes;
 };
 
-export type ReminderSummary = { lead: string; sizes: string; tail: string };
+export interface ReminderSummary {
+  lead: string;
+  sizes: string;
+  tail: string;
+}
 
 export const reminderSummary = (
   levels: ReadonlyArray<number>,
