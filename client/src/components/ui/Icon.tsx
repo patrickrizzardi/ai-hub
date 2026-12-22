@@ -356,6 +356,12 @@ const paths = {
       <path d="M19 2.5v5M16.5 5h5" />
     </>
   ),
+  unfold: (
+    <path d="M12 2.25v6M8.25 5.25 12 1.5l3.75 3.75M12 21.75v-6M8.25 18.75 12 22.5l3.75-3.75M4.5 12h15" />
+  ),
+  fold: (
+    <path d="M12 1.5v6M8.25 3.75 12 7.5l3.75-3.75M12 22.5v-6M8.25 20.25 12 16.5l3.75 3.75M4.5 12h15" />
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;
