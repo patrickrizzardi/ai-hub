@@ -1,11 +1,11 @@
 import * as v from 'valibot';
 
-export const reactionTargetKinds = ['message', 'image', 'file'] as const;
-export const ReactionTargetKindSchema = v.picklist(reactionTargetKinds);
+const reactionTargetKinds = ['message', 'image', 'file'] as const;
+const ReactionTargetKindSchema = v.picklist(reactionTargetKinds);
 export type ReactionTargetKind = v.InferOutput<typeof ReactionTargetKindSchema>;
 
-export const reactionStates = ['queued', 'delivered', 'failed'] as const;
-export const ReactionStateSchema = v.picklist(reactionStates);
+const reactionStates = ['queued', 'delivered', 'failed'] as const;
+const ReactionStateSchema = v.picklist(reactionStates);
 export type ReactionState = v.InferOutput<typeof ReactionStateSchema>;
 
 export const reactionErrorCodes = ['sessionRetired', 'notReactable'] as const;
@@ -13,7 +13,7 @@ export type ReactionErrorCode = (typeof reactionErrorCodes)[number];
 
 export const REACTION_RETIRED_MESSAGE = "This session is retired. A reaction can't reach it.";
 
-export const EMOJI_MAX_LENGTH = 20;
+const EMOJI_MAX_LENGTH = 20;
 export const QUOTE_MAX_CHARACTERS = 200;
 
 const EMOJI_START =
@@ -54,5 +54,5 @@ export const ReactionViewSchema = v.object({
 });
 export type ReactionView = v.InferOutput<typeof ReactionViewSchema>;
 
-export const ReactionListSchema = v.object({ reactions: v.array(ReactionViewSchema) });
+const ReactionListSchema = v.object({ reactions: v.array(ReactionViewSchema) });
 export type ReactionList = v.InferOutput<typeof ReactionListSchema>;

@@ -56,7 +56,7 @@ const settled = async (rows: Promise<Array<ReactionRow>>): Promise<void> => {
   publishAll(await rows);
 };
 
-export const settleDelivered = async (messageId: string): Promise<void> => {
+const settleDelivered = async (messageId: string): Promise<void> => {
   await messageRecorded(messageId);
   await settled(
     reactionRows(
