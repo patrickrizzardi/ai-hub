@@ -147,7 +147,7 @@ filesystem, no capability and `no-new-privileges`. It joins `edge`, beside `cadd
 dials Cloudflare out through that network's route. Its token is `CLOUDFLARE_HUB_TUNNEL_TOKEN` in
 `.env`; compose refuses to start the profile without it.
 
-The origin is `https://caddy:8443` with *Match SNI to host* on: cloudflared sends the public name
+The origin is `https://caddy:8443` with _Match SNI to host_ on: cloudflared sends the public name
 `hub.redact.digital` as the server name, Caddy answers it on its Let's Encrypt certificate,
 verification stays on, and the Host header stays the public name, which the session cookie and the
 Origin check depend on. Without Match SNI to host, cloudflared sends the name `caddy`, Caddy fails
