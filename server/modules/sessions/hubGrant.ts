@@ -93,6 +93,7 @@ const refusedBy = (tool: AttachedTool): string => {
   }
   if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
   if (tool === 'mcp__hub__withdraw_library_change') return 'withdraws nothing';
+  if (tool === 'mcp__hub__release_library_change') return 'releases nothing';
   return BOARD_WRITE_TOOLS.includes(tool) || GIT_WRITE_TOOLS.includes(tool)
     ? 'changes nothing'
     : 'shows nothing';

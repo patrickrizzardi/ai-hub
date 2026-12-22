@@ -66,11 +66,13 @@ export const upsertEntry = (
 
 const putEntry = (client: QueryClient, entry: LibraryChangeEntry): void => {
   client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.list, (list) =>
-    entry.inChat ? list?.filter((held) => held.id !== entry.id) : upsertEntry(list, entry),
+    entry.inChat || entry.held
+      ? list?.filter((listed) => listed.id !== entry.id)
+      : upsertEntry(list, entry),
   );
   client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.pending, (list) =>
-    entry.inChat || entry.status !== 'pending'
-      ? list?.filter((held) => held.id !== entry.id)
+    entry.inChat || entry.held || entry.status !== 'pending'
+      ? list?.filter((listed) => listed.id !== entry.id)
       : upsertEntry(list, entry),
   );
 };

@@ -49,4 +49,5 @@ export interface LibraryChangeOps {
   readLibraryChange: (target: ChangeTarget) => Promise<Array<LibraryChangeDetail>>;
   // a pending request set to withdrawn, which the owner's Inbox then no longer offers for approval
   withdrawLibraryChange: (changeId: number) => Promise<LibraryChangeDetail>;
+  releaseLibraryChange: (changeId: number) => Promise<LibraryChangeDetail>;
 }

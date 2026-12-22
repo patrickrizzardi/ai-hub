@@ -201,6 +201,14 @@ const countFailure = { message: null as string | null };
 
 let h: Harness;
 
+const ownerApi: Harness['api'] = async (userId, method, path, body) => {
+  const { sequelize } = await import('../database/models');
+  await sequelize.query(`UPDATE "libraryChanges" SET "held" = false WHERE "userId" = :userId`, {
+    replacements: { userId },
+  });
+  return h.api(userId, method, path, body);
+};
+
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
@@ -843,6 +851,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__read_tools',
       'mcp__hub__recon',
       'mcp__hub__record_lesson',
+      'mcp__hub__release_library_change',
       'mcp__hub__report_understanding',
       'mcp__hub__review_lesson',
       'mcp__hub__submit_aar',
@@ -1012,7 +1021,7 @@ describe('which hub tools an agent is served', () => {
       true,
       'Proposal refused: write_rule is no longer available to your agent, so it submits nothing. If you still need it, ask the owner to give it back to you.',
     ]);
-    const pending = await h.api(w.user, 'GET', '/api/v1/library-changes');
+    const pending = await ownerApi(w.user, 'GET', '/api/v1/library-changes');
     expect(pending.json.map((change: { targetName: string }) => change.targetName)).toEqual([
       'House',
     ]);
@@ -1814,7 +1823,7 @@ describe('library changes wait for the owner', () => {
 
   const changeId = (result: ToolText): number => {
     const match =
-      /^Submitted as change (\d+) for the owner's approval\. It is a new inbox item\. You will get a message with the decision\.$/.exec(
+      /^Submitted as change (\d+) for the owner's approval\. It is a new inbox item\. It is held: [^.]*\. You will get a message with the decision\.$/.exec(
         textOf(result),
       );
     if (match?.[1] === undefined) throw new Error(`not submitted: ${textOf(result)}`);
@@ -1824,7 +1833,7 @@ describe('library changes wait for the owner', () => {
   // A reply that merged the proposal into a card already waiting: [the card, the agents it names].
   const folded = (result: ToolText): [number, Array<string>] => {
     const match =
-      /^Submitted as change (\d+) for the owner's approval\. It was merged into change (\d+), the one inbox item waiting for this \(written by ([^)]*)\): your fields are on it with your reason beside the others'\. You will get a message with the decision\.$/.exec(
+      /^Submitted as change (\d+) for the owner's approval\. It was merged into change (\d+), the one inbox item waiting for this \(written by ([^)]*)\): your fields are on it with your reason beside the others'\. It is held: [^.]*\. You will get a message with the decision\.$/.exec(
         textOf(result),
       );
     if (match?.[1] === undefined || match[1] !== match[2]) {
@@ -1834,7 +1843,7 @@ describe('library changes wait for the owner', () => {
   };
 
   const decide = async (user: number, id: number, how: 'approve' | 'reject', body?: object) =>
-    h.api(user, 'POST', `/api/v1/library-changes/${id}/${how}`, body);
+    ownerApi(user, 'POST', `/api/v1/library-changes/${id}/${how}`, body);
 
   const created = async (user: number, kind: Kind, body: object): Promise<number> => {
     const made = await h.api(user, 'POST', `/api/v1/${PATHS[kind]}`, body);
@@ -2112,7 +2121,7 @@ describe('library changes wait for the owner', () => {
       if (targetId !== null && before !== null) {
         expect(await itemFields(w.user, c.kind, targetId)).toEqual(before);
       }
-      const listed = await h.api(w.user, 'GET', '/api/v1/library-changes');
+      const listed = await ownerApi(w.user, 'GET', '/api/v1/library-changes');
       expect(
         listed.json.map((change: { id: number; status: string }) => [change.id, change.status]),
       ).toEqual([[id, 'pending']]);
@@ -2138,7 +2147,7 @@ describe('library changes wait for the owner', () => {
 
       const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
       expect(again.map((answer) => answer.status)).toEqual([409, 409]);
-      expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+      expect((await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
         'approved',
       );
     },
@@ -2392,7 +2401,7 @@ describe('library changes wait for the owner', () => {
     const before = await item();
 
     const answered = await decide(w.user, id, 'approve');
-    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    const detail = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
     if (c.outcome === 'applies') {
       expect([answered.status, answered.json.status, detail.status]).toEqual([
         200,
@@ -2447,7 +2456,7 @@ describe('library changes wait for the owner', () => {
         WHERE "id" = :id`,
       { replacements: { id } },
     );
-    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    const detail = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
     expect([detail.stale, 'defaultWatch' in detail.base]).toEqual([false, false]);
     expect((await decide(w.user, id, 'approve')).status).toBe(200);
     expect(await itemFields(w.user, 'agent', w.worker)).toEqual({
@@ -2460,7 +2469,7 @@ describe('library changes wait for the owner', () => {
     const [first, second] = [await writer(w, 'First'), await writer(w, 'Second')];
     const earlier = changeId(await first.call('write_runbook', newRunbook));
     folded(await second.call('write_runbook', newRunbook));
-    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${earlier}`)).json;
+    const detail = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${earlier}`)).json;
     const [proposer, author] =
       detail.proposerSessionId === first.run.sessionId ? [first, second] : [second, first];
     return { id: earlier, proposer: proposer.run.sessionId, author: author.run.sessionId };
@@ -2530,7 +2539,7 @@ describe('library changes wait for the owner', () => {
     );
     const lists = await Promise.all(
       ['pending', 'decided', 'all'].map(async (status) =>
-        (await h.api(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
+        (await ownerApi(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
           (change: { id: number }) => change.id,
         ),
       ),
@@ -2552,16 +2561,16 @@ describe('library changes wait for the owner', () => {
       await call('write_runbook', { reason: 'r', name: 'Ship', description: 'd', content: 'c' }),
     );
     const answers = await Promise.all([
-      h.api(other.user, 'GET', '/api/v1/library-changes?status=all'),
-      h.api(other.user, 'GET', `/api/v1/library-changes/${id}`),
+      ownerApi(other.user, 'GET', '/api/v1/library-changes?status=all'),
+      ownerApi(other.user, 'GET', `/api/v1/library-changes/${id}`),
       decide(other.user, id, 'approve'),
       decide(other.user, id, 'reject'),
-      h.api(other.user, 'GET', '/api/v1/library-changes/999999999'),
+      ownerApi(other.user, 'GET', '/api/v1/library-changes/999999999'),
     ]);
     expect(answers.map((answer) => answer.status)).toEqual([200, 404, 404, 404, 404]);
     expect(answers[0]?.json).toEqual([]);
     expect(answers[1]?.json).toEqual(answers[4]?.json);
-    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+    expect((await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
       'pending',
     );
   });
@@ -2696,7 +2705,7 @@ describe('library changes wait for the owner', () => {
       ]).toEqual([tool, named, true, true]);
       expect(textOf(answer)).toContain(named);
     }
-    expect((await h.api(w.user, 'GET', '/api/v1/library-changes?status=all')).json).toEqual([]);
+    expect((await ownerApi(w.user, 'GET', '/api/v1/library-changes?status=all')).json).toEqual([]);
   });
 
   // High tier (a limit on what one agent can file). Bug caught: the cap off by one, counting decided
@@ -2821,7 +2830,7 @@ describe('library changes wait for the owner', () => {
       expect(typeof (await itemFields(w.user, c.kind, itemId))).toBe('object');
 
       const id = await propose();
-      const waiting = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+      const waiting = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
       expect([waiting.operation, waiting.changedFields, waiting.stale]).toEqual([
         'delete',
         [],
@@ -3021,9 +3030,9 @@ describe('library changes wait for the owner', () => {
     const [laterCall, laterTool, laterInput] = c.later(r);
     const reply = await laterCall(laterTool, laterInput);
     const read = async (id: number) =>
-      (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+      (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
     const ids = async (status: string) =>
-      (await h.api(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
+      (await ownerApi(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
         (change: { id: number }) => change.id,
       );
     if (c.foldsWith === null) {
@@ -3090,7 +3099,7 @@ describe('library changes wait for the owner', () => {
       }),
     );
     expect(await chartNow()).toEqual(before);
-    const [entry] = (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    const [entry] = (await ownerApi(w.user, 'GET', '/api/v1/library-changes')).json;
     expect([entry.id, entry.kind, entry.targetName, entry.changedFields]).toEqual([
       id,
       'org',
@@ -3226,7 +3235,7 @@ describe('library changes wait for the owner', () => {
     const id = changeId(
       await call('write_rule', { ruleId: rule, reason: 'clearer', content: 'Write plainly.' }),
     );
-    const pending = (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    const pending = (await ownerApi(w.user, 'GET', '/api/v1/library-changes')).json;
     expect(
       pending.map((change: LibraryChangeEntry) => [
         change.id,
@@ -3289,7 +3298,9 @@ describe('library changes wait for the owner', () => {
     );
 
     const listed = textOf(await mine.call('list_library_changes', {}));
-    expect(listed).toContain(`- change ${id}: rule update "Tone" (id ${rule}); pending; filed `);
+    expect(listed).toContain(
+      `- change ${id}: rule update "Tone" (id ${rule}); pending, held (not in the owner's Inbox yet); filed `,
+    );
     expect(textOf(await other.call('list_library_changes', { status: 'all' }))).toBe(
       'You have no all Library change requests.',
     );
@@ -3312,14 +3323,14 @@ describe('library changes wait for the owner', () => {
       true,
       `Could not withdraw the change: No such change ${id + 1000}`,
     ]);
-    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+    expect((await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
       'pending',
     );
 
     const withdrawn = await mine.call('withdraw_library_change', { changeId: id });
     expect(textOf(withdrawn)).toStartWith(`Withdrew change ${id} (rule update "Tone"`);
-    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
-    const decided = (await h.api(w.user, 'GET', '/api/v1/library-changes?status=decided')).json;
+    expect((await ownerApi(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
+    const decided = (await ownerApi(w.user, 'GET', '/api/v1/library-changes?status=decided')).json;
     expect(
       decided.map((change: LibraryChangeEntry) => [change.id, change.status, change.decisionNote]),
     ).toEqual([[id, 'withdrawn', 'Withdrawn by the agent that proposed it.']]);
@@ -3348,12 +3359,12 @@ describe('library changes wait for the owner', () => {
       `Could not withdraw the change: Change ${id} was withdrawn already.`,
     ]);
     // the owner's Undo is for a withdrawn SSH access request only: it must not revive this one
-    const undo = await h.api(w.user, 'POST', `/api/v1/library-changes/${id}/restore`);
+    const undo = await ownerApi(w.user, 'POST', `/api/v1/library-changes/${id}/restore`);
     expect([undo.status, undo.json.error ?? undo.json.message]).toEqual([
       409,
       expect.stringContaining(`Change ${id} is withdrawn`),
     ]);
-    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
+    expect((await ownerApi(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
     const second = changeId(
       await mine.call('write_rule', { ruleId: rule, reason: 'again', content: 'Plainly.' }),
     );

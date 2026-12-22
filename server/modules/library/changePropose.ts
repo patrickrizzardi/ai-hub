@@ -276,6 +276,7 @@ const writeToCard = async (
       proposerAgentId: proposer.agentId,
       proposerSessionId: proposer.sessionId,
       clash: null,
+      held: isFoldable(card.kind),
     },
     { where: { id: card.id, userId }, transaction },
   );
@@ -337,6 +338,7 @@ const newCard = async (
       changedFields,
       reason,
       inChat: spec.startsInChat?.(proposed) ?? false,
+      held: isFoldable(kind),
     },
     { transaction },
   );
@@ -523,6 +525,7 @@ const replaceCard = async ({
       proposed,
       changedFields,
       reason,
+      held: true,
     },
     { transaction },
   );
@@ -729,6 +732,7 @@ export const proposeDelete = async (
         proposed: base,
         changedFields: [],
         reason,
+        held: true,
       },
       { transaction },
     );

@@ -156,12 +156,21 @@ export const LIBRARY_TOOLS = {
     useFor: 'use for one library request whole',
     lookAlikes: [{ notFor: 'the list', instead: ['list_library_changes'] }],
   },
+  mcp__hub__release_library_change: {
+    category: 'library',
+    label: 'Library Release Change',
+    description:
+      "Releases a held Library change to the owner's Inbox, where the owner can approve or reject it; nothing is applied",
+    useFor: 'use for releasing a held library request to the owner',
+    lookAlikes: [{ notFor: 'taking back a request', instead: ['withdraw_library_change'] }],
+  },
   mcp__hub__withdraw_library_change: {
     category: 'library',
-    useFor: 'use for taking back your pending library request',
+    useFor: 'use for taking back your pending request',
     lookAlikes: [
+      { notFor: 'releasing one', instead: ['release_library_change'] },
       {
-        notFor: 'removing a live item',
+        notFor: 'removing an item',
         instead: ['delete_agent', 'delete_rule', 'delete_runbook', 'delete_role'],
       },
     ],

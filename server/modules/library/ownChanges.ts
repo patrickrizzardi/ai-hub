@@ -209,3 +209,30 @@ export const withdrawOwnChange = async (
   await publishChange(caller.userId, id);
   return findChange(caller.userId, id);
 };
+
+export const releaseHeldChange = async (
+  caller: OwnCaller,
+  id: number,
+): Promise<LibraryChangeDetail> => {
+  await sequelize.transaction(async (transaction) => {
+    const row = await LibraryChange.findOne({
+      where: { id, userId: caller.userId },
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+    if (row === null) throw new LibraryError(`No such change ${id}`, 'notFound');
+    if (!isOwnKind(row.kind)) {
+      throw conflict(
+        `Change ${id} is a ${row.kind} request, not a library change, so it is never held.`,
+      );
+    }
+    await pendingChange(caller.userId, id, transaction);
+    if (!row.held) throw conflict(`Change ${id} is not held: it is already in the owner's Inbox.`);
+    await LibraryChange.update(
+      { held: false },
+      { where: { id, userId: caller.userId }, transaction },
+    );
+  });
+  await publishChange(caller.userId, id);
+  return findChange(caller.userId, id);
+};

@@ -348,6 +348,8 @@ describe('the hub tools for MCP servers', () => {
     const changeId = Number(/change (\d+)/.exec(textOf(proposed))?.[1]);
     expect(textOf(proposed)).toStartWith('Submitted as change');
     expect(changeId).toBeGreaterThan(0);
+    const { releaseHeldChange } = await import('../modules/library/ownChanges');
+    await releaseHeldChange(caller, changeId);
     const waiting = await harness.api(user, 'GET', `${api}/library-changes/${changeId}`);
     expect(waiting.json.changedFields).toEqual(['mcpServerIds']);
     expect(waiting.json.proposed.mcpServerIds).toEqual([server.id]);

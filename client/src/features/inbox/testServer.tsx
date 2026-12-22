@@ -91,6 +91,7 @@ const entryOf = (
   decidedAt: null,
   replacedById: null,
   inChat: false,
+  held: false,
   authors: [],
   clash: null,
   ...over,
