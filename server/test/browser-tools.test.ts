@@ -157,7 +157,7 @@ describe('the browser tools of an agent that holds them', () => {
   );
 
   test.skipIf(!realBrowser)(
-    'Medium: a failed scripted run stops at its step, returns the step, reason, route, snapshot and screenshot, and stores no proof; a clean rerun does',
+    'Medium: a failed scripted run stops at its step and returns the step, reason, route, snapshot and a screenshot as a non-error result, because the CLI drops images from error results; it stores no proof, and a clean rerun does',
     async () => {
       const agent = await callerOf([...BROWSER_TOOLS]);
       const pullRequest = { prNumber: 8, headSha: HEAD_SHA };
@@ -173,7 +173,7 @@ describe('the browser tools of an agent that holds them', () => {
           go('/landed'),
         ],
       });
-      expect(failed.error).toBe(true);
+      expect(failed.error).toBe(false);
       expect(failed.text).toContain('Script failed at step 4');
       expect(failed.text).toContain('2 elements are the button named "Twin"');
       expect(failed.text).toContain('Routes visited: / -> /about -> /twins.');
