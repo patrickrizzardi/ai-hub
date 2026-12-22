@@ -467,16 +467,24 @@ const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitA
     );
   }
   const target = fields.base ?? row.baseBranch;
-  if (row.removedAt !== null) {
-    if (row.mergedAt === null) throw new WorktreeError(GONE);
-    return {
-      targetId: row.id,
-      text: `${row.branch} is merged into ${target} and its worktree removed.`,
-    };
-  }
-  if (row.removalReason !== null) throw new WorktreeError(GONE);
+  const settled = (): GitActionDone | null => {
+    if (row.removedAt !== null) {
+      if (row.mergedAt === null) throw new WorktreeError(GONE);
+      return {
+        targetId: row.id,
+        text: `${row.branch} is merged into ${target} and its worktree removed.`,
+      };
+    }
+    if (row.removalReason !== null) throw new WorktreeError(GONE);
+    return null;
+  };
+  const doneBefore = settled();
+  if (doneBefore !== null) return doneBefore;
   const repoDir = repoPath(project.id);
   const merged = await withProjectLock(project.id, async () => {
+    await row.reload();
+    const doneMeanwhile = settled();
+    if (doneMeanwhile !== null) return doneMeanwhile;
     const head = await headStill(row, fields.commit);
     const result = await mergeIntoDefault(repoDir, {
       target,
@@ -496,6 +504,7 @@ const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitA
     await refreshShared(project);
     return { ...result, head };
   });
+  if ('targetId' in merged) return merged;
   publishWorktree(row);
   const how = {
     upToDate: `${target} already had everything on ${row.branch} up to ${short(merged.head)}`,

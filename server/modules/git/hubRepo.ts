@@ -375,8 +375,9 @@ const moveBranch = async (
 /*
  * Brings commit `from` into refs/heads/<branch> with no work tree: nothing when the branch has it
  * already, a fast-forward when the branch is in its history, else a merge commit made by `by` from
- * the tree `git merge-tree` writes. A merge with conflicts changes nothing and lists the paths. The
- * branch is moved only from the commit read at the start.
+ * the tree `git merge-tree` writes. A merge with conflicts changes nothing and lists the paths, and
+ * one with no common history is refused with that reason. The branch is moved only from the commit
+ * read at the start.
  */
 export const mergeInto = async (
   repoDir: string,
@@ -391,6 +392,12 @@ export const mergeInto = async (
   if (await isAncestorOf(repoDir, old, from)) {
     await moveBranch(repoDir, branch, from, old);
     return { state: 'fastForward', head: from };
+  }
+  if ((await mergeBase(repoDir, old, from)) === null) {
+    throw new GitError(
+      `${from.slice(0, 7)} shares no commit history with ${branch}, so it was not merged: the hub does not merge unrelated histories.`,
+      'worktreeFailed',
+    );
   }
   const tree = await bare(repoDir, [
     'merge-tree',
