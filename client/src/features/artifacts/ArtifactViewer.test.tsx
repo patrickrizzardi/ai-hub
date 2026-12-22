@@ -80,6 +80,13 @@ const startDetail = (): Detail => ({
       sentSessionId: null,
       source: 'owner',
       authorEmail: null,
+      change: null,
+      sent: null,
+      editedAt: null,
+      editedByOwner: false,
+      deletedAt: null,
+      deletedBy: null,
+      deletionSentAt: null,
     },
   ],
 });
@@ -110,6 +117,13 @@ const outsideMark = (): Detail['marks'][number] => ({
   sentSessionId: null,
   source: 'external',
   authorEmail: 'dana.kowalski@northwind-legal.com',
+  change: null,
+  sent: null,
+  editedAt: null,
+  editedByOwner: false,
+  deletedAt: null,
+  deletedBy: null,
+  deletionSentAt: null,
 });
 
 const fakeHub = (

@@ -81,7 +81,13 @@ const createdShare = (body: Record<string, unknown> | null): ArtifactShare => ({
   publishedVersion: 3,
   lastPublishError: null,
   lastIntakeError: null,
-  link: { predatesMarks: false, missingMarks: [], marksUpTo: null, publishedAt: null },
+  link: {
+    predatesMarks: false,
+    missingMarks: [],
+    changedMarks: [],
+    marksUpTo: null,
+    publishedAt: null,
+  },
   marks: (body?.['marks'] as ArtifactShare['marks'] | undefined) ?? 'hidden',
   expiresAt: body?.['expiresAt'] as string | null,
   revokedAt: null,
@@ -120,6 +126,7 @@ const shareAnswer = (
       link: {
         predatesMarks: false,
         missingMarks: [],
+        changedMarks: [],
         marksUpTo: '2026-12-21T15:05:00.000Z',
         publishedAt: '2026-12-21T15:30:00.000Z',
       },
@@ -303,6 +310,7 @@ test('Medium: a link behind on marks shows the dashed edge, and Publish now clea
     link: {
       predatesMarks: false,
       missingMarks: [4, 5],
+      changedMarks: [],
       marksUpTo: '2026-12-21T14:31:00.000Z',
       publishedAt: '2026-12-21T14:31:00.000Z',
     },
