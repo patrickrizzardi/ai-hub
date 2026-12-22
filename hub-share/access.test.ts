@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import type { Mock } from 'bun:test';
 import { createAccessVerifier } from './access';
 import {
   AUDIENCE,
@@ -21,6 +22,21 @@ beforeAll(() => {
 afterAll(() => {
   certs.stop();
 });
+
+let certsFailureLog: Mock<typeof console.error> | null = null;
+
+afterEach(() => {
+  certsFailureLog?.mockRestore();
+  certsFailureLog = null;
+});
+
+const captureCertsFailureLog = (): Mock<typeof console.error> => {
+  certsFailureLog = spyOn(console, 'error').mockImplementation(() => undefined);
+  return certsFailureLog;
+};
+
+const loggedFailures = (log: Mock<typeof console.error>): Array<string> =>
+  log.mock.calls.map((callArguments) => callArguments.map(String).join(' '));
 
 const verifier = (): ReturnType<typeof createAccessVerifier> =>
   createAccessVerifier({ teamDomain: TEAM_DOMAIN, audience: AUDIENCE, certsUrl: certs.url });
@@ -66,21 +82,30 @@ describe('High: a forged or stale Access token opens an email share', () => {
   ];
 
   test.each(refused)('refuses: %s', async (_name, token) => {
+    const log = captureCertsFailureLog();
     const verdict = await verifier().verify(token());
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.reason).toBe('unauthenticated');
+    expect({ verdict, certsFailures: loggedFailures(log) }).toMatchObject({
+      verdict: { ok: false, reason: 'unauthenticated' },
+    });
   });
 
   test('accepts a valid token and lowercases the email', async () => {
+    const log = captureCertsFailureLog();
     const verdict = await verifier().verify(signToken(signing, validClaims('Ann@Example.CO')));
-    expect(verdict).toEqual({ ok: true, email: 'ann@example.co' });
+    expect({ verdict, certsFailures: loggedFailures(log) }).toEqual({
+      verdict: { ok: true, email: 'ann@example.co' },
+      certsFailures: [],
+    });
   });
 
   test('accepts an audience given as a plain string', async () => {
+    const log = captureCertsFailureLog();
     const verdict = await verifier().verify(
       signToken(signing, validClaims('a@b.co', { aud: AUDIENCE })),
     );
-    expect(verdict.ok).toBe(true);
+    expect({ verdict, certsFailures: loggedFailures(log) }).toMatchObject({
+      verdict: { ok: true },
+    });
   });
 });
 
@@ -115,6 +140,7 @@ describe('Medium: the keys fetch', () => {
   test('answers unavailable, not unauthenticated, when the keys cannot be fetched', async () => {
     const down = startCertsServer([signing]);
     down.setBroken(true);
+    const log = captureCertsFailureLog();
     const verdict = await createAccessVerifier({
       teamDomain: TEAM_DOMAIN,
       audience: AUDIENCE,
@@ -122,6 +148,7 @@ describe('Medium: the keys fetch', () => {
     }).verify(signToken(signing, validClaims('a@b.co')));
     expect(verdict.ok).toBe(false);
     if (!verdict.ok) expect(verdict.reason).toBe('unavailable');
+    expect(loggedFailures(log).join('\n')).toContain('The certs answered 503');
     down.stop();
   });
 });

@@ -25,6 +25,8 @@ import type {
 import { fireRetriesAfter } from '../library/api/fireRetries';
 import { SessionsPage } from './SessionsPage';
 import { sessionsReadFake } from './sessionsReadFake';
+import type { ReactionHub } from './reactionRoutes';
+import { reactionHub, reactionRoute } from './reactionRoutes';
 import { imageRoutes, questionRoute, rootId, stamp } from './testRoutes';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
@@ -344,11 +346,13 @@ export const fakeSessionsServer = (
     questions = {},
     others = [],
     topLevelAnswersEvery = false,
+    reactions = reactionHub(),
   }: {
     /** More top-level sessions, such as another project's, which GET /sessions lists beside the root. */
     readonly others?: ReadonlyArray<SessionTreeEntry>;
     /** Set to make GET /sessions?topLevel=true answer every session, dispatched ones too, as a stale or wrong answer would. */
     readonly topLevelAnswersEvery?: boolean;
+    readonly reactions?: ReactionHub;
     /** Each session's images, as GET /sessions/:id/images lists them. */
     readonly images?: Record<string, Array<SessionImage>>;
     /** Each session's files, as GET /sessions/:id/files lists them. */
@@ -539,6 +543,10 @@ export const fakeSessionsServer = (
     if (imageAnswer !== undefined) {
       requests.push({ method, path });
       return imageAnswer;
+    }
+    const reactionAnswer = reactionRoute(reactions, { method, path, body: init?.body }, requests);
+    if (reactionAnswer !== undefined) {
+      return reactionAnswer;
     }
     const artifactList = /^\/sessions\/([^/]+)\/artifacts$/.exec(path);
     if (artifactList?.[1] !== undefined) {

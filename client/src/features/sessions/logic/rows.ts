@@ -181,7 +181,7 @@ const sameFiles = (a: ReadonlyArray<SessionFile>, b: ReadonlyArray<SessionFile>)
 const sameWords = (a: Narration, b: Part): boolean => {
   switch (a.kind) {
     case 'interim':
-      return b.kind === 'interim' && a.text === b.text;
+      return b.kind === 'interim' && a.text === b.text && a.id === b.id;
     case 'cut':
       return b.kind === 'cut' && a.text === b.text && a.cut === b.cut;
     case 'thinking':
@@ -204,6 +204,7 @@ const sameQuestion = (a: Extract<Part, { kind: 'question' }>, b: Part): boolean 
 const sameAnswer = (a: Extract<Part, { kind: 'final' }>, b: Part): boolean =>
   b.kind === 'final' &&
   a.text === b.text &&
+  a.id === b.id &&
   a.stats?.durationMs === b.stats?.durationMs &&
   a.stats?.tokens === b.stats?.tokens;
 
@@ -234,6 +235,21 @@ const samePart = (a: Part, b: Part): boolean => {
   }
 };
 
+const sameReactionNote = (a: UserEntry['reaction'], b: UserEntry['reaction']): boolean =>
+  a?.reactionId === b?.reactionId && a?.removal === b?.removal && a?.label === b?.label;
+
+const sameUser = (a: UserEntry, b: UserEntry): boolean =>
+  a.text === b.text &&
+  a.id === b.id &&
+  sameReactionNote(a.reaction, b.reaction) &&
+  sameImages(a.images, b.images) &&
+  sameFiles(a.files, b.files) &&
+  a.who === b.who &&
+  a.whoTip === b.whoTip &&
+  a.undelivered === b.undelivered &&
+  a.midTurn === b.midTurn &&
+  a.sentAt === b.sentAt;
+
 /**
  * Two rows with the same key draw the same thing. The assembly rebuilds every part on each live
  * delta, so rows are told apart by what they hold and never by object identity: a row whose
@@ -250,16 +266,7 @@ export const sameRow = (a: Row, b: Row): boolean => {
     return a.open === b.open && JSON.stringify(a.turn) === JSON.stringify(b.turn);
   }
   if (a.kind === 'user' && b.kind === 'user') {
-    return (
-      a.entry.text === b.entry.text &&
-      sameImages(a.entry.images, b.entry.images) &&
-      sameFiles(a.entry.files, b.entry.files) &&
-      a.entry.who === b.entry.who &&
-      a.entry.whoTip === b.entry.whoTip &&
-      a.entry.undelivered === b.entry.undelivered &&
-      a.entry.midTurn === b.entry.midTurn &&
-      a.entry.sentAt === b.entry.sentAt
-    );
+    return sameUser(a.entry, b.entry);
   }
   if (a.kind === 'part' && b.kind === 'part') {
     return samePart(a.part, b.part);
@@ -292,8 +299,12 @@ const estimateUser = (entry: Extract<Entry, { kind: 'user' }>, compact: boolean)
 };
 
 /** What the agent's shared images (the set and its caption) or files (50 px rows, 4 px apart) take. */
+const sharedFooter = 28;
+
 const estimateShared = (part: Extract<Part, { kind: 'images' | 'files' }>): number =>
-  part.kind === 'images' ? setHeight(part.images) + 22 : 54 * part.files.length - 4;
+  part.kind === 'images'
+    ? setHeight(part.images) + 22 + sharedFooter * part.images.length
+    : (54 + sharedFooter) * part.files.length - 4;
 
 /**
  * What a row is likely to take before it has been drawn and measured: close enough that the

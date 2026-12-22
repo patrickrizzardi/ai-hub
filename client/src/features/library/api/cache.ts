@@ -248,6 +248,7 @@ const elsewhereKinds = [
   'scheduledRun',
   // the pull lists' verdicts: the app shell's own socket keeps them (features/pulls/api/usePullVerdictSocket.ts)
   'pullVerdict',
+  'reaction',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

@@ -1,5 +1,6 @@
 import { endAllHold, pausedAll } from './allHold';
 import { heldDropped } from './heldDropped';
+import { failQueuedAfterDrop } from './reactions/settle';
 import { isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
 import type { Holder, Release } from './holdRules';
 import { EMPTY_HOLD, holdOf, holding } from './holdState';
@@ -40,6 +41,7 @@ export const dropHeld = (sessionId: string, by: Release): number => {
     hold.held = [];
     hold.next = null;
     forgetAllHeld(sessionId);
+    failQueuedAfterDrop(sessionId);
   }
   if (!stillHeld) holding.delete(sessionId);
   countsChanged(hold.userId);

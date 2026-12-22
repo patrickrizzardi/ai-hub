@@ -122,7 +122,6 @@ exports client/src/features/sessions/checklist/api.ts checklistKeys
 exports client/src/features/sessions/checklist/stand.ts agoText
 exports client/src/features/sessions/checklist/stand.ts minutesSince
 exports client/src/features/sessions/components/HandoverControls.tsx canHandOver
-exports client/src/features/sessions/components/ImageSet.tsx baseName
 exports client/src/features/sessions/components/ImageSet.tsx captionOf
 exports client/src/features/sessions/contents/chatLayoutStub.ts rowHeight
 exports client/src/features/sessions/contents/chatLayoutStub.ts viewHeight

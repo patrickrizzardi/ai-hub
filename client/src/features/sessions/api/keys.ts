@@ -15,6 +15,7 @@ export const sessionKeys = {
   images: (id: string) => ['sessions', 'images', id] as const,
   files: (id: string) => ['sessions', 'files', id] as const,
   questions: (id: string) => ['sessions', 'questions', id] as const,
+  reactions: (id: string) => ['sessions', 'reactions', id] as const,
   handoverReceivers: (id: string) => ['sessions', 'handover-receivers', id] as const,
 };
 
