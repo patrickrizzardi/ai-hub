@@ -14,6 +14,8 @@ import {
   viewerPage,
 } from './viewer';
 import { withFrameReporter } from './viewerFrames';
+import { guestVisitor, publicVisitor } from './visitor';
+import type { Visitor } from './visitor';
 
 export interface ServeOptions {
   dataDirectory: string;
@@ -120,7 +122,7 @@ const pageResponse = (
   request: Request,
   snapshot: ShareSnapshot,
   route: Route,
-  viewerEmail: string | null,
+  visitor: Visitor,
 ): Response => {
   const frameNumber = route.frame === undefined ? 1 : Number(route.frame);
   const chosen = snapshot.frames[frameNumber - 1];
@@ -133,9 +135,12 @@ const pageResponse = (
     });
   }
   const policy = snapshot.marks.setting === 'hidden' ? VIEWER_POLICY : VIEWER_MARKS_POLICY;
-  return new Response(head ? null : viewerPage(snapshot, route.prefix, frameNumber, viewerEmail), {
-    headers: securityHeaders(policy, false),
-  });
+  const viewerEmail = visitor.kind === 'verified' ? visitor.email : null;
+  const identity = visitor.kind === 'verified' ? 'verified' : 'guest';
+  return new Response(
+    head ? null : viewerPage(snapshot, route.prefix, frameNumber, { email: viewerEmail, identity }),
+    { headers: securityHeaders(policy, false) },
+  );
 };
 
 const refusedRequest = (request: Request, route: Route | null): Response | null => {
@@ -165,7 +170,7 @@ interface MarkRequest {
   request: Request;
   snapshot: ShareSnapshot;
   route: Route;
-  verifiedEmail: string | null;
+  visitor: Visitor;
   nowMs: number;
 }
 
@@ -174,17 +179,16 @@ const markRequestResponse = async ({
   request,
   snapshot,
   route,
-  verifiedEmail,
+  visitor,
   nowMs,
 }: MarkRequest): Promise<Response | null> => {
   const kind = changeOf(request, route);
   const isMarkWrite = request.method === 'POST' && route.marks && route.markId === undefined;
   if (kind === null && !isMarkWrite) return null;
-  if (verifiedEmail === null) return refusal(405, 'Method not allowed');
   const write = {
     request,
     snapshot,
-    verifiedEmail,
+    visitor,
     inboxDirectory: options.inboxDirectory ?? null,
     nowMs,
   };
@@ -202,18 +206,20 @@ export const createShareHandler =
     const nowMs = (options.now ?? Date.now)();
     const snapshot = await liveSnapshot(options, route, nowMs);
     if (snapshot === null) return notFound();
-    let verifiedEmail: string | null = null;
+    let visitor: Visitor = guestVisitor(request);
     if (snapshot.access === 'email') {
       const verdict = await emailRefusal(snapshot, options.verifier, request);
       if ('refused' in verdict) return verdict.refused;
-      verifiedEmail = verdict.email;
+      visitor = { kind: 'verified', email: verdict.email };
+    } else if (snapshot.marks.setting !== 'hidden') {
+      visitor = await publicVisitor(request, options.verifier);
     }
     const marked = await markRequestResponse({
       options,
       request,
       snapshot,
       route,
-      verifiedEmail,
+      visitor,
       nowMs,
     });
     if (marked !== null) return marked;
@@ -222,8 +228,8 @@ export const createShareHandler =
         snapshot,
         options.inboxDirectory ?? null,
         request.method === 'HEAD',
-        verifiedEmail,
+        visitor,
       );
     }
-    return pageResponse(request, snapshot, route, verifiedEmail);
+    return pageResponse(request, snapshot, route, visitor);
   };

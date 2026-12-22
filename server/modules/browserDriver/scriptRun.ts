@@ -43,7 +43,7 @@ export const runScriptDrive = async (
   const checked = checkScript(request.steps);
   if (!checked.ok) return checked;
   await endSessionDrive(owner.sessionId, 'replacedByScript', true, 'discard');
-  const started = await driveOfSession(owner, request.pullRequest);
+  const started = await driveOfSession(owner, 'script', request.pullRequest);
   if (!started.ok) return started;
   const { drive } = started.value;
   const startedAt = Date.now();

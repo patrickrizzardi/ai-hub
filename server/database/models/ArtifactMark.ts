@@ -18,6 +18,8 @@ export interface ArtifactMarkRow {
   sentSessionId: string | null;
   source: MarkSource;
   authorEmail: string | null;
+  authorName: string | null;
+  guestId: string | null;
   shareId: string | null;
   submissionId: string | null;
   deletedAt: Date | null;
@@ -48,6 +50,8 @@ export default class ArtifactMark
   declare readonly sentSessionId: string | null;
   declare readonly source: MarkSource;
   declare readonly authorEmail: string | null;
+  declare readonly authorName: string | null;
+  declare readonly guestId: string | null;
   declare readonly shareId: string | null;
   declare readonly submissionId: string | null;
   declare readonly deletedAt: Date | null;
@@ -76,6 +80,8 @@ ArtifactMark.init(
     sentSessionId: { type: DataTypes.UUID, allowNull: true },
     source: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'owner' },
     authorEmail: { type: DataTypes.TEXT, allowNull: true },
+    authorName: { type: DataTypes.TEXT, allowNull: true },
+    guestId: { type: DataTypes.TEXT, allowNull: true },
     shareId: { type: DataTypes.UUID, allowNull: true },
     submissionId: { type: DataTypes.TEXT, allowNull: true },
     deletedAt: { type: DataTypes.DATE, allowNull: true },

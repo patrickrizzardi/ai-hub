@@ -908,10 +908,16 @@ yet). It is either a list of entries or `{ "entries": [...] }`:
   `tools/generate-feature-map.mjs` (the `feature-map-fresh` check keeps it current).
 
 Which drives count: those of the same user and project with the pull request number and whose
-recorded head SHA is a prefix of the head commit, ended and with status `finished`. `failed` and
-`abandoned` drives are listed with the verdict and never count. So a drive that proves a head must
-have been started with `browser_start_drive` giving `prNumber` and `headSha`, the head as `pr_read`
-shows it.
+recorded head SHA is a prefix of the head commit, ended, with status `finished` and kind `script`.
+`failed` and `abandoned` drives, and `manual` ones, are listed with the verdict and never count.
+So a drive that proves a head must be one `browser_run_script` call giving `prNumber` and
+`headSha`, the head as `pr_read` shows it.
+
+Every drive has a `kind` (`browserDrives.kind`, migration 183), set when it opens: `script` for a
+`browser_run_script` drive, `manual` for the per-action tools, which stay for exploring a page.
+Drives stored before the column were backfilled: `script` where the end reason is
+`scriptFinished`, else `manual`. The door verdict view carries `kind` on each drive (a stored
+verdict from before the column reads as `manual`), and the proof page shows it beside the status.
 
 ### Routes
 
