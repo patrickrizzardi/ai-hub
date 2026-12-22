@@ -48,6 +48,14 @@ const cases: Array<Case> = [
     after: '2026-11-01T05:40:00.000Z',
     expected: '2026-11-02T06:30:00.000Z',
   },
+  // hourly, a 30-minute clock change
+  {
+    name: 'High: hourly on the hour landed on the half hour when Lord Howe’s clocks fell back 30 minutes',
+    schedule: { kind: 'hourly', minute: 0 },
+    zone: 'Australia/Lord_Howe',
+    after: new Date(1775311260000).toISOString(),
+    expected: '2026-04-04T15:30:00.000Z',
+  },
   // cron
   {
     name: 'cron: read in the job’s zone (09:00 in London in July is 08:00 UTC)',

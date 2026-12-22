@@ -238,7 +238,7 @@ export const submittedText = ({
         : `It replaced change ${replacedChangeId}, which was still waiting and was written by ${replacedAuthors.join(', ')}, not you (the same job as you). Your change was built from your fields alone, so what change ${replacedChangeId} set that you did not give is gone from the owner's card, and they were told by a hub message. The owner has one inbox item for this and it is your version.${alsoHolds}`;
   }
   const text = textNote === null ? '' : textNoteText(textNote, replacedChangeId);
-  return `Submitted as change ${changeId} for the owner's approval. ${outcome}${text} You will get a message with the decision.`;
+  return `Submitted as change ${changeId} for the owner's approval. ${outcome}${text} It is held: it stays out of the owner's Inbox until an agent holding release_library_change releases it, and every write to it holds it again. You will get a message with the decision.`;
 };
 
 // The proposal's edits, or the refusal when edits and version are not given together.

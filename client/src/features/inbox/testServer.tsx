@@ -91,6 +91,7 @@ const entryOf = (
   decidedAt: null,
   replacedById: null,
   inChat: false,
+  held: false,
   authors: [],
   clash: null,
   ...over,
@@ -616,6 +617,7 @@ const buildInboxServer = ({
         sessions: [],
         runningIds: [],
         runningByProject: [],
+        runningLeadIds: [],
         pausedOwn: 0,
         ownPaused: [],
       });

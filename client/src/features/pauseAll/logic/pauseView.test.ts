@@ -18,6 +18,7 @@ const paused: PauseAllState = {
   held: 2,
   runningIds: [],
   runningByProject: [],
+  runningLeadIds: [],
   pausedOwn: 1,
   ownPaused: [{ sessionId: fourth, waiting: 1, owner: true, stopped: false }],
   sessions: [
@@ -61,8 +62,9 @@ test('barCountsOf splits paused from stopped and counts waiting messages', () =>
     ...paused,
     allPaused: false,
     kind: null,
-    runningIds: [],
+    runningIds: [first],
     runningByProject: [],
+    runningLeadIds: [first],
     pausedOwn: 3,
     held: 6,
     ownPaused: [
@@ -71,8 +73,35 @@ test('barCountsOf splits paused from stopped and counts waiting messages', () =>
       { sessionId: third, waiting: 4, owner: true, stopped: true },
     ],
   };
-  expect(barCountsOf(state)).toEqual({ running: 1, paused: 2, stopped: 1, waiting: 6 });
-  expect(barCountsOf(undefined)).toEqual({ running: 0, paused: 0, stopped: 0, waiting: 0 });
+  expect(barCountsOf(state)).toEqual({
+    running: 1,
+    leads: 1,
+    agents: 0,
+    paused: 2,
+    stopped: 1,
+    waiting: 6,
+  });
+  expect(barCountsOf(undefined)).toEqual({
+    running: 0,
+    leads: 0,
+    agents: 0,
+    paused: 0,
+    stopped: 0,
+    waiting: 0,
+  });
+});
+
+// Bug class: leads and agents counted apart from the total, so the three could disagree on the bar.
+test('barCountsOf: leads plus agents is always the running total, a lead that stopped running drops out', () => {
+  const state: PauseAllState = {
+    ...paused,
+    running: 3,
+    runningIds: [first, second, third],
+    runningLeadIds: [first, fourth],
+  };
+  const counts = barCountsOf(state);
+  expect(counts).toMatchObject({ running: 3, leads: 1, agents: 2 });
+  expect(counts.leads + counts.agents).toBe(counts.running);
 });
 
 test('agentHoldSetters names each agent that set a hold once, "an agent" when unrecorded', () => {

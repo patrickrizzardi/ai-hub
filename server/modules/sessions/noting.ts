@@ -1,6 +1,6 @@
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { noteMessageDelivered } from './questions';
-import { failQueuedAfterRunError, noteDelivered } from './reactions/settle';
+import { failQueuedAfterRunError, noteDelivered } from './queuedDelivery';
 import { noteActivity } from './reports';
 import { senderOf, userWords } from './transcript';
 import { noteToolResult, noteToolUse } from './toolCalls';

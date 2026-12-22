@@ -46,6 +46,7 @@ const entry = {
   decidedAt: null,
   replacedById: null,
   inChat: false,
+  held: false,
   stale: false,
   blocker: null,
   authors: [],

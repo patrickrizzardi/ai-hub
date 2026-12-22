@@ -331,7 +331,7 @@
   },
   "client/src/components/ui/QuestionCard.tsx": {
     "local/no-prose-comments": {
-      "count": 25
+      "count": 22
     }
   },
   "client/src/components/ui/QueuedMessage.tsx": {
@@ -3936,7 +3936,7 @@
   },
   "client/src/features/sessions/components/StreamRow.tsx": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 18
     }
   },
   "client/src/features/sessions/components/SuggestionBlock.tsx": {
@@ -12352,7 +12352,7 @@
   },
   "shared/utils/schedule.ts": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 11
     }
   },
   "shared/utils/sessionList.ts": {

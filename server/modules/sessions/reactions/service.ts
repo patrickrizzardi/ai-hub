@@ -6,13 +6,11 @@ import {
   REACTION_RETIRED_MESSAGE,
 } from '../../../../shared/validation/Reaction';
 import type { ReactionAddBody } from '../../../../shared/validation/Reaction';
-import { TurnError } from '../../claude';
-import { LibraryError } from '../../library';
-import { dispatch } from '../dispatch';
-import { hubAttachOf } from '../hubAttach';
 import { ownedSession } from '../sessions';
 import { ReactionError } from './errors';
-import { messageRecorded, recordAddMessage, recordRemovalMessage } from './settle';
+import { handedOver, shownMessage } from '../ownerInput';
+import { messageRecorded } from '../queuedDelivery';
+import { recordAddMessage, recordRemovalMessage } from './messages';
 import {
   REACTION_COLUMNS,
   activeReaction,
@@ -25,13 +23,6 @@ import {
 import type { ReactionRow } from './store';
 import { quoteOfTarget } from './target';
 import { reactionAddedText, reactionRemovedText } from './wording';
-
-interface Handover {
-  userId: number;
-  sessionId: string;
-  text: string;
-  onMessage: (messageId: string) => void;
-}
 
 interface Added {
   row: ReactionRow;
@@ -51,39 +42,6 @@ const ownedReaction = async (userId: number, id: string): Promise<ReactionRow> =
   const row = await readReaction(userId, id);
   if (row === null) throw noSuchReaction();
   return row;
-};
-
-const shownMessage = (error: unknown): string | null =>
-  error instanceof LibraryError || error instanceof TurnError ? error.message : null;
-
-const handedOver = async ({
-  userId,
-  sessionId,
-  text,
-  onMessage,
-}: Handover): Promise<string | null> => {
-  const handed: { messageId: string | null } = { messageId: null };
-  try {
-    await dispatch({
-      userId,
-      sessionId,
-      text,
-      skipRelevance: true,
-      revive: true,
-      attach: hubAttachOf,
-      onSent: ({ id }) => {
-        handed.messageId = id;
-        onMessage(id);
-      },
-    });
-  } catch (error) {
-    if (handed.messageId === null) throw error;
-    console.error(
-      'A reaction was handed to the agent, then the hand-over reported an error',
-      error,
-    );
-  }
-  return handed.messageId;
 };
 
 const markFailed = async (row: ReactionRow, failure: string): Promise<void> => {

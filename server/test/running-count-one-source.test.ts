@@ -141,3 +141,24 @@ test("High: the bar, each project, the width limit and a session's agents runnin
   const projectTotal = state.runningByProject.reduce((total, entry) => total + entry.running, 0);
   expect(projectTotal).toBeLessThanOrEqual(state.running);
 });
+
+// Bug class: the bar's "leads" counted apart from its total, so leads plus agents could miss the
+// total. A lead is a running session with an agent of its own below it; it is one of runningIds.
+test('High: runningLeadIds are running sessions that dispatched an agent, and leads plus agents is the total', async () => {
+  const runningLead = await sessionOf({ runs: true });
+  await sessionOf({ parentSessionId: runningLead, runs: true });
+  await sessionOf({ parentSessionId: runningLead, runs: false });
+  const leadOfRetiredOnly = await sessionOf({ runs: true });
+  const retiredChild = await sessionOf({ parentSessionId: leadOfRetiredOnly, runs: false });
+  await Session.update({ retired: true }, { where: { id: retiredChild } });
+  const idleLead = await sessionOf({ runs: false });
+  await sessionOf({ parentSessionId: idleLead, runs: true });
+
+  const state = await pauseAllModule.findPauseAll(userId);
+
+  expect(state.runningLeadIds).toContain(runningLead);
+  expect(state.runningLeadIds).not.toContain(leadOfRetiredOnly);
+  expect(state.runningLeadIds).not.toContain(idleLead);
+  expect(state.runningLeadIds.every((id) => state.runningIds.includes(id))).toBe(true);
+  expect(new Set(state.runningLeadIds).size).toBe(state.runningLeadIds.length);
+});

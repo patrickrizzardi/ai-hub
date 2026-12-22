@@ -29,6 +29,9 @@ import * as v from 'valibot';
  *               state is also pushed as each run starts or ends
  *  - runningIds the sessions `running` counts, so any other count of running sessions (the Agents
  *               panel's, a session's agents running below it) is taken from this one list
+ *  - runningLeadIds  the sessions of `runningIds` that have dispatched an agent of their own (a child
+ *               session not retired), the bar's "leads": the rest of `runningIds` are its "agents", so
+ *               leads and agents always add up to `running`
  *  - runningByProject  those same running sessions split by project, the one definition of "running" the
  *               projects list reads: a session counts toward its own project, else its nearest
  *               ancestor's (dispatcher, or for an observer the session it watches); one no project
@@ -74,6 +77,7 @@ export const PauseAllStateSchema = v.object({
   toStop: v.pipe(v.number(), v.integer(), v.minValue(0)),
   running: v.pipe(v.number(), v.integer(), v.minValue(0)),
   runningIds: v.array(v.pipe(v.string(), v.uuid())),
+  runningLeadIds: v.array(v.pipe(v.string(), v.uuid())),
   runningByProject: v.array(RunningInProjectSchema),
   held: v.pipe(v.number(), v.integer(), v.minValue(0)),
   sessions: v.array(PauseAllSessionSchema),

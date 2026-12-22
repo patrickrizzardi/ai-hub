@@ -1,4 +1,4 @@
-import { failQueuedAfterStop } from './reactions/settle';
+import { failQueuedAfterStop } from './queuedDelivery';
 import { runningTurn } from './turns';
 import { ownedSession } from './sessions';
 

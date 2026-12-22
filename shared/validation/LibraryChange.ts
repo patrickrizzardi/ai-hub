@@ -56,7 +56,7 @@ import type { TextEdit } from './TextEdit';
  *
  * The write tools' replies and refusals are in claude/tools/writeLibrary.ts. The routes, all
  * scoped to the signed-in user (another user's request answers 404 like a missing one):
- *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], by revisedAt, newest first;
+ *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], by revisedAt, newest first; a held card (`held`, migration 185, until release_library_change; every write re-holds) is not listed, answers 404 on its detail and 409 on approve and reject;
  *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
  *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
@@ -452,6 +452,7 @@ export const LibraryChangeEntrySchema = v.object({
   // whose call waits for the owner's answer); the Inbox list does not carry it, a push of it is not
   // for the Inbox
   inChat: v.boolean(),
+  held: v.boolean(),
   // every contribution to the card, oldest first (a card several agents wrote to shows each one's
   // reason); proposerAgentId, proposerAgentName, proposerSessionId and reason are the latest one's
   authors: v.array(LibraryChangeAuthorSchema),
@@ -743,6 +744,7 @@ export interface LibraryChangeAttributes {
   decidedAt: Date | null;
   replacedById: number | null;
   inChat: boolean;
+  held: boolean;
   clash: { text: string; since: string; redoable: boolean } | null;
   openedAt: Date | null;
 }

@@ -86,6 +86,7 @@ export const swapArtifact = (client: QueryClient, row: ArtifactRow): void => {
 /** A mark the hub saved, laid into the open artifact's marks (a mark already held is replaced). */
 export const swapMark = (client: QueryClient, mark: ArtifactMark): void => {
   const gone = mark.deletedAt !== null && mark.change !== 'deleted';
+  inBackground(client.invalidateQueries({ queryKey: artifactKeys.shares(mark.artifactId) }));
   client.setQueryData<ArtifactDetail>(artifactKeys.detail(mark.artifactId), (detail) =>
     detail === undefined
       ? undefined

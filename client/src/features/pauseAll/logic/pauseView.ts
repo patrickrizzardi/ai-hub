@@ -73,16 +73,24 @@ export const heldMessagesOf = (state: PauseAllState | undefined): number =>
 /** The left side of the bar at rest: running, paused (every single hold but Stop's), stopped, waiting. */
 export interface BarCounts {
   readonly running: number;
+  readonly leads: number;
+  readonly agents: number;
   readonly paused: number;
   readonly stopped: number;
   readonly waiting: number;
 }
 
 export const barCountsOf = (state: PauseAllState | undefined): BarCounts => {
-  if (state === undefined) return { running: 0, paused: 0, stopped: 0, waiting: 0 };
+  if (state === undefined) {
+    return { running: 0, leads: 0, agents: 0, paused: 0, stopped: 0, waiting: 0 };
+  }
   const stopped = state.ownPaused.filter((entry) => entry.stopped).length;
+  const runningIds = new Set(state.runningIds);
+  const leads = new Set(state.runningLeadIds.filter((sessionId) => runningIds.has(sessionId))).size;
   return {
     running: state.running,
+    leads,
+    agents: state.running - leads,
     paused: state.pausedOwn - stopped,
     stopped,
     waiting: state.held,

@@ -152,6 +152,12 @@ export const sendLabelOf = (counts: ChangeCounts): string => {
   return `Send ${kinds.map((kind) => `${counts[kind]} ${kind}`).join(' · ')}`;
 };
 
+export const marksSentTextOf = (counts: ChangeCounts): string =>
+  `Marks sent · ${(['new', 'changed', 'deleted'] as const)
+    .filter((kind) => counts[kind] > 0)
+    .map((kind) => `${counts[kind]} ${kind}`)
+    .join(' · ')}`;
+
 export const changesLabelOf = (counts: ChangeCounts): string => {
   const total = counts.new + counts.changed + counts.deleted;
   return `${total} ${plural(total, 'change', 'changes')}`;

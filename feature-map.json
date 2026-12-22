@@ -36,8 +36,8 @@
       "client/src/features/agentControls/components/KillToast.tsx",
       "client/src/features/auth/routes.tsx",
       "client/src/features/hostAccess/api/useHostAccessSocket.ts",
-      "client/src/features/pauseAll/components/PauseAllBar.tsx",
-      "client/src/features/pauseAll/logic/{barPhase.ts,useKeepBarFocus.ts}",
+      "client/src/features/pauseAll/components/{CapacityMeter.tsx,PauseAllBar.tsx,RunningCounts.tsx,RunningSheet.tsx}",
+      "client/src/features/pauseAll/logic/{barPhase.ts,runningCopy.ts,useKeepBarFocus.ts}",
       "client/src/main.tsx",
       "client/src/styles/**"
     ]
@@ -47,7 +47,7 @@
     "title": "Artifacts",
     "routes": ["/artifacts", "/artifacts/:artifactId", "/artifacts/boards/:artifactId"],
     "paths": [
-      "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,Button.tsx,ChipInput.tsx,CodeBlock.tsx,Composer.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,Markdown.tsx,NoteTag.tsx,QuestionCard.tsx,QueuedMessage.tsx,ReactionChip.tsx,SearchBox.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx}",
+      "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,Button.tsx,ChipInput.tsx,ChoiceRows.tsx,CodeBlock.tsx,Composer.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,Markdown.tsx,NoteTag.tsx,QuestionCard.tsx,QueuedMessage.tsx,ReactionChip.tsx,SearchBox.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx}",
       "client/src/features/artifacts/api/**",
       "client/src/features/artifacts/components/**",
       "client/src/features/artifacts/logic/{anchors.ts,describeElement.ts,exchanges.ts,frameMessage.ts,links.ts,list.ts,markShapes.ts,marks.ts,nameLookup.ts,proofFrames.ts,proofPlaybackRate.ts,reporter.ts,versions.ts}",
@@ -62,16 +62,17 @@
       "client/src/features/library/logic/libraryLists.ts",
       "client/src/features/notes/api/{cache.ts,types.ts}",
       "client/src/features/pulls/api/queries.ts",
-      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,types.ts,uploads.ts,useSessionSocket.ts}",
+      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,types.ts,uploads.ts,useSessionSocket.ts,walkthroughs.ts}",
       "client/src/features/sessions/checklist/api.ts",
-      "client/src/features/sessions/components/{DispatchLine.tsx,FileList.tsx,GoneRow.tsx,ImageSet.tsx,ImageViewer.tsx,JumpToEnd.tsx,MediaBox.tsx,MessageAttachments.tsx,PdfCard.tsx,SessionStream.tsx,ShareRefusal.tsx,StreamRow.tsx,SuggestionBlock.tsx,TurnRow.tsx,TypeTile.tsx,VideoPlayer.tsx,useGifPlayback.ts}",
+      "client/src/features/sessions/components/{DispatchLine.tsx,FileList.tsx,GoneRow.tsx,ImageSet.tsx,ImageViewer.tsx,JumpToEnd.tsx,MediaBox.tsx,MessageAttachments.tsx,PdfCard.tsx,SessionStream.tsx,ShareRefusal.tsx,StreamRow.tsx,SuggestionBlock.tsx,TurnRow.tsx,TypeTile.tsx,VideoPlayer.tsx,openRowsContext.ts,useGifPlayback.ts}",
       "client/src/features/sessions/contents/{points.ts,useContentsModel.ts}",
-      "client/src/features/sessions/logic/{atom.ts,cardPlacement.ts,fileTypes.ts,hubBlocks.ts,imageLayout.ts,joinedSet.ts,live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,messageKey.ts,observers.ts,openRows.ts,ownerStarted.ts,pdfFirstPage.ts,present.ts,reactionBubbles.ts,reactionRows.ts,reactions.ts,rowIdentity.ts,rows.ts,sharedMedia.ts,storedCopies.ts,suggestions.ts,tools.ts,transcript.ts,turns.ts,upload.ts,viewer.ts,window.ts}",
+      "client/src/features/sessions/logic/{atom.ts,cardPlacement.ts,fileTypes.ts,hubBlocks.ts,imageLayout.ts,joinedSet.ts,live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,messageKey.ts,observers.ts,openRows.ts,ownerStarted.ts,pdfFirstPage.ts,present.ts,reactionBubbles.ts,reactionRows.ts,reactions.ts,rowIdentity.ts,rows.ts,sharedMedia.ts,storedCopies.ts,suggestions.ts,tools.ts,transcript.ts,turns.ts,upload.ts,viewer.ts,walkthroughModel.ts,walkthroughPlacement.ts,window.ts}",
       "client/src/features/sessions/reactions/{EmojiPicker.tsx,ReactMenu.tsx,ReactableText.tsx,ReactionBubble.tsx,ReactionFooter.tsx,ReactionsContext.tsx,emojiData.ts,emojiSearch.ts,recentEmoji.ts}",
+      "client/src/features/sessions/walkthroughs/**",
       "client/src/features/sessions/{useAnchorHold.ts,useEndTracking.ts,useOpenSession.ts,useRowWindow.ts,useSessionActions.ts}",
       "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,tokens.ts,useAfterDelay.ts,useCopy.ts,useElementSize.ts,useMediaQuery.ts,useViewportFit.ts}",
       "shared/utils/{promptTags.ts,sessionList.ts}",
-      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,ApiExchanges.ts,Artifact.ts,ArtifactCsp.ts,ArtifactShare.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,RepoRender.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Worktree.ts}"
+      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,ApiExchanges.ts,Artifact.ts,ArtifactCsp.ts,ArtifactShare.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,RepoRender.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
     "own": ["client/src/features/artifacts/**"]
   },
@@ -138,7 +139,7 @@
       "client/src/features/board/{BoardPage.tsx,ProjectBoard.tsx,useBoardPage.ts,useCardActions.ts,useCardDrafts.ts,useIsPhone.ts}",
       "client/src/features/library/api/{cache.ts,http.tsx,queries.ts,rowUpdated.ts,socketPool.ts,types.ts,useReconnectingSocket.ts}",
       "client/src/lib/{background.ts,cards.ts,cx.ts,diffLines.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,useCopy.ts,useMediaQuery.ts}",
-      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,Toolchains.ts,Verification.ts,Worktree.ts}"
+      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,Toolchains.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
     "own": ["client/src/features/board/**"]
   },
@@ -148,7 +149,7 @@
     "routes": ["/dev/ui"],
     "paths": [
       "client/src/app/TopBar.tsx",
-      "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,ApprovalBox.tsx,Avatar.tsx,Badge.tsx,Breadcrumb.tsx,BulkBar.tsx,Button.tsx,Checkbox.tsx,ChipInput.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,Composer.tsx,CopyButton.tsx,DenseRow.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EditorFrame.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,KeyValueList.tsx,KindTag.tsx,Legend.tsx,LineNote.tsx,ListItem.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,MixedValue.tsx,NoteTag.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,RoleChip.tsx,SaveState.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,TokenSummary.tsx,ToolChip.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx,WordMarks.tsx}",
+      "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,ApprovalBox.tsx,Avatar.tsx,Badge.tsx,Breadcrumb.tsx,BulkBar.tsx,Button.tsx,Checkbox.tsx,ChipInput.tsx,ChoiceRows.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,Composer.tsx,CopyButton.tsx,DenseRow.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EditorFrame.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,IconButton.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,KeyValueList.tsx,KindTag.tsx,Legend.tsx,LineNote.tsx,ListItem.tsx,LogoMark.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,MixedValue.tsx,NoteTag.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,RoleChip.tsx,SaveState.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,TokenSummary.tsx,ToolChip.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx,WordMarks.tsx}",
       "client/src/features/auth/useAccountMenu.ts",
       "client/src/features/dev/**",
       "client/src/features/pauseAll/components/glyphs.tsx",
@@ -193,7 +194,7 @@
       "client/src/features/scheduler/logic/{history.ts,words.ts}",
       "client/src/features/sessions/api/{keys.ts,queries.ts,types.ts}",
       "client/src/features/usage/api/queries.ts",
-      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,tokens.ts,useCopy.ts,useDebounced.ts}",
+      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,tokens.ts,useCopy.ts,useDebounced.ts,usePersistedChoice.ts}",
       "shared/utils/{orgChart.ts,orgEdits.ts}",
       "shared/validation/{Agent.ts,AgentControls.ts,AgentLibrary.ts,Board.ts,ChangeReach.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,HostCommand.ts,IdList.ts,ItemAgents.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,Project.ts,Role.ts,RoleImpact.ts,Rule.ts,RuleSync.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Session.ts,SshAccess.ts,SshUntil.ts,Verification.ts}"
     ],
@@ -251,7 +252,7 @@
       "client/src/features/org/verifiers/VerifiersView.tsx",
       "client/src/features/sessions/api/keys.ts",
       "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,duration.ts,failure.ts,liveCache.ts,mixed.ts,socketGate.ts,sort.ts,tokens.ts,useCopy.ts,useMediaQuery.ts,useViewportFit.ts}",
-      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,BoardTools.ts,BulkAgent.ts,BulkItemRoles.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,ItemAgents.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PromptText.ts,PullList.ts,Reaction.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,ToolCatalog.ts,Toolchains.ts,Verification.ts,Worktree.ts}"
+      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,BoardTools.ts,BulkAgent.ts,BulkItemRoles.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,ItemAgents.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PromptText.ts,PullList.ts,Reaction.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,ToolCatalog.ts,Toolchains.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
     "own": ["client/src/features/library/**"]
   },
@@ -305,7 +306,7 @@
       "client/src/features/settings/useSettingEditor.ts",
       "client/src/lib/{background.ts,cx.ts,diffLines.ts,failure.ts,focus.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,useCopy.ts}",
       "shared/utils/libraryText.ts",
-      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,Toolchains.ts,Verification.ts,Worktree.ts}"
+      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,Toolchains.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
     "own": ["client/src/features/notes/**"]
   },
@@ -334,12 +335,12 @@
       "client/src/features/org/{LineKey.tsx,OrgHeader.tsx,OrgPage.tsx,SideHeader.tsx}",
       "client/src/features/pauseAll/api/**",
       "client/src/features/plan/components/Atoms.tsx",
-      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,types.ts,useSessionSocket.ts}",
+      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,types.ts,useSessionSocket.ts,walkthroughs.ts}",
       "client/src/features/sessions/checklist/api.ts",
       "client/src/features/sessions/logic/{live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,messageKey.ts,ownerStarted.ts,present.ts,reactions.ts,tools.ts,viewer.ts}",
       "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,duration.ts,failure.ts,liveCache.ts,socketGate.ts,useCopy.ts,useViewportFit.ts}",
       "shared/utils/{orgChart.ts,sessionList.ts}",
-      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Worktree.ts}"
+      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
     "own": ["client/src/features/org/**"]
   },
@@ -349,7 +350,7 @@
     "routes": ["/projects", "/projects/:projectId", "/projects/:projectId/:section"],
     "paths": [
       "client/src/app/planLimits.tsx",
-      "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,Avatar.tsx,Badge.tsx,Banner.tsx,Breadcrumb.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,Composer.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,ListItem.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,Pager.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,ReactionChip.tsx,SaveState.tsx,SealedTokenRow.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,Splitter.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx,ZoneHeader.tsx}",
+      "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,Avatar.tsx,Badge.tsx,Banner.tsx,Breadcrumb.tsx,Button.tsx,Checkbox.tsx,ChoiceRows.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,Composer.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,ListItem.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,Pager.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,ReactionChip.tsx,SaveState.tsx,SealedTokenRow.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,Splitter.tsx,StatusDot.tsx,Switch.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx,ZoneHeader.tsx}",
       "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{AgentVerbDialog.tsx,AgentVerbs.tsx,ControlsRows.tsx,ControlsSheet.tsx,HoldStatus.tsx,KillDialog.tsx,ListStatus.tsx,RowVerbs.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
@@ -396,19 +397,20 @@
       "client/src/features/services/api/{attachments.ts,cache.ts,queries.ts,startLogs.ts}",
       "client/src/features/services/components/{AttachDialog.tsx,AttachmentFailure.tsx,BlockedButton.tsx,EditAttachment.tsx,EditDatabases.tsx,EditFoot.tsx,EditVariables.tsx,InstanceBadge.tsx,ProjectServices.tsx,RefusalNotice.tsx,VariablesTable.tsx,attachDraft.ts,scopeCards.tsx}",
       "client/src/features/services/logic/{catalogText.ts,edit.ts,instances.ts,recovery.ts,refusals.ts,suggest.ts,variables.ts}",
-      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,suggestionTexts.ts,types.ts,uploads.ts,useSessionSocket.ts}",
+      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,suggestionTexts.ts,types.ts,uploads.ts,useSessionSocket.ts,walkthroughs.ts}",
       "client/src/features/sessions/checklist/{ChecklistRow.tsx,ChecklistTray.tsx,StatusBox.tsx,api.ts,order.ts,stand.ts,useMinuteClock.ts,usePersistedFlag.ts,window.ts}",
-      "client/src/features/sessions/components/{AgentPane.tsx,AgentSessionPane.tsx,AttachmentChips.tsx,Conversation.tsx,DispatchLine.tsx,FileList.tsx,GoneRow.tsx,HandOffControl.tsx,HandoverControls.tsx,HandoverDialog.tsx,HeaderCountButton.tsx,ImageSet.tsx,ImageViewer.tsx,ImagesButton.tsx,JumpToEnd.tsx,MediaBox.tsx,MessageAttachments.tsx,ObserverPane.tsx,ObserverStrip.tsx,PaneFoot.tsx,PdfCard.tsx,SessionAccountPicker.tsx,SessionArtifactsButton.tsx,SessionEditControls.tsx,SessionHeader.tsx,SessionList.tsx,SessionPullItem.tsx,SessionPullsButton.tsx,SessionStream.tsx,ShareRefusal.tsx,StartPanel.tsx,StreamRow.tsx,SuggestionBlock.tsx,TurnRow.tsx,TypeTile.tsx,VideoPlayer.tsx,useGifPlayback.ts}",
+      "client/src/features/sessions/components/{AgentPane.tsx,AgentSessionPane.tsx,AttachmentChips.tsx,Conversation.tsx,DispatchLine.tsx,FileList.tsx,GoneRow.tsx,HandOffControl.tsx,HandoverControls.tsx,HandoverDialog.tsx,HeaderCountButton.tsx,ImageSet.tsx,ImageViewer.tsx,ImagesButton.tsx,JumpToEnd.tsx,MediaBox.tsx,MessageAttachments.tsx,ObserverPane.tsx,ObserverStrip.tsx,PaneFoot.tsx,PdfCard.tsx,SessionAccountPicker.tsx,SessionArtifactsButton.tsx,SessionEditControls.tsx,SessionHeader.tsx,SessionList.tsx,SessionPullItem.tsx,SessionPullsButton.tsx,SessionStream.tsx,ShareRefusal.tsx,StartPanel.tsx,StreamRow.tsx,SuggestionBlock.tsx,TurnRow.tsx,TypeTile.tsx,VideoPlayer.tsx,openRowsContext.ts,useGifPlayback.ts}",
       "client/src/features/sessions/contents/{ContentsMenu.tsx,ContentsOutline.tsx,ContentsPanel.tsx,listRows.ts,points.ts,useContentsModel.ts,useCurrentPoint.ts,useListWindow.ts}",
-      "client/src/features/sessions/logic/{atom.ts,cardPlacement.ts,fileTypes.ts,filterTree.ts,hubBlocks.ts,imageLayout.ts,joinedSet.ts,live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,messageKey.ts,observers.ts,openRows.ts,ownerStarted.ts,pdfFirstPage.ts,present.ts,reactionBubbles.ts,reactionRows.ts,reactions.ts,rowIdentity.ts,rows.ts,sessionList.ts,sharedMedia.ts,startSession.ts,storedCopies.ts,suggestions.ts,tools.ts,transcript.ts,turns.ts,upload.ts,viewer.ts,window.ts}",
+      "client/src/features/sessions/logic/{atom.ts,cardPlacement.ts,fileTypes.ts,filterTree.ts,hubBlocks.ts,imageLayout.ts,joinedSet.ts,live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,messageKey.ts,observers.ts,openRows.ts,ownerStarted.ts,pdfFirstPage.ts,present.ts,reactionBubbles.ts,reactionRows.ts,reactions.ts,rowIdentity.ts,rows.ts,sessionList.ts,sharedMedia.ts,startSession.ts,storedCopies.ts,suggestions.ts,tools.ts,transcript.ts,turns.ts,upload.ts,viewer.ts,walkthroughModel.ts,walkthroughPlacement.ts,window.ts}",
       "client/src/features/sessions/reactions/{EmojiPicker.tsx,ReactMenu.tsx,ReactableText.tsx,ReactionBubble.tsx,ReactionFooter.tsx,ReactionsContext.tsx,emojiData.ts,emojiSearch.ts,recentEmoji.ts}",
+      "client/src/features/sessions/walkthroughs/**",
       "client/src/features/sessions/{SessionsPage.tsx,handOffState.tsx,useAnchorHold.ts,useAttachments.ts,useEndTracking.ts,useFollowHandOff.ts,useNames.ts,useObserverPanel.ts,useOpenSession.ts,useRowWindow.ts,useSessionActions.ts,useStickyDefault.ts}",
-      "client/src/features/toolchains/api/{cache.ts,queries.ts}",
+      "client/src/features/toolchains/api/{cache.ts,queries.ts,useTickPicks.ts}",
       "client/src/features/toolchains/components/{MissingToolchainStrip.tsx,ProjectToolchains.tsx,StateBadge.tsx}",
       "client/src/features/toolchains/logic/{catalogText.tsx,format.ts,missing.ts,picks.ts,refusals.ts}",
       "client/src/lib/{assertNever.ts,background.ts,cards.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,focus.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,splitter.ts,tokens.ts,useCopy.ts,useMediaQuery.ts,useViewportFit.ts}",
       "shared/utils/{lanes.ts,promptTags.ts,sessionList.ts}",
-      "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,AutoMergeReadiness.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,PlanPlanning.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,RuleSync.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionPulls.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,SuggestionTexts.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Worktree.ts}"
+      "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,AutoMergeReadiness.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,PlanPlanning.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,RuleSync.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionPulls.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,SuggestionTexts.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
     "own": ["client/src/features/projects/**"]
   },
@@ -479,7 +481,7 @@
       "client/src/features/toolchains/api/{cache.ts,queries.ts}",
       "client/src/features/toolchains/logic/summary.ts",
       "client/src/lib/{background.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,focus.ts,socketGate.ts,useCopy.ts,useHashScroll.ts,useViewportFit.ts}",
-      "shared/validation/{Account.ts,AgentControls.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Project.ts,Reaction.ts,RuleSync.ts,Run.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,Toolchains.ts,Verification.ts}"
+      "shared/validation/{Account.ts,AgentControls.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Project.ts,Reaction.ts,RuleSync.ts,Run.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,Toolchains.ts,Verification.ts,Walkthrough.ts}"
     ],
     "own": ["client/src/features/secrets/**"]
   },
@@ -513,7 +515,7 @@
     "title": "Sessions",
     "routes": ["/sessions"],
     "paths": [
-      "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,Badge.tsx,Breadcrumb.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,Composer.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,ListItem.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,ReactionChip.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx}",
+      "client/src/components/ui/{AgentMessage.tsx,AgentStatus.tsx,AgentTree.tsx,Badge.tsx,Breadcrumb.tsx,Button.tsx,Checkbox.tsx,ChoiceRows.tsx,CodeBlock.tsx,Composer.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,DispatchCard.tsx,EmptyState.tsx,EventRow.tsx,Field.tsx,FilterChip.tsx,FinalAnswer.tsx,Icon.tsx,InlineNotice.tsx,ItemId.tsx,Kbd.tsx,ListItem.tsx,Markdown.tsx,Menu.tsx,Meter.tsx,NoteTag.tsx,Panel.tsx,QuestionCard.tsx,QueuedMessage.tsx,ReactionChip.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,SortableTableHeader.tsx,Spinner.tsx,StatusDot.tsx,TextArea.tsx,TextInput.tsx,ThinkingEvent.tsx,ToolEvent.tsx,Tooltip.tsx,UserMessage.tsx}",
       "client/src/features/agentControls/api/{agentControls.ts,useControlNames.ts}",
       "client/src/features/agentControls/components/{AgentVerbDialog.tsx,AgentVerbs.tsx,ControlsRows.tsx,ControlsSheet.tsx,HoldStatus.tsx,KillDialog.tsx,ListStatus.tsx,RowVerbs.tsx,StopDialog.tsx}",
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
@@ -541,16 +543,17 @@
       "client/src/features/pulls/logic/{proofModel.ts,pullListModel.ts}",
       "client/src/features/secrets/api/{cache.ts,queries.ts}",
       "client/src/features/secrets/logic/accounts.ts",
-      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,suggestionTexts.ts,types.ts,uploads.ts,useSessionSocket.ts}",
+      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,suggestionTexts.ts,types.ts,uploads.ts,useSessionSocket.ts,walkthroughs.ts}",
       "client/src/features/sessions/checklist/{ChecklistRow.tsx,ChecklistTray.tsx,StatusBox.tsx,api.ts,order.ts,stand.ts,useMinuteClock.ts,usePersistedFlag.ts,window.ts}",
-      "client/src/features/sessions/components/{AgentPane.tsx,AgentSessionPane.tsx,AttachmentChips.tsx,Conversation.tsx,DispatchLine.tsx,FileList.tsx,GoneRow.tsx,HandOffControl.tsx,HandoverControls.tsx,HandoverDialog.tsx,HeaderCountButton.tsx,ImageSet.tsx,ImageViewer.tsx,ImagesButton.tsx,JumpToEnd.tsx,MediaBox.tsx,MessageAttachments.tsx,ObserverPane.tsx,ObserverStrip.tsx,PaneFoot.tsx,PdfCard.tsx,SessionAccountPicker.tsx,SessionArtifactsButton.tsx,SessionEditControls.tsx,SessionHeader.tsx,SessionList.tsx,SessionPullItem.tsx,SessionPullsButton.tsx,SessionStream.tsx,ShareRefusal.tsx,StartPanel.tsx,StreamRow.tsx,SuggestionBlock.tsx,TurnRow.tsx,TypeTile.tsx,VideoPlayer.tsx,useGifPlayback.ts}",
+      "client/src/features/sessions/components/{AgentPane.tsx,AgentSessionPane.tsx,AttachmentChips.tsx,Conversation.tsx,DispatchLine.tsx,FileList.tsx,GoneRow.tsx,HandOffControl.tsx,HandoverControls.tsx,HandoverDialog.tsx,HeaderCountButton.tsx,ImageSet.tsx,ImageViewer.tsx,ImagesButton.tsx,JumpToEnd.tsx,MediaBox.tsx,MessageAttachments.tsx,ObserverPane.tsx,ObserverStrip.tsx,PaneFoot.tsx,PdfCard.tsx,SessionAccountPicker.tsx,SessionArtifactsButton.tsx,SessionEditControls.tsx,SessionHeader.tsx,SessionList.tsx,SessionPullItem.tsx,SessionPullsButton.tsx,SessionStream.tsx,ShareRefusal.tsx,StartPanel.tsx,StreamRow.tsx,SuggestionBlock.tsx,TurnRow.tsx,TypeTile.tsx,VideoPlayer.tsx,openRowsContext.ts,useGifPlayback.ts}",
       "client/src/features/sessions/contents/{ContentsMenu.tsx,ContentsOutline.tsx,ContentsPanel.tsx,listRows.ts,points.ts,useContentsModel.ts,useCurrentPoint.ts,useListWindow.ts}",
-      "client/src/features/sessions/logic/{atom.ts,cardPlacement.ts,fileTypes.ts,filterTree.ts,hubBlocks.ts,imageLayout.ts,joinedSet.ts,live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,messageKey.ts,observers.ts,openRows.ts,ownerStarted.ts,pdfFirstPage.ts,present.ts,reactionBubbles.ts,reactionRows.ts,reactions.ts,rowIdentity.ts,rows.ts,sessionList.ts,sharedMedia.ts,startSession.ts,storedCopies.ts,suggestions.ts,tools.ts,transcript.ts,turns.ts,upload.ts,viewer.ts,window.ts}",
+      "client/src/features/sessions/logic/{atom.ts,cardPlacement.ts,fileTypes.ts,filterTree.ts,hubBlocks.ts,imageLayout.ts,joinedSet.ts,live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,messageKey.ts,observers.ts,openRows.ts,ownerStarted.ts,pdfFirstPage.ts,present.ts,reactionBubbles.ts,reactionRows.ts,reactions.ts,rowIdentity.ts,rows.ts,sessionList.ts,sharedMedia.ts,startSession.ts,storedCopies.ts,suggestions.ts,tools.ts,transcript.ts,turns.ts,upload.ts,viewer.ts,walkthroughModel.ts,walkthroughPlacement.ts,window.ts}",
       "client/src/features/sessions/reactions/{EmojiPicker.tsx,ReactMenu.tsx,ReactableText.tsx,ReactionBubble.tsx,ReactionFooter.tsx,ReactionsContext.tsx,emojiData.ts,emojiSearch.ts,recentEmoji.ts}",
+      "client/src/features/sessions/walkthroughs/**",
       "client/src/features/sessions/{SessionsPage.tsx,handOffState.tsx,useAnchorHold.ts,useAttachments.ts,useEndTracking.ts,useFollowHandOff.ts,useNames.ts,useObserverPanel.ts,useOpenSession.ts,useRowWindow.ts,useSessionActions.ts,useStickyDefault.ts}",
       "client/src/lib/{assertNever.ts,background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,tokens.ts,useCopy.ts,useMediaQuery.ts}",
       "shared/utils/{promptTags.ts,sessionList.ts}",
-      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionPulls.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,SuggestionTexts.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Worktree.ts}"
+      "shared/validation/{Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionPulls.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,SuggestionTexts.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
     "own": ["client/src/features/sessions/**"]
   },
@@ -599,11 +602,11 @@
       "client/src/features/services/logic/recovery.ts",
       "client/src/features/settings/SettingsLayout.tsx",
       "client/src/features/toolchains/ToolchainsPage.tsx",
-      "client/src/features/toolchains/api/{cache.ts,queries.ts,useToolchainsSocket.ts}",
+      "client/src/features/toolchains/api/{cache.ts,queries.ts,useTickPicks.ts,useToolchainsSocket.ts}",
       "client/src/features/toolchains/components/**",
       "client/src/features/toolchains/logic/{catalogText.tsx,format.ts,missing.ts,picks.ts,refusals.ts,summary.ts,versions.ts}",
       "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,failure.ts,focus.ts,socketGate.ts,useCopy.ts,useDebounced.ts,useHashScroll.ts}",
-      "shared/validation/{Account.ts,Agent.ts,AgentLibrary.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,Project.ts,Reaction.ts,Role.ts,RoleImpact.ts,Rule.ts,RuleSync.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,Toolchains.ts,Verification.ts}"
+      "shared/validation/{Account.ts,Agent.ts,AgentLibrary.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,Project.ts,Reaction.ts,Role.ts,RoleImpact.ts,Rule.ts,RuleSync.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,Toolchains.ts,Verification.ts,Walkthrough.ts}"
     ],
     "own": ["client/src/features/toolchains/**"]
   },

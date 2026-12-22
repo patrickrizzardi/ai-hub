@@ -22,6 +22,7 @@ import { useSessionFiles } from '../api/files';
 import { useSessionImages } from '../api/images';
 import { useTranscript } from '../api/queries';
 import { useSessionQuestions } from '../api/questions';
+import { useSessionWalkthroughs } from '../api/walkthroughs';
 import { useSessionReactions } from '../api/reactions';
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveSession, QueuedItem } from '../logic/live';
@@ -159,6 +160,7 @@ export const SessionStream = ({
   const transcript = useTranscript(session.id, awaitsSettle(live));
   const active = session.state !== 'idle' || live.open;
   const questions = useSessionQuestions(session.id);
+  const walkthroughs = useSessionWalkthroughs(session.id);
   const sessionImages = useSessionImages(session.id);
   const sessionFiles = useSessionFiles(session.id);
   const reactionsRead = useSessionReactions(session.id);
@@ -170,6 +172,7 @@ export const SessionStream = ({
         live,
         children: tree.filter((entry) => entry.parentSessionId === session.id),
         questions: questions.data ?? [],
+        walkthroughs: walkthroughs.data ?? [],
         active,
         forwards: (sessionImages.data ?? []).filter((image) => image.source === 'forward'),
         sessionFiles: sessionFiles.data ?? [],
@@ -185,6 +188,7 @@ export const SessionStream = ({
       tree,
       session.id,
       questions.data,
+      walkthroughs.data,
       sessionImages.data,
       reactions,
       active,

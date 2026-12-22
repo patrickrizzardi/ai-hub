@@ -251,6 +251,7 @@ export const fakeBoardServer = (initial: {
   const fixed = (path: string): Response | undefined => {
     if (path === '/settings') {
       return json({
+        maxRunningSessions: { value: 8, source: 'default', stored: null, fallback: 8 },
         taskDependencyGate: { value: 'done', source: 'default', stored: null, fallback: 'done' },
       });
     }

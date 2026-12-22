@@ -7,6 +7,7 @@ export const pauseAllOf = (sessions: ReadonlyArray<SessionView>): PauseAllState 
   for (const { projectId } of running) {
     if (projectId !== null) byProject.set(projectId, (byProject.get(projectId) ?? 0) + 1);
   }
+  const parents = new Set(sessions.map((session) => session.parentSessionId));
   return {
     allPaused: false,
     kind: null,
@@ -14,6 +15,9 @@ export const pauseAllOf = (sessions: ReadonlyArray<SessionView>): PauseAllState 
     toStop: 0,
     running: running.length,
     runningIds: running.map((session) => session.id),
+    runningLeadIds: running
+      .filter((session) => parents.has(session.id))
+      .map((session) => session.id),
     runningByProject: [...byProject].map(([projectId, count]) => ({ projectId, running: count })),
     held: 0,
     sessions: [],

@@ -21,6 +21,7 @@ import {
 import { browserRunScriptTool } from './browserScript';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { askUserQuestionTool } from './askUserQuestion';
+import { stepperTool } from './stepper';
 import { changeProjectTool } from './changeProject';
 import { handOffTool } from './handOff';
 import { forwardFileTool } from './forwardFile';
@@ -91,6 +92,7 @@ import { toolchainRequestTool } from './toolchainRequest';
 import {
   listLibraryChangesTool,
   readLibraryChangeTool,
+  releaseLibraryChangeTool,
   withdrawLibraryChangeTool,
 } from './libraryChanges';
 import { sshProbeTool } from './sshProbe';
@@ -211,6 +213,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__browser_type: (ops) => asMember(browserTypeTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
   mcp__hub__ask_user_question: (ops, limits) => asMember(askUserQuestionTool(ops, limits.waitMs)),
+  mcp__hub__stepper: (ops) => asMember(stepperTool(ops)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__hand_off: (ops) => asMember(handOffTool(ops)),
   mcp__hub__share_file: (ops) => asMember(shareFileTool(ops)),
@@ -284,6 +287,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__list_library_changes: (ops) => asMember(listLibraryChangesTool(ops)),
   mcp__hub__read_library_change: (ops) => asMember(readLibraryChangeTool(ops)),
   mcp__hub__withdraw_library_change: (ops) => asMember(withdrawLibraryChangeTool(ops)),
+  mcp__hub__release_library_change: (ops) => asMember(releaseLibraryChangeTool(ops)),
   mcp__hub__write_agent: (ops) => asMember(writeAgentTool(ops)),
   mcp__hub__write_org: (ops) => asMember(writeOrgTool(ops)),
   mcp__hub__write_project: (ops) => asMember(writeProjectTool(ops)),
@@ -401,6 +405,7 @@ const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits)
       answer: notForUse,
       questions: notForUse,
       askOwner: notForUse,
+      stepper: notForUse,
       orgChart: notForUse,
       orgAgent: notForUse,
       libraryAgents: notForUse,
@@ -428,6 +433,7 @@ const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits)
       listLibraryChanges: notForUse,
       readLibraryChange: notForUse,
       withdrawLibraryChange: notForUse,
+      releaseLibraryChange: notForUse,
       boardRead: notForUse,
       taskRead: notForUse,
       planRead: notForUse,

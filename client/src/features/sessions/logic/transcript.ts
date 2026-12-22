@@ -2,6 +2,7 @@ import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import type { ReactionView } from '@shared/validation/Reaction';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
+import type { WalkthroughView } from '@shared/validation/Walkthrough';
 
 import { assertNever } from '@/lib/assertNever';
 
@@ -14,6 +15,8 @@ import { deliveredMessageKey, withStableKeys, withUniqueKeys } from './messageKe
 import type { Atom } from './atom';
 import { placeCards, linkQuestions, placeQuestions } from './cardPlacement';
 import { identityOf } from './rowIdentity';
+import type { WalkthroughDisplay } from './walkthroughPlacement';
+import { placeWalkthroughs } from './walkthroughPlacement';
 import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
 import { dispatchTool, isOpen, mergedToolCalls } from './tools';
 import type { ReactionNote } from './reactions';
@@ -66,7 +69,8 @@ export type Part =
   /** Files the agent shared, one after another in its turn, drawn as one list. */
   | { kind: 'files'; key: string; files: ReadonlyArray<SessionFile> }
   /** A question the agent asked you: the form while it is open, one line once it is not. */
-  | { kind: 'question'; key: string; question: SessionQuestionView };
+  | { kind: 'question'; key: string; question: SessionQuestionView }
+  | { kind: 'walkthrough'; key: string; view: WalkthroughView; display: WalkthroughDisplay };
 
 export type Entry =
   | {
@@ -101,6 +105,7 @@ interface AssembleInput {
   readonly children: ReadonlyArray<SessionTreeEntry>;
   /** The questions this session's agent asked you, oldest first. */
   readonly questions: ReadonlyArray<SessionQuestionView>;
+  readonly walkthroughs?: ReadonlyArray<WalkthroughView>;
   /** The session's agent is working: a call with no result in a turn still running is in progress. */
   readonly active: boolean;
   /** The agent name of a session that sent a message here; a session not known reads as "Agent". */
@@ -463,6 +468,8 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
       return { kind: 'files', key, files: [body.file] };
     case 'question':
       return { kind: 'question', key, question: body.question };
+    case 'walkthrough':
+      return { kind: 'walkthrough', key, view: body.view, display: body.display };
     case 'tool': {
       const childId = body.call.result?.childSessionId;
       // a session continued by a later dispatch is named again: it keeps its first call's card,
@@ -551,6 +558,7 @@ export const assembleTranscript = ({
   live,
   children,
   questions,
+  walkthroughs = [],
   active,
   senderName,
   forwards = [],
@@ -585,6 +593,7 @@ export const assembleTranscript = ({
     placeCards(atoms, children);
   }
   placeQuestions(atoms, questions, linkQuestions(atoms, questions, active));
+  placeWalkthroughs(atoms, walkthroughs);
 
   const entries: Array<Entry> = [];
   const linked = new Set<string>();

@@ -32,7 +32,7 @@ export const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."target
   COALESCE("c"."base"->>'name', "c"."proposed"->>'name') AS "targetName",
   "c"."proposerAgentId", "a"."name" AS "proposerAgentName", "c"."proposerSessionId", "c"."reason",
   "c"."status", "c"."changedFields", "c"."decisionNote", "c"."applyError", "c"."createdAt",
-  "c"."decidedAt", "c"."replacedById", "c"."inChat", "c"."clash", "c"."openedAt",
+  "c"."decidedAt", "c"."replacedById", "c"."inChat", "c"."held", "c"."clash", "c"."openedAt",
   GREATEST("c"."createdAt", (SELECT max("w"."createdAt") FROM "libraryChangeAuthors" AS "w"
     WHERE "w"."changeId" = "c"."id" AND "w"."userId" = "c"."userId")) AS "revisedAt"`;
 
@@ -99,6 +99,7 @@ export const findChanges = async (
     `SELECT ${ENTRY_COLUMNS}
      FROM "libraryChanges" AS "c" LEFT JOIN "agents" AS "a" ON "a"."id" = "c"."proposerAgentId"
      WHERE "c"."userId" = :userId AND "c"."status" IN (:statuses) AND NOT "c"."inChat"
+       AND NOT "c"."held"
      ORDER BY "revisedAt" DESC, "c"."id" DESC`,
     { replacements: { userId, statuses: [...STATUSES[status]] }, type: QueryTypes.SELECT },
   );
@@ -212,6 +213,15 @@ export const findChange = async (userId: number, id: number): Promise<LibraryCha
     blocker,
     impact,
   } as LibraryChangeDetail;
+};
+
+export const findChangeForOwner = async (
+  userId: number,
+  id: number,
+): Promise<LibraryChangeDetail> => {
+  const entry = await findEntry(userId, id);
+  if (entry.held) throw new LibraryError('No such change', 'notFound');
+  return findChange(userId, id);
 };
 
 export const publishChange = async (userId: number, id: number): Promise<void> => {

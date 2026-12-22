@@ -220,6 +220,7 @@ const pauseAllWithRunning = (runningIds: ReadonlyArray<string>): PauseAllState =
   running: runningIds.length,
   runningIds: [...runningIds],
   runningByProject: [],
+  runningLeadIds: [],
   held: 0,
   sessions: [],
   pausedOwn: 0,

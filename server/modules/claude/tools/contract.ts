@@ -29,6 +29,7 @@ import type { BrowserOps } from './browserOps';
 import type { LibraryChangeOps } from './libraryChangeOps';
 import type { NoteCleanupOps, NoteOps } from './noteOps';
 import type { OwnerQuestionOps } from './ownerQuestionOps';
+import type { StepperOps } from './stepperOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
@@ -431,6 +432,7 @@ export interface HubOps
     SchedulerOps,
     ReconOps,
     OwnerQuestionOps,
+    StepperOps,
     NoteOps,
     NoteCleanupOps,
     ArtifactOps,
@@ -628,6 +630,7 @@ export type OpsMadeElsewhere =
   | 'shareFile'
   | 'handOff'
   | 'askOwner'
+  | 'stepper'
   | 'boardRead'
   | 'taskRead'
   | 'planRead'
