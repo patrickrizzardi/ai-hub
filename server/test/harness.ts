@@ -1,7 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { createConnection } from 'node:net';
-import type { Server } from 'node:net';
+import { createConnection, Server as NetServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { mock } from 'bun:test';
 import type { Sequelize } from 'sequelize';
@@ -378,13 +377,23 @@ export interface HarnessOptions {
 export const CONSTRUCTION_ONLY_PORT = 1;
 
 export const listenOnFreePort = async (app: YinzerFlow): Promise<number> => {
-  const configuration = Reflect.get(app, '_configuration') as { port: number };
+  const configuration: unknown = Reflect.get(app, '_configuration');
+  if (typeof configuration !== 'object' || configuration === null || !('port' in configuration)) {
+    throw new Error(
+      "yinzerflow no longer keeps its port in app._configuration.port: update listenOnFreePort (or use the library's own port 0 support)",
+    );
+  }
   configuration.port = 0;
   await app.listen();
-  const server = Reflect.get(app, '_server') as Server | undefined;
-  const address = server?.address();
-  if (address === null || address === undefined || typeof address === 'string') {
-    throw new Error('The listening server reports no port');
+  const server: unknown = Reflect.get(app, '_server');
+  if (!(server instanceof NetServer)) {
+    throw new Error(
+      "yinzerflow no longer keeps its listening net.Server in app._server: update listenOnFreePort (or use the library's own bound-port report)",
+    );
+  }
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('The listening server reports no TCP port');
   }
   return address.port;
 };
