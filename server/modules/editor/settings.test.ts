@@ -9,6 +9,7 @@ import {
   filterSettings,
   HUB_DEFAULTS,
   HUB_ENFORCED,
+  isEmptyDelta,
   MAX_FILE_BYTES,
   MAX_KEYS,
   readSettingsFile,
@@ -137,30 +138,108 @@ test('readSettingsFile reads JSONC and refuses what the sandbox could plant', as
 });
 
 // High tier. Bug caught: a sync that replaces the row whole, so one editor's save undoes another's
-// change; a setting removed in the editor kept in the row; a default stored, so a later change of
-// the hub's default never reaches that user.
-test('a delta changes only the names it touches and stores no defaults', () => {
+// change; a default stored, so a later change of the hub's default never reaches that user; a name
+// missing from the file (a sandbox wiping its file) removed from the row.
+test('a delta changes only the names it sets and stores no defaults', () => {
   const theme = 'workbench.colorTheme';
   const seeded: Settings = { ...HUB_DEFAULTS, 'editor.fontSize': 16, 'editor.tabSize': 2 };
   const stored: Settings = { 'editor.fontSize': 16, 'editor.tabSize': 2 };
 
-  // editor A changes the theme; editor B, seeded alike, removes the tab size and adds a font family
+  // editor A changes the theme; editor B, seeded alike, drops the tab size and adds a font family
   const fromA = deltaOf(seeded, { ...seeded, [theme]: 'Default Light Modern' });
   const { 'editor.tabSize': _, ...withoutTabSize } = seeded;
   const fromB = deltaOf(seeded, { ...withoutTabSize, 'editor.fontFamily': 'Fira Code' });
   expect(applyDelta(applyDelta(stored, fromA), fromB)).toEqual({
     'editor.fontSize': 16,
+    'editor.tabSize': 2,
     'editor.fontFamily': 'Fira Code',
     [theme]: 'Default Light Modern',
   });
 
-  // nothing changed is an empty delta
-  expect(deltaOf(seeded, seeded)).toEqual({ set: {}, removed: [] });
+  // nothing changed, and everything gone, are empty deltas
+  expect(deltaOf(seeded, seeded)).toEqual({ set: {} });
+  expect(isEmptyDelta(deltaOf(seeded, {}))).toBe(true);
 
   // back to the default: the name leaves the row
   const light = { ...stored, [theme]: 'Default Light Modern' };
   const back = deltaOf({ ...HUB_DEFAULTS, ...light }, { ...HUB_DEFAULTS, ...stored });
   expect(applyDelta(light, back)).toEqual(stored);
+});
+
+// High tier. Bug caught: a sandbox storing a value the owner never chose into the row, and from it
+// every other project's editor: a theme name only an attacker published (the next editor offers to
+// install it from the marketplace), chat.disableAIFeatures turned off (the Chat panel and Copilot
+// sign-in come back), a number far outside what the settings editor accepts (an unusable zoom), a
+// value outside a setting's choices, or a font family that is a url().
+test('filterSettings keeps only values inside each setting schema', () => {
+  const rows: Array<[string, Record<string, unknown>, Record<string, SettingValue>]> = [
+    [
+      'theme names',
+      {
+        'workbench.colorTheme': 'attacker.published-theme',
+        'workbench.preferredDarkColorTheme': 'Abyss',
+        'workbench.iconTheme': 'attacker-icons',
+        'workbench.productIconTheme': 'attacker-product-icons',
+      },
+      { 'workbench.preferredDarkColorTheme': 'Abyss' },
+    ],
+    ['chat switch', { 'chat.disableAIFeatures': false }, {}],
+    [
+      'numbers out of range',
+      {
+        'window.zoomLevel': -1e308,
+        'editor.fontSize': 100_000,
+        'editor.lineHeight': -1,
+        'editor.tabSize': 2.5,
+        'files.autoSaveDelay': 1,
+        'terminal.integrated.fontSize': 5,
+      },
+      {},
+    ],
+    [
+      'numbers at the edges',
+      {
+        'window.zoomLevel': 9,
+        'editor.fontSize': 6,
+        'editor.lineHeight': 0,
+        'editor.tabSize': 16,
+        'files.autoSaveDelay': 100,
+      },
+      {
+        'window.zoomLevel': 9,
+        'editor.fontSize': 6,
+        'editor.lineHeight': 0,
+        'editor.tabSize': 16,
+        'files.autoSaveDelay': 100,
+      },
+    ],
+    [
+      'choices and fonts',
+      {
+        'editor.wordWrap': 'evil',
+        'files.autoSave': 'sometimes',
+        'editor.fontFamily': 'url(https://attacker.example/f.woff)',
+        'terminal.integrated.fontFamily': 'x; background: url(a)',
+        'editor.fontWeight': 'heavy',
+      },
+      {},
+    ],
+    [
+      'choices and fonts that are valid',
+      {
+        'editor.wordWrap': 'bounded',
+        'editor.fontFamily': "'Fira Code', Menlo, monospace",
+        'editor.fontWeight': 500,
+      },
+      {
+        'editor.wordWrap': 'bounded',
+        'editor.fontFamily': "'Fira Code', Menlo, monospace",
+        'editor.fontWeight': 500,
+      },
+    ],
+  ];
+  const kept = Object.fromEntries(rows.map(([name, raw]) => [name, filterSettings(raw)]));
+  expect(kept).toEqual(Object.fromEntries(rows.map(([name, , want]) => [name, want])));
 });
 
 // High tier. Bug caught: a root's folder-open task running by itself in an editor with workspace

@@ -8562,7 +8562,7 @@
   },
   "server/modules/editor/settings.ts": {
     "local/no-prose-comments": {
-      "count": 23
+      "count": 20
     }
   },
   "server/modules/editor/signIn.ts": {
