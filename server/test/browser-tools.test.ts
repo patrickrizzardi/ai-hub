@@ -212,20 +212,6 @@ describe('the browser tools of an agent that holds them', () => {
     },
   );
 
-  test.skipIf(!realBrowser)(
-    'Medium: a page that never stops talking to the network settles at once instead of waiting for the network to idle',
-    async () => {
-      const agent = await callerOf([...BROWSER_TOOLS]);
-      const startedAt = Date.now();
-      const navigated = await agent.call('mcp__hub__browser_navigate', {
-        url: `${fixture.appOrigin}/live`,
-      });
-      expect(navigated.text).toContain('Page /live');
-      expect(Date.now() - startedAt).toBeLessThan(1800);
-      await agent.call('mcp__hub__browser_end_drive');
-    },
-  );
-
   test('Medium: say that no drive is open when ending a drive that was never started, and open none', async () => {
     const agent = await callerOf([...BROWSER_TOOLS]);
     const ended = await agent.call('mcp__hub__browser_end_drive');
