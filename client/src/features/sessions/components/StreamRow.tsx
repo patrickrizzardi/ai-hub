@@ -38,12 +38,14 @@ import {
 } from '../logic/present';
 import type { Lead, Row } from '../logic/rows';
 import { sameRow } from '../logic/rows';
+import { shareRefusal } from '../logic/sharedMedia';
 import type { ToolCall } from '../logic/tools';
 import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
 import { isFromOwner } from '../logic/transcript';
 import { DispatchLine } from './DispatchLine';
 import { MessageAttachments } from './MessageAttachments';
+import { ShareRefusal } from './ShareRefusal';
 import { TurnRow } from './TurnRow';
 import { AgentFiles } from './FileList';
 import { AgentImages } from './ImageSet';
@@ -346,9 +348,42 @@ export interface StreamRowProps {
   readonly onRender: ((key: string) => void) | undefined;
 }
 
+const ToolWithRefusal = ({
+  rowKey,
+  call,
+  active,
+  agentName,
+  onSelectAgent,
+}: {
+  readonly rowKey: string;
+  readonly call: ToolCall;
+  readonly active: boolean;
+  readonly agentName: string;
+  readonly onSelectAgent: (id: string) => void;
+}): ReactElement => {
+  const refusal = shareRefusal(call);
+  return (
+    <>
+      <ToolRow rowKey={rowKey} call={call} active={active} onSelectAgent={onSelectAgent} />
+      {refusal === null ? null : <ShareRefusal refusal={refusal} agentName={agentName} />}
+    </>
+  );
+};
+
 const partBody = (
   part: Part,
-  { row, compact, active, child, childName, tree, store, selected, onSelectAgent }: StreamRowProps,
+  {
+    row,
+    compact,
+    active,
+    name,
+    child,
+    childName,
+    tree,
+    store,
+    selected,
+    onSelectAgent,
+  }: StreamRowProps,
 ): ReactElement => {
   switch (part.kind) {
     case 'interim': {
@@ -399,7 +434,13 @@ const partBody = (
     }
     case 'tool':
       return (
-        <ToolRow rowKey={row.key} call={part.call} active={active} onSelectAgent={onSelectAgent} />
+        <ToolWithRefusal
+          rowKey={row.key}
+          call={part.call}
+          active={active}
+          agentName={name}
+          onSelectAgent={onSelectAgent}
+        />
       );
     case 'cut':
       return (

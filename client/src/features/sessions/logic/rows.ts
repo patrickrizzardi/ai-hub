@@ -291,9 +291,24 @@ const estimateUser = (entry: Extract<Entry, { kind: 'user' }>, compact: boolean)
   return compact ? 28 : 60 + images + files + 22 * linesOf(entry.text, 70);
 };
 
-/** What the agent's shared images (the set and its caption) or files (50 px rows, 4 px apart) take. */
+const sharedFileHeights: Readonly<Record<SessionFile['kind'], number>> = {
+  pdf: 140,
+  video: 262,
+  text: 50,
+  docx: 50,
+  xlsx: 50,
+  pptx: 50,
+  archive: 50,
+};
+
+const sharedFileGap = 6;
+
+/** What the agent's shared images (the set and its caption) or files (a row, a PDF card or a player) take. */
 const estimateShared = (part: Extract<Part, { kind: 'images' | 'files' }>): number =>
-  part.kind === 'images' ? setHeight(part.images) + 22 : 54 * part.files.length - 4;
+  part.kind === 'images'
+    ? setHeight(part.images) + 22
+    : part.files.reduce((total, file) => total + sharedFileHeights[file.kind], 0) +
+      sharedFileGap * (part.files.length - 1);
 
 /**
  * What a row is likely to take before it has been drawn and measured: close enough that the

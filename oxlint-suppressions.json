@@ -3856,7 +3856,7 @@
   },
   "client/src/features/sessions/components/ImageSet.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 9
     }
   },
   "client/src/features/sessions/components/ImageViewer.tsx": {

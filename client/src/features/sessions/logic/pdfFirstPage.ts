@@ -1,0 +1,35 @@
+export const PREVIEW_WIDTH = 96;
+export const PREVIEW_HEIGHT = 124;
+
+export const drawFirstPage = async (
+  url: string,
+  canvas: HTMLCanvasElement,
+  cancel: AbortSignal,
+): Promise<void> => {
+  const [pdfjs, worker] = await Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+  ]);
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  const loading = pdfjs.getDocument({ url, withCredentials: true });
+  const stop = (): void => {
+    loading.destroy().catch(() => undefined);
+  };
+  cancel.addEventListener('abort', stop);
+  try {
+    const document = await loading.promise;
+    const page = await document.getPage(1);
+    const natural = page.getViewport({ scale: 1 });
+    const fit = Math.min(PREVIEW_WIDTH / natural.width, PREVIEW_HEIGHT / natural.height);
+    const density = globalThis.devicePixelRatio || 1;
+    const viewport = page.getViewport({ scale: fit * density });
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    canvas.style.width = `${Math.floor(viewport.width / density)}px`;
+    canvas.style.height = `${Math.floor(viewport.height / density)}px`;
+    await page.render({ canvas, viewport }).promise;
+  } finally {
+    cancel.removeEventListener('abort', stop);
+    stop();
+  }
+};

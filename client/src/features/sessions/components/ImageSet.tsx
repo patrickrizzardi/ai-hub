@@ -1,20 +1,59 @@
 import type { ReactElement } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { SessionImage } from '@shared/validation/SessionImage';
 
+import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
 import { imageUrl } from '../api/uploads';
 import { aspectOf, setLayout, setWidth, singleHeight, tileGap } from '../logic/imageLayout';
+import { formatBytes } from '../logic/upload';
 import { useImageViewer } from './ImageViewer';
+import { MediaFailure, MediaLoading, mediaBoxLook, RetryButton, useSlowLoad } from './MediaBox';
+import { useGifPlayback } from './useGifPlayback';
 
 /** The last part of a path: what an image is called in a label. */
 export const baseName = (name: string): string => name.split('/').pop() ?? name;
 
-const tileLook = cx(
-  'relative block min-w-0 cursor-zoom-in overflow-hidden rounded-control border-0 bg-surface p-0 ring-1 ring-line ring-inset',
-  // a hairline that answers the pointer, drawn over the image
+const openLook = cx(
+  'relative block size-full cursor-zoom-in border-0 bg-transparent p-0',
   "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:opacity-0 after:ring-1 after:ring-line-strong after:transition-opacity after:ring-inset after:content-[''] hover:after:opacity-100",
+);
+
+const overlayLook = 'absolute z-10 bg-shade text-fg';
+
+type Phase = 'loading' | 'ready' | 'failed';
+
+const GifControls = ({
+  name,
+  playback,
+}: {
+  readonly name: string;
+  readonly playback: ReturnType<typeof useGifPlayback>;
+}): ReactElement => (
+  <>
+    <span
+      aria-hidden="true"
+      className={cx(
+        overlayLook,
+        'top-2 left-2 rounded-chip px-[5px] py-[3px] font-mono text-micro leading-none font-semibold',
+      )}
+    >
+      GIF
+    </span>
+    <button
+      type="button"
+      aria-label={`${playback.paused ? 'Play' : 'Pause'} ${name}`}
+      onClick={playback.toggle}
+      className={cx(
+        overlayLook,
+        'bottom-2 left-2 grid size-8 place-items-center rounded-control ring-1 ring-line-strong ring-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acc',
+      )}
+    >
+      <Icon name={playback.paused ? 'play' : 'pause'} size={14} />
+    </button>
+  </>
 );
 
 const Tile = ({
@@ -29,10 +68,33 @@ const Tile = ({
 }): ReactElement => {
   const viewer = useImageViewer();
   const ratio = aspectOf(image);
+  const name = baseName(image.name);
+  const [attempt, setAttempt] = useState(0);
+  const [phase, setPhase] = useState<Phase>('loading');
+  const slow = useSlowLoad(phase === 'loading');
+  const frame = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
+  const still = useRef<HTMLCanvasElement>(null);
+  const animated = image.mime === 'image/gif';
+  const playback = useGifPlayback({
+    frame,
+    picture,
+    still,
+    loaded: phase === 'ready',
+    animated,
+  });
+
+  useEffect(() => {
+    const element = picture.current;
+    if (element?.complete === true && element.naturalWidth > 0) {
+      setPhase('ready');
+    }
+  }, [attempt]);
+
   return (
-    <button
-      type="button"
-      className={tileLook}
+    <div
+      ref={frame}
+      className={cx(mediaBoxLook, 'min-w-0')}
       style={
         single
           ? {
@@ -42,29 +104,62 @@ const Tile = ({
           : // the row sets the height; the widths share it out by shape, so none is cropped
             { flex: `${ratio.toFixed(4)} 1 0`, height: '100%' }
       }
-      aria-label={
-        more > 0 ? `Open ${baseName(image.name)} and ${more} more` : `Open ${baseName(image.name)}`
-      }
-      onClick={(event) => viewer?.open(image, event.currentTarget)}
     >
-      <img
-        src={imageUrl(image.id)}
-        alt=""
-        width={image.width}
-        height={image.height}
-        loading="lazy"
-        decoding="async"
-        className="block size-full"
-      />
-      {more > 0 ? (
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 grid place-items-center bg-veil font-mono text-[18px] leading-none font-semibold text-fg"
-        >
-          +{more}
-        </span>
-      ) : null}
-    </button>
+      {phase === 'failed' ? (
+        <MediaFailure words={`Couldn't load ${name}.`}>
+          <RetryButton
+            onRetry={() => {
+              setPhase('loading');
+              setAttempt(attempt + 1);
+            }}
+          />
+        </MediaFailure>
+      ) : (
+        <>
+          <button
+            type="button"
+            className={openLook}
+            aria-label={more > 0 ? `Open ${name} and ${more} more` : `Open ${name}`}
+            onClick={(event) => viewer?.open(image, event.currentTarget)}
+          >
+            <img
+              key={attempt}
+              ref={picture}
+              src={imageUrl(image.id)}
+              alt=""
+              width={image.width}
+              height={image.height}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setPhase('ready')}
+              onError={() => setPhase('failed')}
+              className={cx('block size-full', playback.frozen && 'invisible')}
+            />
+            {animated ? (
+              <canvas
+                ref={still}
+                aria-hidden="true"
+                width={image.width}
+                height={image.height}
+                className={cx('absolute inset-0 size-full', !playback.frozen && 'hidden')}
+              />
+            ) : null}
+            {more > 0 ? (
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 grid place-items-center bg-veil font-mono text-[18px] leading-none font-semibold text-fg"
+              >
+                +{more}
+              </span>
+            ) : null}
+          </button>
+          {phase === 'loading' && slow ? (
+            <MediaLoading words={`Loading ${name} · ${formatBytes(image.bytes)}`} />
+          ) : null}
+          {animated && phase === 'ready' ? <GifControls name={name} playback={playback} /> : null}
+        </>
+      )}
+    </div>
   );
 };
 
@@ -148,7 +243,7 @@ export const AgentImages = ({
 }): ReactElement => (
   <div className="grid min-w-0 gap-1.5 pl-6 max-sm:pl-0">
     <ImageSet images={images} />
-    <div className="font-mono text-meta leading-[1.3] [overflow-wrap:anywhere] text-faint">
+    <div className="font-mono text-meta leading-[1.3] [overflow-wrap:anywhere] text-dim">
       {captionOf(images)}
     </div>
   </div>
