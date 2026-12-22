@@ -54,14 +54,14 @@ interface World {
 }
 const made: Array<Instances> = [];
 
-const world = (): World => {
+const world = (startTimeoutMs = 500): World => {
   const servers = createFakeServers();
   const instances = m.instances.createInstances({
     daemon: createDaemon(fake.socket),
     registry: servers.registry,
     host: 'services-host',
     pollMs: 1,
-    startTimeoutMs: 500,
+    startTimeoutMs,
     reconcileRetryMs: [],
   });
   made.push(instances);
@@ -761,6 +761,60 @@ describe('editing an attachment', () => {
     const before = await w.attachments.list(user, shop);
     expect(await codeOf(w.attachments.update(user, view.id, patch))).toBe(code);
     expect(await w.attachments.list(user, shop)).toEqual(before);
+  });
+});
+
+// Holds the daemon's answer to the first request whose path matches, until `release`; `reached`
+// resolves once the request is in. Ordering by the daemon's own state, never by a clock.
+const holdDaemon = (path: RegExp): { reached: Promise<void>; release: () => void } => {
+  const gate = Promise.withResolvers<void>();
+  const reached = Promise.withResolvers<void>();
+  fake.behaviour.hold = { path, until: gate.promise, reached: reached.resolve };
+  return { reached: reached.promise, release: gate.resolve };
+};
+
+const CONTAINER_REMOVAL = /^\/containers\/(?!create$)[^/]+$/;
+
+// Resolves the first time an instance is looked up for an allocation (instances.ts allocate), which
+// is what an attach does the moment it reaches findOrCreate.
+const allocationSeen = (): Promise<void> => {
+  const seen = Promise.withResolvers<void>();
+  const original = m.Instance.findOne.bind(m.Instance);
+  spyOn(m.Instance, 'findOne').mockImplementation((async (options?: { transaction?: unknown }) => {
+    const found = await original(options as never);
+    if (options?.transaction !== undefined) seen.resolve();
+    return found;
+  }) as never);
+  return seen.promise;
+};
+
+describe('an instance that is found, started or removed while attaches and edits run', () => {
+  afterEach(() => {
+    fake.behaviour.hold = null;
+    spyOn(m.Instance, 'findOne').mockRestore();
+  });
+
+  // High tier (data integrity: a user's attach). Bug caught: a failed attach removing its instance
+  // (remove checked the leases once, before it stopped the container) after another attach of the
+  // same project and version had found that instance and before it held its lease, so the second
+  // attach failed on an instance that was gone, or ran on one with no container.
+  test('a failed attach cannot remove an instance a concurrent attach of the same version just found', async () => {
+    const w = world(20_000);
+    const removal = holdDaemon(CONTAINER_REMOVAL);
+    w.servers.failNext.message = 'ERROR: CREATE USER ... was refused';
+    const failing = errorOf(w.attachments.attach(user, shop, { service: 'postgres' }));
+    await removal.reached;
+    const found = allocationSeen();
+    const concurrent = w.attachments.attach(user, shop, { service: 'postgres' });
+    await found;
+    removal.release();
+    expect(((await failing) as { code?: string }).code).toBe('provisionFailed');
+    const view = await concurrent;
+    expect([
+      await m.Attachment.count(),
+      await m.Instance.count(),
+      (await w.instances.find(view.instance.id)).state,
+    ]).toEqual([1, 1, 'running']);
   });
 });
 

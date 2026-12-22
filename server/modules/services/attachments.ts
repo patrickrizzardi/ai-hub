@@ -257,12 +257,14 @@ const attachWith = async (
   const first = await planAttach(ctx.registry, project, body);
   if (first.whole !== null) throw fail(first.whole);
   throwRefusals(first.refusals);
-  const instance = await ctx.instances.findOrCreate({
-    service: first.definition.name,
-    version: first.version,
-    projectId,
-  });
-  const lease = ctx.instances.holdLeases([instance.id], holderOf(projectId, WORK_HOLDER));
+  const { instance, lease } = await ctx.instances.findOrCreateLeased(
+    {
+      service: first.definition.name,
+      version: first.version,
+      projectId,
+    },
+    holderOf(projectId, WORK_HOLDER),
+  );
   try {
     await ctx.instances.ensureRunning(instance.id);
     const id = await ctx.withProject(projectId, async () => {
