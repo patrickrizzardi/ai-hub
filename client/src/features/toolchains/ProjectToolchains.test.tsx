@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -96,6 +96,38 @@ test('ticking saves the whole list at once, an Off toolchain is not offered, a r
   expect(
     within(node).getByRole('checkbox', { name: 'Use Node 20.18.1' }).getAttribute('aria-checked'),
   ).toBe('false');
+});
+
+test('Medium: a tick made while the first save is on its way is dropped, so Node 20 then 23 saves only 20', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeToolchainsServer();
+  tab(server);
+  const node = await screen.findByRole('region', { name: 'Node' });
+  const release = server.holdSaves();
+
+  await user.click(within(node).getByRole('checkbox', { name: 'Use Node 20.18.1' }));
+  await user.click(within(node).getByRole('checkbox', { name: 'Use Node 23.2.0' }));
+  expect(within(node).getByText('3 of 3 ticked')).toBeDefined();
+  release();
+
+  await waitFor(() => {
+    expect(server.requests.filter((request) => request.method === 'PUT')).toHaveLength(2);
+  });
+  expect(server.requests.filter((request) => request.method === 'PUT').at(-1)?.body).toEqual({
+    picks: [
+      { toolchain: 'node', version: '22.11.0' },
+      { toolchain: 'node', version: '20.18.1' },
+      { toolchain: 'node', version: '23.2.0' },
+    ],
+  });
+  expect(await within(node).findByText('3 of 3 ticked')).toBeDefined();
+  for (const version of ['22.11.0', '20.18.1', '23.2.0']) {
+    expect(
+      within(node)
+        .getByRole('checkbox', { name: `Use Node ${version}` })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
+  }
 });
 
 // Bug: a project whose owner has allowed nothing shows an empty list of toolchains with no way
