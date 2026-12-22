@@ -140,7 +140,7 @@ export { setFollowDispatched } from './followDispatched';
  * onSent(sessionId, id) is told, once per message with text or images, the id the message has in its turn,
  * after the session exists and the message has been handed over: the id send() gave it when it went
  * into the running turn (the id its messageDelivered carries), else the id the turn it starts gave
- * its first message (no messageDelivered is reported for that one). It runs before the message's
+ * its first message (the messageDelivered sent as the turn starts repeats it). It runs before the message's
  * rulesInjected and before any event of the turn the message starts, and before the running turn
  * can report the message delivered; for an interrupt it follows the stopped turn's turnInterrupted.
  * It is how the socket answers its `sent` to the sending connection alone (ws/sessions.ts); hub
