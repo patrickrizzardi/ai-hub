@@ -68,6 +68,8 @@ test.each([
   ['a redirect with no space before the file', 'printf hi >marketing/copy.md', true],
   ['a file no glob matches', 'sed -i s/a/b/ server/a.ts', false],
   ['a file of the rule that does not exist', 'cat marketing/missing.md', false],
+  ['a word whose parent is a file, not a directory', 'cat marketing/copy.md/x', false],
+  ['a word longer than 255 characters', `echo ${'a'.repeat(300)}`, false],
 ])('Medium: GLOB rule not sent for a Bash-made edit: %s', async (_case, command, sent) => {
   const projectFolder = mkdtempSync(join(tmpdir(), 'glob-rules-bash-'));
   mkdirSync(join(projectFolder, 'marketing'));

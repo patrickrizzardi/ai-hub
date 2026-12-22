@@ -72,8 +72,13 @@ const projectPathOf = (filePath: string, cwd: string): string | null => {
   return path;
 };
 
-const isExistingFile = (path: string, cwd: string): boolean =>
-  statSync(resolve(cwd, path), { throwIfNoEntry: false })?.isFile() === true;
+const isExistingFile = (path: string, cwd: string): boolean => {
+  try {
+    return statSync(resolve(cwd, path)).isFile();
+  } catch {
+    return false;
+  }
+};
 
 const touchedPaths = (toolName: string, toolInput: unknown, cwd: string): Array<string> => {
   if (typeof toolInput !== 'object' || toolInput === null) return [];
