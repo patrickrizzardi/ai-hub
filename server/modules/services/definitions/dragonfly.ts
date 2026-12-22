@@ -93,7 +93,7 @@ export const dragonfly: ServiceDefinition = {
   adminUser: 'default',
   adminPasswordEnv: 'DFLY_requirepass',
   healthcheck: {
-    test: ['CMD-SHELL', 'redis-cli -a "$DFLY_requirepass" --no-auth-warning ping | grep -q PONG'],
+    test: ['CMD-SHELL', 'redis-cli --no-auth-warning ping 2>&1 | grep -qE "PONG|NOAUTH"'],
     intervalMs: 1000,
     startIntervalMs: 200,
     startPeriodMs: STARTING_CEILING_MS,

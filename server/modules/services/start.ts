@@ -5,7 +5,7 @@ import {
   adminTargetOf,
   containerName,
   createServiceContainer,
-  hasStaleHealthWindow,
+  hasStaleHealthCheck,
   instanceRedactor,
   isUp,
   isVolumeBackedAgainstMemory,
@@ -61,7 +61,7 @@ import type { InstanceEvent, TransitionFields } from './state';
  * ceiling, or one still starting at the cap with a log that never moved, fails the start as ever.
  * The daemon keeps the check `starting`, not `unhealthy`, for as long as the hub waits because
  * every definition's start period is STARTING_CEILING_MS (definition.ts); a container made with a
- * different start period, before it changed, is made again first (hasStaleHealthWindow), in an
+ * different start period or health command, before it changed, is made again first (hasStaleHealthCheck), in an
  * order that never leaves its admin password in no container (containers.ts replaceContainer); a
  * replacement an earlier start was cut short in is finished first (settleReplacement).
  *
@@ -119,6 +119,7 @@ export interface StartDeps {
   recovery: {
     set: (row: ServiceInstance, recovery: ServiceRecovery) => void;
     clear: (id: number) => void;
+    over: (row: ServiceInstance) => unknown;
   };
   startIdle: (id: number) => Promise<void>;
 }
@@ -130,6 +131,9 @@ const RECOVERY_LOG_LINES = 10;
 
 // what a start ended by a stop throws to its callers (the header's `stopped`)
 const STOPPED_WHILE_STARTING = 'It was stopped while it was starting';
+
+const closedWhileStarting = (closing: AbortSignal): string =>
+  closing.reason instanceof Error ? closing.reason.message : 'The services module has closed';
 
 export const createStart = (
   deps: StartDeps,
@@ -274,7 +278,7 @@ export const createStart = (
         });
         await daemon.removeVolume(volumeName(row));
         signal.throwIfAborted();
-      } else if (hasStaleHealthWindow(existing, definition) && password !== undefined) {
+      } else if (hasStaleHealthCheck(existing, definition) && password !== undefined) {
         await replaceContainer(daemon, row, definition, {
           ...making,
           password,
@@ -315,6 +319,7 @@ export const createStart = (
       });
       phase = 'hooks';
       rearm(startTimeoutMs, expired);
+      deps.recovery.over(row);
       await runHooks(row, definition, container, { signal, held });
       return container;
     });
@@ -332,7 +337,7 @@ export const createStart = (
     const held: Array<RedactionEntry> = [];
     await withinDeadline(deadline(hooksLate, stopped), async (signal) =>
       runHooks(row, definition, current, { signal, held }),
-    ).catch(async (error: unknown) => failStart(row, definition, error, held));
+    ).catch(async (error: unknown) => endThrown(row, definition, error, { held, stopped }));
     return finishStart(row, current);
   };
 
@@ -347,6 +352,25 @@ export const createStart = (
       'conflict',
       'startStopped',
     );
+  };
+
+  const endClosed = (row: ServiceInstance, definition: ServiceDefinition): never => {
+    deps.recovery.clear(row.id);
+    throw new ServicesError(
+      `${definition.label} ${row.version} did not start: ${closedWhileStarting(deps.closing)}`,
+      'conflict',
+    );
+  };
+
+  const endThrown = async (
+    row: ServiceInstance,
+    definition: ServiceDefinition,
+    error: unknown,
+    { held, stopped }: { held: Array<RedactionEntry>; stopped: AbortSignal },
+  ): Promise<never> => {
+    if (stopped.aborted) return endStopped(row, definition);
+    if (deps.closing.aborted) return endClosed(row, definition);
+    return failStart(row, definition, error, held);
   };
 
   return async (id, began, stopped) => {
@@ -374,9 +398,7 @@ export const createStart = (
     const container = await daemon
       .ensureImage(image, deps.closing)
       .then(async () => bringUp(row, definition, image, { held, stopped }))
-      .catch(async (error: unknown) =>
-        stopped.aborted ? endStopped(row, definition) : failStart(row, definition, error, held),
-      );
+      .catch(async (error: unknown) => endThrown(row, definition, error, { held, stopped }));
     return finishStart(row, container);
   };
 };

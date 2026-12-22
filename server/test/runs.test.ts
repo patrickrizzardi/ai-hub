@@ -200,7 +200,7 @@ describe('how a run ends', () => {
       },
       {
         outcome: 'failed',
-        error: 'The run failed',
+        error: 'the run failed on an unexpected error (Error)',
         errorKind: 'unknown',
         reply: '',
         replyTruncated: false,

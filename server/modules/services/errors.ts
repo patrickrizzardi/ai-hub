@@ -55,8 +55,19 @@ export class ServicesError extends Error {
  * a connection's work past its deadline (definition.ts adminDeadline), a server that could not be
  * reached, or else a refusal. The server's own text is the caller's `detail`.
  */
+export const ADMIN_REFUSED_CAUSE =
+  "the instance refused the hub's admin sign-in, so its admin password no longer matches the one the hub holds";
+
+export const isAdminRefusedCause = (cause: string): boolean =>
+  cause.startsWith(ADMIN_REFUSED_CAUSE);
+
 export const plainCause = (error: unknown): string => {
   const text = error instanceof Error ? error.message : String(error);
+  if (
+    /access denied|WRONGPASS|invalid username-password|password authentication failed/i.test(text)
+  ) {
+    return ADMIN_REFUSED_CAUSE;
+  }
   if (/lock wait timeout|lock timeout|canceling statement due to lock/i.test(text)) {
     return `another connection to it (a dev server, a test run, an open client) held a lock for more than ${ADMIN_LOCK_WAIT_SECONDS} seconds; close it and try again`;
   }

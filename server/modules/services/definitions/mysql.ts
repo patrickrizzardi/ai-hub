@@ -211,10 +211,7 @@ export const mysql: ServiceDefinition = {
   healthcheck: {
     // over TCP: the image's first-run setup runs a server with networking off, so this passes only
     // once the real server listens
-    test: [
-      'CMD-SHELL',
-      `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -u${ADMIN_USER} -e "select 1"`,
-    ],
+    test: ['CMD-SHELL', `mysqladmin --protocol=tcp -h127.0.0.1 -u${ADMIN_USER} ping`],
     intervalMs: 1000,
     startIntervalMs: 200,
     startPeriodMs: STARTING_CEILING_MS,

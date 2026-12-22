@@ -17,10 +17,13 @@ import type { RunFailure } from '../modules/claude/runError';
  * reading "The run failed" again (a shape no longer mapped to its kind), or a database error's SQL,
  * a file path or the agent's stderr reaching the stored detail. Every case below carries the SECRET
  * text in the place its error shape holds free text, and the test fails any detail that repeats it
- * or runs past DETAIL_MAX_LENGTH. Fifteen tests, past the usual eight, because each is a separate
+ * or runs past DETAIL_MAX_LENGTH. Twenty tests, past the usual eight, because each is a separate
  * shape a different producer emits (a hub error, the SDK's three error classes, an HTTP status, the
  * result subtypes and terminal reasons); none combines.
  */
+
+const CONVERSATION_MISSING_DETAIL =
+  "the agent runtime no longer has this session's saved conversation, so it cannot resume it";
 
 const SECRET = '/app/server/secret.ts: relation "users" does not exist; SELECT password FROM users';
 
@@ -49,7 +52,44 @@ const sdkError = (fields: Record<string, unknown>): Error =>
 
 describe('classifyRunError', () => {
   test.each([
-    ['an error the hub does not know', { thrown: new Error(SECRET) }, UNKNOWN_FAILURE],
+    [
+      'an error the hub does not know names only its constructor',
+      { thrown: new Error(SECRET) },
+      { kind: 'unknown', detail: 'the run failed on an unexpected error (Error)' },
+    ],
+    [
+      'an SDK error result the hub does not know names its class and code, never its text',
+      { thrown: sdkError({ errorClass: 'error_result', code: 'ECONNREFUSED' }) },
+      {
+        kind: 'unknown',
+        detail: 'the run failed on an unexpected error (Error, error_result, ECONNREFUSED)',
+      },
+    ],
+    [
+      'an error whose name and class are really text names nothing',
+      {
+        thrown: Object.assign(new Error('x'), { name: SECRET, errorClass: SECRET, code: SECRET }),
+      },
+      UNKNOWN_FAILURE,
+    ],
+    ['a thrown value that is not an error object', { thrown: SECRET }, UNKNOWN_FAILURE],
+    [
+      'the agent runtime missing the session conversation, thrown',
+      {
+        thrown: sdkError({
+          errorClass: 'error_result',
+          message: `Claude Code returned an error result: No conversation found with session ID: 7b83744a-84d8-4908-a28a-7167e91bcca0 at ${SECRET}`,
+        }),
+      },
+      { kind: 'conversation_missing', detail: CONVERSATION_MISSING_DETAIL },
+    ],
+    [
+      'the agent runtime missing the session conversation, as an error result',
+      errorResult('error_during_execution', {
+        errors: [`No conversation found with session ID: abc ${SECRET}`],
+      }),
+      { kind: 'conversation_missing', detail: CONVERSATION_MISSING_DETAIL },
+    ],
     [
       "a hub error's own kind and message",
       { thrown: new TurnError('The query ended without a result message', { kind: 'no_result' }) },

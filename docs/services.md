@@ -51,7 +51,7 @@ volume is not mounted into any agent sandbox.
 
 The catalog is code: a registry of service definitions. A definition declares the official image
 repository, the default port, how a version maps to an image tag, the health check (whose start
-period is always the hub's 1 hour ceiling, and which log lines are only its own probes), the
+period is always the hub's 1 hour ceiling, which sends no admin password, so changing that password cannot fail it, and which log lines are only its own probes), the
 configuration flags that size it, the values it exposes (host, port, user, password, database,
 URL, and the admin), and how it provisions and removes a project's user and database.
 
@@ -170,10 +170,13 @@ error code `startStopped`, which is not a failure: the tool's cooldown does not 
 the container with its full grace and marks the instance stopped, its data kept. A wipe or a removal
 does the same once its lease check passes (a wipe a session's lease refuses leaves the start alone),
 so neither waits out the 10 minutes; the Services page still offers Stop, not Wipe data, while an
-instance recovers. The daemon only keeps the check
+instance recovers. The module's close ends a start the same way but writes nothing: the row stays `starting` and the
+container keeps running, for the next hub's reconcile to judge (no failure, no cooldown). The
+recovery is dropped, and the instance pushed, the moment the health check passes, so the page does
+not show Recovering while the start hooks run. The daemon only keeps the check
 `starting` that long because every definition's health check has a start period of the same hour
 (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
-at 136 s); a stopped container made with another start period is made again, over its volume and
+at 136 s); a stopped container made with another start period or health command is made again, over its volume and
 with its admin password, before it starts. That password is in no other place, and the data
 directory keeps the one it was made with, so the old container is renamed aside, the new one made,
 and only then the old one removed; a start cut short part-way leaves the password in one of the

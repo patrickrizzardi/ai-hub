@@ -18,8 +18,11 @@ import type { RunErrorKind } from '../../../shared/validation/Run';
  *
  * A thrown error is read by its structure only: a TurnError's kind, the `errorClass` the SDK stamps
  * on the errors it throws (process_exited_nonzero with an `exitCode`, process_killed_by_signal with a
- * `signal`, aborted), and a numeric HTTP `status`. Its message is not read, since a database error
- * could say anything. A result message is read by its `api_error_status`, `terminal_reason` and
+ * `signal`, aborted), and a numeric HTTP `status`. Its message is never copied, since a database
+ * error could say anything; it is only tested against the one pattern that names a missing
+ * conversation, which chooses the kind and adds no text. An error that matches nothing says what it
+ * was by closed shapes alone: its constructor name, its `errorClass` and its errno-style `code`,
+ * each kept only when it has the form of an identifier (see unexpectedFailure). A result message is read by its `api_error_status`, `terminal_reason` and
  * `subtype`, then by the API's own error names in its text (`errors`, or `result` on a success that
  * ended on an API error), which only choose the kind.
  */
@@ -101,6 +104,14 @@ const REASON_KINDS: Readonly<Record<string, ResultKind>> = {
   image_error: 'api_error',
 };
 
+const MISSING_CONVERSATION = /no conversation found with session id/i;
+
+const CONVERSATION_MISSING_FAILURE: RunFailure = {
+  kind: 'conversation_missing',
+  detail:
+    "the agent runtime no longer has this session's saved conversation, so it cannot resume it",
+};
+
 // The startup failures that are the account's credentials; every other startup failure is unknown.
 const STARTUP_AUTH = new Set(['gateway_signin_required', 'gateway_access_denied']);
 
@@ -143,6 +154,23 @@ const classifyStatus = (status: number | null): RunFailure | null => {
   return resultFailure(STATUS_KINDS[status] ?? 'api_error', status);
 };
 
+const unexpectedFailure = (error: object): RunFailure => {
+  const name = error instanceof Error ? error.name : null;
+  const code = field(error, 'code');
+  const shapes = [
+    typeof name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : null,
+    token(field(error, 'errorClass')),
+    typeof code === 'string' && /^[A-Z0-9_]{2,30}$/.test(code) ? code : null,
+  ].filter((shape): shape is string => shape !== null);
+  return {
+    kind: 'unknown',
+    detail:
+      shapes.length === 0
+        ? UNKNOWN_FAILURE.detail
+        : `the run failed on an unexpected error (${shapes.join(', ')})`,
+  };
+};
+
 const classifyThrown = (error: unknown): RunFailure => {
   if (error instanceof TurnError) {
     return { kind: error.kind, detail: bounded(error.message, maxFor(error.kind)) };
@@ -170,7 +198,10 @@ const classifyThrown = (error: unknown): RunFailure => {
     };
   }
   if (errorClass === 'aborted') return { kind: 'unknown', detail: 'the run was aborted' };
-  return classifyStatus(httpStatus(field(error, 'status'))) ?? UNKNOWN_FAILURE;
+  if (error instanceof Error && MISSING_CONVERSATION.test(error.message)) {
+    return CONVERSATION_MISSING_FAILURE;
+  }
+  return classifyStatus(httpStatus(field(error, 'status'))) ?? unexpectedFailure(error);
 };
 
 const classifyResult = (result: SDKResultMessage): RunFailure => {
@@ -193,6 +224,7 @@ const classifyResult = (result: SDKResultMessage): RunFailure => {
   }
   const named = classifyStatus(status);
   if (named !== null && named.kind !== 'api_error') return named;
+  if (MISSING_CONVERSATION.test(text)) return CONVERSATION_MISSING_FAILURE;
   const byText = TEXT_KINDS.find(([pattern]) => pattern.test(text));
   if (byText !== undefined) return resultFailure(byText[1], status);
   if (named !== null || reasonKind === 'api_error') return resultFailure('api_error', status);
