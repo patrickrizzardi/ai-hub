@@ -954,4 +954,57 @@ describe('a user is made after its row, and a marked attachment is provisioned o
       provisions() - afterRestart,
     ]).toEqual([0, 2, 0]);
   });
+
+  // High tier (data integrity: a user no row names). Bug caught: an edit whose new user cannot be
+  // made, and whose made databases cannot be taken back, deleting the new database's row anyway, so
+  // the user it made stays on the server with nothing naming it and no launch ever finds it.
+  test('an edit that cannot take back its new database keeps the row, which the next launch makes', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
+    w.servers.afterProvision.run = async () => {
+      w.servers.failNext.message = 'ERROR: GRANT was refused';
+      w.servers.failNext.after = true;
+      w.servers.failDrop.add('reports');
+    };
+    const refused = await refusalOf(
+      w.attachments.update(user, view.id, { addDatabases: ['reports'] }),
+    );
+    const kept = [
+      refused.code,
+      (await m.Database.findAll({ where: { attachmentId: view.id } })).map(({ name }) => name),
+      (await m.Attachment.findByPk(view.id))?.provisioned,
+    ];
+    w.servers.failDrop.clear();
+    const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+    launch.release();
+    expect([
+      kept,
+      (await m.Attachment.findByPk(view.id))?.provisioned,
+      w.servers.at(view.instance.port).databases.has('reports'),
+    ]).toEqual([['editFailed', ['shop', 'reports'], false], true, true]);
+  });
+
+  // High tier (data integrity: a user no row names). Bug caught: an attach whose provision failed
+  // and whose users cannot be taken back deleting its rows, leaving users on the server that nothing
+  // names, or leaving the rows unmarked so no launch makes them again.
+  test('an attach that cannot take back its users keeps its rows, failed, and a launch makes them', async () => {
+    const w = world();
+    w.servers.failNext.message = 'ERROR: GRANT was refused';
+    w.servers.failNext.after = true;
+    w.servers.failDrop.add('shop');
+    const refused = await refusalOf(
+      w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] }),
+    );
+    const row = await m.Attachment.findOne();
+    const kept = [refused.code, await m.Database.count(), row?.provisioned, row?.failure !== null];
+    w.servers.failDrop.clear();
+    const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+    launch.release();
+    const after = await m.Attachment.findOne();
+    expect([kept, after?.provisioned, after?.failure]).toEqual([
+      ['provisionFailed', 1, false, true],
+      true,
+      null,
+    ]);
+  });
 });
