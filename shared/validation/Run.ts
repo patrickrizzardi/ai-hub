@@ -35,7 +35,7 @@ export type RunOutcome = v.InferOutput<typeof RunOutcomeSchema>;
 
 /*
  * Why a run failed, as the hub classifies it (modules/claude/runError.ts); runErrorKindMeanings
- * says what each one means, in the words the Usage page shows. `service` came with migration 77.
+ * says what each one means, in the words the Usage page shows. `service` came with migration 77, `conversation_missing` with 2026_12_22_170000.
  */
 export const runErrorKinds = [
   'overloaded',
@@ -50,6 +50,7 @@ export const runErrorKinds = [
   'stall',
   'no_result',
   'service',
+  'conversation_missing',
   'unknown',
 ] as const;
 
@@ -69,6 +70,8 @@ export const runErrorKindMeanings: Record<RunErrorKind, string> = {
   no_result: 'The agent’s stream ended without a result',
   service:
     'A service the project attaches (its database or cache) would not start or could not be reached, so the agent never ran',
+  conversation_missing:
+    'The agent runtime no longer has this session’s saved conversation, so the run could not resume it',
   unknown: 'Anything else',
 };
 
