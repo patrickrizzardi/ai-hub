@@ -68,12 +68,14 @@ export const OnDemandRuleSchema = v.object({
  * interrupted the agent (sessions/interruptNote.ts). wakeUp, for an agent with the dispatch tool:
  * the fixed text around the report of a session it dispatched (sessions/hubMessage.ts); the report
  * itself (the agent's closing reply, the hub's figures and, for a session with a large context, the
- * hub's note on it) comes on top. runNudge and contextNudge,
+ * hub's note on it) comes on top. question, for the same agent: the fixed text around a question
+ * an agent it dispatched asks it, sent as a message when it is not in a wait that returns it
+ * (sessions/hubMessage.ts); the question itself comes on top. runNudge and contextNudge,
  * while the setting that sends each is on: the hub's message asking the agent to finish its step
  * and report, sent into a running run (sessions/hubMessage.ts, claude/runWatch.ts).
  */
 export const PerUseItemSchema = v.object({
-  kind: v.picklist(['interruptNote', 'wakeUp', 'runNudge', 'contextNudge']),
+  kind: v.picklist(['interruptNote', 'wakeUp', 'question', 'runNudge', 'contextNudge']),
   label: v.string(),
   tokens: v.nullable(v.number()),
   note: v.string(),

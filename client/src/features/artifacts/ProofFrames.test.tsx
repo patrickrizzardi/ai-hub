@@ -225,7 +225,7 @@ test('a repo frame renders by extension and a problem shows the hub’s words wi
   await waitFor(() => expect(hub.artifactReads()).toBeGreaterThan(readsBefore));
 
   await user.click(within(tabs).getByRole('tab', { name: /Gone project/ }));
-  expect(await screen.findByText('Deleted project')).toBeDefined();
+  expect(await screen.findAllByText('Deleted project')).toHaveLength(2);
   expect(screen.getByText('The project this frame pointed at was deleted')).toBeDefined();
   expect(screen.getByText('none resolved')).toBeDefined();
   expect(screen.getByText('Nothing to open. The frame stays so its marks are kept.')).toBeDefined();

@@ -52,7 +52,7 @@ import { isCommandLifecycle } from './commandLifecycle';
 import { trackDelivery } from './turnDelivery';
 import { modelFamily, trackUsage } from './usage';
 import { addResult } from './runOutcome';
-import { recordDrainUsage } from './drainUsage';
+import { recordUsageWithRetry } from './retriedUsage';
 import type { Outcome } from './runOutcome';
 import type { TurnTokens, UsageTracker } from './usage';
 
@@ -372,18 +372,14 @@ const finishTurn = async (
  */
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
   const results: { outcome: Outcome | null } = { outcome: null };
-  // the one place a result is taken in, the drain's too: recorded as usage, then added up
+  // the one place a result is taken in, the drain's too: recorded as usage (retried, else noted as unrecorded), then added up
   const unrecorded: Array<string> = [];
   const noteResult = async (m: SDKResultMessage): Promise<void> => {
-    if (results.outcome === null) {
-      results.outcome = addResult(null, m, await run.record(m, run.session));
-      return;
-    }
-    const { spent, recorded } = await recordDrainUsage(
+    const { spent, recorded } = await recordUsageWithRetry(
       async () => run.record(m, run.session),
       m,
       run.session.id,
-      results.outcome.totalMicros,
+      results.outcome?.totalMicros ?? 0,
     );
     if (!recorded) unrecorded.push(m.uuid);
     results.outcome = addResult(results.outcome, m, spent);

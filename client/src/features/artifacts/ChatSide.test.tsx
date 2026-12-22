@@ -11,6 +11,8 @@ import type { OpenSession } from '../sessions/useOpenSession';
 import type { MarkSource, SessionActions } from '../sessions/useSessionActions';
 import type { ArtifactMark } from './api/types';
 import { ChatSide } from './components/ChatSide';
+import type { NameLookup } from './logic/nameLookup';
+import { knownName } from './logic/nameLookup';
 import { markRow } from './testRows';
 
 const ARTIFACT_ID = '0b0f1d6e-1111-4a11-8a11-000000000001';
@@ -79,10 +81,12 @@ const Chat = ({
   calls,
   marks = [],
   draft = 'Is this still right?',
+  agent = knownName('Frontend Engineer'),
 }: {
   readonly calls: Array<SendCall>;
   readonly marks?: ReadonlyArray<ArtifactMark>;
   readonly draft?: string;
+  readonly agent?: NameLookup;
 }): ReactElement => {
   const open: OpenSession = {
     session: retiredSession,
@@ -109,8 +113,8 @@ const Chat = ({
         open={open}
         store={createLiveStore()}
         actions={actionsRecording(calls)}
-        agentName={() => 'Frontend Engineer'}
-        projectName={() => 'AI Hub'}
+        agentName={() => agent}
+        projectName={() => knownName('AI Hub')}
         draft={draft}
         onDraftChange={noop}
         share={null}
@@ -155,4 +159,18 @@ test('Medium: the Send button counts new, changed and deleted marks and sends th
   expect(calls).toEqual([
     { sessionId: RETIRED_SESSION_ID, text: '', marksFrom: { artifactId: ARTIFACT_ID } },
   ]);
+});
+
+test('Medium: the session picker read a loading or failed agent list as "Unknown agent"; it says the agent is loading, or could not be loaded', () => {
+  const { rerender } = render(<Chat calls={[]} agent={{ status: 'loading' }} />);
+  expect(screen.getByRole('button', { name: /Chat with/ }).textContent).toContain(
+    'Loading the agent…',
+  );
+  expect(screen.queryByText(/Unknown/)).toBeNull();
+
+  rerender(<Chat calls={[]} agent={{ status: 'failed' }} />);
+  expect(screen.getByRole('button', { name: /Chat with/ }).textContent).toContain(
+    'Couldn’t load the agent',
+  );
+  expect(screen.queryByText(/Unknown/)).toBeNull();
 });

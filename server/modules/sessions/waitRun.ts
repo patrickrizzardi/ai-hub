@@ -172,7 +172,7 @@ export const runWait = async (
   // wait and goes out as a hub message instead (createAsk)
   listening.stop();
   const asked = questionsFor(caller.sessionId);
-  for (const question of asked) markDelivered(question.id);
+  if (signal?.aborted !== true) for (const question of asked) markDelivered(question.id);
   settle(pending, entries, { userId: caller.userId, observed });
   const listed = ids.flatMap((id) => {
     const entry = entries.get(id);

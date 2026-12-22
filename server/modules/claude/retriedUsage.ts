@@ -18,24 +18,21 @@ const recordedAfterRetries = async (
   return record();
 };
 
-export interface DrainUsage {
+export interface RetriedUsage {
   spent: RecordedUsage;
   recorded: boolean;
 }
 
-export const recordDrainUsage = async (
+export const recordUsageWithRetry = async (
   record: () => ReturnType<UsageTracker['record']>,
   result: SDKResultMessage,
   sessionId: string,
   totalMicrosBefore: number,
-): Promise<DrainUsage> => {
+): Promise<RetriedUsage> => {
   try {
     return { spent: await recordedAfterRetries(record), recorded: true };
   } catch (failure) {
-    console.error(
-      `Session ${sessionId}: usage of the late result ${result.uuid} was not recorded`,
-      failure,
-    );
+    console.error(`Session ${sessionId}: usage of result ${result.uuid} was not recorded`, failure);
     return {
       spent: {
         turnMicros: 0,

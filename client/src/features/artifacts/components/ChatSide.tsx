@@ -14,6 +14,8 @@ import type { MarkSource, SessionActions } from '../../sessions/useSessionAction
 import type { SessionView } from '../../sessions/api/types';
 import type { ArtifactMark } from '../api/types';
 import { changeCountsOf } from '../logic/marks';
+import type { NameLookup } from '../logic/nameLookup';
+import { nameOf, nameText } from '../logic/nameLookup';
 import { clockTime } from '../share/logic/expiry';
 import { useMarkSend } from '../useMarkSend';
 import { SessionPicker } from './SessionPicker';
@@ -39,8 +41,8 @@ interface ChatSideProps {
   readonly open: OpenSession;
   readonly store: LiveStore;
   readonly actions: SessionActions;
-  readonly agentName: (session: SessionView) => string;
-  readonly projectName: (session: SessionView) => string;
+  readonly agentName: (session: SessionView) => NameLookup;
+  readonly projectName: (session: SessionView) => NameLookup;
   readonly draft: string;
   readonly onDraftChange: (draft: string) => void;
   readonly share: { readonly tag: ReactNode; readonly panel: ReactNode } | null;
@@ -90,7 +92,7 @@ const Transcript = ({
   readonly open: OpenSession;
   readonly store: LiveStore;
   readonly actions: SessionActions;
-  readonly agentName: (session: SessionView) => string;
+  readonly agentName: (session: SessionView) => NameLookup;
 }): ReactElement => {
   const { session, entries } = open;
   if (session === undefined || entries === undefined) {
@@ -102,7 +104,7 @@ const Transcript = ({
       session={session}
       tree={entries}
       store={store}
-      agentName={agentName}
+      agentName={(sender) => nameText(agentName(sender), 'agent')}
       selectedAgentId={session.id}
       onSelectAgent={() => undefined}
       onForceSend={(item) => actions.forceSend(session.id, item)}
@@ -141,7 +143,7 @@ export const ChatSide = ({
 }: ChatSideProps): ReactElement => {
   const { session } = open;
   const live = useLiveSession(store, sessionId);
-  const name = session === undefined ? 'the agent' : agentName(session);
+  const name = session === undefined ? 'the agent' : (nameOf(agentName(session)) ?? 'the agent');
   const active = session !== undefined && (actions.busy(session.id) || live.open);
 
   let blocked: string | null = null;

@@ -123,6 +123,11 @@ const ATTACHED_TO_QUESTION =
 const ATTACHMENTS_LOST_IN_HAND_OFF =
   'The agent sent images or files with this question, but they could not be carried over to you in the hand-off. Say so in your answer, or ask the agent to send them again.';
 
+const QUESTION_INTRO =
+  'An agent you dispatched asks you a question. This message is from the hub, not from the user.';
+
+export const QUESTION_FIXED_TEXT = hubBlock(QUESTION_INTRO);
+
 /*
  * A question an agent the receiver dispatched asked it (ask_agent, hubOps.ts), sent when the
  * receiver was not in a wait that could return it: the same text wait_for_agents gives.
@@ -132,7 +137,7 @@ export const questionMessage = (
   attachments: 'none' | 'attached' | 'lost' = 'none',
 ): string =>
   hubBlock(
-    'An agent you dispatched asks you a question. This message is from the hub, not from the user.',
+    QUESTION_INTRO,
     questionText(question),
     ...(attachments === 'attached' ? [ATTACHED_TO_QUESTION] : []),
     ...(attachments === 'lost' ? [ATTACHMENTS_LOST_IN_HAND_OFF] : []),

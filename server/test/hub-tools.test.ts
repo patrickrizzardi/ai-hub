@@ -4714,6 +4714,50 @@ describe('asking the agent that dispatched you', () => {
   });
 });
 
+describe('an ask_agent whose wait throws', () => {
+  // Medium tier (the ask flow). Bug caught (Card #1100): a throw from messageFlow,
+  // markSessionWaiting or timeOrAbort left the asker's question open, so its session showed
+  // asking for good and its dispatcher's wait_for_agents kept returning at once with it.
+  const throwsFrom: Array<[string, string, () => Promise<object>]> = [
+    ['messageFlow', 'flow', async () => import('../modules/sessions/reports')],
+    ['markSessionWaiting', 'mark', async () => import('../modules/sessions/sessions')],
+    ['timeOrAbort', 'wait', async () => import('../modules/sessions/timeOrAbort')],
+  ];
+  test.each(throwsFrom)('a throw from %s still withdraws the question', async (name, tag, load) => {
+    const w = await setUp();
+    const asker = await extraAgent(w, `Asker ${tag}`, ['Read', 'mcp__hub__ask_agent']);
+    const lead = await extraAgent(w, `Lead ${tag}`, ['Read', 'mcp__hub__ask_agent', ...HUB_TOOLS]);
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, leadSeat, await seat(w.user, asker));
+    await line(w.user, w.managerSeat, leadSeat);
+    const leadRun = await startOwn(w.user, lead, w.alpha, `GATE ask-throw-${tag}-l`);
+    const child = dispatched(
+      await toolsOf(leadRun)('dispatch_agent', {
+        agentId: asker,
+        projectId: w.alpha,
+        text: `GATE ask-throw-${tag}-c`,
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+    const failing = spyOn(await load(), name as never).mockImplementation((() => {
+      throw new Error(`${name} broke`);
+    }) as never);
+    let refused: string;
+    try {
+      refused = textOf(await toolsOf(childRun)('ask_agent', { text: 'Which branch?' }));
+    } finally {
+      failing.mockRestore();
+    }
+    expect(refused).toBe('Ask refused: the hub could not do this. Try again later.');
+    const { questionsFor } = await import('../modules/sessions/questions');
+    expect(questionsFor(leadRun.sessionId)).toEqual([]);
+    const view = await h.api(w.user, 'GET', `/api/v1/sessions/${child}`);
+    expect(view.json.asking).toBe(false);
+    release(`ask-throw-${tag}-c`);
+    release(`ask-throw-${tag}-l`);
+  });
+});
+
 describe('the back brief', () => {
   // Medium tier (the back brief flow; the brief mode's tool rule is its own row pair,
   // claude/modeHook.test.ts). Bug caught: a delegate on a back brief line started without the read
@@ -5310,8 +5354,8 @@ describe("the hub tools in an agent's context breakdown", () => {
   // Low tier, named by the brief: the owner reads the breakdown to see what fills an agent's
   // context outside his control. Bug caught: the hub tools' descriptions and schemas missing from
   // it (or shown for an agent without them), measured from another tool set than the one a run
-  // serves, or the per-use hub texts (the interrupt note, the wake-up, the two nudges while they
-  // are on) not listed or not counted.
+  // serves, or the per-use hub texts (the interrupt note, the wake-up, the question message, the two
+  // nudges while they are on) not listed or not counted.
   test('lists the hub tools as served, and the hub texts each use adds', async () => {
     const w = await setUp();
     const manager = await h.api(w.user, 'GET', `/api/v1/agents/${w.manager}`);
@@ -5334,6 +5378,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     expect(perUse.map((item) => item.kind)).toEqual([
       'interruptNote',
       'wakeUp',
+      'question',
       'runNudge',
       'contextNudge',
     ]);
@@ -5342,7 +5387,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     const { CONTEXT_NUDGE_MESSAGE, RUN_NUDGE_MESSAGE } =
       await import('../modules/sessions/hubMessage');
     const { MID_RUN_MESSAGE_TOKENS } = await import('../modules/claude/context/contextConstants');
-    expect(perUse.slice(2).map((item) => item.tokens)).toEqual([
+    expect(perUse.slice(3).map((item) => item.tokens)).toEqual([
       RUN_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
       CONTEXT_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
     ]);
@@ -5998,7 +6043,8 @@ describe('handing a session over', () => {
   // reachable by the receiver or listed under it; one that stops the session's own run; the
   // receiver's wait on it left hanging or ended without the take-back's report; no failure flow
   // to the receiver, or a flow sent for the hand-over's note; a question the session asked the
-  // receiver left open, so its ask_agent blocks until the hub tool cap.
+  // receiver left open, so its ask_agent blocks until the hub tool cap, or one whose withdrawal is
+  // told as the generic "did not answer" / "had not reached", so the asker retries a dead line.
   test("taking it back ends the receiver's wait and its reach", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
@@ -6033,7 +6079,7 @@ describe('handing a session over', () => {
     await until(() => manager.sent.find((message) => message.includes('Which wall?')));
     await h.api(w.user, 'DELETE', `/api/v1/sessions/${own.sessionId}/handover`);
     expect(textOf(await asking)).toStartWith(
-      'No answer: your question had not reached the agent that dispatched you',
+      'No answer: your owner took you back from the agent that dispatched you',
     );
     await socket.close();
     release('back-w');

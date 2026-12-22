@@ -257,6 +257,8 @@ export const unmetDependencies = async (
 // The statuses a card reaches only once its work has started (finished work included).
 const STARTED: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'done'];
 
+const IN_FLIGHT: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview'];
+
 // How far up its parents a card's plan is followed for one that holds it; far past any real chain
 // (a parent plan's lines have children, which have none), and a stop should a loop ever exist.
 const HOLD_DEPTH = 16;
@@ -355,13 +357,13 @@ const spentTrigger = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
  * Moves a locked card to a status, writing its history line; bumps the version, and brings the
  * card's plan up to date with its cards (planStatus.ts queuePlanSync). Every status change
  * of every path (a move, an accept, the hub's own) comes through here, so this is where a card of a
- * plan the owner has not approved is refused any start: a move from a status before work into one
- * the work reaches (STARTED), whoever makes it, answers 409 with the card (holdingPlan, heldText).
+ * plan the owner has not approved is refused any start: a move into one the work reaches (STARTED)
+ * from any status but one already under way (IN_FLIGHT; a done card reopened included), whoever makes it, answers 409 with the card (holdingPlan, heldText).
  */
 export const setStatus = async (write: Write, task: Task, change: StatusChange): Promise<void> => {
   const { to, actor, note } = change;
   const from = task.status;
-  if (STARTED.includes(to) && !STARTED.includes(from) && task.planId !== null) {
+  if (STARTED.includes(to) && !IN_FLIGHT.includes(from) && task.planId !== null) {
     const held = await holdingPlan(write, task.planId);
     if (held !== null) throw await taskConflict(write, task, heldText(task.id, task.planId, held));
   }

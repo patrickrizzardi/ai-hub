@@ -8562,7 +8562,7 @@
   },
   "server/modules/editor/settings.ts": {
     "local/no-prose-comments": {
-      "count": 23
+      "count": 20
     }
   },
   "server/modules/editor/signIn.ts": {
@@ -8614,7 +8614,7 @@
   },
   "server/modules/git/errors.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "server/modules/git/git.ts": {
@@ -8680,7 +8680,7 @@
   },
   "server/modules/github/client.ts": {
     "local/no-prose-comments": {
-      "count": 27
+      "count": 26
     }
   },
   "server/modules/github/pause.ts": {
@@ -11640,7 +11640,7 @@
       "count": 2
     },
     "local/no-prose-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "server/modules/worktrees/fetch.ts": {

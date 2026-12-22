@@ -1325,6 +1325,69 @@ describe("a plan held for the owner's approval", () => {
     });
     expect(await refusal(moved)).toContain('only the owner moves a card off it');
   });
+
+  const setStatusDirect = async (card: number, status: TaskStatus): Promise<void> => {
+    const { default: Task } = await import('../database/models/Task');
+    await Task.update({ status }, { where: { id: card } });
+  };
+
+  // High tier (permissions). Bug caught: a card already done when its plan came to hold (re-parented
+  // by the owner) reopened to work, because the hold looked only at moves from before work.
+  test.each(['pending', 'rejected'] as const)(
+    'a done card on a %s plan cannot be reopened to work',
+    async (approval) => {
+      const { card } = await planWith(approval);
+      await setStatusDirect(card, 'done');
+      expect(await refusal(moves.moveTask(w.user, owner, card, { to: 'inProgress' }))).toContain(
+        approval === 'pending' ? "awaits the owner's approval" : 'was rejected',
+      );
+      expect(await statusOf(card)).toBe('done');
+    },
+  );
+
+  // Bug caught: the fix holding approved plans too, which must run without the owner.
+  test('a done card on an approved plan can still be reopened', async () => {
+    const { card } = await planWith('approved');
+    await setStatusDirect(card, 'done');
+    expect(await refusal(moves.moveTask(w.user, owner, card, { to: 'inProgress' }))).toBe(
+      'allowed',
+    );
+  });
+
+  const startedCard = async (): Promise<number> => {
+    const { id } = await queuedCard();
+    await moves.acceptTask(w.user, actorOf(w.worker), id);
+    return id;
+  };
+
+  const ontoPlan = async (card: number, plan: number): Promise<string> =>
+    refusal(
+      tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card, {
+        fields: { planId: plan },
+        todos: {},
+      }),
+    );
+
+  // High tier (permissions). Bug caught: an agent moving a card whose work started onto a held plan,
+  // so a later rejection cancels work the owner never saw on the plan's approval card.
+  test.each(['pending', 'rejected'] as const)(
+    'an agent cannot move an inProgress card onto a %s plan',
+    async (approval) => {
+      const { plan } = await planWith(approval);
+      const card = await startedCard();
+      expect(await ontoPlan(card, plan)).toContain('only the owner moves a started card onto it');
+      expect(await statusOf(card)).toBe('inProgress');
+    },
+  );
+
+  // Bug caught: the fix holding approved plans, or a card not yet started (a plan's own cards are
+  // attached while it awaits approval).
+  test('an agent can still move a card onto an approved plan, or a queued card onto a held one', async () => {
+    const approved = await planWith('approved');
+    expect(await ontoPlan(await startedCard(), approved.plan)).toBe('allowed');
+    const held = await planWith('pending');
+    expect(await ontoPlan((await queuedCard()).id, held.plan)).toBe('allowed');
+  });
 });
 
 describe("a board admin and a plan held for the owner's approval", () => {

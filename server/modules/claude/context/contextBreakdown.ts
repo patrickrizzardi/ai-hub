@@ -13,6 +13,7 @@ import type {
 import type { PromptText } from '../../../../shared/validation/PromptText';
 import {
   CONTEXT_NUDGE_MESSAGE,
+  QUESTION_FIXED_TEXT,
   RUN_NUDGE_MESSAGE,
   WAKE_UP_FIXED_TEXT,
 } from '../../sessions/hubMessage';
@@ -303,6 +304,16 @@ const perUseItems = (
           },
         ]
       : []),
+    ...(granted.includes('mcp__hub__dispatch_agent')
+      ? [
+          {
+            kind: 'question' as const,
+            label: 'Hub: question of a dispatched agent',
+            tokens: total([measured.of(QUESTION_FIXED_TEXT), blockJoin]),
+            note: "Sent when an agent it dispatched asks it a question while it is not waiting for agents; the question's session, agent name and text come on top.",
+          },
+        ]
+      : []),
     ...nudgeItems(settings, measured),
   ];
 };
@@ -352,6 +363,7 @@ const compose = (
       ...RULES_BLOCK_TEXTS,
       INTERRUPT_NOTE_BLOCK,
       WAKE_UP_FIXED_TEXT,
+      QUESTION_FIXED_TEXT,
       RUN_NUDGE_MESSAGE,
       CONTEXT_NUDGE_MESSAGE,
       // a hub block is measured whole, wrapper included; every other part is its stored counts, its
