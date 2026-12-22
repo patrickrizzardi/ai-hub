@@ -1,5 +1,6 @@
 import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
+import type { ReactionView } from '@shared/validation/Reaction';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
 import { assertNever } from '@/lib/assertNever';
@@ -15,6 +16,8 @@ import { placeCards, linkQuestions, placeQuestions } from './cardPlacement';
 import { identityOf } from './rowIdentity';
 import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
 import { dispatchTool, isOpen, mergedToolCalls } from './tools';
+import type { ReactionNote } from './reactions';
+import { withReactionNotes } from './reactionBubbles';
 
 /*
  * One session's chat, assembled from three sources that each know part of it: the transcript the
@@ -36,6 +39,7 @@ export type Part =
   | {
       kind: 'interim';
       key: string;
+      id?: string;
       text: string;
       /** The agent is writing this block right now, so the page ends it with a caret. */
       writing?: true;
@@ -44,6 +48,7 @@ export type Part =
   | {
       kind: 'final';
       key: string;
+      id?: string;
       text: string;
       /** The turn's time and tokens; only a turn seen live carries them. */
       stats?: { durationMs: number; tokens: number };
@@ -67,7 +72,9 @@ export type Entry =
   | {
       kind: 'user';
       key: string;
+      id?: string;
       text: string;
+      reaction?: ReactionNote;
       /** The images it carries, above its words; empty for a message with none. */
       images: ReadonlyArray<SessionImage>;
       /** The files it carries, in a list between its images and its words; empty for none. */
@@ -109,6 +116,7 @@ interface AssembleInput {
    * send (so it holds no files of its own) takes the ones whose messageId is its id.
    */
   readonly sessionFiles?: ReadonlyArray<SessionFile>;
+  readonly reactions?: ReadonlyArray<ReactionView>;
 }
 
 const youTip = 'You sent this message.';
@@ -185,7 +193,11 @@ const storedAtom = (
     return { ...base, body: { kind: 'thinking', text: entry.text } };
   }
   if (entry.role === 'assistant') {
-    return { ...base, body: { kind: 'say', text: entry.text, cut: null } };
+    return {
+      ...base,
+      ...(entry.id === undefined ? {} : { id: entry.id }),
+      body: { kind: 'say', text: entry.text, cut: null },
+    };
   }
   return {
     ...base,
@@ -429,7 +441,12 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
         return null;
       }
       return body.cut === null
-        ? { kind: 'interim', key, text: body.text }
+        ? {
+            kind: 'interim',
+            key,
+            ...(atom.id === undefined ? {} : { id: atom.id }),
+            text: body.text,
+          }
         : { kind: 'cut', key, text: body.text, cut: body.cut };
     case 'thinking':
       return {
@@ -489,6 +506,7 @@ const withAnswer = (entry: Extract<Entry, { kind: 'agent' }>): Entry => {
         ? {
             kind: 'final',
             key: last.key,
+            ...(last.id === undefined ? {} : { id: last.id }),
             text: last.text,
             ...(stats === undefined ? {} : { stats }),
           }
@@ -510,6 +528,20 @@ const withWritingCaret = (entry: Extract<Entry, { kind: 'agent' }>, writing: boo
   return { ...entry, parts: [...entry.parts.slice(0, -1), { ...last, writing: true }] };
 };
 
+const userEntryOf = (atom: Atom, body: Extract<Atom['body'], { kind: 'user' }>): Entry => ({
+  kind: 'user',
+  key: atom.key,
+  ...(atom.id === undefined ? {} : { id: atom.id }),
+  text: body.text,
+  images: body.images,
+  files: body.files,
+  who: body.who,
+  whoTip: body.whoTip,
+  undelivered: body.undelivered,
+  midTurn: body.midTurn === true,
+  sentAt: atom.ms ?? undefined,
+});
+
 /**
  * The chat, top to bottom: your messages and the agent's turns, with cards where dispatches
  * happened and where the agent asked you something.
@@ -523,6 +555,7 @@ export const assembleTranscript = ({
   senderName,
   forwards = [],
   sessionFiles = [],
+  reactions = [],
 }: AssembleInput): Array<Entry> => {
   // each call is shown once, merged from what the transcript and the live stream both know
   const calls = mergedToolCalls(messages, live);
@@ -557,18 +590,7 @@ export const assembleTranscript = ({
   const linked = new Set<string>();
   for (const atom of withStableKeys(atoms, identityOf)) {
     if (atom.body.kind === 'user') {
-      entries.push({
-        kind: 'user',
-        key: atom.key,
-        text: atom.body.text,
-        images: atom.body.images,
-        files: atom.body.files,
-        who: atom.body.who,
-        whoTip: atom.body.whoTip,
-        undelivered: atom.body.undelivered,
-        midTurn: atom.body.midTurn === true,
-        sentAt: atom.ms ?? undefined,
-      });
+      entries.push(userEntryOf(atom, atom.body));
       continue;
     }
     if (atom.body.kind === 'stats') {
@@ -594,11 +616,12 @@ export const assembleTranscript = ({
     }
   }
 
-  return entries.map((entry, position) => {
+  const settled = entries.map((entry, position) => {
     if (entry.kind !== 'agent') {
       return entry;
     }
     const running = (active || live.open) && position === entries.length - 1;
     return running ? withWritingCaret(entry, live.activity === 'writing') : withAnswer(entry);
   });
+  return withReactionNotes(settled, reactions);
 };
