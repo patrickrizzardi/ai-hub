@@ -1,5 +1,6 @@
 import { buildCommentBox } from './comment';
-import type { CommentIdentity } from './comment';
+import type { CommentBox, CommentIdentity } from './comment';
+import type { NoticeSpec } from './noticeSpec';
 import { reportFailure } from './dom';
 import { guestHeaders } from './guestRequest';
 import { anchorOf, thinPoints } from './geometry';
@@ -60,6 +61,14 @@ const failureText = async (response: Response): Promise<string> => {
   return fallback;
 };
 
+const notSavedNotice = (text: string, box: CommentBox): NoticeSpec => ({
+  tone: 'crit',
+  icon: 'warn',
+  lead: 'Not saved.',
+  text,
+  action: { label: 'Try again', run: box.save },
+});
+
 const postMark = async (
   context: LayerContext,
   draft: LayerDraft,
@@ -113,14 +122,27 @@ const settleSave = async (
   }
   draft.saving = false;
   draft.box.setBusy(false);
+  const { box } = draft;
   if (response.type === 'opaqueredirect' || response.status === 401) {
-    draft.box.setProblem('Your sign-in ended. Your comment is kept.', true);
+    box.setNotice({
+      tone: 'warn',
+      icon: 'warn',
+      lead: 'Your sign-in ended.',
+      text: 'Sign in again in a new tab, then save. Your mark is still here.',
+      action: { label: 'Sign in again', href: location.href },
+    });
   } else if (response.status === 404) {
     context.state.setting = 'read';
     context.actions.render();
-    draft.box.setProblem('The owner turned off adding marks. Your comment is kept below.', false);
+    box.setNotice({
+      tone: 'warn',
+      icon: 'warn',
+      lead: 'Adding marks is off.',
+      text: 'The owner turned it off just now. Copy your comment if you want to keep it.',
+      action: { label: 'Copy text', copyText: box.commentText() },
+    });
   } else {
-    draft.box.setProblem(`${await failureText(response)} Your comment is kept.`, false);
+    box.setNotice(notSavedNotice(`${await failureText(response)} Your mark is still here.`, box));
   }
 };
 
@@ -135,7 +157,7 @@ const saveDraft = async (
   }
   draft.saving = true;
   draft.box.setBusy(true);
-  draft.box.setProblem(null, false);
+  draft.box.setNotice(null);
   try {
     await settleSave(context, draft, await postMark(context, draft, entry), {
       guestName: entry.guestName,
@@ -145,7 +167,9 @@ const saveDraft = async (
     reportFailure(error);
     draft.saving = false;
     draft.box.setBusy(false);
-    draft.box.setProblem('The mark could not be sent. Your comment is kept: try again.', false);
+    draft.box.setNotice(
+      notSavedNotice('The hub didn’t answer. Your mark is still here.', draft.box),
+    );
   }
 };
 
@@ -161,6 +185,13 @@ const placeBox = (
   const room = Math.max(8, context.elements.stage.clientWidth - context.limits.popoverWidth);
   box.style.left = `${Math.min(Math.max(8, (anchor.x - scroll.x) * scale + 40), room)}px`;
   box.style.top = `${Math.max(8, (anchor.y - scroll.y) * scale - 40)}px`;
+};
+
+const keepBoxInStage = (context: LayerContext, box: HTMLElement): void => {
+  new ResizeObserver(() => {
+    const lowestTop = context.elements.stage.clientHeight - box.offsetHeight - 8;
+    box.style.top = `${Math.max(8, Math.min(box.offsetTop, lowestTop))}px`;
+  }).observe(box);
 };
 
 export const thinned = (context: LayerContext, rawShape: PageShape): PageShape =>
@@ -206,6 +237,7 @@ export const openDraft = (
   });
   placeBox(context, box.element, shape, frame);
   context.elements.stage.append(box.element);
+  keepBoxInStage(context, box.element);
   context.state.draft = { frame, shape, badge, box, element: null, saving: false };
   context.actions.render();
   box.focus();

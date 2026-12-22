@@ -106,10 +106,10 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .btn.ghost{background:transparent}
 .btn[aria-disabled=true]{opacity:.7;cursor:progress}
 .pop{position:absolute;z-index:5;display:grid;gap:10px;width:320px;max-width:calc(100% - 16px);padding:12px;background:#171a1e;border-radius:3px;box-shadow:0 8px 24px rgba(0,0,0,.5),0 0 0 1px #2a3037}
+.stage .pop{max-height:calc(100% - 16px);overflow-y:auto}
 .pop .hd{display:flex;align-items:center;gap:8px;font-weight:500}
 .pop .ver{margin-left:auto;color:var(--dim);font-weight:400;font-size:12px}
 .pop textarea{width:100%;min-height:72px;resize:none;padding:10px;border:0;border-radius:3px;background:var(--rail);color:var(--fg);font:inherit;line-height:1.45;outline:1px solid var(--acc)}
-.pop .problem{padding:0;color:#ff8a80;font-size:12px;margin:0;display:block}
 .pop .ft{display:flex;align-items:center;gap:8px}
 .namepop .ft{justify-content:flex-end}
 .pop .k{margin-right:auto;color:var(--dim);font-size:12px}

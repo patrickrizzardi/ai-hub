@@ -11,11 +11,15 @@ import {
 } from './nameField';
 import type { NameField } from './nameField';
 import { addGuestTag } from './guestTag';
+import { buildNotice } from './notice';
+import type { NoticeSpec } from './noticeSpec';
 
 export interface CommentBox {
   element: HTMLElement;
   setBusy: (busy: boolean) => void;
-  setProblem: (problem: string | null, signInAgain: boolean) => void;
+  setNotice: (spec: NoticeSpec | null) => void;
+  commentText: () => string;
+  save: () => void;
   focus: () => void;
 }
 
@@ -31,21 +35,6 @@ export interface CommentConfig {
   onSave: (comment: string, guestName: string | null) => void;
   onDiscard: () => void;
 }
-
-const buildProblemLine = (
-  parent: Element,
-): { line: HTMLElement; text: HTMLElement; signIn: HTMLAnchorElement } => {
-  const line = makeElement('p', 'problem', null, parent);
-  line.setAttribute('role', 'alert');
-  line.hidden = true;
-  const text = makeElement('span', '', null, line);
-  const signIn = makeElement('a', 'link', 'Sign in again', line) as HTMLAnchorElement;
-  signIn.href = location.href;
-  signIn.target = '_blank';
-  signIn.rel = 'noopener';
-  signIn.hidden = true;
-  return { line, text, signIn };
-};
 
 export const watchSaveKeys = (
   field: HTMLTextAreaElement,
@@ -177,7 +166,7 @@ export const buildCommentBox = (config: CommentConfig): CommentBox => {
     field.before(label);
   }
   field.maxLength = commentMax;
-  const problem = buildProblemLine(element);
+  const noticeSlot = makeElement('div', 'slot', null, element);
   if (config.identity?.kind === 'guest' && !config.identity.keepsAcrossPages) {
     buildNotKeptNotice(element);
   }
@@ -219,11 +208,14 @@ export const buildCommentBox = (config: CommentConfig): CommentBox => {
       field.readOnly = next;
       who.setBusy(next);
     },
-    setProblem: (text, signInAgain) => {
-      problem.line.hidden = text === null;
-      problem.text.textContent = text === null ? '' : `${text} `;
-      problem.signIn.hidden = !signInAgain;
+    setNotice: (spec) => {
+      noticeSlot.replaceChildren();
+      if (spec !== null) {
+        buildNotice(spec, noticeSlot);
+      }
     },
+    commentText: () => field.value.trim(),
+    save: trySave,
     focus: () => (who.nameShown() ? who.focusName() : field.focus()),
   };
 };
