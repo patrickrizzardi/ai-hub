@@ -302,6 +302,29 @@ describe('converting a workspace keeps every commit that is not safe', () => {
       },
     ],
     [
+      'a local project with no commit: what the first commit leaves out is listed, at any depth and in any state',
+      false,
+      async (w) => {
+        await git(w.workspace, ['init', '--quiet']);
+        await mkdir(join(w.workspace, 'pkg', 'node_modules'), { recursive: true });
+        await writeFile(join(w.workspace, 'pkg', 'keep.txt'), 'keep\n');
+        await writeFile(join(w.workspace, 'pkg', 'node_modules', 'dep.js'), 'dep\n');
+        await writeFile(join(w.workspace, '.gitignore'), 'secret.txt\n');
+        await writeFile(join(w.workspace, 'secret.txt'), 'secret\n');
+        await git(w.workspace, ['add', '--force', 'secret.txt']);
+        await writeFile(join(w.workspace, 'gone.txt'), 'gone\n');
+        await git(w.workspace, ['add', 'gone.txt']);
+        await rm(join(w.workspace, 'gone.txt'));
+      },
+      async (w, lines) => {
+        expect(lines).toContain('left out   pkg/node_modules/');
+        expect(lines).toContain('left out   secret.txt');
+        expect(lines).toContain('deleted    gone.txt');
+        const files = await git(w.repo, ['ls-tree', '-r', '--name-only', 'refs/heads/main']);
+        expect(files).toBe('.gitignore\npkg/keep.txt');
+      },
+    ],
+    [
       'a workspace whose .git plants a hook and an fsmonitor program',
       false,
       async (w) => {

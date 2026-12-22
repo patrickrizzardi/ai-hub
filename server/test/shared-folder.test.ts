@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { readdir, readFile, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { commitFiles, commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -64,6 +64,178 @@ describe('the shared folder follows GitHub', () => {
       setSystemTime();
     }
     expect(await readFile(join(workspace, 'merged.txt'), 'utf8')).toBe('merged\n');
+  });
+});
+
+const convertedGithubProject = async (): Promise<{
+  projectId: number;
+  workspace: string;
+  fixtureDir: string;
+}> => {
+  const { default: Project } = await import('../database/models/Project');
+  const { newWorkspacePath } = await import('../modules/projects/workspace');
+  const { repoGit } = await import('../modules/git/repoGit');
+  const { repoPath, reposRoot } = await import('../modules/worktrees/paths');
+  const { mkdir } = await import('node:fs/promises');
+  const name = `shared${crypto.randomUUID().slice(0, 8)}`;
+  await h.fixtureRepo('acme', name);
+  const project = await Project.create({
+    userId: user,
+    name,
+    githubUrl: `https://github.com/acme/${name}`,
+    workspacePath: newWorkspacePath(),
+    hubCheckout: true,
+  });
+  await mkdir(reposRoot(), { recursive: true });
+  await repoGit.ensureRepo(repoPath(project.id));
+  return {
+    projectId: project.id,
+    workspace: project.workspacePath ?? '',
+    fixtureDir: join(h.fixtureRoot, 'acme', `${name}.git`),
+  };
+};
+
+describe('a refresh that meets trouble still finishes what it can', () => {
+  // Bug caught: an ls-remote that failed after a good fetch failed the whole fetch, so the
+  // reconcile pass counted a freshly fetched project as unfetched and left its shared folder on the
+  // old commit.
+  test('High: a failed default-branch lookup after a good fetch still fetches and moves the folder', async () => {
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { fetchProject } = await import('../modules/worktrees/fetch');
+    const { projectId, workspace, fixtureDir } = await convertedGithubProject();
+    expect(await fetchProject(user, projectId)).toBe(true);
+    await commitFiles(fixtureDir, { 'later.txt': 'later\n' });
+    const lookup = spyOn(repoGit, 'learnRemoteHead').mockImplementationOnce(async () => {
+      throw new Error('ls-remote of acme/x failed');
+    });
+    try {
+      expect(await fetchProject(user, projectId)).toBe(true);
+    } finally {
+      lookup.mockRestore();
+    }
+    expect(await readFile(join(workspace, 'later.txt'), 'utf8')).toBe('later\n');
+  });
+
+  // Bug caught: a shared folder deleted on disk while git still registered its checkout failed
+  // every refresh on the missing folder and stayed gone until someone fixed it by hand.
+  test('High: a shared folder deleted on disk is checked out again by the next refresh', async () => {
+    const { fetchProject } = await import('../modules/worktrees/fetch');
+    const { projectId, workspace } = await convertedGithubProject();
+    expect(await fetchProject(user, projectId)).toBe(true);
+    await rm(workspace, { recursive: true, force: true });
+    expect(await fetchProject(user, projectId)).toBe(true);
+    expect((await readdir(workspace)).toSorted()).toEqual(['.git', 'README.md']);
+    expect(await readFile(join(workspace, 'README.md'), 'utf8')).not.toBe('');
+  });
+});
+
+describe('a fetch with no age limit', () => {
+  // Bug caught: a fetch under a millisecond old read as fresh with maxAgeMs 0, so "always fetch"
+  // skipped the fetch and the shared folder stayed on the old commit.
+  test('fetches every time, even when the clock has not moved since the last fetch', async () => {
+    const { fetchProject } = await import('../modules/worktrees/fetch');
+    const { projectId, workspace, fixtureDir } = await convertedGithubProject();
+    setSystemTime(new Date());
+    try {
+      expect(await fetchProject(user, projectId)).toBe(true);
+      await commitFiles(fixtureDir, { 'same-instant.txt': 'now\n' });
+      expect(await fetchProject(user, projectId)).toBe(true);
+    } finally {
+      setSystemTime();
+    }
+    expect(await readFile(join(workspace, 'same-instant.txt'), 'utf8')).toBe('now\n');
+  });
+});
+
+describe('the rest of the shared folder refresh', () => {
+  const localProjectRow = async () => {
+    const { default: Project } = await import('../database/models/Project');
+    const { newWorkspacePath } = await import('../modules/projects/workspace');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { repoPath, reposRoot } = await import('../modules/worktrees/paths');
+    const { repoProjectOf } = await import('../modules/worktrees/project');
+    const { mkdir } = await import('node:fs/promises');
+    const row = await Project.create({
+      userId: user,
+      name: `local${crypto.randomUUID().slice(0, 8)}`,
+      workspacePath: newWorkspacePath(),
+      hubCheckout: true,
+    });
+    await mkdir(reposRoot(), { recursive: true });
+    await repoGit.ensureRepo(repoPath(row.id));
+    return { workspace: row.workspacePath ?? '', project: await repoProjectOf(user, row.id) };
+  };
+
+  // Bug caught: a folder holding files that are not the hub's checkout overwritten (an agent's
+  // work lost), or refused silently so the project's folder stays wrong with no line saying why.
+  test('High: a folder with files that is not a checkout is refused and left as it is', async () => {
+    const { syncShared } = await import('../modules/worktrees/shared');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { repoProjectOf } = await import('../modules/worktrees/project');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const made = await h.newHubProject(user, 'Not a checkout');
+    await rm(made.workspacePath, { recursive: true, force: true });
+    await repoGit.pruneWorktrees(repoPath(made.id));
+    await mkdir(made.workspacePath);
+    await writeFile(join(made.workspacePath, 'mine.txt'), 'mine\n');
+    await expect(syncShared(await repoProjectOf(user, made.id))).rejects.toThrow('is not the hub');
+    expect(await readdir(made.workspacePath)).toEqual(['mine.txt']);
+  });
+
+  // Bug caught: a default branch with no commit yet making the refresh fail, or leaving no folder
+  // for the sessions that mount it.
+  test('an empty default branch leaves an empty folder', async () => {
+    const { syncShared } = await import('../modules/worktrees/shared');
+    const { project, workspace } = await localProjectRow();
+    await syncShared(project);
+    expect(await readdir(workspace)).toEqual([]);
+  });
+
+  // Bug caught: the start-up refresh skipping a converted local project, so a folder lost while the
+  // hub was down stayed gone until the next merge.
+  test('High: the start-up refresh rebuilds a converted local project’s missing folder', async () => {
+    const { refreshAllShared } = await import('../modules/worktrees/fetch');
+    const project = await h.newHubProject(user, 'Start up');
+    await rm(project.workspacePath, { recursive: true, force: true });
+    await refreshAllShared();
+    expect((await readdir(project.workspacePath)).toSorted()).toContain('.git');
+  });
+});
+
+describe('what a first commit of a folder leaves out', () => {
+  // Bug caught: the conversion's report listing only the top-level node_modules and ignored files
+  // as not kept, so a node_modules below the top, inside a folder the status collapses, and a
+  // file force-added past .gitignore were dropped from the first commit without a line saying so.
+  test('High: ignored files, a node_modules at any depth and a file past .gitignore are all listed, folders collapsed', async () => {
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { repoPath, reposRoot } = await import('../modules/worktrees/paths');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const project = await h.newHubProject(user, 'Left out');
+    await mkdir(reposRoot(), { recursive: true });
+    const folder = join(h.workspaceRoot, crypto.randomUUID());
+    const files: Record<string, string> = {
+      '.gitignore': 'secret.txt\n*.log\n',
+      'secret.txt': 's\n',
+      'run.log': 'l\n',
+      'pkg/keep.txt': 'k\n',
+      'pkg/node_modules/dep.js': 'd\n',
+      'node_modules/top.js': 't\n',
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(dirname(join(folder, path)), { recursive: true });
+      await writeFile(join(folder, path), content);
+    }
+    const leftOut = await repoGit.folderLeftOut(repoPath(project.id), {
+      folder,
+      exclude: ['node_modules/'],
+    });
+    expect(leftOut.toSorted()).toEqual([
+      'node_modules/',
+      'pkg/node_modules/',
+      'run.log',
+      'secret.txt',
+    ]);
   });
 });
 

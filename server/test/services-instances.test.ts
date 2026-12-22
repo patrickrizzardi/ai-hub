@@ -24,7 +24,7 @@ import type { DaemonOptions } from '../modules/services/daemon';
 import { MYSQL_DATA_MEMORY_MB } from '../modules/services/definitions/mysql';
 import { POSTGRES_DATA_MEMORY_MB } from '../modules/services/definitions/postgres';
 import { generatePassword } from '../modules/services/definition';
-import { STARTING_CAP_MS } from '../modules/services/definition';
+import { STARTING_CEILING_MS } from '../modules/services/definition';
 import type { AdminTarget, ServiceDefinition } from '../modules/services/definition';
 import type { Clock, Instances, StartHook } from '../modules/services/instances';
 import type { InstanceEvent } from '../modules/services/state';
@@ -47,6 +47,7 @@ import { scratchName } from './template-database';
 
 let db: ScratchDatabase;
 let fake: FakeDaemon;
+let owner = 0;
 let modules: {
   instances: typeof import('../modules/services/instances');
   registry: typeof import('../modules/services/registry');
@@ -64,6 +65,7 @@ const make = (
     clock?: Clock;
     startTimeoutMs?: number;
     startingCapMs?: number;
+    startingCeilingMs?: number;
     recoveryReportMs?: number;
     socket?: string;
     extra?: ServiceDefinition;
@@ -82,6 +84,9 @@ const make = (
     pollMs: 5,
     startTimeoutMs: options.startTimeoutMs ?? 500,
     ...(options.startingCapMs === undefined ? {} : { startingCapMs: options.startingCapMs }),
+    ...(options.startingCeilingMs === undefined
+      ? {}
+      : { startingCeilingMs: options.startingCeilingMs }),
     ...(options.recoveryReportMs === undefined
       ? {}
       : { recoveryReportMs: options.recoveryReportMs }),
@@ -183,6 +188,7 @@ beforeAll(async () => {
   const { default: User } = await import('../database/models/User');
   const { default: Project } = await import('../database/models/Project');
   const user = await User.create({ email: 'svc@test.local', password: 'unused', name: 'svc' });
+  owner = user.id;
   const project = await Project.create({
     userId: user.id,
     name: 'Shop',
@@ -200,7 +206,7 @@ beforeAll(async () => {
     project: project.id,
   };
   for (const service of ['postgres', 'mysql', 'dragonfly']) {
-    await modules.settings.updateServiceSettings(service, { enabled: true });
+    await modules.settings.updateServiceSettings(service, { enabled: true }, { callerId: owner });
   }
   await modules.settings.updateServicesSettings({ idleMinutes: 30 });
 });
@@ -594,6 +600,97 @@ describe('the one door', () => {
     }
   });
 
+  // Runs a start on a container that never turns healthy, with a log that moves every 20 ms of the
+  // fake clock until `logMovesUntilMs` after the start, and goes healthy at `healthyAtMs` (never
+  // when null). Answers how the start ended and whether the daemon was asked to stop the container.
+  const recoveryRun = async (options: {
+    startingCapMs: number;
+    startingCeilingMs: number;
+    logMovesUntilMs: number;
+    healthyAtMs: number | null;
+  }): Promise<{ ended: unknown; stopped: boolean; state: string; failure: string | null }> => {
+    const clock = fakeClock();
+    const instances = make({
+      clock,
+      startTimeoutMs: 20,
+      startingCapMs: options.startingCapMs,
+      startingCeilingMs: options.startingCeilingMs,
+      recoveryReportMs: 5,
+    });
+    fake.behaviour.health = 'never';
+    const instance = await instances.findOrCreate(postgres18());
+    const began = clock.now();
+    const attempt = errorOf(instances.ensureRunning(instance.id));
+    await driveClock(clock, attempt, async () => {
+      const elapsed = clock.now() - began;
+      fake.behaviour.logs = [
+        `LOG:  redo in progress, step ${Math.floor(Math.min(elapsed, options.logMovesUntilMs) / 20)}`,
+      ];
+      if (options.healthyAtMs !== null && elapsed >= options.healthyAtMs) {
+        const [container] = [...fake.containers.values()];
+        if (container !== undefined) container.health = 'healthy';
+      }
+      return Promise.resolve(false);
+    });
+    const ended = await attempt;
+    const view = await instances.find(instance.id);
+    return {
+      ended,
+      stopped: fake.calls.some((call) => call.endsWith('/stop')),
+      state: view.state,
+      failure: view.failure,
+    };
+  };
+
+  // High tier (a database must not be killed while it does legitimate start-up work). Bug caught: a
+  // start that stopped a database at the 10 minute cap while its log still showed the replay moving,
+  // so a replay needing longer began again from zero on every start and could never finish through
+  // the hub.
+  test('a recovery whose log keeps moving is waited for past the cap and ends healthy', async () => {
+    const run = await recoveryRun({
+      startingCapMs: 150,
+      startingCeilingMs: 100_000,
+      logMovesUntilMs: 1000,
+      healthyAtMs: 800,
+    });
+    expect([run.ended, run.state, run.stopped, onlyContainer().status]).toEqual([
+      null,
+      'running',
+      false,
+      'running',
+    ]);
+  });
+
+  // High tier. Bug caught: the wait made endless by the log moving: a log that moved and then stood
+  // still for the cap, and one that never stops moving, must each fail the start visibly with its
+  // own reason and stop the container, so neither waits forever.
+  test('a recovery whose log stands still for the cap fails the start and is stopped', async () => {
+    const stalled = await recoveryRun({
+      startingCapMs: 150,
+      startingCeilingMs: 100_000,
+      logMovesUntilMs: 300,
+      healthyAtMs: null,
+    });
+    expect((stalled.ended as Error).message).toBe(
+      'Postgres 18 did not start: It was still starting, and its log showed nothing new for 0.15 s',
+    );
+    expect([stalled.stopped, onlyContainer().status]).toEqual([true, 'exited']);
+    expect(stalled.failure).toContain('still starting, and its log showed nothing new');
+  });
+
+  test('a recovery whose log never stops moving fails the start at the ceiling and is stopped', async () => {
+    const ceiling = await recoveryRun({
+      startingCapMs: 150,
+      startingCeilingMs: 600,
+      logMovesUntilMs: 100_000,
+      healthyAtMs: null,
+    });
+    expect((ceiling.ended as Error).message).toBe(
+      'Postgres 18 did not start: It was still starting after 0.6 s, the longest the hub waits',
+    );
+    expect([ceiling.stopped, onlyContainer().status]).toEqual([true, 'exited']);
+  });
+
   // High tier (the lifecycle's lock, and a database's data). Bug caught: the owner's Stop on a
   // recovering instance queued behind the start's lock until the 10 minute cap, so it did nothing
   // visible for minutes; or the stop that cut the start short marked the instance failed, wiped
@@ -806,7 +903,7 @@ describe('the one door', () => {
       ['POST /containers/create', 'POST /containers/create'],
       true,
       true,
-      STARTING_CAP_MS * 1e6,
+      STARTING_CEILING_MS * 1e6,
       'running',
     ]);
   });
@@ -949,7 +1046,7 @@ describe('the one door', () => {
         after.env.includes(password),
         [after.volume === volume, fake.volumes.size],
         (after.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod,
-      ]).toEqual([true, true, 'running', [name], true, [true, 1], STARTING_CAP_MS * 1e6]);
+      ]).toEqual([true, true, 'running', [name], true, [true, 1], STARTING_CEILING_MS * 1e6]);
     },
   );
 
@@ -965,6 +1062,42 @@ describe('the one door', () => {
     expect([wiped.state, fake.containers.size, fake.volumes.size]).toEqual(['stopped', 0, 0]);
   });
 
+  // High tier (data a wipe must delete). Bug caught: a wipe whose volume removal fails, after its
+  // containers (which hold the admin password) are gone, left the old data with no marker, so the
+  // next start made a container with a new password over it and failed with an authentication
+  // error, or looked like a fresh instance.
+  test('a wipe whose volume removal fails shows failed, and no start puts a new password over the old data', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(volumeBacked());
+    await instances.ensureRunning(instance.id);
+    fake.behaviour.fail = { path: /^\/volumes\//, status: 500, message: 'volume is in use' };
+    expect(((await errorOf(instances.wipe(instance.id).done)) as Error).message).toContain(
+      'volume is in use',
+    );
+    const failed = await instances.find(instance.id);
+    expect([failed.state, failed.failure, failed.wipedAt]).toEqual([
+      'failed',
+      expect.stringContaining('The wipe did not finish'),
+      null,
+    ]);
+    const refused = (await errorOf(instances.ensureRunning(instance.id))) as Error;
+    expect([refused.message, fake.containers.size, fake.volumes.size]).toEqual([
+      expect.stringContaining('The wipe did not finish'),
+      0,
+      1,
+    ]);
+    fake.behaviour.fail = null;
+    const wiped = await instances.wipe(instance.id).done;
+    expect([wiped.state, wiped.failure, wiped.wipedAt !== null, fake.volumes.size]).toEqual([
+      'stopped',
+      null,
+      true,
+      0,
+    ]);
+    const started = await instances.ensureRunning(instance.id);
+    expect([started.state, fake.containers.size, fake.volumes.size]).toEqual(['running', 1, 1]);
+  });
+
   // High tier (the daemon's health check against the hub's wait). Bug caught: a definition whose
   // start period is shorter than the hub's cap, so the daemon reports the container unhealthy
   // three probes later and the start fails while the service is still legitimately starting
@@ -972,8 +1105,37 @@ describe('the one door', () => {
   test("every definition gives its health check the hub's cap as its start period", async () => {
     const { registry } = modules.registry;
     expect(registry.list().map((each) => [each.name, each.healthcheck.startPeriodMs])).toEqual(
-      registry.list().map((each) => [each.name, STARTING_CAP_MS]),
+      registry.list().map((each) => [each.name, STARTING_CEILING_MS]),
     );
+  });
+
+  // High tier (data integrity: no database container left running behind a failed row). Bug caught:
+  // a container start the hub gave up on (its call timed out) still carried out by the daemon after
+  // the failed start's stop found nothing running, leaving a running container behind a failed row.
+  test('a start the hub timed out on is finished by the daemon before the failed start stops it', async () => {
+    const instances = make({ startTimeoutMs: 1000, daemon: { callTimeoutMs: 20 } });
+    const instance = await instances.findOrCreate(postgres18());
+    let release = (): void => undefined;
+    let reachedStart = (): void => undefined;
+    const reached = new Promise<void>((resolve) => {
+      reachedStart = resolve;
+    });
+    fake.behaviour.hold = {
+      path: /\/start$/,
+      until: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+      reached: reachedStart,
+    };
+    const failed = errorOf(instances.ensureRunning(instance.id));
+    await reached;
+    await Bun.sleep(60);
+    release();
+    expect(((await failed) as Error).message).toContain('did not answer POST');
+    expect([onlyContainer().status, (await instances.find(instance.id)).state]).toEqual([
+      'exited',
+      'failed',
+    ]);
   });
 
   // High tier (liveness of the lock every action takes). Bug caught: a daemon call or a start hook
@@ -981,7 +1143,10 @@ describe('the one door', () => {
   // hung one and no stop gets through; an answer read whole however large it is; a close (the
   // hub shutting down) leaving an image pull running for up to its ten minutes under the lock.
   test('a hung daemon or hook fails the start in time and frees the lock; answers are capped', async () => {
-    const instances = make({ startTimeoutMs: 100, daemon: { callTimeoutMs: 50 } });
+    const instances = make({
+      startTimeoutMs: 100,
+      daemon: { callTimeoutMs: 50, abandonedSettleMs: 50 },
+    });
     const instance = await instances.findOrCreate(postgres18());
     fake.behaviour.hang = /\/start$/;
     const hung = await errorOf(instances.ensureRunning(instance.id));
@@ -1054,13 +1219,21 @@ describe('the one door', () => {
       version: '1.38.0',
       projectId: modules.project,
     });
-    await modules.settings.updateServiceSettings('dragonfly', { enabled: false });
+    await modules.settings.updateServiceSettings(
+      'dragonfly',
+      { enabled: false },
+      { callerId: owner },
+    );
     try {
       expect(((await errorOf(instances.ensureRunning(instance.id))) as Error).message).toBe(
         'Dragonfly is switched off in Settings › Services',
       );
     } finally {
-      await modules.settings.updateServiceSettings('dragonfly', { enabled: true });
+      await modules.settings.updateServiceSettings(
+        'dragonfly',
+        { enabled: true },
+        { callerId: owner },
+      );
     }
     const refused = await Promise.all([
       errorOf(
@@ -1482,7 +1655,11 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
   // file path; a retired shared instance (a row with no project, migration 96) left running with
   // its data volume, or its row kept once both are gone.
   test('reconcile adopts running containers, waits for unhealthy ones, marks lost ones stopped, retires shared ones, and fails all when the daemon is down', async () => {
-    await modules.settings.updateServiceSettings('mysql', { allowedVersions: ['9.7', '8.4'] });
+    await modules.settings.updateServiceSettings(
+      'mysql',
+      { allowedVersions: ['9.7', '8.4'] },
+      { callerId: owner },
+    );
     const before = make();
     const kept = await before.findOrCreate(postgres18());
     const gone = await before.findOrCreate({
@@ -1533,7 +1710,11 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
       fake.containers.has(sharedName),
       fake.volumes.has(`${sharedName}-data`),
     ]).toEqual(['running', false, 'stopped', 0, false, false]);
-    await modules.settings.updateServiceSettings('mysql', { allowedVersions: null });
+    await modules.settings.updateServiceSettings(
+      'mysql',
+      { allowedVersions: null },
+      { callerId: owner },
+    );
     // the one door takes it over, and waits on its health check
     const waiting = await eventually(
       async () => after.find(late.id),

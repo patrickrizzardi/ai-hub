@@ -142,28 +142,63 @@ export const idleMinutes = async (): Promise<number> => idleView(await hubRow())
  * The settings guards (docs/services.md, "The catalog and the settings"): a service stays on while
  * any project attaches it, and a version stays allowed while an attachment uses it, judged on the
  * values the change would leave in force (a null falls back to the defaults). Refused with the
- * projects named. Under a share lock on serviceAttachments, held by the caller's transaction until
- * the change commits, so an attach that commits first is seen here, and one that comes after reads
- * the changed settings when it checks them again before its own commit (attachmentRows.ts writeRows,
- * which calls refuseStart).
+ * caller's own projects named and every other account's only counted, since a project's name is
+ * its owner's to show. Under a share lock on serviceAttachments, held by the caller's transaction
+ * until the change commits, so an attach that commits first is seen here, and one that comes after
+ * reads the changed settings when it checks them again before its own commit (attachmentRows.ts
+ * writeRows, which calls refuseStart).
  */
+interface AttachmentUse {
+  version: string;
+  projectId: string;
+  project: string;
+  projectOwnerId: string;
+}
+
+const holdersOf = (
+  uses: ReadonlyArray<AttachmentUse>,
+  callerId: number,
+): { subject: string; plural: boolean; othersHold: boolean } => {
+  const own = new Map<string, string>();
+  const others = new Set<string>();
+  for (const use of uses) {
+    if (Number(use.projectOwnerId) === callerId) own.set(use.projectId, use.project);
+    else others.add(use.projectId);
+  }
+  const names = [...own.values()].sort((left, right) => left.localeCompare(right));
+  const otherCount =
+    others.size === 0
+      ? []
+      : [
+          `${others.size === 1 ? '1 project' : `${others.size} projects`} of ${others.size === 1 ? 'another account' : 'other accounts'}`,
+        ];
+  return {
+    subject: namesOf([...names, ...otherCount]),
+    plural: names.length + otherCount.length > 1 || others.size > 1,
+    othersHold: others.size > 0,
+  };
+};
+
+const removeFirst = (definition: ServiceDefinition, othersHold: boolean): string =>
+  `Remove those attachments first${othersHold ? ' (you can remove only your own; the other accounts hold theirs)' : ''}; ${removalEffect(definition)}.`;
+
 const refuseInUse = async (
   definition: ServiceDefinition,
   next: { enabled: boolean; allowedVersions: ReadonlyArray<string> },
+  callerId: number,
   transaction: Transaction,
 ): Promise<void> => {
   await sequelize.query('LOCK TABLE "serviceAttachments" IN SHARE MODE', { transaction });
-  const uses = await sequelize.query<{ version: string; project: string }>(
-    `SELECT a."version", p."name" AS "project"
+  const uses = await sequelize.query<AttachmentUse>(
+    `SELECT a."version", p."id" AS "projectId", p."name" AS "project", p."userId" AS "projectOwnerId"
        FROM "serviceAttachments" a JOIN "projects" p ON p."id" = a."projectId"
       WHERE a."service" = :service ORDER BY p."name", a."version"`,
     { type: QueryTypes.SELECT, replacements: { service: definition.name }, transaction },
   );
-  const projects = (rows: ReadonlyArray<{ project: string }>): string =>
-    namesOf([...new Set(rows.map(({ project }) => project))]);
   if (!next.enabled && uses.length > 0) {
+    const holders = holdersOf(uses, callerId);
     throw new ServicesError(
-      `${definition.label} cannot be switched off while ${projects(uses)} ${uses.length === 1 ? 'attaches' : 'attach'} it. Remove those attachments first; ${removalEffect(definition)}.`,
+      `${definition.label} cannot be switched off while ${holders.subject} ${holders.plural ? 'attach' : 'attaches'} it. ${removeFirst(definition, holders.othersHold)}`,
       'conflict',
       'serviceInUse',
     );
@@ -171,8 +206,9 @@ const refuseInUse = async (
   const dropped = uses.filter(({ version }) => !next.allowedVersions.includes(version));
   if (dropped.length > 0) {
     const versions = [...new Set(dropped.map(({ version }) => version))];
+    const holders = holdersOf(dropped, callerId);
     throw new ServicesError(
-      `${definition.label} ${namesOf(versions)} cannot leave the allowed versions while ${projects(dropped)} ${dropped.length === 1 ? 'uses' : 'use'} ${versions.length === 1 ? 'it' : 'them'}. Remove those attachments first; ${removalEffect(definition)}.`,
+      `${definition.label} ${namesOf(versions)} cannot leave the allowed versions while ${holders.subject} ${holders.plural ? 'use' : 'uses'} ${versions.length === 1 ? 'it' : 'them'}. ${removeFirst(definition, holders.othersHold)}`,
       'conflict',
       'versionInUse',
     );
@@ -260,13 +296,16 @@ export const checkVersion = async (
  * ValiError (400) and writes nothing; an empty input writes nothing. A version the registry says
  * does not exist is refused with a ServicesError invalid (versionNotFound), and a change that would
  * switch off a service a project attaches, or drop a version one uses, with a ServicesError conflict
- * (serviceInUse, versionInUse); each writes nothing.
+ * (serviceInUse, versionInUse; the message names only `callerId`'s own projects); each writes nothing.
  */
 export const updateServiceSettings = async (
   name: string,
   input: unknown,
-  registry: Registry = catalog,
-  tags: TagChecker = tagChecker(),
+  {
+    callerId,
+    registry = catalog,
+    tags = tagChecker(),
+  }: { callerId: number; registry?: Registry; tags?: TagChecker },
 ): Promise<ServiceSettingsUpdate> => {
   const definition = registry.get(name);
   const patch = v.parse(ServiceSettingsPatchSchema, input);
@@ -312,7 +351,7 @@ export const updateServiceSettings = async (
       enabled: enabled ?? false,
       allowedVersions: versions ?? [...definition.defaultVersions],
     };
-    await refuseInUse(definition, next, transaction);
+    await refuseInUse(definition, next, callerId, transaction);
     const [stored] = await ServiceSetting.upsert(
       { service: definition.name, ...changes, updatedAt: new Date() },
       { returning: true, transaction },

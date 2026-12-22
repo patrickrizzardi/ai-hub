@@ -4,17 +4,22 @@ import type { HubSettingsAttributes } from '../../database/models/HubSettings';
 import {
   hubChoiceNames,
   hubChoiceSpecs,
+  hubListNames,
+  hubListSpecs,
   hubSettingNames,
   hubSettingSpecs,
   hubToggleNames,
   hubToggleSpecs,
   HubSettingsPatchSchema,
   isAllowedValue,
+  listRefusal,
 } from '../../../shared/validation/HubSettings';
 import type { DependencyGate } from '../../../shared/validation/Board';
 import type {
   HubChoiceName,
   HubChoiceSetting,
+  HubListName,
+  HubListSetting,
   HubSetting,
   HubSettingName,
   HubSettingValues,
@@ -45,7 +50,7 @@ import type {
 
 type Row = Pick<
   HubSettingsAttributes,
-  HubSettingName | HubChoiceName | HubToggleName | 'updatedAt'
+  HubSettingName | HubListName | HubChoiceName | HubToggleName | 'updatedAt'
 >;
 
 // The row as last read or written; a write replaces it once the update is done.
@@ -92,6 +97,25 @@ const settingOf = (name: HubSettingName, row: Row): HubSetting => {
   return { value: fallback, source: 'default', stored: null, fallback };
 };
 
+const listFromRow = (name: HubListName, row: Row): Array<number> | null => {
+  const values = row[name];
+  if (values === null) return null;
+  const refusal = listRefusal(name, values);
+  if (refusal === null) return values.toSorted((first, second) => first - second);
+  warnOnce(
+    `row:${name}=${values.join(',')}`,
+    `The stored ${name} is not allowed (${refusal}); ignored`,
+  );
+  return null;
+};
+
+const listOf = (name: HubListName, row: Row): HubListSetting => {
+  const fallback = [...hubListSpecs[name].fallback];
+  const stored = listFromRow(name, row);
+  if (stored !== null) return { value: stored, source: 'stored', stored, fallback };
+  return { value: fallback, source: 'default', stored: null, fallback };
+};
+
 // A choice setting's value if it is one of the setting's options, else null.
 const optionOf = (name: HubChoiceName, value: string | null | undefined): DependencyGate | null => {
   const options: ReadonlyArray<DependencyGate> = hubChoiceSpecs[name].options;
@@ -123,6 +147,7 @@ const viewOf = (row: Row): HubSettingsView => {
   const entries = hubSettingNames.map((name) => [name, settingOf(name, row)] as const);
   return {
     ...(Object.fromEntries(entries) as Record<HubSettingName, HubSetting>),
+    contextNudgeLevels: listOf('contextNudgeLevels', row),
     taskDependencyGate: choiceOf('taskDependencyGate', row),
     refuseContextLimitWorkers: toggleOf('refuseContextLimitWorkers', row),
     autoNameSessions: toggleOf('autoNameSessions', row),
@@ -136,6 +161,7 @@ export const hubSettings = async (): Promise<HubSettingValues> => {
   const entries = hubSettingNames.map((name) => [name, settingOf(name, row).value] as const);
   return {
     ...(Object.fromEntries(entries) as Record<HubSettingName, number>),
+    contextNudgeLevels: listOf('contextNudgeLevels', row).value,
     taskDependencyGate: choiceOf('taskDependencyGate', row).value,
     refuseContextLimitWorkers: toggleOf('refuseContextLimitWorkers', row).value,
     autoNameSessions: toggleOf('autoNameSessions', row).value,
@@ -149,6 +175,7 @@ export const findHubSettings = async (): Promise<HubSettingsView> => viewOf(awai
 let writes: Promise<unknown> = Promise.resolve();
 
 type Changes = Partial<Record<HubSettingName, number | null>> &
+  Partial<Record<HubListName, Array<number> | null>> &
   Partial<Record<HubChoiceName, DependencyGate | null>> &
   Partial<Record<HubToggleName, boolean | null>>;
 
@@ -173,7 +200,7 @@ const write = async (changes: Changes): Promise<Row> => {
 export const updateHubSettings = async (input: unknown): Promise<HubSettingsView> => {
   const patch = v.parse(HubSettingsPatchSchema, input);
   const changes = Object.fromEntries(
-    [...hubSettingNames, ...hubChoiceNames, ...hubToggleNames].flatMap((name) =>
+    [...hubSettingNames, ...hubListNames, ...hubChoiceNames, ...hubToggleNames].flatMap((name) =>
       patch[name] === undefined ? [] : [[name, patch[name]]],
     ),
   ) as Changes;

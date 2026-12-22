@@ -1,3 +1,5 @@
+import { DEFAULT_HTTPS_PORT, listedEntryFor } from './hostEntry';
+import type { HostEntry } from './hostEntry';
 import { driveOk, driveRefused } from './result';
 import type { DriveResult } from './result';
 
@@ -14,7 +16,10 @@ export const routeOf = (url: string): string | null => {
   }
 };
 
-export const checkDriveUrl = (text: string): DriveResult<string> => {
+export const checkDriveUrl = (
+  text: string,
+  allowedHosts: ReadonlyArray<HostEntry>,
+): DriveResult<string> => {
   const parsed = URL.parse(text);
   if (parsed === null) {
     return driveRefused(
@@ -24,9 +29,16 @@ export const checkDriveUrl = (text: string): DriveResult<string> => {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return driveRefused(`Only http and https URLs are opened, not ${parsed.protocol}`);
   }
-  if (!LOCAL_HOSTS.has(parsed.hostname)) {
+  if (LOCAL_HOSTS.has(parsed.hostname)) return driveOk(parsed.href);
+  const port = parsed.port === '' ? DEFAULT_HTTPS_PORT : Number(parsed.port);
+  if (listedEntryFor(allowedHosts, parsed.hostname, port) === null) {
     return driveRefused(
-      `${parsed.hostname} is refused: the browser opens only the app in the sandbox, on localhost, 127.0.0.1 or [::1] with the app's port`,
+      `${parsed.hostname} is refused: the browser opens only the app in the sandbox, on localhost, 127.0.0.1 or [::1] with the app's port, and the hosts on the project's allowed browser hosts`,
+    );
+  }
+  if (parsed.protocol !== 'https:') {
+    return driveRefused(
+      `${parsed.hostname} is an allowed outside host, which is opened over https only`,
     );
   }
   return driveOk(parsed.href);

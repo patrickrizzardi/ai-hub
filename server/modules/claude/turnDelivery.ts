@@ -8,8 +8,8 @@ export const trackDelivery = (c: CommandLifecycle, run: TurnRun, afterResult: bo
   if (nudge !== undefined) {
     run.hubSent.delete(c.command_uuid);
     run.nudgesTaken.add(nudge.kind);
-    run.nudgeBegun(nudge.kind);
-    run.emit({ type: 'nudge', ...nudge });
+    run.nudgeBegun(nudge);
+    run.emit({ type: 'nudge', kind: nudge.kind, text: nudge.text });
     return;
   }
   if (run.pending.delete(c.command_uuid)) {

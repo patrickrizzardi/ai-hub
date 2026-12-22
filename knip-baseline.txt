@@ -163,7 +163,6 @@ exports client/src/features/usage/logic/useUsageAddress.ts efficiencyViewOf
 exports client/src/features/usage/logic/useUsageAddress.ts lensOf
 exports client/src/features/usage/logic/useUsageAddress.ts rangeOf
 exports client/src/features/usage/logic/waiting.ts blockOnLabel
-exports client/src/features/usage/usageTestKit.tsx accounts
 exports client/src/features/usage/usageTestKit.tsx owner
 exports client/src/lib/diffLines.ts classifyDiffLine
 exports client/src/lib/sort.ts parseQuantity
@@ -645,7 +644,6 @@ exports shared/validation/Claude.ts READ_TOOL_NAME
 exports shared/validation/Claude.ts codingClaudeTools
 exports shared/validation/Claude.ts isAlwaysOnHubTool
 exports shared/validation/Claude.ts isCleanupSessionHubTool
-exports shared/validation/Claude.ts isLibraryChangeHubTool
 exports shared/validation/Claude.ts isSshAccessHubTool
 exports shared/validation/Claude.ts isSshRequestHubTool
 exports shared/validation/ContextBreakdown.ts ContextEntrySchema
@@ -841,7 +839,6 @@ exports shared/validation/SessionFile.ts OFFICE_MAX_BYTES
 exports shared/validation/SessionFile.ts PDF_MAX_BYTES
 exports shared/validation/SessionImage.ts ChunkAnswerSchema
 exports shared/validation/SessionImage.ts ImageMimeSchema
-exports shared/validation/SessionImage.ts UploadAnswerSchema
 exports shared/validation/SessionImage.ts UploadSchema
 exports shared/validation/SessionMessage.ts SessionMessageSchema
 exports shared/validation/SessionPulls.ts SessionPullRowSchema

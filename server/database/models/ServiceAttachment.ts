@@ -30,13 +30,14 @@ export interface ServiceAttachmentAttributes {
   failure: string | null;
   // which kind of failure, set with it (migration 76)
   failureKind: AttachmentFailureKind | null;
+  provisioned: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export type ServiceAttachmentCreationAttributes = Omit<
   ServiceAttachmentAttributes,
-  'lastUsedAt' | 'failure' | 'failureKind' | 'createdAt' | 'updatedAt'
+  'lastUsedAt' | 'failure' | 'failureKind' | 'provisioned' | 'createdAt' | 'updatedAt'
 >;
 
 export default class ServiceAttachment
@@ -56,6 +57,7 @@ export default class ServiceAttachment
   declare readonly lastUsedAt: Date | null;
   declare readonly failure: string | null;
   declare readonly failureKind: AttachmentFailureKind | null;
+  declare readonly provisioned: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -76,6 +78,7 @@ ServiceAttachment.init(
     lastUsedAt: { type: DataTypes.DATE, allowNull: true },
     failure: { type: DataTypes.TEXT, allowNull: true },
     failureKind: { type: DataTypes.TEXT, allowNull: true },
+    provisioned: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },

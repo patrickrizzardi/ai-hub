@@ -143,10 +143,10 @@ describe('a drive of the app', () => {
       'javascript:alert(1)',
       'not a url',
     ]) {
-      expect(checkDriveUrl(url).ok).toBe(false);
+      expect(checkDriveUrl(url, []).ok).toBe(false);
     }
-    expect(checkDriveUrl('http://localhost:3000/a?b=1').ok).toBe(true);
-    expect(checkDriveUrl('http://127.0.0.1:3000/').ok).toBe(true);
+    expect(checkDriveUrl('http://localhost:3000/a?b=1', []).ok).toBe(true);
+    expect(checkDriveUrl('http://127.0.0.1:3000/', []).ok).toBe(true);
   });
 });
 

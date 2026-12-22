@@ -10,7 +10,7 @@ import {
   DATABASE_ENV,
   databasesToDrop,
   passwordLiteral,
-  STARTING_CAP_MS,
+  STARTING_CEILING_MS,
 } from '../definition';
 import type { AdminTarget, DropGrant, Reversal, ServiceDefinition } from '../definition';
 import { reasonOf } from '../errors';
@@ -346,11 +346,11 @@ export const postgres: ServiceDefinition = {
   healthcheck: {
     // over TCP, so it answers only once the server listens: the image's first-run setup listens on
     // its socket alone. While the server replays its log after a crash it refuses every probe, so
-    // the check stays `starting` for STARTING_CAP_MS, as long as the hub waits.
+    // the check stays `starting` for STARTING_CEILING_MS, as long as the hub waits.
     test: ['CMD-SHELL', `pg_isready -U ${ADMIN_USER} -h 127.0.0.1`],
     intervalMs: 1000,
     startIntervalMs: 200,
-    startPeriodMs: STARTING_CAP_MS,
+    startPeriodMs: STARTING_CEILING_MS,
     retries: 3,
   },
   // Postgres 18, replaying its log after a crash, writes a `redo in progress` line every 10 s and

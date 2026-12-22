@@ -320,6 +320,108 @@ describe('git_merge in a project with no GitHub repository', () => {
   });
 });
 
+const approve = async (asked: string): Promise<{ status: number; error: string }> => {
+  const answer = await h.api(
+    world.user,
+    'POST',
+    `/api/v1/library-changes/${changeOf(asked)}/approve`,
+  );
+  return { status: answer.status, error: String(answer.json?.error) };
+};
+
+describe("a local merge's approval re-checks what it was asked about", () => {
+  const askedForMerge = async (): Promise<{ session: Caller; head: string; asked: string }> => {
+    await setApproval('ask');
+    const { session, head } = await committed(`notes/${crypto.randomUUID().slice(0, 8)}`, 'two\n');
+    const asked = (await session.call('mcp__hub__git_merge')).text;
+    expect(asked).toContain('Submitted as git request');
+    await endRun(session.sessionId);
+    return { session, head, asked };
+  };
+
+  const rowOfSession = async (sessionId: string) => {
+    const { default: Worktree } = await import('../database/models/Worktree');
+    return Worktree.findOne({ where: { sessionId } });
+  };
+
+  // Bug caught: the approval read the worktree before it waited for the project's lock, so a
+  // removal that finished while it waited was merged anyway, from a folder that no longer existed.
+  test('High: a worktree removed while the approval waited for the lock is refused and merges nothing', async () => {
+    const { withProjectLock } = await import('../modules/worktrees/lock');
+    const { session, asked } = await askedForMerge();
+    const before = await tip('refs/heads/main');
+    const approving = Promise.withResolvers<{ status: number; error: string }>();
+    await withProjectLock(world.project, async () => {
+      void approve(asked).then(approving.resolve, approving.reject);
+      await Bun.sleep(300);
+      const { default: Worktree } = await import('../database/models/Worktree');
+      await Worktree.update(
+        { status: 'removed', removedAt: new Date(), removalReason: 'removed' },
+        { where: { sessionId: session.sessionId } },
+      );
+    });
+    expect(await approving.promise).toEqual({
+      status: 409,
+      error: expect.stringContaining('has been removed since'),
+    });
+    expect(await tip('refs/heads/main')).toBe(before);
+  });
+
+  // Bug caught: an approval after the default branch was switched merging into the wrong branch,
+  // or a refused approval leaving no way to ask again.
+  test('High: a default branch switched since the request refuses it, which stays pending for a retry', async () => {
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { head, asked } = await askedForMerge();
+    await git(world.repo, ['--git-dir', world.repo, 'branch', 'trunk', 'refs/heads/main']);
+    await repoGit.setLocalDefault(world.repo, 'trunk');
+    expect(await approve(asked)).toEqual({
+      status: 409,
+      error: expect.stringContaining('default branch is now trunk'),
+    });
+    expect(await tip('refs/heads/main')).not.toBe(head);
+    await repoGit.setLocalDefault(world.repo, 'main');
+    expect((await approve(asked)).status).toBe(200);
+    expect(await tip('refs/heads/main')).toBe(head);
+  });
+
+  // Bug caught: a retry after the branch had landed (an earlier attempt cut short) merging again
+  // or failing, and a merged worktree left behind once its run had ended.
+  test('High: a retry after the branch landed carries on to removing the worktree', async () => {
+    const { session, head, asked } = await askedForMerge();
+    await git(world.repo, ['--git-dir', world.repo, 'update-ref', 'refs/heads/main', head]);
+    expect((await approve(asked)).status).toBe(200);
+    const row = await rowOfSession(session.sessionId);
+    expect([row?.removedAt === null, row?.mergedAt === null]).toEqual([false, false]);
+    expect(await tip('refs/heads/main')).toBe(head);
+  });
+
+  // Bug caught: a branch with no common history with the default branch refused with git's generic
+  // text, so the agent was left with no reason.
+  test('High: a branch with unrelated history is refused with the reason and merges nothing', async () => {
+    await setApproval('auto');
+    const orphan = await git(world.repo, [
+      '--git-dir',
+      world.repo,
+      'commit-tree',
+      '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+      '-m',
+      'Unrelated',
+    ]);
+    await git(world.repo, ['--git-dir', world.repo, 'branch', 'imported/unrelated', orphan]);
+    const session = await caller();
+    const made = await session.call('mcp__hub__worktree_create', { branch: 'imported/unrelated' });
+    expect(made.error).toBe(false);
+    const before = await tip('refs/heads/main');
+    const refused = await session.call('mcp__hub__git_merge');
+    expect([refused.error, refused.text]).toEqual([
+      true,
+      expect.stringContaining('shares no commit history with main'),
+    ]);
+    expect(await tip('refs/heads/main')).toBe(before);
+    await endRun(session.sessionId);
+  });
+});
+
 describe('git_sync with a base in a project with no GitHub repository', () => {
   // Bug caught: another branch of the hub's repository accepted as the base, so the worktree's
   // base (where git_merge lands its work) moves off the default branch. Tier: Medium.

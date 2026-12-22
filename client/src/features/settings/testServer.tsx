@@ -6,6 +6,7 @@ import * as v from 'valibot';
 
 import type {
   HubChoiceSetting,
+  HubListSetting,
   HubSetting,
   HubSettingName,
   HubSettingsView,
@@ -13,6 +14,7 @@ import type {
 } from '@shared/validation/HubSettings';
 import {
   hubChoiceSpecs,
+  hubListSpecs,
   hubSettingNames,
   hubSettingSpecs,
   HubSettingsPatchSchema,
@@ -66,8 +68,16 @@ const fresh = (): HubSettingsView => {
     stored: null,
     fallback: naming,
   };
+  const levelsFallback = [...hubListSpecs.contextNudgeLevels.fallback];
+  const levels: HubListSetting = {
+    value: levelsFallback,
+    source: 'default',
+    stored: null,
+    fallback: levelsFallback,
+  };
   return {
     ...numeric,
+    contextNudgeLevels: levels,
     taskDependencyGate: choice,
     refuseContextLimitWorkers: toggle,
     autoNameSessions: namingToggle,
@@ -108,7 +118,7 @@ export const fakeSettingsRoute = (): ((
     const next = { ...settings } as Record<string, unknown>;
     for (const [name, value] of Object.entries(parsed.output)) {
       const current = settings[name as keyof HubSettingsView] as
-        HubSetting | HubChoiceSetting | HubToggleSetting;
+        HubSetting | HubListSetting | HubChoiceSetting | HubToggleSetting;
       next[name] =
         value === null
           ? { ...current, value: current.fallback, source: 'default', stored: null }

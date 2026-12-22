@@ -237,6 +237,7 @@ afterEach(async () => {
     maxRunningSessions: null,
     waitTimeoutSeconds: null,
     refuseContextLimitWorkers: null,
+    contextNudgeLevels: null,
   });
   const open = [...ownerSockets.values()];
   ownerSockets.clear();
@@ -1701,6 +1702,36 @@ describe('which hub tools an agent is served', () => {
     );
     expect(list).toMatch(
       /mcp__hub__propose_notes_cleanup \(Propose Notes Cleanup\): .* Granted by: notes cleanup session/,
+    );
+    for (const name of [
+      'mcp__hub__list_library_changes',
+      'mcp__hub__read_library_change',
+      'mcp__hub__withdraw_library_change',
+    ]) {
+      expect(list).toMatch(new RegExp(`${name} \\(Library [^)]+\\): .* Granted by: attach`));
+    }
+  });
+
+  // High tier (authorization: which tools an agent may use). Bug caught: read_library_change named
+  // in an agent's stored tool list, by an approved write_agent change, granting nothing because only
+  // holding a write or delete tool granted it, so an agent that reads the owner's pending changes
+  // without filing any never got the tool.
+  test('an agent that names read_library_change and holds no write tool is served it alone', async () => {
+    const w = await setUp();
+    const reader = await h.newAgent(w.user, {
+      name: 'Change Reader',
+      tools: ['mcp__hub__read_library_change'],
+      projectIds: [w.alpha],
+    });
+    const run = await startOwn(w.user, reader, w.alpha, 'read a change');
+    const served = (run.options.hubTools?.tools ?? []).map(
+      (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+    );
+    expect(served).not.toContain('mcp__hub__list_library_changes');
+    expect(served).not.toContain('mcp__hub__withdraw_library_change');
+    expect(served).toContain('mcp__hub__read_library_change');
+    expect((await h.api(w.user, 'GET', `/api/v1/agents/${reader}`)).json.grantedHubTools).toContain(
+      'mcp__hub__read_library_change',
     );
   });
 
@@ -7099,8 +7130,8 @@ describe('continuing a session past the context limit', () => {
   const FRESH_AGENT_TEXT = 'dispatch a fresh agent: carry forward state, not done and traps';
 
   // The manager with a worker and a lead (a seat with a delegate line of its own) it dispatched, both
-  // finished and both past the context nudge.
-  const nudgedWorkerAndLead = async (name: string) => {
+  // finished and both nudged at `nudgedLevel` (default list: 500k is the limit, 300k a reminder).
+  const nudgedWorkerAndLead = async (name: string, nudgedLevel = 500_000) => {
     const w = await setUp();
     const lead = await extraAgent(w, 'Lead', ['Read']);
     const tester = await extraAgent(w, 'Tester', ['Read']);
@@ -7117,7 +7148,10 @@ describe('continuing a session past the context limit', () => {
       expect(textOf(await call('wait_for_agents', { sessionIds: [sessionId] }))).toMatch(
         /finished|idle/,
       );
-      await Session.update({ contextNudgedAt: new Date() }, { where: { id: sessionId } });
+      await Session.update(
+        { contextNudgedAt: new Date(), contextNudgedLevel: nudgedLevel },
+        { where: { id: sessionId } },
+      );
       return sessionId;
     };
     const workerSession = await dispatchAndFinish(w.worker, `${name} worker job`);
@@ -7135,6 +7169,40 @@ describe('continuing a session past the context limit', () => {
     expect(textOf(refused)).toContain(FRESH_AGENT_TEXT);
     // refused before anything was sent: no second run of the worker
     expect(runs.filter((run) => run.sessionId === workerSession)).toHaveLength(1);
+    releaseManager();
+  });
+
+  test('High: a worker with room left is cut off at the first reminder, or one past the highest size continues: with the setting on, one nudged at the first size continues and one nudged at the highest listed size is refused', async () => {
+    await updateHubSettings({ refuseContextLimitWorkers: true });
+    const first = await nudgedWorkerAndLead('ctxf', 300_000);
+    const allowed = await first.call('dispatch_agent', {
+      sessionId: first.workerSession,
+      text: 'ctxf again',
+    });
+    expect(allowed.isError).toBeFalsy();
+    await until(() =>
+      runs.find((run) => run.sessionId === first.workerSession && run.prompt === 'ctxf again'),
+    );
+    first.release();
+    await updateHubSettings({ contextNudgeLevels: [300_000, 400_000] });
+    const second = await nudgedWorkerAndLead('ctxh', 400_000);
+    const refused = await second.call('dispatch_agent', {
+      sessionId: second.workerSession,
+      text: 'more',
+    });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain(`session ${second.workerSession} is over the context limit`);
+    second.release();
+  });
+
+  test('with no sizes listed there is no limit, and a worker continues', async () => {
+    await updateHubSettings({ refuseContextLimitWorkers: true, contextNudgeLevels: [] });
+    const { call, workerSession, release: releaseManager } = await nudgedWorkerAndLead('ctxe');
+    const sent = await call('dispatch_agent', { sessionId: workerSession, text: 'ctxe again' });
+    expect(sent.isError).toBeFalsy();
+    await until(() =>
+      runs.find((run) => run.sessionId === workerSession && run.prompt === 'ctxe again'),
+    );
     releaseManager();
   });
 

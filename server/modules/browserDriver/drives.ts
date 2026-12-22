@@ -9,6 +9,7 @@ import { abandonOpenDrives, finishDrive, insertOpenDrive, setDrivePullRequest } 
 import type { DriveKind } from './driveLog';
 import { browserEnvironment } from './kit';
 import { IDLE_END_MS, MAX_DRIVE_MS, MAX_DRIVES_HUB_WIDE } from './limits';
+import { allowedHostsOfProject } from './allowedHosts';
 import { dialOfSession } from './reach';
 import { driveOk, driveRefused, messageOf } from './result';
 import type { DriveResult } from './result';
@@ -94,6 +95,7 @@ const launch = async (
     owner,
     pullRequest,
     dial: dialOfSession(owner.sessionId),
+    allowedHosts: async () => allowedHostsOfProject(owner.projectId),
     environment: environment.value,
     scratchRoot: SCRATCH_ROOT,
     onGone: (reason) => {

@@ -51,12 +51,16 @@ import type { InstanceEvent, TransitionFields } from './state';
  * beginning, and the start hooks startTimeoutMs of their own once the check passes. A container
  * that is running with its health check still `starting` when the health window is over is a
  * service doing legitimate start-up work (a database replaying its log after a crash, which stopping
- * would only begin again), so the wait goes on up to startingCapMs from the start's beginning, and
+ * would only begin again), so the wait goes on, and
  * the instance shows a recovery (state.ts, ServiceRecovery: how long, and the container's last log
- * lines, scrubbed like a failure's) in its view and its pushes. A container the daemon reports
- * unhealthy, exited or restarting, or one still starting at the cap, fails the start as ever.
+ * lines, scrubbed like a failure's) in its view and its pushes. The cap is the longest the log may
+ * show nothing new: each new line (the recovery's tail differing from its last report) moves the
+ * wait's end to a cap from now, so a replay that keeps logging is allowed to finish, up to
+ * startingCeilingMs from the start's beginning. A container the daemon reports unhealthy, exited
+ * or restarting, one whose log moved and then stood still for the cap, one still starting at the
+ * ceiling, or one still starting at the cap with a log that never moved, fails the start as ever.
  * The daemon keeps the check `starting`, not `unhealthy`, for as long as the hub waits because
- * every definition's start period is STARTING_CAP_MS (definition.ts); a container made with a
+ * every definition's start period is STARTING_CEILING_MS (definition.ts); a container made with a
  * different start period, before it changed, is made again first (hasStaleHealthWindow), in an
  * order that never leaves its admin password in no container (containers.ts replaceContainer); a
  * replacement an earlier start was cut short in is finished first (settleReplacement).
@@ -92,8 +96,9 @@ export interface StartDeps {
   host: string;
   clock: Clock;
   startTimeoutMs: number;
-  // the longest a container still `starting` is waited for, from the start's beginning
+  // the longest a container still `starting` is waited for with nothing new in its log
   startingCapMs: number;
+  startingCeilingMs: number;
   // how often the wait past startTimeoutMs reports (reads the log and pushes the instance)
   recoveryReportMs: number;
   pollMs: number;
@@ -226,14 +231,29 @@ export const createStart = (
     const began = clock.now();
     // what the start was waiting on when its deadline passed, for the reason it stores
     let phase: 'container' | 'health' | 'hooks' = 'container';
+    let healthEnd: 'cap' | 'stalled' | 'ceiling' = 'cap';
     const expired = (): Error => {
       if (phase === 'container') {
         return new Error(`Its container was not up after ${seconds(startTimeoutMs)}`);
       }
-      return phase === 'health'
-        ? new Error(startFailureReasons.stillStarting(deps.startingCapMs))
-        : hooksLate();
+      if (phase === 'hooks') return hooksLate();
+      if (healthEnd === 'ceiling') {
+        return new Error(startFailureReasons.stillStarting(deps.startingCeilingMs));
+      }
+      return new Error(
+        healthEnd === 'stalled'
+          ? startFailureReasons.stalled(deps.startingCapMs)
+          : startFailureReasons.stillStarting(deps.startingCapMs),
+      );
     };
+    const healthEndsAt = (movedAt: number, logMoved: boolean): number => {
+      const capAt = movedAt + deps.startingCapMs;
+      const ceilingAt = began + deps.startingCeilingMs;
+      if (capAt >= ceilingAt) healthEnd = 'ceiling';
+      else healthEnd = logMoved ? 'stalled' : 'cap';
+      return Math.min(capAt, ceilingAt);
+    };
+    let lastLog: string | null = null;
     return withinDeadline(deadline(expired, stopped), async (signal, rearm) => {
       await settleReplacement(daemon, row);
       signal.throwIfAborted();
@@ -242,6 +262,11 @@ export const createStart = (
       const making = { image, stopTimeoutSeconds: deps.stopTimeoutSeconds, signal };
       const password = existing?.env[definition.adminPasswordEnv];
       if (existing === null) {
+        if (row.wipePending) {
+          throw new Error(
+            'The wipe did not finish, so the old data is still on disk and a new container could not open it. Wipe it again.',
+          );
+        }
         await createServiceContainer(daemon, row, definition, making);
       } else if (isVolumeBackedAgainstMemory(existing, definition)) {
         await daemon.stopContainer(name, deps.stopTimeoutSeconds);
@@ -263,7 +288,7 @@ export const createStart = (
       await daemon.startContainer(name);
       signal.throwIfAborted();
       phase = 'health';
-      rearm(Math.max(0, began + deps.startingCapMs - clock.now()), expired);
+      rearm(Math.max(0, healthEndsAt(began, false) - clock.now()), expired);
       const container = await waitHealthy(daemon, name, {
         clock,
         pollMs: deps.pollMs,
@@ -280,6 +305,11 @@ export const createStart = (
                   await logTail(daemon, definition, name, RECOVERY_LOG_LINES).catch(() => []),
                 );
           signal.throwIfAborted();
+          const log = lines.join('\n');
+          if (log !== '' && lastLog !== null && log !== lastLog) {
+            rearm(Math.max(0, healthEndsAt(clock.now(), true) - clock.now()), expired);
+          }
+          if (log !== '') lastLog = log;
           deps.recovery.set(row, {
             since: new Date(began).toISOString(),
             elapsedMs: waitedMs,

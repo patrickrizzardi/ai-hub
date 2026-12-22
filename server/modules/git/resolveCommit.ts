@@ -1,9 +1,8 @@
-import { join } from 'node:path';
 import { isBranchName } from '../../../shared/validation/Worktree';
 import { repoPath } from '../worktrees/paths';
 import type { RepoProject } from '../worktrees/project';
 import { repoGit } from './repoGit';
-import { hasPath } from './repoGitRun';
+import { hasRepo } from './repoGitRun';
 
 export type ResolvedCommit =
   { ok: true; sha: string; repoDir: string } | { ok: false; problem: string };
@@ -33,7 +32,7 @@ export const resolveCommit = async (project: RefProject, ref: string): Promise<R
     };
   }
   const repoDir = repoPath(project.id);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) {
+  if (!(await hasRepo(repoDir))) {
     return { ok: false, problem: `The hub has no repository of project ${project.name} yet.` };
   }
   const candidates = [...(HEX_COMMIT.test(named) ? [named] : []), ...refsNamed(project, named)];

@@ -20,6 +20,7 @@ import {
   useSavePicks,
   useToolchainsView,
 } from '../api/queries';
+import { BrowserHosts } from '../../browserHosts/components/BrowserHosts';
 import { useTickPicks } from '../api/useTickPicks';
 import { catalogText } from '../logic/catalogText';
 import { formatSize } from '../logic/format';
@@ -294,6 +295,7 @@ export const ProjectToolchains = ({
             tick saves at once.
           </span>
         )}
+        <BrowserHosts projectId={projectId} projectName={projectName} />
       </div>
     </div>
   );

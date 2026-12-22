@@ -5,6 +5,7 @@ import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import type { LaunchBrowser } from '../modules/browserDriver/browserLaunch';
 import { chromiumFlags } from '../modules/browserDriver/browserLaunch';
+import { hubOutsideAccess } from '../modules/browserDriver/outsideConnect';
 import { startDriveProxy } from '../modules/browserDriver/proxy';
 import type { Harness } from './harness';
 
@@ -57,7 +58,7 @@ const KIT_FONTS = '/toolchains/playwright/1.65.0/fonts/fonts.conf';
 
 export const directLauncher =
   (): LaunchBrowser =>
-  async ({ folder, dial }) => {
+  async ({ folder, dial, allowedHosts }) => {
     const shell = readdirSync(BROWSERS).find((name) => name.startsWith('chromium_headless_shell-'));
     const executable = join(
       BROWSERS,
@@ -65,7 +66,7 @@ export const directLauncher =
       'chrome-headless-shell-linux64',
       'chrome-headless-shell',
     );
-    const proxy = await startDriveProxy(dial, { kind: 'loopback' });
+    const proxy = await startDriveProxy(dial, { kind: 'loopback' }, hubOutsideAccess(allowedHosts));
     const cdpPort = await freePort();
     const child = spawn(
       executable,

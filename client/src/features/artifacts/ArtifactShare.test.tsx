@@ -33,6 +33,8 @@ const detail: Detail = {
   latestVersion: 3,
   frameCount: 1,
   kinds: ['html'],
+  sharing: 'none',
+  sharedWith: 0,
   archivedAt: null,
   createdAt: '2026-12-18T14:00:00.000Z',
   updatedAt: '2026-12-21T14:00:00.000Z',

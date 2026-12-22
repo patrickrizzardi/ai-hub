@@ -7064,7 +7064,7 @@
       "count": 1
     },
     "local/no-prose-comments": {
-      "count": 16
+      "count": 13
     }
   },
   "server/modules/artifacts/edits.ts": {
@@ -8624,7 +8624,7 @@
   },
   "server/modules/git/hubRepo.ts": {
     "local/no-prose-comments": {
-      "count": 60
+      "count": 58
     }
   },
   "server/modules/git/originRemote.ts": {
@@ -9729,7 +9729,7 @@
       "count": 12
     },
     "local/no-prose-comments": {
-      "count": 23
+      "count": 22
     }
   },
   "server/modules/projects/convertInventory.ts": {
@@ -10247,7 +10247,7 @@
       "count": 2
     },
     "local/no-prose-comments": {
-      "count": 41
+      "count": 31
     }
   },
   "server/modules/services/attachmentLeases.ts": {
@@ -12702,7 +12702,7 @@
   },
   "shared/validation/Services.ts": {
     "local/no-prose-comments": {
-      "count": 31
+      "count": 30
     }
   },
   "shared/validation/Session.ts": {

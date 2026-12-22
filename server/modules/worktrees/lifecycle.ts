@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { mkdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
 import { Op, UniqueConstraintError } from 'sequelize';
 import Worktree from '../../database/models/Worktree';
 import type { WorktreeRemovalReason } from '../../../shared/validation/Worktree';
@@ -257,7 +256,7 @@ const planInHub = async (
 ): Promise<CreatePlan> => {
   const repoDir = repoPath(project.id);
   const base =
-    project.hubCheckout && (await exists(join(repoDir, 'HEAD')))
+    project.hubCheckout && (await repoGit.hasRepo(repoDir))
       ? await repoGit.localDefault(repoDir)
       : null;
   if (base === null || (await repoGit.tipOf(repoDir, `refs/heads/${base}`)) === null) {

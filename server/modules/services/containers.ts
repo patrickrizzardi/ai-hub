@@ -164,6 +164,11 @@ export const removeInstanceContainers = async (
   await daemon.removeContainer(replacedName(row));
 };
 
+export const removeInstanceData = async (daemon: Daemon, row: ServiceInstance): Promise<void> => {
+  await removeInstanceContainers(daemon, row);
+  await daemon.removeVolume(volumeName(row));
+};
+
 // Waits ms on the clock; rejects with the signal's reason once it aborts.
 export const sleep = async (clock: Clock, ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
@@ -414,6 +419,7 @@ export const stopFailed = async (
   name: string,
   { error, held = [] }: { error: unknown; held?: ReadonlyArray<RedactionEntry> },
 ): Promise<{ reason: string; lines: Array<string> }> => {
+  await daemon.settleAbandoned(name);
   const container = await daemon.inspectContainer(name).catch(() => null);
   const redactor = instanceRedactor(definition, container, held);
   const reason =

@@ -186,13 +186,16 @@ export const describedBy = (element: HTMLElement): string =>
 export const Harness = ({
   transport,
   at = '/usage',
+  client: heldClient,
 }: {
   readonly transport: Transport;
   readonly at?: string;
+  readonly client?: QueryClient;
 }): ReactElement => {
-  const [client] = useState(
+  const [ownClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
+  const client = heldClient ?? ownClient;
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

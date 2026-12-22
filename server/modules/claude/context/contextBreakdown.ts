@@ -260,17 +260,24 @@ const nudgeItems = (settings: HubSettingValues, measured: MeasuredTexts): Array<
           note: `Sent at most once per run, when the run has been working for ${minutes(settings.runNudgeSeconds)} (time spent waiting on its agents not counted).`,
         },
       ]),
-  ...(settings.contextNudgeTokens === 0
+  ...(settings.contextNudgeLevels.length === 0
     ? []
     : [
         {
           kind: 'contextNudge' as const,
           label: 'Hub: context size nudge',
           tokens: total([measured.of(CONTEXT_NUDGE_MESSAGE), MID_RUN_MESSAGE_TOKENS]),
-          note: `Sent at most once per session, the first time its context reaches ${settings.contextNudgeTokens.toLocaleString('en-US')} tokens.`,
+          note: `Sent once per size: when the context first reaches ${nudgeSizesText(settings.contextNudgeLevels, settings.contextNudgeEveryTokens)}. The first send is this message; each later one is shorter.`,
         },
       ]),
 ];
+
+const nudgeSizesText = (levels: ReadonlyArray<number>, everyTokens: number): string => {
+  const sizes = levels.map((level) => level.toLocaleString('en-US')).join(', ');
+  return everyTokens === 0
+    ? `${sizes} tokens`
+    : `${sizes} tokens, then every ${everyTokens.toLocaleString('en-US')} after that`;
+};
 
 // What one interrupt and one wake-up add. Each is a text block of its own in a user message, so
 // one join is counted with it, the same price as a join in the system prompt.

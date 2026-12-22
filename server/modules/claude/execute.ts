@@ -4,12 +4,7 @@ import Session from '../../database/models/Session';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
 import { hubSettings } from '../settings/hubSettings';
-import {
-  CONTEXT_NUDGE_MESSAGE,
-  CONTEXT_NUDGE_TEXT,
-  RUN_NUDGE_MESSAGE,
-  RUN_NUDGE_TEXT,
-} from '../sessions/hubMessage';
+import { nudgeContent } from '../sessions/nudgeContent';
 import type { SessionEvent, SessionEventBody } from '../../../shared/validation/SessionEvent';
 import { composeSystemPrompt, launchBlocks } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
@@ -41,6 +36,7 @@ import { createContextTracker, contextEvent, contextWindowOfModel } from './cont
 import type { ContextTracker } from './contextTracker';
 import { classifyRunError, TurnError } from './runError';
 import type { RunFailure } from './runError';
+import { firstContextNudgeTokens } from './contextNudgeLevels';
 import { createRunWatch } from './runWatch';
 import type { RunWatch, RunWatchActions } from './runWatch';
 import { createModelWatch, stallNotice, unrecordedUsageNotice } from './turnNotice';
@@ -153,7 +149,7 @@ export interface TurnResult {
   systemPrompt: Array<PromptPart>;
   // the hub's stall watchdog stopped the turn (runWatch.ts); cancelled is then true too
   stalled: boolean;
-  // the context nudge setting the run read when it started; 0 is off. With contextUsed it tells a
+  // the first context nudge size the run read when it started; 0 is off. With contextUsed it tells a
   // report whether the session's context is large (sessions/reports.ts)
   contextNudgeTokens: number;
   // the hub's context nudge reached the model in this run (the model began it): the run's closing
@@ -233,9 +229,10 @@ const createSafeEmit = (
 };
 
 // A nudge the hub pushed into a turn: its kind and its text as the client shows it.
-interface HubNudge {
+export interface HubNudge {
   kind: 'run' | 'context';
   text: string;
+  level?: number;
 }
 
 // The window the turn starts with: the requested model's, until a call reports the model it ran on
@@ -285,7 +282,7 @@ export interface TurnRun {
   // the answers the CLI gives in the drain, which are never streamed (drainReply.ts)
   drain: DrainReply;
   // told when the model begins a nudge of the hub's, once per nudge
-  nudgeBegun: (kind: HubNudge['kind']) => void;
+  nudgeBegun: (nudge: HubNudge) => void;
 }
 
 // Stores the turn's context, then emits the final context and cost (the usage is recorded already,
@@ -524,18 +521,22 @@ export const startTurn = (
   // of the session reads it
   let marking: Promise<void> = Promise.resolve();
   const watchActions: RunWatchActions = {
-    nudge: (kind) => {
-      const message = kind === 'run' ? RUN_NUDGE_MESSAGE : CONTEXT_NUDGE_MESSAGE;
+    nudge: (nudge) => {
+      const { kind } = nudge;
+      const { message, text, level } = nudgeContent(nudge);
       if (control.isFinished() || inputClosed) return;
       const held = holdNudge?.(message) === true;
       // A held nudge (a paused session) reaches the model in the resumed run's first message, so it
       // counts as sent: the resumed run, which starts over the threshold, must not ask again. A
       // pushed one counts only once the model begins it (nudgeBegun below): a run that ends first
       // never read it, and the session's next run must ask again.
-      if (held && kind === 'context') marking = markContextNudged(session.id);
+      if (held && level !== null) marking = markContextNudged(session.id, level);
       if (held) return;
-      const text = kind === 'run' ? RUN_NUDGE_TEXT : CONTEXT_NUDGE_TEXT;
-      hubSent.set(input.push(message, 'next'), { kind, text });
+      hubSent.set(input.push(message, 'next'), {
+        kind,
+        text,
+        ...(level === null ? {} : { level }),
+      });
       console.log(`Session ${session.id}: ${kind} nudge sent`);
     },
     stall: () => {
@@ -603,8 +604,13 @@ export const startTurn = (
       watch = createRunWatch(
         {
           runNudgeMs: limits.runNudgeSeconds * 1000,
-          contextNudgeTokens: limits.contextNudgeTokens,
-          contextNudged: row.contextNudgedAt !== null,
+          contextNudgeLevels: limits.contextNudgeLevels,
+          contextNudgeEveryTokens: limits.contextNudgeEveryTokens,
+          contextNudgedLevel:
+            row.contextNudgedLevel ??
+            (row.contextNudgedAt === null
+              ? null
+              : firstContextNudgeTokens(limits.contextNudgeLevels)),
           stallMs: limits.stallSeconds * 1000,
         },
         watchActions,
@@ -652,14 +658,14 @@ export const startTurn = (
         tools: createToolTracker(emit, redactor, Date.now, toolObserverFor(session.id)),
         hubSent,
         nudgesTaken: new Set(),
-        contextNudgeTokens: limits.contextNudgeTokens,
+        contextNudgeTokens: firstContextNudgeTokens(limits.contextNudgeLevels),
         stalled: () => stalled,
         closeInput,
         aborted: () => abort.signal.aborted,
         record: tracked.record,
         drain: createDrainReply(stream.blocks, (text) => redactor.text(text)),
-        nudgeBegun: (kind) => {
-          if (kind === 'context') marking = markContextNudged(session.id);
+        nudgeBegun: ({ level }) => {
+          if (level !== undefined) marking = markContextNudged(session.id, level);
         },
       });
       emit({

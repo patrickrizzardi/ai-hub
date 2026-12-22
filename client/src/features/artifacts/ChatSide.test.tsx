@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
@@ -8,12 +9,14 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { SessionView } from '../sessions/api/types';
 import { createLiveStore } from '../sessions/logic/liveStore';
 import type { OpenSession } from '../sessions/useOpenSession';
-import type { MarkSource, SessionActions } from '../sessions/useSessionActions';
+import type { MarksSend, SessionActions } from '../sessions/useSessionActions';
 import type { ArtifactMark } from './api/types';
 import { ChatSide } from './components/ChatSide';
 import type { NameLookup } from './logic/nameLookup';
 import { knownName } from './logic/nameLookup';
 import { markRow } from './testRows';
+import { fakeSessionsServer, HubHarness } from '../sessions/testServer';
+import { useSessionChat } from './useSessionChat';
 
 const ARTIFACT_ID = '0b0f1d6e-1111-4a11-8a11-000000000001';
 const RETIRED_SESSION_ID = '0b0f1d6e-4444-4a44-8a44-000000000001';
@@ -57,7 +60,7 @@ const retiredSession: SessionView = {
 interface SendCall {
   readonly sessionId: string;
   readonly text: string;
-  readonly marksFrom: MarkSource | undefined;
+  readonly marksFrom: MarksSend | undefined;
 }
 
 const actionsRecording = (calls: Array<SendCall>): SessionActions => ({
@@ -158,7 +161,14 @@ test('Medium: the Send button counts new, changed and deleted marks and sends th
   expect(screen.getByText('4 changes')).toBeDefined();
   await userEvent.setup().click(send);
   expect(calls).toEqual([
-    { sessionId: RETIRED_SESSION_ID, text: '', marksFrom: { artifactId: ARTIFACT_ID } },
+    {
+      sessionId: RETIRED_SESSION_ID,
+      text: '',
+      marksFrom: {
+        artifactId: ARTIFACT_ID,
+        shownWithNoText: 'Marks sent · 2 new · 1 changed · 1 deleted',
+      },
+    },
   ]);
 });
 
@@ -175,3 +185,67 @@ test('Medium: the session picker read a loading or failed agent list as "Unknown
   );
   expect(screen.queryByText(/Unknown/)).toBeNull();
 });
+
+const LiveChat = ({ marks }: { readonly marks: ReadonlyArray<ArtifactMark> }): ReactElement => {
+  const chat = useSessionChat(null, null, noop);
+  const [draft, setDraft] = useState('');
+  return (
+    <ChatSide
+      source={{ artifactId: ARTIFACT_ID }}
+      totalMarks={marks.length}
+      outsideMarks={0}
+      unsentMarks={marks.filter((mark) => mark.change !== null).length}
+      marks={marks}
+      onSelectMark={noop}
+      marksPanel={null}
+      tab="chat"
+      onTab={noop}
+      sessions={chat.sessions}
+      madeBySessionId={chat.madeBy}
+      sessionId={chat.sessionId}
+      onPickSession={chat.pick}
+      open={chat.open}
+      store={chat.store}
+      actions={chat.actions}
+      agentName={() => knownName('Frontend Engineer')}
+      projectName={() => knownName('AI Hub')}
+      draft={draft}
+      onDraftChange={setDraft}
+      share={null}
+    />
+  );
+};
+
+test.each([
+  [
+    'a deleted mark alone',
+    [markRow(1, { change: 'deleted', deletedAt: '2026-11-24T02:00:00.000Z' })],
+    'Marks sent · 1 deleted',
+  ],
+  ['a changed mark alone', [markRow(1, { change: 'changed' })], 'Marks sent · 1 changed'],
+  [
+    'new, changed and deleted marks',
+    [
+      markRow(1),
+      markRow(2),
+      markRow(3, { change: 'changed' }),
+      markRow(4, { change: 'deleted', deletedAt: '2026-11-24T02:00:00.000Z' }),
+    ],
+    'Marks sent · 2 new · 1 changed · 1 deleted',
+  ],
+])(
+  'Medium: sending %s with no text shows a You bubble saying what was sent, not an empty box, while the agent works',
+  async (_name, marks, wording) => {
+    const server = fakeSessionsServer();
+    render(
+      <HubHarness transport={server.transport} entry="/artifacts">
+        <LiveChat marks={marks} />
+      </HubHarness>,
+    );
+    await server.socket.open();
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^Send \d/ }));
+    expect(await screen.findByText(wording)).toBeDefined();
+    const sends = server.socket.sent.filter((frame) => frame['type'] === 'send');
+    expect(sends.map((frame) => frame['text'])).toEqual(['']);
+  },
+);

@@ -30,6 +30,7 @@ import { connectWhenReady } from './connectWhenReady';
 import type { CdpForwarder } from './cdpForwarder';
 import type { LaunchedBrowser } from './browserLaunch';
 import type { DialApp } from './reach';
+import type { HostEntry } from './hostEntry';
 import { driveOk, driveRefused, messageOf } from './result';
 import type { DriveResult } from './result';
 import type { DriveRole } from './roles';
@@ -86,6 +87,7 @@ interface OpenParameters {
   owner: DriveOwner;
   pullRequest: PullRequestOfDrive;
   dial: DialApp;
+  allowedHosts: () => Promise<ReadonlyArray<HostEntry>>;
   environment: BrowserEnvironment;
   scratchRoot: string;
   onGone: (reason: string) => void;
@@ -122,7 +124,11 @@ export class Drive {
     let browser: Browser | null = null;
     try {
       await mkdir(join(folder, 'video'), { recursive: true });
-      launched = await environment.launchBrowser({ folder, dial: parameters.dial });
+      launched = await environment.launchBrowser({
+        folder,
+        dial: parameters.dial,
+        allowedHosts: parameters.allowedHosts,
+      });
       forwarder = await startCdpForwarder(launched.dialCdp);
       browser = await connectWhenReady(environment.chromium, forwarder.url, launched.exited);
       const context = await browser.newContext({
@@ -221,7 +227,7 @@ export class Drive {
   }
 
   async navigate(url: string): Promise<DriveResult<string>> {
-    const checked = checkDriveUrl(url);
+    const checked = checkDriveUrl(url, await this.parameters.allowedHosts());
     if (!checked.ok) return checked;
     return this.exclusive(async () => {
       await this.parts.page.goto(checked.value, { waitUntil: 'load' });
@@ -304,12 +310,13 @@ export class Drive {
 
   async runScript(
     steps: ReadonlyArray<ScriptStep>,
-    options: { dwellMs: number; latencyMs: number },
+    options: { dwellMs: number; latencyMs: number; allowedHosts: ReadonlyArray<HostEntry> },
   ): Promise<DriveResult<ScriptOutcome>> {
     return this.exclusive(async () => {
       if (options.latencyMs > 0) await applyNetworkLatency(this.parts.page, options.latencyMs);
       return runSteps(this.parts.page, steps, {
         dwellMs: options.dwellMs,
+        allowedHosts: options.allowedHosts,
         onFirstPageRendered: async () => this.ensureTake(),
         glideTo: async (target) => this.take?.glideTo(target),
       });

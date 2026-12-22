@@ -171,11 +171,19 @@ export const groupImages = (
   return groups;
 };
 
-/** The images held, with `fresh` put in by id: one already held is replaced, a new one appended. */
+const isBefore = (image: SessionImage, other: SessionImage): boolean =>
+  image.createdAt === other.createdAt ? image.id < other.id : image.createdAt < other.createdAt;
+
+/** The images held, with `fresh` put in by id: one already held is replaced, a new one goes in its place by time. */
 export const withImage = (
   images: ReadonlyArray<SessionImage>,
   fresh: SessionImage,
-): Array<SessionImage> =>
-  images.some((image) => image.id === fresh.id)
-    ? images.map((image) => (image.id === fresh.id ? fresh : image))
-    : [...images, fresh];
+): Array<SessionImage> => {
+  if (images.some((image) => image.id === fresh.id)) {
+    return images.map((image) => (image.id === fresh.id ? fresh : image));
+  }
+  const after = images.findIndex((image) => isBefore(fresh, image));
+  return after === -1
+    ? [...images, fresh]
+    : [...images.slice(0, after), fresh, ...images.slice(after)];
+};

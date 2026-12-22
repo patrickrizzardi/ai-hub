@@ -122,6 +122,7 @@ const sshCardAnswer = (method: string, path: string): Response | undefined => {
   return path in answers ? json(answers[path]) : undefined;
 };
 
+const browserHostsPath = /^\/projects\/\d+\/browser-hosts(?:[/?]|$)/;
 const sshCardPath = /^\/(?:server-settings|servers|agents|host\/commands)(?:[/?]|$)/;
 
 /** What Game server's repo is missing: what it needs less what it picks, or the hub's refusal to read it. */
@@ -483,6 +484,9 @@ export const fakeToolchainsServer = ({
         const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
         const method = init?.method ?? 'GET';
         const path = input.replace(/^\/api\/v1/, '');
+        if (browserHostsPath.test(path)) {
+          return json([]);
+        }
         // the SSH card's reads are not what these screens' tests assert on
         if (!sshCardPath.test(path)) {
           requests.push({ method, path, body });

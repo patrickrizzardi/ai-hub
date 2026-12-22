@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import type { SessionImage } from '@shared/validation/SessionImage';
 import { UPLOAD_CHUNK_BYTES } from '@shared/validation/SessionImage';
 
 import type { Transport } from '../../library/api/http';
 import type { UploadEvent } from '../logic/upload';
+import { sessionImage } from '../testRoutes';
 import { runUpload } from './uploads';
 
 /*
@@ -13,6 +13,7 @@ import { runUpload } from './uploads';
  * `drop` names PUT calls (counted from 1) that never get an answer, as a connection that breaks does.
  */
 const uploadId = '55555555-5555-4555-8555-555555555555';
+const finishedImage = sessionImage('77777777-7777-4777-8777-000000000001', { source: 'user' });
 
 const fakeHub = ({
   drop = [],
@@ -65,7 +66,7 @@ const fakeHub = ({
         return json({ upload: { id: uploadId, received: 0, bytes: size } }, 201);
       }
       if (method === 'GET') {
-        return json(bytes.length === size ? { image: { id: 'image-1' } } : upload());
+        return json(bytes.length === size ? { image: finishedImage } : upload());
       }
       puts += 1;
       const offset = Number(url.searchParams.get('offset'));
@@ -89,7 +90,7 @@ const fakeHub = ({
         throw new TypeError('Failed to fetch');
       }
       if (bytes.length === size) {
-        return json({ image: { id: 'image-1' } as SessionImage });
+        return json({ image: finishedImage });
       }
       return json(upload());
     },
@@ -132,7 +133,21 @@ test('an image goes up in chunks at their offsets, and the server ends with the 
   const events = await run(hub, file);
   expect(hub.offsets).toEqual([0, UPLOAD_CHUNK_BYTES, UPLOAD_CHUNK_BYTES * 2]);
   expect(hub.held()).toEqual(new Uint8Array(await file.arrayBuffer()));
-  expect(events.at(-1)).toEqual({ type: 'finished', image: { id: 'image-1' } as SessionImage });
+  expect(events.at(-1)).toEqual({ type: 'finished', image: finishedImage });
+});
+
+test('High: an answer whose image breaks the shared schema is never taken as a finished upload, which would send an image the chat cannot show', async () => {
+  const hub = fakeHub({});
+  const transport: Transport = {
+    ...hub.transport,
+    fetch: async (input, init) =>
+      init?.method === 'PUT'
+        ? new Response(JSON.stringify({ image: { id: 'image-1' } }), { status: 200 })
+        : hub.transport.fetch(input, init),
+  };
+  const events = await run({ ...hub, transport }, fileOf(100));
+  expect(events.map((event) => event.type)).not.toContain('finished');
+  expect(events.at(-1)?.type).toBe('broke');
 });
 
 // Bug: after a dropped answer the client restarts from byte 0, or resends the chunk the server already
@@ -197,7 +212,7 @@ test('a lost answer to the last chunk is recovered from the finished upload', as
   const hub = fakeHub({ drop: [2] });
   const events = await run(hub, file);
   expect(hub.offsets).toEqual([0, UPLOAD_CHUNK_BYTES]);
-  expect(events.at(-1)).toEqual({ type: 'finished', image: { id: 'image-1' } as SessionImage });
+  expect(events.at(-1)).toEqual({ type: 'finished', image: finishedImage });
 });
 
 // Bug: the hub's refusal (a type it will not take) shows as a retryable failure, or not at all. Tier: High

@@ -51,7 +51,7 @@ volume is not mounted into any agent sandbox.
 
 The catalog is code: a registry of service definitions. A definition declares the official image
 repository, the default port, how a version maps to an image tag, the health check (whose start
-period is always the hub's 10 minute cap, and which log lines are only its own probes), the
+period is always the hub's 1 hour ceiling, and which log lines are only its own probes), the
 configuration flags that size it, the values it exposes (host, port, user, password, database,
 URL, and the admin), and how it provisions and removes a project's user and database.
 
@@ -75,7 +75,7 @@ hosts are the definition's, a realm on any host the registry does not list is re
 is followed, and an answer is kept 10 minutes (exists) or 1 minute (not found). The same page holds the idle timeout (1 to 1,440 minutes, or 0 for never; the stored
 value, else `HUB_SERVICE_IDLE_MINUTES`, else 30) and shows the instances the signed-in account sees
 (below) with their state, version, port and memory. A service's switch cannot be turned off while any project attaches it, and a
-version cannot be removed from the list while an attachment uses it. Wipe data is blocked while any
+version cannot be removed from the list while an attachment uses it. The refusal names only the caller's own projects and counts other accounts' projects without naming them. Wipe data is blocked while any
 lease holds the instance (a session's, but also an attach or an edit under way); Stop stays
 allowed, since the next turn starts it again. A wipe deletes every database on the instance, which
 is the project's alone, and gives it a new admin password. An instance whose start shows a
@@ -137,24 +137,34 @@ beginning, the hooks 60 seconds of their own once the check passes. Every other 
 stop's grace period more), so a daemon or a hook that hangs fails the start instead of holding it.
 A start whose 60 seconds run out makes no daemon call after the one in flight, and its failure is
 recorded and its container stopped once that call has answered, so the stop is the start's last
-word to the daemon and nothing it began is left running.
+word to the daemon and nothing it began is left running. A container create or start whose 30
+seconds run out is not closed: the hub gives up on it (the start fails) but keeps the request open
+for 60 seconds more, so a daemon that goes on to carry it out answers it, and the failed start's
+stop waits for that answer first. Without that wait the stop found nothing running, and the daemon
+then finished the start behind a `failed` row. A daemon that has not answered after the 60 seconds
+is not waited for further: its container is left to the next reconcile.
 
 The one exception is a container that is running with its health check still `starting` when the
 60 seconds are over: a database replaying its log after a crash (Postgres 18, 4.6 GB of log: 126 s)
 is doing legitimate work, and stopping it only begins the replay again. The start keeps waiting for
-it up to 10 minutes from its beginning (`STARTING_CAP_MS`), and the instance, still `starting`,
-carries a `recovery`: when the start began, how long it has gone on, and the container's last ten
+it while its log shows something new: up to 10 minutes from its beginning, and again 10 minutes
+(`STARTING_CAP_MS`) from each report whose log tail differs from the one before, so a replay that
+keeps logging (Postgres writes a `redo in progress` line every 10 s) is allowed to finish, up to 1
+hour in all (`STARTING_CEILING_MS`). The instance, still `starting`, carries a `recovery`: when the start began, how long it has gone on, and the container's last ten
 log lines with the service's own health-check noise left out (Postgres logs two FATAL lines a
 second for the check's probes, which would fill any short tail) and the admin password scrubbed.
 It is held in the hub's memory and arrives like any change: in the answer of a GET, and as a "row
 updated" message about every five seconds while the wait lasts; it is gone with the start, which a
-restart of the hub also ends. A container the daemon reports unhealthy, exited or restarting, or one
-still `starting` at the 10 minutes, fails the start as before (a running container the daemon reports
+restart of the hub also ends. A container the daemon reports unhealthy, exited or restarting, one whose log moved and then
+showed nothing new for 10 minutes, one still `starting` at the 1 hour, or one still `starting` at
+the 10 minutes with a log that never moved (a service that logs nothing while it recovers), fails
+the start and is stopped, and the next start begins its recovery again, so a replay that needs more
+than the hour cannot finish through the hub (a running container the daemon reports
 with no health state, though it was made with a check, is waited for like one still `starting`; a
 container that has no check, or is not running, fails at the 60 seconds with its status and health in
-the reason); the last two say so in the failure's
-first line in words the Services page reads (`startFailureReasons` in
-`shared/validation/Services.ts`). A stop of an instance that shows a recovery does not wait for the
+the reason); the failure's first line says which in words
+(`startFailureReasons` in `shared/validation/Services.ts`; the Services page reads the still-starting and
+exited ones). A stop of an instance that shows a recovery does not wait for the
 start's lock: it ends the start at once (its callers get "It was stopped while it was starting",
 error code `startStopped`, which is not a failure: the tool's cooldown does not apply), then stops
 the container with its full grace and marks the instance stopped, its data kept. A wipe or a removal
@@ -164,14 +174,19 @@ instance recovers. The module's close ends a start the same way but writes nothi
 container keeps running, for the next hub's reconcile to judge (no failure, no cooldown). The
 recovery is dropped, and the instance pushed, the moment the health check passes, so the page does
 not show Recovering while the start hooks run. The daemon only keeps the check
-`starting` that long because every definition's health check has a start period of the same 10
-minutes (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
+`starting` that long because every definition's health check has a start period of the same hour
+(measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
 at 136 s); a stopped container made with another start period is made again, over its volume and
 with its admin password, before it starts. That password is in no other place, and the data
 directory keeps the one it was made with, so the old container is renamed aside, the new one made,
 and only then the old one removed; a start cut short part-way leaves the password in one of the
 two, and the next start finishes the job (`containers.ts` `replaceContainer`, `settleReplacement`).
-A wipe or a removal takes a container left aside with the instance's own. The health check runs inside the container, so `healthy` does not prove that the published address
+A wipe or a removal takes a container left aside with the instance's own. A wipe removes the
+containers (which hold the admin password) before the volume, so it first sets `wipePending` on the
+row and clears it once the volume is gone. A wipe whose removal the daemon refuses or does not
+answer leaves the instance `failed` with "The wipe did not finish" and `wipePending` set; a start
+then makes no container (it would get a new password the old data does not accept) and fails with
+the same words until a wipe finishes. The health check runs inside the container, so `healthy` does not prove that the published address
 reaches the server: every Postgres admin connection (`definitions/postgres.ts` `openAdmin`) retries
 a refused or closed-before-established connection, and only that, every 0.5 s for up to 60 seconds
 (`ADMIN_CONNECT_WAIT_MS`), and then fails naming the last refusal and the time waited; a server that

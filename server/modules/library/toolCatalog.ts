@@ -34,8 +34,7 @@ export type { LookAlike, MapToolName } from './toolCatalogData/types';
  * shared/validation/Claude.ts fails the build here until it has a category and a map line. A tool
  * in no picker group has no label and no description, because no one ticks it: the SSH tools
  * (sshAccessHubTools, sshRequestHubTools) come from the user's per-agent SSH access and the owner's
- * per-agent request switch, the library change tools (libraryChangeHubTools) from holding a library
- * write or delete tool, and the always-on hub tools (alwaysOnHubTools) are every agent's. They
+ * per-agent request switch, and the always-on hub tools (alwaysOnHubTools) are every agent's. They
  * still have map lines, since an agent holds them.
  */
 

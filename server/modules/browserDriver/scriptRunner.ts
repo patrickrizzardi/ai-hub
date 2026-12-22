@@ -1,5 +1,6 @@
 import type { Locator, Page } from 'playwright-core';
 import { checkDriveUrl } from './driveUrl';
+import type { HostEntry } from './hostEntry';
 import { ACTION_TIMEOUT_MS, SCRIPT_EXPECT_TIMEOUT_MS, SCRIPT_TYPING_DELAY_MS } from './limits';
 import { routeOfPage, snapshotOfPage } from './pageState';
 import { messageOf } from './result';
@@ -20,6 +21,7 @@ export type ScriptOutcome = { ok: true; steps: number } | { ok: false; failure: 
 
 export interface ScriptOptions {
   dwellMs: number;
+  allowedHosts: ReadonlyArray<HostEntry>;
   onFirstPageRendered: () => Promise<void>;
   glideTo: (target: Locator) => Promise<void>;
 }
@@ -69,10 +71,11 @@ const visibleTarget = async (
 const performStep = async (
   page: Page,
   step: ScriptStep,
-  glideTo: ScriptOptions['glideTo'],
+  options: Pick<ScriptOptions, 'glideTo' | 'allowedHosts'>,
 ): Promise<void> => {
+  const { glideTo, allowedHosts } = options;
   if (step.do === 'go') {
-    const checked = checkDriveUrl(step.url);
+    const checked = checkDriveUrl(step.url, allowedHosts);
     if (!checked.ok) throw new StepFailed(checked.message);
     await page.goto(checked.value, { waitUntil: 'load' });
   } else if (step.do === 'click') {
@@ -125,7 +128,7 @@ export const runSteps = async (
 ): Promise<ScriptOutcome> => {
   for (const [index, step] of steps.entries()) {
     try {
-      await performStep(page, step, options.glideTo);
+      await performStep(page, step, options);
       if (step.do !== 'expect') await settlePage(page);
       if (index === 0) await options.onFirstPageRendered();
       await sleep(options.dwellMs);
