@@ -61,3 +61,26 @@ test('migrating a database that applied either 165 migration runs and skips noth
     { table: '166-drop-session-owner-reply' },
   ]);
 });
+
+// Bug caught: two migrations both numbered 183 reached main, so the migration list threw and no
+// database could migrate. A database that applied 183-browser-drive-kind under that name must not run
+// 184-browser-drive-kind again (the kind column exists, so a second add fails the migrate), and the
+// other 183 migration stays recorded once.
+test('migrating a database that applied the old 183 browser drive migration runs and skips nothing', async () => {
+  const { sequelize } = await import('../database/models');
+  const { migrate } = await import('../database/migrate');
+  await sequelize.query(
+    `UPDATE "sequelizeMeta" SET "table" = '183-browser-drive-kind' WHERE "table" = '184-browser-drive-kind'`,
+  );
+
+  await migrate();
+
+  const recorded = await sequelize.query<{ table: string }>(
+    `SELECT "table" FROM "sequelizeMeta" WHERE "table" LIKE '183-%' OR "table" LIKE '184-%' ORDER BY "table"`,
+    { type: QueryTypes.SELECT },
+  );
+  expect(recorded).toEqual([
+    { table: '183-artifact-guest-marks' },
+    { table: '184-browser-drive-kind' },
+  ]);
+});
