@@ -50,8 +50,9 @@ const SendEntries = {
   ),
 };
 
-// Text may be empty only with interrupt true or with images (checked on ClientMessageSchema): an
-// interrupt may carry only what is already queued, and a message may be images alone.
+// Text may be empty only with interrupt true, with images or files, or with an artifactId (checked on
+// ClientMessageSchema): an interrupt may carry only what is already queued, a message may be images
+// alone, and a send naming an artifact may be its marks alone.
 const SendSchema = v.variant('interrupt', [
   v.object({ ...SendEntries, interrupt: v.literal(true), text: v.optional(MessageTextSchema) }),
   v.object({
@@ -101,6 +102,9 @@ const SendSchema = v.variant('interrupt', [
  *            session, in one transaction; a message that is refused gives them back. An artifact
  *            that is not the user's, or no unsent marks, change nothing: no marks, no error for
  *            the second; the first is an `error`. The marks are listed grouped by frame label.
+ *            With an `artifactId`, `text` may be empty: the message is the marks alone, and a send
+ *            of empty text that finds no new, changed or deleted mark is refused with the `error`
+ *            "Nothing new to send".
  *            Each accepted send with text, images or files is answered with one `sent` message (below), to
  *            this connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
@@ -174,6 +178,7 @@ export const ClientMessageSchema = v.pipe(
     (message) =>
       message.type !== 'send' ||
       message.interrupt === true ||
+      message.artifactId !== undefined ||
       message.text !== '' ||
       (message.imageIds?.length ?? 0) > 0 ||
       (message.fileIds?.length ?? 0) > 0,
