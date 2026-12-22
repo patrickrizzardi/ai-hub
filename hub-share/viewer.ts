@@ -140,8 +140,9 @@ export const viewerPage = (
   snapshot: ShareSnapshot,
   prefix: string,
   frameNumber: number,
-  viewerEmail: string | null,
+  viewer: { email: string | null; identity: 'verified' | 'guest' },
 ): string => {
+  const { email: viewerEmail, identity } = viewer;
   const script = snapshot.frames.length > 1 ? `<script>${VIEWER_SCRIPT}</script>` : '';
   const header = `<header class="bar"><h1 class="ttl">${htmlEscape(snapshot.title)}</h1><span class="sp"></span><span class="ro">${ICON_LOCK} View only</span></header>`;
   const band = shareBand(snapshot);
@@ -154,11 +155,13 @@ export const viewerPage = (
     snapshot.marks.setting === 'write' && viewerEmail !== null
       ? ` data-email="${htmlEscape(viewerEmail)}"`
       : '';
+  const identityAttribute =
+    snapshot.marks.setting === 'write' ? ` data-identity="${identity}"` : '';
   return page(
     snapshot.title,
     `${VIEWER_STYLE}${MARKS_STYLE}`,
     `${header}${band}${tabs}<div class="tools" hidden></div><div class="view"><div class="stage">${frames}<svg class="ink" aria-hidden="true"></svg></div><aside class="panel" aria-label="Marks" hidden></aside></div>${script}<script>${MARK_LAYER_SCRIPT}</script>`,
-    ` data-marks="${snapshot.marks.setting}" data-version="${snapshot.artifactVersion}"${emailAttribute}`,
+    ` data-marks="${snapshot.marks.setting}" data-version="${snapshot.artifactVersion}"${emailAttribute}${identityAttribute}`,
   );
 };
 

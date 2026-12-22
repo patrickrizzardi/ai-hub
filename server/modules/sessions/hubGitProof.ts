@@ -8,8 +8,15 @@ import type { Fence, GitContext } from './hubGitContext';
 const entryLine = (entry: ProofEntry, fence: Fence): string => {
   const state =
     entry.drivenBy.length === 0 ? 'UNDRIVEN' : `driven by drive ${entry.drivenBy.join(', ')}`;
+  const anyOf =
+    entry.anyOf === null
+      ? []
+      : [
+          `    shared-only change: driving any one of ${entry.anyOf.map(fence).join(', ')} is enough`,
+        ];
   return [
     `- ${fence(entry.id)} (${fence(entry.title)}): ${state}`,
+    ...anyOf,
     `    routes: ${entry.routes.map(fence).join(', ') || '(none)'}`,
     `    changed files: ${entry.files.map(fence).join(', ')}`,
   ].join('\n');
@@ -47,7 +54,7 @@ const proofText = (
       : [
           'Undriven:',
           ...undriven.map((entry) => entryLine(entry, fence)),
-          'Drive each at this exact head (browser_start_drive with prNumber and headSha, visit a route of each, then finish the drive).',
+          'Drive each at this exact head with one browser_run_script call giving prNumber and headSha, its steps visiting a route of each (drives made with the per-action browser tools do not count).',
         ]),
     ...(proof.entries.length === undriven.length
       ? []

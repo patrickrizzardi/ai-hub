@@ -1,10 +1,12 @@
+import { authorKeyOf } from './author';
 import { readSubmissions } from './inbox';
 import type { MarkWrite } from './marks';
-import { fromThisHost, jsonResponse, readBodyText, refused, underRateLimit } from './marks';
+import { fromThisHost, jsonResponse, readBodyText, refused, underWriteLimits } from './marks';
 import { parseMarkEdit, readMarkEvents, storeMarkEvent } from './markEvents';
 import type { MarkEdit, MarkEvent, MarkEventKind } from './markEvents';
 import { foldState, withinUndoWindow } from './markFold';
 import type { FoldState } from './markFold';
+import { whoOf } from './visitor';
 
 export interface MarkChangeWrite extends MarkWrite {
   kind: MarkEventKind;
@@ -66,10 +68,12 @@ const alreadyDone = (kind: MarkEventKind, before: FoldState): boolean =>
   (kind === 'delete' && before.deleted) || (kind === 'undelete' && !before.deleted);
 
 export const changeMark = async (write: MarkChangeWrite): Promise<Response> => {
-  const { snapshot, verifiedEmail, inboxDirectory, nowMs, kind, markId } = write;
+  const { snapshot, visitor, inboxDirectory, nowMs, kind, markId } = write;
   const blocked = notAllowed(write);
   if (blocked !== null) return blocked;
   if (inboxDirectory === null) return refused(503, 'Marks are not set up');
+  const author = whoOf(visitor);
+  if (!author.ok) return refused(author.status, author.reason);
   const edit = await editFrom(write);
   if (edit instanceof Response) return edit;
   const submissions = await readSubmissions(inboxDirectory, snapshot.linkId);
@@ -77,21 +81,24 @@ export const changeMark = async (write: MarkChangeWrite): Promise<Response> => {
   if (target === undefined || target.version !== snapshot.artifactVersion) {
     return refused(404, 'No such mark');
   }
-  if (target.email !== verifiedEmail) return refused(403, 'You can only change your own marks');
+  if (authorKeyOf(target) !== authorKeyOf(author.who)) {
+    return refused(403, 'You can only change your own marks');
+  }
   const events = await readMarkEvents(inboxDirectory, snapshot.linkId);
   const overrides = snapshot.marks.outside ?? [];
   const before = foldState(target, events, overrides);
   if (alreadyDone(kind, before)) return jsonResponse(200, { id: markId, ...shownOf(before) });
   const refusedChange = refusalOfChange(kind, before, edit, nowMs);
   if (refusedChange !== null) return refusedChange;
-  if (!underRateLimit(`${snapshot.linkId}|${verifiedEmail}`, nowMs)) {
+  if (!underWriteLimits(write, author.who)) {
     return refused(429, 'Too many changes in a minute; wait and try again');
   }
   const event: Omit<MarkEvent, 'id'> = {
     format: 1,
     kind,
     linkId: snapshot.linkId,
-    email: verifiedEmail,
+    email: author.who.email,
+    guestId: author.who.guestId,
     target: markId,
     comment: edit.comment,
     shape: edit.shape,
@@ -101,7 +108,7 @@ export const changeMark = async (write: MarkChangeWrite): Promise<Response> => {
   if (!stored.ok) {
     return refused(
       429,
-      stored.full === 'email'
+      stored.full === 'author'
         ? 'You have made as many changes as this share takes'
         : 'This share has reached the most changes it takes',
     );

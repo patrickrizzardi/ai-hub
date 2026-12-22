@@ -6,6 +6,8 @@ export interface DriveRoute {
   at: string;
 }
 
+export type DriveKind = 'script' | 'manual';
+
 export interface DriveRow {
   id: string;
   userId: number;
@@ -13,6 +15,7 @@ export interface DriveRow {
   projectId: number | null;
   prNumber: number | null;
   prHeadSha: string | null;
+  kind: DriveKind;
   status: 'open' | 'finished' | 'abandoned' | 'failed';
   endReason: string | null;
   routes: Array<DriveRoute>;
@@ -27,14 +30,22 @@ export interface DriveStart {
   projectId: number | null;
   prNumber: number | null;
   prHeadSha: string | null;
+  kind: DriveKind;
 }
 
 export const insertOpenDrive = async (start: DriveStart): Promise<string> => {
   const rows = await sequelize.query<{ id: string }>(
-    `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha")
-     VALUES ($1, $2, $3, $4, $5) RETURNING "id"`,
+    `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "kind")
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING "id"`,
     {
-      bind: [start.userId, start.sessionId, start.projectId, start.prNumber, start.prHeadSha],
+      bind: [
+        start.userId,
+        start.sessionId,
+        start.projectId,
+        start.prNumber,
+        start.prHeadSha,
+        start.kind,
+      ],
       type: QueryTypes.SELECT,
     },
   );

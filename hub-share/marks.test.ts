@@ -13,7 +13,7 @@ import {
 } from './accessTestKit';
 import type { CertsServer } from './accessTestKit';
 import {
-  SUBMISSIONS_PER_EMAIL_MAX,
+  SUBMISSIONS_PER_AUTHOR_MAX,
   SUBMISSIONS_PER_LINK_MAX,
   parseSubmission,
   storeSubmission,
@@ -132,10 +132,10 @@ describe('High: only a verified email on the list writes a mark, and as that ema
     expect(await written(WRITE_ID)).toEqual([]);
   });
 
-  test('a share that is not on write, or is public, takes no mark', async () => {
+  test('a share that is not on write takes no mark', async () => {
     expect((await post(READ_ID, mark, token('ann@example.co'))).status).toBe(404);
     expect((await post(HIDDEN_ID, mark, token('ann@example.co'))).status).toBe(404);
-    expect((await post(PUBLIC_READ_ID, mark, {}, 's')).status).toBe(405);
+    expect((await post(PUBLIC_READ_ID, mark, {}, 's')).status).toBe(404);
     expect(await written(READ_ID)).toEqual([]);
     expect(await written(PUBLIC_READ_ID)).toEqual([]);
   });
@@ -205,6 +205,8 @@ describe('High: the internet-facing write is bounded', () => {
       format: 1,
       linkId: READ_ID,
       email,
+      guestId: null,
+      guestName: null,
       frameId: FRAME_ID,
       version: 3,
       shape: { type: 'pin', points: [{ x: 1, y: 1 }] },
@@ -213,14 +215,14 @@ describe('High: the internet-facing write is bounded', () => {
       elementSnippet: null,
       createdAt: new Date(0).toISOString(),
     });
-    for (let stored = 0; stored < SUBMISSIONS_PER_EMAIL_MAX; stored += 1) {
+    for (let stored = 0; stored < SUBMISSIONS_PER_AUTHOR_MAX; stored += 1) {
       expect((await storeSubmission(inboxDirectory, submission('bob@example.co'))).ok).toBe(true);
     }
     expect(await storeSubmission(inboxDirectory, submission('bob@example.co'))).toEqual({
       ok: false,
-      full: 'email',
+      full: 'author',
     });
-    for (let stored = SUBMISSIONS_PER_EMAIL_MAX; stored < SUBMISSIONS_PER_LINK_MAX; stored += 1) {
+    for (let stored = SUBMISSIONS_PER_AUTHOR_MAX; stored < SUBMISSIONS_PER_LINK_MAX; stored += 1) {
       expect((await storeSubmission(inboxDirectory, submission(`u${stored}@example.co`))).ok).toBe(
         true,
       );
@@ -245,9 +247,13 @@ describe("Medium: what a viewer reads of Chief's marks", () => {
     expect(email.headers.get('content-type')).toContain('application/json');
     expect(await email.json()).toEqual({
       setting: 'read',
+      viewer: { kind: 'verified', email: 'ann@example.co' },
       marks: [
         {
           source: 'owner',
+          author: 'owner',
+          authorName: null,
+          mine: false,
           email: null,
           number: 1,
           frame: 1,
@@ -274,6 +280,8 @@ describe('High: what a viewer sees of other viewers marks', () => {
     format: 1,
     linkId,
     email,
+    guestId: null,
+    guestName: null,
     frameId: FRAME_ID,
     version: 3,
     shape: PIN,

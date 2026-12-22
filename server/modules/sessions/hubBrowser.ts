@@ -29,7 +29,7 @@ export const browserOps = (caller: HubCaller & { agentId: number }): Pick<HubOps
     given: PullRequestGiven = {},
   ): Promise<DriveStarted> => {
     await stillGranted(caller, toolName);
-    return unwrap(await driveOfSession(await ownerOf(), given));
+    return unwrap(await driveOfSession(await ownerOf(), 'manual', given));
   };
 
   return {

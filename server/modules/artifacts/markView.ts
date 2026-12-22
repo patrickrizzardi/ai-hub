@@ -17,6 +17,7 @@ export const viewOfMark = (row: ArtifactMark): ArtifactMarkView => ({
   sentSessionId: row.sentSessionId,
   source: row.source,
   authorEmail: row.authorEmail,
+  authorName: row.authorName,
   change: markChange(row),
   sent:
     row.sentComment === null || row.sentShape === null
