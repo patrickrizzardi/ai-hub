@@ -1,7 +1,8 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, jest, test } from 'bun:test';
 
+import type { Transport } from '../library/api/http';
 import type { TranscriptEntry, TranscriptMessage } from './api/types';
 import {
   fakeSessionsServer,
@@ -13,7 +14,10 @@ import {
   toolUseEntry,
 } from './testServer';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  jest.useRealTimers();
+});
 
 const yours = sessionImage('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', {
   source: 'user',
@@ -185,4 +189,63 @@ test('a refusal that names no freed images puts nothing back', async () => {
   await server.socket.push({ type: 'error', message: 'The turn failed to start.' });
   expect(await screen.findAllByText('The turn failed to start.')).not.toHaveLength(0);
   expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
+});
+
+const tick = async (ms: number): Promise<void> => {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+    for (let turn = 0; turn < 6; turn += 1) {
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      jest.advanceTimersByTime(0);
+    }
+  });
+};
+
+test('Medium: leaving the chat discards a failed upload and a finished unsent image, which would each hold a server slot for a day', async () => {
+  const server = fakeSessionsServer();
+  const discarded: Array<string> = [];
+  const transport: Transport = {
+    ...server.transport,
+    fetch: async (input, init) => {
+      const { pathname } = new URL(input, 'http://localhost');
+      if (init?.method === 'PUT' && pathname.endsWith('000000000001/chunk')) {
+        throw new TypeError('network down');
+      }
+      if (init?.method === 'DELETE') {
+        discarded.push(pathname);
+      }
+      return server.transport.fetch(input, init);
+    },
+  };
+  const { container } = render(
+    <SessionsHarness transport={transport} entry={`/sessions?id=${rootId}`} />,
+  );
+  await server.socket.open();
+  await screen.findByRole('button', { name: 'Attach files' });
+  const picker = container.querySelector<HTMLInputElement>('input[type=file]');
+  if (picker === null) {
+    throw new Error('no file picker');
+  }
+  jest.useFakeTimers();
+  const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime });
+  await user.upload(picker, [
+    new File([new Uint8Array(2_000)], 'board.png', { type: 'image/png' }),
+    new File([new Uint8Array(2_000)], 'plan.png', { type: 'image/png' }),
+  ]);
+  await tick(0);
+  await tick(1_000);
+  await tick(2_000);
+  expect(screen.getByText('The upload did not get through.')).toBeDefined();
+  expect(screen.getByText('2 KB · ready')).toBeDefined();
+  expect(discarded).toEqual([]);
+
+  cleanup();
+  await tick(0);
+
+  expect([...discarded].sort()).toEqual([
+    '/api/v1/images/77777777-7777-4777-8777-000000000002',
+    '/api/v1/uploads/66666666-6666-4666-8666-000000000001',
+  ]);
 });

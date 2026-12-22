@@ -65,6 +65,15 @@ const revoke = (url: string | null): void => {
   }
 };
 
+const discardTargetOf = (phase: UploadPhase): Parameters<typeof discard>[1] | null => {
+  if (phase.kind === 'done') {
+    return 'image' in phase ? { imageId: phase.image.id } : { fileId: phase.file.id };
+  }
+  return (phase.kind === 'uploading' || phase.kind === 'failed') && phase.uploadId !== null
+    ? { uploadId: phase.uploadId }
+    : null;
+};
+
 /**
  * The images and files waiting in each session's message box, each uploading on its own as soon as
  * it is attached. A box keeps them while another session is open, as its text draft is kept.
@@ -116,7 +125,7 @@ export const useAttachments = (): Attachments => {
     [transport, step],
   );
 
-  // a page left mid-upload stops its uploads and drops what the server holds of them
+  // a page left mid-upload stops its uploads and drops what the server holds of them, a failed one's too
   useEffect(
     () => (): void => {
       for (const [key, own] of held.current) {
@@ -126,8 +135,11 @@ export const useAttachments = (): Attachments => {
           .flat()
           .find((one) => one.key === key);
         const phase = attachment?.phase;
-        if (phase?.kind === 'uploading' && phase.uploadId !== null) {
-          inBackground(discard(transport, { uploadId: phase.uploadId }));
+        if (phase !== undefined) {
+          const target = discardTargetOf(phase);
+          if (target !== null) {
+            inBackground(discard(transport, target));
+          }
         }
       }
       held.current.clear();
@@ -182,19 +194,9 @@ export const useAttachments = (): Attachments => {
       own?.controller?.abort();
       revoke(own?.preview ?? null);
       held.current.delete(key);
-      const phase = attachment?.phase;
-      if (phase?.kind === 'done') {
-        inBackground(
-          discard(
-            transport,
-            'image' in phase ? { imageId: phase.image.id } : { fileId: phase.file.id },
-          ),
-        );
-      } else if (
-        (phase?.kind === 'uploading' || phase?.kind === 'failed') &&
-        phase.uploadId !== null
-      ) {
-        inBackground(discard(transport, { uploadId: phase.uploadId }));
+      const target = attachment === undefined ? null : discardTargetOf(attachment.phase);
+      if (target !== null) {
+        inBackground(discard(transport, target));
       }
       setBoxes((all) => ({
         ...all,

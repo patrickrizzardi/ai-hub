@@ -839,7 +839,6 @@ exports shared/validation/SessionFile.ts OFFICE_MAX_BYTES
 exports shared/validation/SessionFile.ts PDF_MAX_BYTES
 exports shared/validation/SessionImage.ts ChunkAnswerSchema
 exports shared/validation/SessionImage.ts ImageMimeSchema
-exports shared/validation/SessionImage.ts UploadAnswerSchema
 exports shared/validation/SessionImage.ts UploadSchema
 exports shared/validation/SessionMessage.ts SessionMessageSchema
 exports shared/validation/SessionPulls.ts SessionPullRowSchema

@@ -1,6 +1,11 @@
-import type { SessionFile } from '@shared/validation/SessionFile';
-import type { SessionImage, Upload } from '@shared/validation/SessionImage';
-import { UPLOAD_CHUNK_ENCODING } from '@shared/validation/SessionImage';
+import { SessionFileSchema } from '@shared/validation/SessionFile';
+import type { Upload } from '@shared/validation/SessionImage';
+import {
+  SessionImageSchema,
+  UPLOAD_CHUNK_ENCODING,
+  UploadAnswerSchema,
+} from '@shared/validation/SessionImage';
+import * as v from 'valibot';
 
 import type { Transport } from '../../library/api/http';
 import { apiBase } from '../../library/api/http';
@@ -59,17 +64,21 @@ const errorOf = (answer: Answer): string => {
 };
 
 const uploadOf = (body: unknown): Upload | null => {
-  const { upload } = (body ?? {}) as { upload?: Upload };
-  return upload !== undefined && typeof upload.received === 'number' ? upload : null;
+  const answer = v.safeParse(UploadAnswerSchema, body);
+  return answer.success ? answer.output.upload : null;
 };
+
+const ImageAnswerSchema = v.object({ image: SessionImageSchema });
+const FileAnswerSchema = v.object({ file: SessionFileSchema });
 
 /** The image or file a body carries once the upload has become one; null while bytes are missing. */
 const finishedOf = (body: unknown): Finished | null => {
-  const { image, file } = (body ?? {}) as { image?: SessionImage; file?: SessionFile };
-  if (image !== undefined && typeof image.id === 'string') {
-    return { image };
+  const image = v.safeParse(ImageAnswerSchema, body);
+  if (image.success) {
+    return image.output;
   }
-  return file !== undefined && typeof file.id === 'string' ? { file } : null;
+  const file = v.safeParse(FileAnswerSchema, body);
+  return file.success ? file.output : null;
 };
 
 export interface UploadRun {
