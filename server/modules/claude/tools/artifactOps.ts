@@ -107,6 +107,7 @@ export interface ArtifactReadAnswer {
   notShown: Array<{ frameId: string; label: string; reason: string }>;
   // the routes the recording drive visited, in order; null when no drive recorded this artifact
   driveLog: {
+    kind: 'script' | 'manual';
     routes: Array<{ route: string; at: string }>;
     prNumber: number | null;
     prHeadSha: string | null;

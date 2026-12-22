@@ -5,6 +5,7 @@ import { ciSummaryOf, coverageOf, stationsOf, tagDrives } from './proofModel';
 
 const drive = (id: string, startedAt: string, extra: Partial<ProofDrive> = {}): ProofDrive => ({
   id,
+  kind: 'script',
   status: 'finished',
   sessionId: null,
   artifactId: null,

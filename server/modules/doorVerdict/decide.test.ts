@@ -270,6 +270,41 @@ describe('the verdict', () => {
     ]);
   });
 
+  describe('Medium: a shared file is not a tour of every page that imports it', () => {
+    const sharedFile = 'shared/validation/Cart.ts';
+    const ownedCart: FeatureEntry = {
+      ...cart,
+      paths: [...cart.paths, sharedFile],
+      own: ['client/src/cart/**'],
+    };
+    const ownedSettings: FeatureEntry = {
+      ...settings,
+      paths: [...settings.paths, sharedFile],
+      own: ['client/src/settings/**'],
+    };
+    const decideFor = (paths: Array<string>, visitedRoutes: Array<string>) =>
+      decideVerdict(
+        facts({
+          map: { kind: 'ok', entries: [ownedCart, ownedSettings] },
+          files: paths.map((path) => file(path)),
+          visitedRoutes,
+        }),
+      );
+
+    test('a page whose own file changed must be driven; a page that only uses the shared file need not be', () => {
+      const decision = decideFor([sharedFile, 'client/src/cart/Cart.vue'], []);
+      expect(decision.reasons.map(({ subjects }) => subjects[0])).toEqual(['cart']);
+      expect(decideFor([sharedFile, 'client/src/cart/Cart.vue'], ['/cart']).reasons).toEqual([]);
+    });
+
+    test('a shared-only change is proven by driving any one page that uses it', () => {
+      const undriven = decideFor([sharedFile], []);
+      expect(undriven.reasons).toHaveLength(1);
+      expect(undriven.reasons[0]?.text).toContain('drive any one of: cart, settings');
+      expect(decideFor([sharedFile], ['/settings']).reasons).toEqual([]);
+    });
+  });
+
   test('High: a server-only change held for proof because its file is in no feature-map entry', () => {
     const decision = decideVerdict(
       facts({ files: [file('client/src/cart/Cart.vue'), file('server/cart/total.ts')] }),

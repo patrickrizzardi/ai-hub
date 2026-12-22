@@ -17,6 +17,7 @@ const EntrySchema = v.object({
   title: v.string(),
   routes: v.array(v.pipe(v.string(), v.startsWith('/'))),
   paths: v.array(v.pipe(v.string(), v.minLength(1))),
+  own: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
 });
 
 const MapSchema = v.pipe(
@@ -82,6 +83,9 @@ export const routeMatches = (pattern: string, visited: string): boolean => {
 
 export const entryTouchedBy = (entry: FeatureEntry, path: string): boolean =>
   entry.paths.some((pattern) => globMatches(pattern, path));
+
+export const entryOwns = (entry: FeatureEntry, path: string): boolean =>
+  (entry.own ?? entry.paths).some((pattern) => globMatches(pattern, path));
 
 export const entryDrivenBy = (entry: FeatureEntry, visitedRoutes: ReadonlyArray<string>): boolean =>
   entry.routes.some((pattern) => visitedRoutes.some((visited) => routeMatches(pattern, visited)));

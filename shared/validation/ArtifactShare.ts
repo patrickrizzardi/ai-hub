@@ -38,10 +38,6 @@ export const ArtifactShareCreateSchema = v.pipe(
     (input) => (input.access === 'email') === (input.emails ?? []).length > 0,
     'An email share needs at least one email, and a public share takes none',
   ),
-  v.check(
-    (input) => input.marks !== 'write' || input.access === 'email',
-    'Only an email share can take marks and comments from viewers',
-  ),
 );
 
 export const ArtifactSharePatchSchema = v.pipe(
