@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { SessionFile } from '@shared/validation/SessionFile';
@@ -14,7 +14,9 @@ import { pdfCaption } from '../logic/sharedMedia';
 
 type Phase = 'drawing' | 'drawn' | 'none';
 
-const PagePreview = ({ url }: { readonly url: string }): ReactElement => {
+const useFirstPage = (
+  url: string,
+): { canvas: RefObject<HTMLCanvasElement | null>; phase: Phase } => {
   const [phase, setPhase] = useState<Phase>('drawing');
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -35,32 +37,46 @@ const PagePreview = ({ url }: { readonly url: string }): ReactElement => {
     return (): void => cancel.abort();
   }, [url]);
 
-  return (
-    <div
-      aria-hidden="true"
-      style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT }}
-      className={cx(
-        'relative grid flex-none place-items-center overflow-hidden rounded-chip',
-        phase === 'drawn' ? 'bg-[#f6f7f9]' : 'bg-surface-3',
-      )}
-    >
-      <canvas ref={canvas} className={cx(phase !== 'drawn' && 'hidden')} />
-      {phase === 'drawing' ? <Spinner size={14} label="Drawing the first page" /> : null}
-      {phase === 'none' ? (
-        <span className="font-mono text-[11px] leading-none font-semibold text-prose">PDF</span>
-      ) : null}
-    </div>
-  );
+  return { canvas, phase };
 };
+
+const PagePreview = ({
+  canvas,
+  phase,
+}: {
+  readonly canvas: RefObject<HTMLCanvasElement | null>;
+  readonly phase: Phase;
+}): ReactElement => (
+  <div
+    aria-hidden="true"
+    style={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT }}
+    className={cx(
+      'relative grid flex-none place-items-center overflow-hidden rounded-chip',
+      phase === 'drawn' ? 'bg-[#f6f7f9]' : 'bg-surface-3',
+    )}
+  >
+    <canvas ref={canvas} className={cx(phase !== 'drawn' && 'hidden')} />
+    {phase === 'drawing' ? <Spinner size={14} label="Drawing the first page" /> : null}
+    {phase === 'none' ? (
+      <span className="font-mono text-[11px] leading-none font-semibold text-prose">PDF</span>
+    ) : null}
+  </div>
+);
 
 export const PdfCard = ({ file }: { readonly file: SessionFile }): ReactElement => {
   const url = fileUrl(file.id);
+  const { canvas, phase } = useFirstPage(url);
   return (
     <div className="group/pdf relative flex w-full max-w-[420px] gap-3 rounded-control bg-file-row p-2 ring-1 ring-acc-hair transition-[background-color,box-shadow] duration-150 ease-out ring-inset hover:bg-file-row-hover hover:ring-acc-edge">
-      <PagePreview url={url} />
+      <PagePreview canvas={canvas} phase={phase} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="text-row leading-[1.3] [overflow-wrap:anywhere]">{file.name}</div>
         <div className="font-mono text-small leading-[1.3] text-dim">{pdfCaption(file)}</div>
+        {phase === 'none' ? (
+          <div role="status" className="mt-1 text-small leading-[1.3] text-dim">
+            No preview: this PDF could not be drawn.
+          </div>
+        ) : null}
         <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
           <a
             href={url}

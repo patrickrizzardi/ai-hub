@@ -132,7 +132,7 @@ const openChat = (
   );
 };
 
-test('Medium: a GIF with no Pause, a video that plays by itself or a PDF and ZIP shown as bare rows: an agent’s GIF pauses and plays again, its video waits for Play, and its PDF and ZIP open and download', async () => {
+test('Medium: a GIF with no Pause, a video that plays by itself or a PDF and ZIP shown as bare rows: an agent’s GIF pauses and plays again, its video waits for Play, and its PDF says when it cannot be drawn, and its PDF and ZIP open and download', async () => {
   nextIndex = 1;
   const user = userEvent.setup();
   openChat([
@@ -171,6 +171,7 @@ test('Medium: a GIF with no Pause, a video that plays by itself or a PDF and ZIP
   expect(open.getAttribute('href')).toBe(`/api/v1/media/files/${pdf.id}`);
   expect(open.getAttribute('target')).toBe('_blank');
   expect(screen.getByText('PDF · 3 pages · 1.2 MB')).toBeDefined();
+  expect(await screen.findByText('No preview: this PDF could not be drawn.')).toBeDefined();
   expect(screen.getByRole('link', { name: 'Download settings-review.pdf' })).toBeDefined();
 
   const chip = screen.getByRole('link', { name: 'Download run-limits-fixtures.zip' });
@@ -192,7 +193,7 @@ test('Medium: a refused or failed share leaving no trace and no retry: a refused
       ...refused(
         'share_file',
         'share_file tools/setup.exe',
-        'Share refused: setup.exe · EXE can’t be shared.',
+        'Share refused: setup.exe · Only PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), text, video (.mp4, .m4v, .webm, .mov) and archive (.zip, .tar, .gz, .tgz, .bz2, .xz, .7z) files can be shared.',
       ),
       ...shared('share_image', screenshot.path ?? '', {
         type: 'image',
@@ -209,7 +210,7 @@ test('Medium: a refused or failed share leaving no trace and no retry: a refused
   const tooBig = await screen.findByText(/The limit is 10 MB\./);
   expect(tooBig.closest('[role=status]')?.textContent).toContain('settings-4k.png');
   expect(screen.getByText(/was told and can share a smaller one\./)).toBeDefined();
-  expect(screen.getByText(/EXE can’t be shared\./)).toBeDefined();
+  expect(screen.getByText(/files can be shared\./)).toBeDefined();
 
   const tile = await screen.findByRole('button', { name: 'Open settings-1280.png' });
   const picture = tile.querySelector('img');
