@@ -194,7 +194,7 @@
       "client/src/features/scheduler/logic/{history.ts,words.ts}",
       "client/src/features/sessions/api/{keys.ts,queries.ts,types.ts}",
       "client/src/features/usage/api/queries.ts",
-      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,tokens.ts,useCopy.ts,useDebounced.ts}",
+      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,tokens.ts,useCopy.ts,useDebounced.ts,usePersistedChoice.ts}",
       "shared/utils/{orgChart.ts,orgEdits.ts}",
       "shared/validation/{Agent.ts,AgentControls.ts,AgentLibrary.ts,Board.ts,ChangeReach.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,HostCommand.ts,IdList.ts,ItemAgents.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,Project.ts,Role.ts,RoleImpact.ts,Rule.ts,RuleSync.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Session.ts,SshAccess.ts,SshUntil.ts,Verification.ts}"
     ],

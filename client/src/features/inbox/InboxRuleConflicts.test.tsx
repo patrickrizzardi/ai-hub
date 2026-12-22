@@ -5,7 +5,10 @@ import { afterEach, expect, test } from 'bun:test';
 import { conflictTask, ruleSyncTask, waitingCard } from './testCards';
 import { fakeInboxServer, InboxHarness } from './testServer';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 const path = '.claude/rules/branching.md';
 

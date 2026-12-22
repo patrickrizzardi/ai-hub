@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
+import { usePersistedChoice } from '@/lib/usePersistedChoice';
 
 import { useAnswered, useChanges, useMarkOpened, useStaleIds, useWaiting } from './api/queries';
 import { useRuleCards } from './api/ruleCards';
@@ -22,6 +23,9 @@ import type { Selected } from './logic/items';
 import { findApproval, findCleanup, findScheduled, mergeItems } from './logic/items';
 import { canBeRefused } from './logic/present';
 import { conflictOfCard, isConflictTitled } from './logic/ruleConflict';
+
+const diffLayoutStorageKey = 'hub.inbox.diffLayout';
+const diffLayouts: ReadonlyArray<DiffLayout> = ['side', 'inline'];
 
 const phoneQuery = '(max-width: 760px)';
 
@@ -79,7 +83,11 @@ export const InboxPage = (): ReactElement => {
   const [query, setQuery] = useState('');
   const [decidedOpen, setDecidedOpen] = useState(false);
   // the diff reads inline on a phone, side by side elsewhere, until the user chooses
-  const [layout, setLayout] = useState<DiffLayout>(() => (onPhone() ? 'inline' : 'side'));
+  const [layout, setLayout] = usePersistedChoice<DiffLayout>(
+    diffLayoutStorageKey,
+    diffLayouts,
+    () => (onPhone() ? 'inline' : 'side'),
+  );
   const [focusTitle, setFocusTitle] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const cameBack = useRef(false);
