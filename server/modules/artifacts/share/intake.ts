@@ -10,6 +10,7 @@ import ArtifactMarkEdit from '../../../database/models/ArtifactMarkEdit';
 import ArtifactShare from '../../../database/models/ArtifactShare';
 import { createOutsideMark } from '../marks';
 import { applyOutsideEvent } from './events';
+import { refreshOutsideNumbers } from './refreshOutsideNumbers';
 import { LINK_ID_PATTERN } from '../../../../hub-share/snapshot';
 
 const INTAKE_EVERY_MS = 15_000;
@@ -162,6 +163,7 @@ const intakeOne = async (share: ArtifactShare): Promise<void> => {
       if (item.kind === 'mark') await takeInMark(share, item.value);
       else await takeInEvent(share, item.value);
     }
+    await refreshOutsideNumbers(share);
   } catch (error) {
     console.error(`Taking in the outside marks of share ${share.id} failed`, error);
     await recordIntakeError(

@@ -1,3 +1,5 @@
+import { badgeText, badgeWord } from './badgeNumbers';
+import type { Badge } from './badgeNumbers';
 import { makeElement } from './dom';
 
 export interface CommentBox {
@@ -8,7 +10,7 @@ export interface CommentBox {
 }
 
 export interface CommentConfig {
-  badge: number;
+  badge: Badge;
   shapeName: string;
   version: number;
   onSave: (comment: string) => void;
@@ -50,14 +52,14 @@ export const buildCommentBox = (config: CommentConfig): CommentBox => {
   const commentMax = 5000;
   const element = makeElement('div', 'pop', null, null);
   element.setAttribute('role', 'dialog');
-  element.setAttribute('aria-label', `Comment on mark ${config.badge}`);
+  element.setAttribute('aria-label', `Comment on mark ${badgeWord(config.badge)}`);
   const head = makeElement('div', 'hd', null, element);
-  makeElement('span', 'mb x', String(config.badge), head).setAttribute('aria-hidden', 'true');
+  makeElement('span', 'mb x', badgeText(config.badge), head).setAttribute('aria-hidden', 'true');
   head.append(`New ${config.shapeName.toLowerCase()}`);
   makeElement('span', 'ver', `on v${config.version}`, head);
 
   const field = makeElement('textarea', '', null, element) as HTMLTextAreaElement;
-  field.setAttribute('aria-label', `Comment for mark ${config.badge}`);
+  field.setAttribute('aria-label', `Comment for mark ${badgeWord(config.badge)}`);
   field.maxLength = commentMax;
   const problem = buildProblemLine(element);
 

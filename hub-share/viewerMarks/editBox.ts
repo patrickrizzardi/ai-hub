@@ -1,3 +1,5 @@
+import { badgeWord } from './badgeNumbers';
+import type { Badge } from './badgeNumbers';
 import { watchSaveKeys } from './comment';
 import { makeElement } from './dom';
 import { makeIcon } from './icons';
@@ -8,7 +10,7 @@ import type { NoticeSpec } from './noticeSpec';
 type ShapeLine = 'unchanged' | 'drawing' | 'drawn' | 'gone';
 
 export interface EditBoxConfig {
-  badge: number;
+  badge: Badge;
   toolName: string;
   tool: IconName;
   text: string;
@@ -43,9 +45,9 @@ const shapeWords = (line: ShapeLine, toolName: string): string => {
 export const buildEditBox = (config: EditBoxConfig): EditBox => {
   const element = makeElement('div', 'edit', null, null);
   element.setAttribute('role', 'group');
-  element.setAttribute('aria-label', `Edit mark ${config.badge}`);
+  element.setAttribute('aria-label', `Edit mark ${badgeWord(config.badge)}`);
   const field = makeElement('textarea', '', null, element) as HTMLTextAreaElement;
-  field.setAttribute('aria-label', `Comment for mark ${config.badge}`);
+  field.setAttribute('aria-label', `Comment for mark ${badgeWord(config.badge)}`);
   field.maxLength = COMMENT_MAX;
   field.value = config.text;
 

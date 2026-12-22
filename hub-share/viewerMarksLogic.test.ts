@@ -16,6 +16,7 @@ import {
   withAnchor,
 } from './viewerMarks/editLogic';
 import { parseListed } from './viewerMarks/listParse';
+import { badgeText, badgeWord, nextNumber } from './viewerMarks/badgeNumbers';
 
 const circle = {
   type: 'circle',
@@ -251,5 +252,19 @@ describe('High: what a viewer may change about their own mark', () => {
     expect(secondsLeftOf(10_000, 9_001)).toBe(1);
     expect(secondsLeftOf(10_000, 10_000)).toBe(0);
     expect(secondsLeftOf(10_000, 20_000)).toBe(0);
+  });
+});
+
+describe('High: a mark badge shows the hub’s number, and never a guessed one', () => {
+  test('a mark the hub has not numbered yet shows a pending dot, not a number', () => {
+    expect(badgeText(4)).toBe('4');
+    expect(badgeText(null)).toBe('…');
+    expect(badgeWord(null)).toBe('not yet numbered');
+  });
+
+  test('a new mark is drawn after the highest hub number, and numbers pending marks do not count', () => {
+    expect(nextNumber([])).toBe(1);
+    expect(nextNumber([4, null, 9])).toBe(10);
+    expect(nextNumber([null, null])).toBe(1);
   });
 });
