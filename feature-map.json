@@ -356,7 +356,7 @@
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/ProjectArtifacts.tsx",
       "client/src/features/artifacts/api/{cache.ts,queries.ts,types.ts,useArtifactRows.ts}",
-      "client/src/features/artifacts/components/{ArtifactLinkCards.tsx,ArtifactList.tsx,Atoms.tsx}",
+      "client/src/features/artifacts/components/{ArtifactLinkCards.tsx,ArtifactList.tsx,Atoms.tsx,SharingTag.tsx}",
       "client/src/features/artifacts/logic/{links.ts,list.ts,nameLookup.ts}",
       "client/src/features/board/api/{cache.ts,queries.ts,useBoardSocket.ts}",
       "client/src/features/board/components/**",

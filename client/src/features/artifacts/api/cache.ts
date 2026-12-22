@@ -43,6 +43,11 @@ export const layArtifact = (
     : [...list];
 };
 
+export const refreshArtifactLists = (client: QueryClient): void => {
+  inBackground(client.invalidateQueries({ queryKey: artifactKeys.list }));
+  inBackground(client.invalidateQueries({ queryKey: ['library', 'artifacts', 'project'] }));
+};
+
 /**
  * A session's tree's artifacts, the header button's list (GET /sessions/:id/artifacts). Under the
  * sessions prefix, so the session socket's re-read after a gap re-reads it too.

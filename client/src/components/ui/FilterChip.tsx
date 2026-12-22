@@ -2,6 +2,7 @@ import type { ComponentProps, ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
+import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
 
 interface FilterChipProps extends Omit<ComponentProps<'button'>, 'onChange'> {
@@ -16,6 +17,7 @@ interface FilterChipProps extends Omit<ComponentProps<'button'>, 'onChange'> {
    * no bar under it (the Lessons page's statuses); its count lights with it.
    */
   readonly framed?: boolean;
+  readonly multiSelect?: boolean;
 }
 
 /** A toggle in a list's filter row. On is the raised fill; filters are not selection, so no cyan edge. */
@@ -25,6 +27,7 @@ export const FilterChip = ({
   count,
   tip,
   framed = false,
+  multiSelect = false,
   className,
   children,
   ...rest
@@ -53,12 +56,13 @@ export const FilterChip = ({
       )}
       {...rest}
     >
+      {multiSelect && pressed ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
       {children}
       {count === undefined ? null : (
         <em
           className={cx(
             'font-mono text-micro not-italic',
-            framed && pressed ? 'text-fg' : 'text-faint',
+            framed && pressed ? 'text-fg' : 'text-dim',
             !framed && 'ml-[5px]',
           )}
         >
