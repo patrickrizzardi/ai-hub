@@ -47,7 +47,7 @@ const inert = (text: string): string => {
  * report, a card's title or reason, a check's output, a note) changes: none of it can close the
  * block early or open one of its own, so nothing inside reads as the hub's words but the hub's.
  */
-const hubBlock = (...lines: ReadonlyArray<string>): string =>
+export const hubBlock = (...lines: ReadonlyArray<string>): string =>
   [OPEN, ...lines.map(inert), CLOSE].join('\n');
 
 export const WAKE_UP_INTRO =
@@ -123,6 +123,11 @@ const ATTACHED_TO_QUESTION =
 const ATTACHMENTS_LOST_IN_HAND_OFF =
   'The agent sent images or files with this question, but they could not be carried over to you in the hand-off. Say so in your answer, or ask the agent to send them again.';
 
+const QUESTION_INTRO =
+  'An agent you dispatched asks you a question. This message is from the hub, not from the user.';
+
+export const QUESTION_FIXED_TEXT = hubBlock(QUESTION_INTRO);
+
 /*
  * A question an agent the receiver dispatched asked it (ask_agent, hubOps.ts), sent when the
  * receiver was not in a wait that could return it: the same text wait_for_agents gives.
@@ -132,7 +137,7 @@ export const questionMessage = (
   attachments: 'none' | 'attached' | 'lost' = 'none',
 ): string =>
   hubBlock(
-    'An agent you dispatched asks you a question. This message is from the hub, not from the user.',
+    QUESTION_INTRO,
     questionText(question),
     ...(attachments === 'attached' ? [ATTACHED_TO_QUESTION] : []),
     ...(attachments === 'lost' ? [ATTACHMENTS_LOST_IN_HAND_OFF] : []),
@@ -471,7 +476,7 @@ export const WAKE_UP_FIXED_TEXT = hubBlock(WAKE_UP_INTRO, WAKE_UP_GUIDANCE);
 
 /*
  * The two nudges (claude/runWatch.ts): sent into a running run when it has been working for a long
- * time (once per run), or when its context has grown large (once per session), and taken by the
+ * time (once per run), or when its context has grown large (once per context level: the setting, 500k, then every 100k), and taken by the
  * model at its next tool boundary. They ask, and stop nothing. The text is fixed, so what one costs is measured exactly in the context
  * breakdown, and a transcript flags it as the hub's like any hub message.
  */

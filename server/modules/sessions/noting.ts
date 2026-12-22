@@ -1,5 +1,6 @@
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { noteMessageDelivered } from './questions';
+import { failQueuedAfterRunError, noteDelivered } from './queuedDelivery';
 import { noteActivity } from './reports';
 import { senderOf, userWords } from './transcript';
 import { noteToolResult, noteToolUse } from './toolCalls';
@@ -31,8 +32,16 @@ export const noting =
     noteActivity(event.sessionId);
     if (event.type === 'messageDelivered') {
       noteMessageDelivered(event.id);
+      noteDelivered(event.id);
       emit(redact(withWords(event)));
       return;
+    }
+    if (event.type === 'error') {
+      const shown = redact(event);
+      failQueuedAfterRunError(
+        event.sessionId,
+        shown.type === 'error' ? shown.message : event.message,
+      );
     }
     if (event.type === 'toolUse') {
       const { id, name, label, startedAt } = event;

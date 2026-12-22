@@ -6,6 +6,7 @@ import type { SessionEvent } from './SessionEvent';
 import { ATTACHMENTS_PER_MESSAGE } from './SessionFile';
 import { IMAGES_PER_MESSAGE } from './SessionImage';
 import { LiveUnwatchSchema, LiveWatchSchema } from './LiveWork';
+import { StuckOnSchema } from './Walkthrough';
 import type {
   CollisionsMessage,
   LiveWatchingMessage,
@@ -14,7 +15,10 @@ import type {
 } from './LiveWork';
 
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
+const ScopeKeySchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100));
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+const CLIENT_ID_MAX = 100;
+export const ClientIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(CLIENT_ID_MAX));
 // The text of one message to a session, as the chat sends it; a lesson sent to an agent
 // (Lesson.ts LessonSendSchema) is held to the same limit.
 export const MessageTextSchema = v.pipe(v.string(), v.trim(), v.maxLength(100_000));
@@ -32,7 +36,9 @@ const SendEntries = {
   agentId: v.optional(IdSchema),
   projectId: v.optional(IdSchema),
   skipRelevance: v.optional(v.boolean()),
+  clientId: v.optional(ClientIdSchema),
   artifactId: v.optional(SessionIdSchema),
+  walkthroughStuck: v.optional(StuckOnSchema),
   imageIds: v.optional(
     v.pipe(
       v.array(SessionIdSchema),
@@ -49,8 +55,8 @@ const SendEntries = {
   ),
 };
 
-// Text may be empty only with interrupt true or with images (checked on ClientMessageSchema): an
-// interrupt may carry only what is already queued, and a message may be images alone.
+// Text may be empty only with interrupt true, images, files or an artifactId (checked on
+// ClientMessageSchema): an interrupt carries what is queued, and an artifact send is its marks alone.
 const SendSchema = v.variant('interrupt', [
   v.object({ ...SendEntries, interrupt: v.literal(true), text: v.optional(MessageTextSchema) }),
   v.object({
@@ -92,14 +98,30 @@ const SendSchema = v.variant('interrupt', [
  *            `fileIds` attaches files the same way (SessionFile.ts): finished file uploads of this
  *            session not yet sent, each once; images and files together are at most
  *            ATTACHMENTS_PER_MESSAGE. A message may be files alone, with `text` empty.
- *            `artifactId` (an artifact's uuid, Artifact.ts; needs a sessionId) attaches every unsent
+ *            `artifactId` (an artifact's uuid, Artifact.ts; needs a sessionId; a session of the artifact's
+ *            chat chain goes to the chain's newest, or starts a fresh one when it is retired,
+ *            modules/sessions/artifactChat.ts) attaches every unsent
  *            mark of that artifact to the message: the hub appends them to the text the agent
  *            reads as structured text (modules/artifacts/format.ts) and marks them sent to this
  *            session, in one transaction; a message that is refused gives them back. An artifact
  *            that is not the user's, or no unsent marks, change nothing: no marks, no error for
  *            the second; the first is an `error`. The marks are listed grouped by frame label.
+ *            With an `artifactId`, `text` may be empty: the message is the marks alone, and a send
+ *            of empty text that finds no new, changed or deleted mark is refused with the `error`
+ *            "Nothing new to send".
+ *            `walkthroughStuck` ({ walkthroughId, stepKey }, Walkthrough.ts StuckOn; needs a sessionId) says
+ *            the message is the owner's word that they are stuck on that step of a live walkthrough: the
+ *            hub names the step in the words the agent reads and marks the step stuck once the message
+ *            is accepted. `text` may be empty then. A step that is not the current one is an `error`.
  *            Each accepted send with text, images or files is answered with one `sent` message (below), to
  *            this connection only.
+ *            `clientId` (1 to CLIENT_ID_MAX characters, optional) is a label the client picks for
+ *            the send, unique among the sends of its connection. The hub echoes it unchanged on
+ *            the `sent` that answers the send and on the `error` that refuses it, also when the
+ *            frame fails the schema and the clientId can still be read from it, so a client pairs
+ *            each reply with its send by id, whatever order replies come in and whether or not the
+ *            send, like an interrupt with no text, can be answered by a `sent`. A send without
+ *            one is answered without one, and is paired by order (see `sent`).
  * cancel     stops the session's running turn; nothing happens when none is running
  * pause      pauses the session with the owner's hold (AgentControls.ts; only the owner releases it,
  *            by resume here, his per-agent Resume or Resume all): a turn that is running carries on to its closing reply, and after
@@ -129,9 +151,14 @@ const SendSchema = v.variant('interrupt', [
  * controlsWatch   follows the live data of a Stop or Kill dialog (AgentControls.ts): `scope` is
  *            {kind:'all'} or {kind:'agent', sessionId}; the server answers with a `controlsPreview`
  *            at once and again on every change in the set, until controlsUnwatch, a new
- *            controlsWatch (it replaces the old one) or the connection closes. A session that is
- *            not the user's is an `error`
- * controlsUnwatch  ends the connection's watch; nothing happens when it has none
+ *            controlsWatch with the same `scopeKey` (it replaces the old one) or the connection
+ *            closes. `scopeKey` (1 to 100 characters) is optional: a connection holds one watch per
+ *            key, so a page can watch several scopes at once, and a message with no key is the
+ *            original single watch, which a keyless controlsWatch replaces and a keyless
+ *            controlsUnwatch ends. A controlsPreview names its scope. A session that is not the
+ *            user's is an `error`
+ * controlsUnwatch  ends the connection's watch of `scopeKey` (or its keyless watch); nothing
+ *            happens when it has none
  * liveWatch  follows a project's live work data (LiveWork.ts): answered with liveWatching, then
  *            presence, worktreeLive and collisions messages for that project until liveUnwatch or the
  *            connection closes. A project that is not the user's is an `error`
@@ -152,8 +179,12 @@ export const ClientMessageSchema = v.pipe(
         v.maxLength(SUBSCRIBE_BATCH_MAX),
       ),
     }),
-    v.object({ type: v.literal('controlsWatch'), scope: ControlsScopeSchema }),
-    v.object({ type: v.literal('controlsUnwatch') }),
+    v.object({
+      type: v.literal('controlsWatch'),
+      scope: ControlsScopeSchema,
+      scopeKey: v.optional(ScopeKeySchema),
+    }),
+    v.object({ type: v.literal('controlsUnwatch'), scopeKey: v.optional(ScopeKeySchema) }),
     LiveWatchSchema,
     LiveUnwatchSchema,
     v.object({ type: v.literal('ping') }),
@@ -162,6 +193,8 @@ export const ClientMessageSchema = v.pipe(
     (message) =>
       message.type !== 'send' ||
       message.interrupt === true ||
+      message.artifactId !== undefined ||
+      message.walkthroughStuck !== undefined ||
       message.text !== '' ||
       (message.imageIds?.length ?? 0) > 0 ||
       (message.fileIds?.length ?? 0) > 0,
@@ -207,7 +240,9 @@ export type FlowMessage = v.InferOutput<typeof FlowMessageSchema>;
  * message of a turn it starts, or held while the session is paused (pause, above). Sent once per
  * send, to the sending connection only, and no `sent` is sent for a send that was refused (that is
  * an `error`) or for an interrupt with no text, which has no message of its own. The replies (`sent` or `error`) to the sends of one connection arrive in
- * the order the sends were made, so a client pairs each reply with its oldest unanswered send.
+ * the order the sends were made. A reply carries the `clientId` of its send when the send had one
+ * (see send above), and a client pairs it by that; a reply with none belongs to a send that had
+ * none (an older client), which pairs by order: the oldest unanswered send.
  *
  * `id` identifies the message in its turn. For a message that went into a running turn it is the
  * `id` of the `messageDelivered` event that follows when the model takes the message, so a client
@@ -230,6 +265,7 @@ export const SentMessageSchema = v.object({
   type: v.literal('sent'),
   sessionId: SessionIdSchema,
   id: v.string(),
+  clientId: v.optional(ClientIdSchema),
 });
 
 export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
@@ -243,7 +279,9 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  * subscribed  the connection now follows the sessions in `sessionIds`: those of a subscribe that are
  *             the user's, each once, in the order the subscribe named them
  * pong        the answer to ping
- * error       a client message was refused; `message` is safe to show a user. A turn's own
+ * error       a client message was refused; `message` is safe to show a user. `clientId` is the
+ *             refused send's own, when it had one (send above), and absent on the refusal of any
+ *             other message. A turn's own
  *             failure is a session event of type error instead, which carries the sessionId.
  *             `freedImageIds`, on the refusal of a send whose images the hub had taken and then
  *             gave back because the message was never handed over: those images, unsent and free
@@ -272,7 +310,13 @@ export type ServerMessage =
   | { type: 'subscribed'; sessionIds: Array<string> }
   | { type: 'pong' }
   | { type: 'controlsPreview'; preview: ControlsPreview }
-  | { type: 'error'; message: string; freedImageIds?: Array<string>; freedFileIds?: Array<string> }
+  | {
+      type: 'error';
+      message: string;
+      clientId?: string;
+      freedImageIds?: Array<string>;
+      freedFileIds?: Array<string>;
+    }
   | LiveWatchingMessage
   | WorktreeLiveMessage
   | PresenceMessage

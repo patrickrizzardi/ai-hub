@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { HEAD_SHA, realBrowser, startDriverFixture } from './browserDriverFixture';
@@ -49,7 +47,7 @@ describe('a drive of the app', () => {
     async () => {
       const { driveOfSession, endSessionDrive } = await import('../modules/browserDriver/drives');
       owner = await newOwner();
-      const started = await driveOfSession(owner, { prNumber: 41, prHeadSha: HEAD_SHA });
+      const started = await driveOfSession(owner, 'manual', { prNumber: 41, prHeadSha: HEAD_SHA });
       if (!started.ok) throw new Error(started.message);
       const { drive } = started.value;
       expect((await drive.navigate(`${appOrigin}/`)).ok).toBe(true);
@@ -95,7 +93,7 @@ describe('a drive of the app', () => {
       const next = await newOwner();
       const scratch = { tmp: '/tmp/none', home: { inside: '/h', outside: '/h' } };
       noteRunScratch(next.sessionId, scratch);
-      const started = await driveOfSession(next);
+      const started = await driveOfSession(next, 'manual');
       if (!started.ok) throw new Error(started.message);
       await started.value.drive.navigate(`${appOrigin}/start`);
       forgetRunScratch(next.sessionId, scratch);
@@ -109,7 +107,7 @@ describe('a drive of the app', () => {
       expect(row?.artifactId).not.toBeNull();
       expect(row?.routes.map((entry) => entry.route)).toEqual(['/start', '/landed']);
       await started.value.drive.end('awaitTheFinalise');
-      const second = await driveOfSession(next);
+      const second = await driveOfSession(next, 'manual');
       expect(second.ok && second.value.note).toContain('Your earlier drive ended (runEnded)');
     },
   );
@@ -119,7 +117,7 @@ describe('a drive of the app', () => {
     async () => {
       const { driveOfSession, endSessionDrive } = await import('../modules/browserDriver/drives');
       const next = await newOwner();
-      const started = await driveOfSession(next);
+      const started = await driveOfSession(next, 'manual');
       if (!started.ok) throw new Error(started.message);
       const { drive } = started.value;
       expect(await drive.navigate(`${appOrigin}/start`)).toEqual({ ok: true, value: '/landed' });
@@ -166,7 +164,7 @@ describe('a drive that cannot start', () => {
       },
     });
     const next = await newOwner();
-    const started = await driveOfSession(next);
+    const started = await driveOfSession(next, 'manual');
     expect(started.ok).toBe(false);
     expect(!started.ok && started.message).toContain('bwrap: Creating new namespace failed');
     expect(launches).toHaveLength(1);
@@ -177,10 +175,9 @@ describe('a drive that cannot start', () => {
 
   test('Medium: refuses a pull request for a session with no project before the drive starts', async () => {
     const { driveOfSession } = await import('../modules/browserDriver/drives');
-    const refused = await driveOfSession(
-      { ...(await newOwner()), projectId: null },
-      { prNumber: 3 },
-    );
+    const refused = await driveOfSession({ ...(await newOwner()), projectId: null }, 'manual', {
+      prNumber: 3,
+    });
     expect(refused.ok).toBe(false);
   });
 });
@@ -190,12 +187,13 @@ const endEveryOpenDrive = async (): Promise<void> => {
   await endAllDrives('testSetup');
 };
 
-const fakeBrowser = (videoPath: string | null) => {
+const fakeBrowser = () => {
   const page = {
     setDefaultTimeout: () => undefined,
     setDefaultNavigationTimeout: () => undefined,
     on: () => undefined,
-    video: () => (videoPath === null ? null : { path: async () => videoPath }),
+    url: () => 'http://localhost/',
+    screenshot: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
   };
   const context = {
     on: () => undefined,
@@ -231,7 +229,7 @@ describe('a drive whose run ends while its browser starts', () => {
     const launching = Promise.withResolvers<void>();
     const closed: Array<string> = [];
     kit.useBrowserEnvironmentForTests({
-      chromium: { connectOverCDP: async () => fakeBrowser(null) } as never,
+      chromium: { connectOverCDP: async () => fakeBrowser() } as never,
       launchBrowser: async () => {
         launching.resolve();
         await launch.promise;
@@ -239,7 +237,7 @@ describe('a drive whose run ends while its browser starts', () => {
       },
     });
     const next = await newOwner();
-    const starting = driveOfSession(next);
+    const starting = driveOfSession(next, 'manual');
     await launching.promise;
     expect(await endSessionDrive(next.sessionId, 'runEnded')).toBeNull();
     launch.resolve();
@@ -265,11 +263,9 @@ describe('a drive the agent never ends', () => {
   ): Promise<void> => {
     const kit = await import('../modules/browserDriver/kit');
     await endEveryOpenDrive();
-    const video = join(tmpdir(), `browser-driver-timer-${crypto.randomUUID()}.webm`);
-    await Bun.write(video, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]));
     const closed: Array<string> = [];
     kit.useBrowserEnvironmentForTests({
-      chromium: { connectOverCDP: async () => fakeBrowser(video) } as never,
+      chromium: { connectOverCDP: async () => fakeBrowser() } as never,
       launchBrowser: async () => fakeLaunchedBrowser(closed),
     });
     try {
@@ -278,6 +274,13 @@ describe('a drive the agent never ends', () => {
       jest.useRealTimers();
       kit.useBrowserEnvironmentForTests(null);
     }
+  };
+
+  const recordAScreenshot = async (owner: DriverOwner): Promise<void> => {
+    const { driveOfSession } = await import('../modules/browserDriver/drives');
+    const started = await driveOfSession(owner, 'manual');
+    if (!started.ok) throw new Error(started.message);
+    expect((await started.value.drive.screenshot('Recorded', false)).ok).toBe(true);
   };
 
   const endedRow = async (sessionId: string) => {
@@ -295,9 +298,9 @@ describe('a drive the agent never ends', () => {
       const { driveOfSession, openDriveCount } = await import('../modules/browserDriver/drives');
       const { IDLE_END_MS } = await import('../modules/browserDriver/limits');
       jest.useFakeTimers();
-      expect((await driveOfSession(next)).ok).toBe(true);
+      await recordAScreenshot(next);
       jest.advanceTimersByTime(IDLE_END_MS - MINUTE);
-      expect((await driveOfSession(next)).ok).toBe(true);
+      expect((await driveOfSession(next, 'manual')).ok).toBe(true);
       jest.advanceTimersByTime(IDLE_END_MS - MINUTE);
       expect(openDriveCount()).toBe(1);
       jest.advanceTimersByTime(2 * MINUTE);
@@ -316,12 +319,12 @@ describe('a drive the agent never ends', () => {
       const { driveOfSession, openDriveCount } = await import('../modules/browserDriver/drives');
       const { IDLE_END_MS, MAX_DRIVE_MS } = await import('../modules/browserDriver/limits');
       jest.useFakeTimers();
-      expect((await driveOfSession(next)).ok).toBe(true);
+      await recordAScreenshot(next);
       const step = IDLE_END_MS - MINUTE;
       let elapsed = 0;
       for (; elapsed + step < MAX_DRIVE_MS; elapsed += step) {
         jest.advanceTimersByTime(step);
-        expect((await driveOfSession(next)).ok).toBe(true);
+        expect((await driveOfSession(next, 'manual')).ok).toBe(true);
         expect(openDriveCount()).toBe(1);
       }
       jest.advanceTimersByTime(MAX_DRIVE_MS - elapsed);
@@ -341,7 +344,12 @@ describe('the drive log at boot', () => {
     const { insertOpenDrive, abandonOpenDrives, readDrive } =
       await import('../modules/browserDriver/driveLog');
     const next = await newOwner();
-    const driveId = await insertOpenDrive({ ...next, prNumber: null, prHeadSha: null });
+    const driveId = await insertOpenDrive({
+      ...next,
+      prNumber: null,
+      prHeadSha: null,
+      kind: 'manual',
+    });
     expect(await abandonOpenDrives()).toBeGreaterThanOrEqual(1);
     expect(await readDrive(driveId)).toMatchObject({
       status: 'abandoned',

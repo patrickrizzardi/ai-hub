@@ -7,16 +7,21 @@ import { Spinner } from '@/components/ui/Spinner';
 import type { ArtifactShare } from './api';
 import { FIELD_IDS } from './fieldIds';
 import type { ShareIssue } from './logic/draft';
+import { emailsGivenUpOnPublic } from './logic/draft';
 import { clockTime } from './logic/expiry';
-import { AccessSection, ExpirySection, MarksSection, VersionSection } from './ShareFormSections';
+import { AccessSection, ExpirySection, VersionSection } from './ShareFormSections';
+import { MarksSection } from './ShareMarksSection';
 import { ShareNotice } from './ShareNotice';
 import type { ShareFormState } from './useShareForm';
+import type { ShownMark } from './MarkNumbers';
 import { useShareForm } from './useShareForm';
 
 export interface ShareArtifact {
   readonly id: string;
   readonly title: string;
   readonly latestVersion: number;
+  readonly outsideMarks: number;
+  readonly marks: ReadonlyArray<ShownMark>;
   readonly versions: ReadonlyArray<{ readonly version: number; readonly createdAt: string }>;
 }
 
@@ -105,6 +110,7 @@ const FormFooter = ({
 export const ShareForm = ({ artifact, share, savedAt, onSaved }: ShareFormProps): ReactElement => {
   const form = useShareForm(artifact.id, artifact.latestVersion, share, onSaved);
   const creating = share === null;
+  const givenUp = emailsGivenUpOnPublic(form.draft);
   const sectionProps = { draft: form.draft, change: form.change, issueOf: form.issueOf };
   return (
     <form
@@ -128,6 +134,13 @@ export const ShareForm = ({ artifact, share, savedAt, onSaved }: ShareFormProps)
           </button>
         </ShareNotice>
       )}
+      {givenUp === 0 ? null : (
+        <ShareNotice tone="warn" lead="Anyone can open it and add marks.">
+          The {givenUp} {givenUp === 1 ? 'person' : 'people'} on the list no longer{' '}
+          {givenUp === 1 ? 'needs' : 'need'} to sign in. People who aren’t signed in type a name,
+          and it isn’t checked.
+        </ShareNotice>
+      )}
       <h3 className="m-0 mt-1 text-ui font-semibold">
         {creating ? 'Share this artifact' : 'Change sharing'}
       </h3>
@@ -139,7 +152,12 @@ export const ShareForm = ({ artifact, share, savedAt, onSaved }: ShareFormProps)
         versions={artifact.versions}
       />
       <ExpirySection {...sectionProps} now={form.now} />
-      <MarksSection />
+      <MarksSection
+        draft={form.draft}
+        change={form.change}
+        savedMarks={share?.marks ?? null}
+        outsideMarks={artifact.outsideMarks}
+      />
       <FormFooter form={form} creating={creating} savedAt={savedAt} />
     </form>
   );

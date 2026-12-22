@@ -124,8 +124,8 @@ describe('the pull requests a session tree opened', () => {
     });
     const { sequelize } = await import('../database/models');
     await sequelize.query(
-      `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt")
-       VALUES ($1, $2, $3, 2, $4, 'finished', now())`,
+      `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "kind")
+       VALUES ($1, $2, $3, 2, $4, 'finished', now(), 'script')`,
       { bind: [world.user, world.dispatched, world.project, SHA('a')] },
     );
     const requestsBefore = api.requests.length;
@@ -204,7 +204,7 @@ describe('the pull requests a session tree opened', () => {
           projectId: world.project,
           name: 'Shop',
           state: 'failed',
-          error: 'GitHub refused it: Bad Gateway.',
+          error: 'GitHub refused it (HTTP 502): Bad Gateway.',
         },
       ],
     });

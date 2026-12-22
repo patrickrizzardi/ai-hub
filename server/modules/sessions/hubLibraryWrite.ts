@@ -7,7 +7,12 @@ import { HubToolError } from '../claude/tools/contract';
 import type { LibraryChangeOps } from '../claude/tools/libraryChangeOps';
 import type { HubCaller } from '../claude/tools/contract';
 import { proposeChange, proposeDelete } from '../library/changes';
-import { findOwnChanges, findReadableChanges, withdrawOwnChange } from '../library/ownChanges';
+import {
+  findOwnChanges,
+  findReadableChanges,
+  releaseHeldChange,
+  withdrawOwnChange,
+} from '../library/ownChanges';
 import { LibraryError } from '../library/errors';
 import { issuesText } from '../validation/issueText';
 import { stillGranted } from './hubGrant';
@@ -61,14 +66,13 @@ export const libraryWriteOps = (caller: HubCaller & { agentId: number }): Librar
   proposeLibraryChange: async (proposal) => {
     await stillGranted(caller, TOOL[proposal.kind]);
     try {
-      const { entry, replaced, replacedAuthors, foldedInto, authors } = await proposeChange(
-        caller,
-        proposal,
-      );
+      const { entry, replaced, replacedAuthors, textNote, foldedInto, authors } =
+        await proposeChange(caller, proposal);
       return {
         changeId: entry.id,
         replacedChangeId: replaced.at(-1) ?? null,
         replacedAuthors,
+        textNote,
         foldedInto,
         authors,
       };
@@ -79,14 +83,13 @@ export const libraryWriteOps = (caller: HubCaller & { agentId: number }): Librar
   proposeLibraryDelete: async (proposal) => {
     await stillGranted(caller, DELETE_TOOL[proposal.kind]);
     try {
-      const { entry, replaced, replacedAuthors, foldedInto, authors } = await proposeDelete(
-        caller,
-        proposal,
-      );
+      const { entry, replaced, replacedAuthors, textNote, foldedInto, authors } =
+        await proposeDelete(caller, proposal);
       return {
         changeId: entry.id,
         replacedChangeId: replaced.at(-1) ?? null,
         replacedAuthors,
+        textNote,
         foldedInto,
         authors,
       };
@@ -114,6 +117,14 @@ export const libraryWriteOps = (caller: HubCaller & { agentId: number }): Librar
     await stillGranted(caller, 'mcp__hub__withdraw_library_change');
     try {
       return await withdrawOwnChange(caller, changeId);
+    } catch (error) {
+      throw asToolError(error);
+    }
+  },
+  releaseLibraryChange: async (changeId) => {
+    await stillGranted(caller, 'mcp__hub__release_library_change');
+    try {
+      return await releaseHeldChange(caller, changeId);
     } catch (error) {
       throw asToolError(error);
     }

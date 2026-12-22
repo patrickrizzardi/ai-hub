@@ -7,7 +7,11 @@ import {
   ArtifactShareCreateSchema,
   ArtifactSharePatchSchema,
 } from '../../../../shared/validation/ArtifactShare';
-import type { ArtifactShareView } from '../../../../shared/validation/ArtifactShare';
+import type {
+  ArtifactSharePatch,
+  ArtifactShareView,
+  ShareMarksSetting,
+} from '../../../../shared/validation/ArtifactShare';
 import type { ShareSnapshot } from '../../../../hub-share/snapshot';
 import {
   ArtifactError,
@@ -19,7 +23,9 @@ import {
 } from '../errors';
 import type { ArtifactResult } from '../errors';
 import { framesAt } from '../frames';
-import { freezeFrames } from './freeze';
+import { freezeFrames, freezeMarks } from './freeze';
+import { takeInOutsideMarks } from './intake';
+import { linkStateOf } from './linkState';
 import {
   newLinkId,
   readSnapshot,
@@ -51,19 +57,38 @@ const statusOf = (share: ArtifactShare, now: Date): ArtifactShareView['status'] 
   return 'active';
 };
 
-const viewOfShare = (share: ArtifactShare): ArtifactShareView => ({
+const viewOfShare = async (share: ArtifactShare): Promise<ArtifactShareView> => {
+  const status = statusOf(share, new Date());
+  return {
+    ...plainViewOf(share, status),
+    link: await linkStateOf({
+      id: share.id,
+      linkId: share.linkId,
+      artifactId: share.artifactId,
+      marks: share.marks,
+      status,
+    }),
+  };
+};
+
+const plainViewOf = (
+  share: ArtifactShare,
+  status: ArtifactShareView['status'],
+): Omit<ArtifactShareView, 'link'> => ({
   id: share.id,
   artifactId: share.artifactId,
   linkId: share.linkId,
   url: shareUrl(share),
   access: share.access,
   emails: share.emails,
+  marks: share.marks,
   pinnedVersion: share.pinnedVersion,
   publishedVersion: share.publishedVersion,
   lastPublishError: share.lastPublishError,
+  lastIntakeError: share.lastIntakeError,
   expiresAt: share.expiresAt,
   revokedAt: share.revokedAt,
-  status: statusOf(share, new Date()),
+  status,
   createdAt: share.createdAt,
   updatedAt: share.updatedAt,
 });
@@ -128,12 +153,15 @@ interface PublishInput {
   version: number;
   access: ArtifactShare['access'];
   emails: Array<string>;
+  marks: ShareMarksSetting;
   expiresAt: Date | null;
+  pinned: boolean;
 }
 
 const publish = async (input: PublishInput, transaction: Transaction): Promise<void> => {
-  const { artifact, linkId, version, access, emails, expiresAt } = input;
+  const { artifact, linkId, version, access, emails, marks, expiresAt, pinned } = input;
   const stored = await framesAt(artifact.id, version, transaction);
+  const frames = await freezeFrames(artifact.userId, stored);
   const snapshot: ShareSnapshot = {
     format: 1,
     linkId,
@@ -142,7 +170,16 @@ const publish = async (input: PublishInput, transaction: Transaction): Promise<v
     expiresAt: expiresAt === null ? null : expiresAt.toISOString(),
     title: artifact.title,
     artifactVersion: version,
-    frames: await freezeFrames(artifact.userId, stored),
+    versionMode: pinned ? 'pinned' : 'latest',
+    frames,
+    marks: await freezeMarks({
+      artifactId: artifact.id,
+      version,
+      setting: marks,
+      frames,
+      linkId,
+    }),
+    publishedAt: new Date().toISOString(),
   };
   await writeSnapshot(snapshot);
 };
@@ -154,7 +191,7 @@ export const createShare = async (
 ): Promise<ArtifactResult<ArtifactShareView>> => {
   const parsed = parseInput(ArtifactShareCreateSchema, input);
   if (!parsed.ok) return parsed;
-  const { access, emails = [], version: pinned } = parsed.value;
+  const { access, emails = [], marks = 'hidden', version: pinned } = parsed.value;
   const linkId = newLinkId();
   const result = await attempt(async () => {
     shareOrigin();
@@ -162,7 +199,19 @@ export const createShare = async (
     return sequelize.transaction(async (transaction) => {
       const artifact = await lockedArtifact(userId, artifactId, transaction);
       const version = checkedVersion(artifact, pinned ?? artifact.latestVersion);
-      await publish({ artifact, linkId, version, access, emails, expiresAt }, transaction);
+      await publish(
+        {
+          artifact,
+          linkId,
+          version,
+          access,
+          emails,
+          marks,
+          expiresAt,
+          pinned: pinned !== undefined,
+        },
+        transaction,
+      );
       return ArtifactShare.create(
         {
           linkId,
@@ -170,6 +219,7 @@ export const createShare = async (
           userId,
           access,
           emails,
+          marks,
           pinnedVersion: pinned ?? null,
           publishedVersion: version,
           expiresAt,
@@ -184,7 +234,7 @@ export const createShare = async (
     });
     return result;
   }
-  return { ok: true, value: viewOfShare(result.value) };
+  return { ok: true, value: await viewOfShare(result.value) };
 };
 
 export const listShares = async (
@@ -203,8 +253,58 @@ export const listShares = async (
         ['id', 'ASC'],
       ],
     });
-    return rows.map(viewOfShare);
+    return Promise.all(rows.map(viewOfShare));
   });
+
+type SharePatch = ArtifactSharePatch;
+
+const checkPatchFits = (share: ArtifactShare, patch: SharePatch): void => {
+  if (share.revokedAt !== null) {
+    throw new ArtifactError('This share was revoked; make a new one', 'conflict');
+  }
+  if (patch.emails !== undefined && share.access === 'public') {
+    throw invalidField('emails', 'A public share has no emails');
+  }
+  if (patch.emails?.length === 0) {
+    throw invalidField('emails', 'An email share needs at least one email');
+  }
+};
+
+interface SettingsRewrite {
+  share: ArtifactShare;
+  artifact: Artifact;
+  patch: SharePatch;
+  next: { emails: Array<string>; marks: ShareMarksSetting; expiresAt: Date | null };
+  publishNow: () => Promise<void>;
+}
+
+const rewriteSettings = async (rewrite: SettingsRewrite): Promise<boolean> => {
+  const { share, artifact, patch, next, publishNow } = rewrite;
+  const published = await readSnapshot(share.linkId);
+  if (
+    published === null ||
+    (patch.marks !== undefined && published.frames.some((frame) => frame.frameId === null))
+  ) {
+    await publishNow();
+    return true;
+  }
+  await writeSnapshot({
+    ...published,
+    emails: next.emails,
+    expiresAt: next.expiresAt === null ? null : next.expiresAt.toISOString(),
+    marks:
+      patch.marks === undefined
+        ? published.marks
+        : await freezeMarks({
+            artifactId: artifact.id,
+            version: published.artifactVersion,
+            setting: next.marks,
+            frames: published.frames,
+            linkId: share.linkId,
+          }),
+  });
+  return false;
+};
 
 export const updateShare = async (
   userId: number,
@@ -215,22 +315,18 @@ export const updateShare = async (
   const parsed = parseInput(ArtifactSharePatchSchema, input);
   if (!parsed.ok) return parsed;
   const patch = parsed.value;
+  if (patch.emails !== undefined && SHARE_ID.test(shareId)) {
+    await takeInOutsideMarks({ shareId, userId });
+  }
   const result = await attempt(async () => {
     const expiresAt = checkedExpiry(patch.expiresAt);
     return sequelize.transaction(async (transaction) => {
       const artifact = await lockedArtifact(userId, artifactId, transaction);
       const share = await lockedShare(userId, artifactId, shareId, transaction);
-      if (share.revokedAt !== null) {
-        throw new ArtifactError('This share was revoked; make a new one', 'conflict');
-      }
-      if (patch.emails !== undefined && share.access === 'public') {
-        throw invalidField('emails', 'A public share has no emails');
-      }
-      if (patch.emails?.length === 0) {
-        throw invalidField('emails', 'An email share needs at least one email');
-      }
+      checkPatchFits(share, patch);
       const next = {
         emails: patch.emails ?? share.emails,
+        marks: patch.marks ?? share.marks,
         expiresAt: expiresAt === undefined ? share.expiresAt : expiresAt,
         pinnedVersion: pinnedVersionAfter(artifact, share.pinnedVersion, patch.version),
       };
@@ -239,7 +335,14 @@ export const updateShare = async (
       const version = next.pinnedVersion ?? artifact.latestVersion;
       const publishNow = async (): Promise<void> =>
         publish(
-          { artifact, linkId: share.linkId, version, access: share.access, ...next },
+          {
+            artifact,
+            linkId: share.linkId,
+            version,
+            access: share.access,
+            ...next,
+            pinned: next.pinnedVersion !== null,
+          },
           transaction,
         );
       let republished = false;
@@ -258,17 +361,7 @@ export const updateShare = async (
         republished = catchUpFailure === null;
       }
       if (!republished) {
-        const published = await readSnapshot(share.linkId);
-        if (published === null) {
-          await publishNow();
-          republished = true;
-        } else {
-          await writeSnapshot({
-            ...published,
-            emails: next.emails,
-            expiresAt: next.expiresAt === null ? null : next.expiresAt.toISOString(),
-          });
-        }
+        republished = await rewriteSettings({ share, artifact, patch, next, publishNow });
       }
       return share.update(
         {
@@ -280,7 +373,7 @@ export const updateShare = async (
       );
     });
   });
-  return result.ok ? { ok: true, value: viewOfShare(result.value) } : result;
+  return result.ok ? { ok: true, value: await viewOfShare(result.value) } : result;
 };
 
 export const revokeShare = async (
@@ -288,6 +381,7 @@ export const revokeShare = async (
   artifactId: string,
   shareId: string,
 ): Promise<ArtifactResult<ArtifactShareView>> => {
+  if (SHARE_ID.test(shareId)) await takeInOutsideMarks({ shareId, userId });
   const result = await attempt(async () =>
     sequelize.transaction(async (transaction) => {
       await lockedArtifact(userId, artifactId, transaction);
@@ -297,7 +391,42 @@ export const revokeShare = async (
       return share.update({ revokedAt: new Date() }, { transaction });
     }),
   );
-  return result.ok ? { ok: true, value: viewOfShare(result.value) } : result;
+  return result.ok ? { ok: true, value: await viewOfShare(result.value) } : result;
+};
+
+const refreezeMarksOfPinned = async (
+  artifact: Artifact,
+  share: ArtifactShare,
+  transaction: Transaction,
+): Promise<void> => {
+  const published = await readSnapshot(share.linkId);
+  if (published === null || published.frames.some((frame) => frame.frameId === null)) {
+    await publish(
+      {
+        artifact,
+        linkId: share.linkId,
+        version: share.pinnedVersion ?? artifact.latestVersion,
+        access: share.access,
+        emails: share.emails,
+        marks: share.marks,
+        expiresAt: share.expiresAt,
+        pinned: true,
+      },
+      transaction,
+    );
+    return;
+  }
+  await writeSnapshot({
+    ...published,
+    marks: await freezeMarks({
+      artifactId: artifact.id,
+      version: published.artifactVersion,
+      setting: share.marks,
+      frames: published.frames,
+      linkId: share.linkId,
+    }),
+    publishedAt: new Date().toISOString(),
+  });
 };
 
 const republishOne = async (
@@ -312,10 +441,8 @@ const republishOne = async (
       throw new ArtifactError('This share was revoked; make a new one', 'conflict');
     }
     if (share.pinnedVersion !== null) {
-      throw new ArtifactError(
-        `This share is pinned to version ${share.pinnedVersion} and stays frozen; unpin it to follow the artifact`,
-        'conflict',
-      );
+      await refreezeMarksOfPinned(artifact, share, transaction);
+      return share.update({ lastPublishError: null }, { transaction });
     }
     await publish(
       {
@@ -324,7 +451,9 @@ const republishOne = async (
         version: artifact.latestVersion,
         access: share.access,
         emails: share.emails,
+        marks: share.marks,
         expiresAt: share.expiresAt,
+        pinned: false,
       },
       transaction,
     );
@@ -356,7 +485,7 @@ export const republishShare = async (
     }
     return result;
   }
-  return { ok: true, value: viewOfShare(result.value) };
+  return { ok: true, value: await viewOfShare(result.value) };
 };
 
 export interface ShareNote {

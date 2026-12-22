@@ -201,6 +201,14 @@ const countFailure = { message: null as string | null };
 
 let h: Harness;
 
+const ownerApi: Harness['api'] = async (userId, method, path, body) => {
+  const { sequelize } = await import('../database/models');
+  await sequelize.query(`UPDATE "libraryChanges" SET "held" = false WHERE "userId" = :userId`, {
+    replacements: { userId },
+  });
+  return h.api(userId, method, path, body);
+};
+
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
@@ -229,6 +237,7 @@ afterEach(async () => {
     maxRunningSessions: null,
     waitTimeoutSeconds: null,
     refuseContextLimitWorkers: null,
+    contextNudgeLevels: null,
   });
   const open = [...ownerSockets.values()];
   ownerSockets.clear();
@@ -391,6 +400,16 @@ const flowsOn = async (
   await until(() => (received().length >= count ? true : undefined));
   await h.api(user, 'GET', '/api/v1/health');
   return received();
+};
+
+const workRunPreToolUse = (entries: Array<{ matcher?: string | undefined }> | undefined) => ({
+  idleGuard: entries?.[0],
+  matchers: entries?.map((entry) => entry.matcher),
+});
+
+const WORK_RUN_PRE_TOOL_USE = {
+  idleGuard: bashIdleHooks().PreToolUse?.[0],
+  matchers: ['Bash', 'Bash'],
 };
 
 const dispatched = (result: ToolText): string => {
@@ -795,6 +814,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__browser_click',
       'mcp__hub__browser_end_drive',
       'mcp__hub__browser_navigate',
+      'mcp__hub__browser_run_script',
       'mcp__hub__browser_screenshot',
       'mcp__hub__browser_snapshot',
       'mcp__hub__browser_start_drive',
@@ -832,8 +852,10 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__read_tools',
       'mcp__hub__recon',
       'mcp__hub__record_lesson',
+      'mcp__hub__release_library_change',
       'mcp__hub__report_understanding',
       'mcp__hub__review_lesson',
+      'mcp__hub__stepper',
       'mcp__hub__submit_aar',
       'mcp__hub__suggest_hub_change',
       'mcp__hub__unwatch',
@@ -1001,7 +1023,7 @@ describe('which hub tools an agent is served', () => {
       true,
       'Proposal refused: write_rule is no longer available to your agent, so it submits nothing. If you still need it, ask the owner to give it back to you.',
     ]);
-    const pending = await h.api(w.user, 'GET', '/api/v1/library-changes');
+    const pending = await ownerApi(w.user, 'GET', '/api/v1/library-changes');
     expect(pending.json.map((change: { targetName: string }) => change.targetName)).toEqual([
       'House',
     ]);
@@ -1681,6 +1703,36 @@ describe('which hub tools an agent is served', () => {
     expect(list).toMatch(
       /mcp__hub__propose_notes_cleanup \(Propose Notes Cleanup\): .* Granted by: notes cleanup session/,
     );
+    for (const name of [
+      'mcp__hub__list_library_changes',
+      'mcp__hub__read_library_change',
+      'mcp__hub__withdraw_library_change',
+    ]) {
+      expect(list).toMatch(new RegExp(`${name} \\(Library [^)]+\\): .* Granted by: attach`));
+    }
+  });
+
+  // High tier (authorization: which tools an agent may use). Bug caught: read_library_change named
+  // in an agent's stored tool list, by an approved write_agent change, granting nothing because only
+  // holding a write or delete tool granted it, so an agent that reads the owner's pending changes
+  // without filing any never got the tool.
+  test('an agent that names read_library_change and holds no write tool is served it alone', async () => {
+    const w = await setUp();
+    const reader = await h.newAgent(w.user, {
+      name: 'Change Reader',
+      tools: ['mcp__hub__read_library_change'],
+      projectIds: [w.alpha],
+    });
+    const run = await startOwn(w.user, reader, w.alpha, 'read a change');
+    const served = (run.options.hubTools?.tools ?? []).map(
+      (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+    );
+    expect(served).not.toContain('mcp__hub__list_library_changes');
+    expect(served).not.toContain('mcp__hub__withdraw_library_change');
+    expect(served).toContain('mcp__hub__read_library_change');
+    expect((await h.api(w.user, 'GET', `/api/v1/agents/${reader}`)).json.grantedHubTools).toContain(
+      'mcp__hub__read_library_change',
+    );
   });
 
   // Medium tier (list_agents). Bug caught: a list that names an agent dispatch_agent refuses (or
@@ -1803,7 +1855,7 @@ describe('library changes wait for the owner', () => {
 
   const changeId = (result: ToolText): number => {
     const match =
-      /^Submitted as change (\d+) for the owner's approval\. It is a new inbox item\. You will get a message with the decision\.$/.exec(
+      /^Submitted as change (\d+) for the owner's approval\. It is a new inbox item\. It is held: [^.]*\. You will get a message with the decision\.$/.exec(
         textOf(result),
       );
     if (match?.[1] === undefined) throw new Error(`not submitted: ${textOf(result)}`);
@@ -1813,7 +1865,7 @@ describe('library changes wait for the owner', () => {
   // A reply that merged the proposal into a card already waiting: [the card, the agents it names].
   const folded = (result: ToolText): [number, Array<string>] => {
     const match =
-      /^Submitted as change (\d+) for the owner's approval\. It was merged into change (\d+), the one inbox item waiting for this \(written by ([^)]*)\): your fields are on it with your reason beside the others'\. You will get a message with the decision\.$/.exec(
+      /^Submitted as change (\d+) for the owner's approval\. It was merged into change (\d+), the one inbox item waiting for this \(written by ([^)]*)\): your fields are on it with your reason beside the others'\. It is held: [^.]*\. You will get a message with the decision\.$/.exec(
         textOf(result),
       );
     if (match?.[1] === undefined || match[1] !== match[2]) {
@@ -1823,7 +1875,7 @@ describe('library changes wait for the owner', () => {
   };
 
   const decide = async (user: number, id: number, how: 'approve' | 'reject', body?: object) =>
-    h.api(user, 'POST', `/api/v1/library-changes/${id}/${how}`, body);
+    ownerApi(user, 'POST', `/api/v1/library-changes/${id}/${how}`, body);
 
   const created = async (user: number, kind: Kind, body: object): Promise<number> => {
     const made = await h.api(user, 'POST', `/api/v1/${PATHS[kind]}`, body);
@@ -1846,6 +1898,24 @@ describe('library changes wait for the owner', () => {
         runs.find((run) => run.sessionId === sessionId && run.prompt.includes(words)),
       )
     ).prompt;
+
+  const hasSeen = (sessionId: string, words: string): boolean =>
+    runs.some(
+      (run) =>
+        run.sessionId === sessionId &&
+        (run.blocks.some((block) => block.includes(words)) ||
+          run.sent.some((sent) => sent.includes(words))),
+    );
+
+  // True when the session was never handed `words`: a later message to the same session is
+  // delivered first, and the hub hands a session its messages in the order they were sent.
+  const neverTold = async (user: number, sessionId: string, words: string): Promise<boolean> => {
+    const barrier = `BARRIER ${crypto.randomUUID()}`;
+    const { sendHubMessage } = await import('../modules/sessions/dispatch');
+    await sendHubMessage(user, sessionId, barrier, null);
+    await until(() => (hasSeen(sessionId, barrier) ? true : undefined));
+    return !hasSeen(sessionId, words);
+  };
 
   interface ApplyCase {
     kind: Kind;
@@ -2083,7 +2153,7 @@ describe('library changes wait for the owner', () => {
       if (targetId !== null && before !== null) {
         expect(await itemFields(w.user, c.kind, targetId)).toEqual(before);
       }
-      const listed = await h.api(w.user, 'GET', '/api/v1/library-changes');
+      const listed = await ownerApi(w.user, 'GET', '/api/v1/library-changes');
       expect(
         listed.json.map((change: { id: number; status: string }) => [change.id, change.status]),
       ).toEqual([[id, 'pending']]);
@@ -2098,13 +2168,18 @@ describe('library changes wait for the owner', () => {
       expect(approved.json.proposed).toEqual(expected);
       expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
       if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
-      expect(await toldOf(run.sessionId, `Your change ${id} to ${c.kind}`)).toContain(
-        `was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`,
-      );
+      const applied = `Your change ${id} to ${c.kind}`;
+      if (targetId === null) {
+        expect(await toldOf(run.sessionId, applied)).toContain(
+          `was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`,
+        );
+      } else {
+        expect(await neverTold(w.user, run.sessionId, applied)).toBe(true);
+      }
 
       const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
       expect(again.map((answer) => answer.status)).toEqual([409, 409]);
-      expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+      expect((await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
         'approved',
       );
     },
@@ -2358,7 +2433,7 @@ describe('library changes wait for the owner', () => {
     const before = await item();
 
     const answered = await decide(w.user, id, 'approve');
-    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    const detail = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
     if (c.outcome === 'applies') {
       expect([answered.status, answered.json.status, detail.status]).toEqual([
         200,
@@ -2413,13 +2488,65 @@ describe('library changes wait for the owner', () => {
         WHERE "id" = :id`,
       { replacements: { id } },
     );
-    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    const detail = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
     expect([detail.stale, 'defaultWatch' in detail.base]).toEqual([false, false]);
     expect((await decide(w.user, id, 'approve')).status).toBe(200);
     expect(await itemFields(w.user, 'agent', w.worker)).toEqual({
       ...(stored as object),
       definition: 'Be careful.',
     });
+  });
+
+  const foldedCreate = async (w: World) => {
+    const [first, second] = [await writer(w, 'First'), await writer(w, 'Second')];
+    const earlier = changeId(await first.call('write_runbook', newRunbook));
+    folded(await second.call('write_runbook', newRunbook));
+    const detail = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${earlier}`)).json;
+    const [proposer, author] =
+      detail.proposerSessionId === first.run.sessionId ? [first, second] : [second, first];
+    return { id: earlier, proposer: proposer.run.sessionId, author: author.run.sessionId };
+  };
+
+  // High tier (token cost: every wake of a finished session costs about 200k tokens of cache
+  // read). Bug caught: an applied create that starts the author sessions that only wrote to the
+  // card, or that fails to start the proposer, which needs the new item's id; a rejection that
+  // leaves a session unaware.
+  test('an applied create starts only its proposer, not the other authors of the card', async () => {
+    const w = await setUp();
+    const { id, proposer, author } = await foldedCreate(w);
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    expect(await toldOf(proposer, `Your change ${id} to runbook Ship`)).toContain(
+      'was approved and applied; it is now runbook',
+    );
+    expect(await neverTold(w.user, author, `Your change ${id} to runbook Ship`)).toBe(true);
+  });
+
+  test('a rejected create starts every session that wrote to the card', async () => {
+    const w = await setUp();
+    const { id, proposer, author } = await foldedCreate(w);
+    expect((await decide(w.user, id, 'reject')).status).toBe(200);
+    for (const sessionId of [proposer, author]) {
+      expect(await toldOf(sessionId, `Your change ${id} to runbook Ship was rejected`)).toContain(
+        'was rejected',
+      );
+    }
+  });
+
+  test('an applied update reaches a session whose run is going, into that run', async () => {
+    const w = await setUp();
+    const agentId = await extraAgent(w, 'Busy', ['Read', ...WRITE_TOOLS]);
+    const gate = `busy${crypto.randomUUID()}`;
+    const run = await startOwn(w.user, agentId, w.alpha, `GATE ${gate} write`);
+    const rule = await created(w.user, 'rule', ruleBody('Tone'));
+    const id = changeId(
+      await toolsOf(run)('write_rule', { ruleId: rule, reason: 'clearer', content: 'Plain.' }),
+    );
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    const sent = await until(() =>
+      run.sent.find((text) => text.includes(`Your change ${id} to rule Tone was approved`)),
+    );
+    expect(sent).toContain('was approved and applied');
+    release(gate);
   });
 
   // High tier (data integrity). Bug caught: a rejection that applies the change, loses the owner's
@@ -2444,7 +2571,7 @@ describe('library changes wait for the owner', () => {
     );
     const lists = await Promise.all(
       ['pending', 'decided', 'all'].map(async (status) =>
-        (await h.api(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
+        (await ownerApi(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
           (change: { id: number }) => change.id,
         ),
       ),
@@ -2466,16 +2593,16 @@ describe('library changes wait for the owner', () => {
       await call('write_runbook', { reason: 'r', name: 'Ship', description: 'd', content: 'c' }),
     );
     const answers = await Promise.all([
-      h.api(other.user, 'GET', '/api/v1/library-changes?status=all'),
-      h.api(other.user, 'GET', `/api/v1/library-changes/${id}`),
+      ownerApi(other.user, 'GET', '/api/v1/library-changes?status=all'),
+      ownerApi(other.user, 'GET', `/api/v1/library-changes/${id}`),
       decide(other.user, id, 'approve'),
       decide(other.user, id, 'reject'),
-      h.api(other.user, 'GET', '/api/v1/library-changes/999999999'),
+      ownerApi(other.user, 'GET', '/api/v1/library-changes/999999999'),
     ]);
     expect(answers.map((answer) => answer.status)).toEqual([200, 404, 404, 404, 404]);
     expect(answers[0]?.json).toEqual([]);
     expect(answers[1]?.json).toEqual(answers[4]?.json);
-    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+    expect((await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
       'pending',
     );
   });
@@ -2610,7 +2737,7 @@ describe('library changes wait for the owner', () => {
       ]).toEqual([tool, named, true, true]);
       expect(textOf(answer)).toContain(named);
     }
-    expect((await h.api(w.user, 'GET', '/api/v1/library-changes?status=all')).json).toEqual([]);
+    expect((await ownerApi(w.user, 'GET', '/api/v1/library-changes?status=all')).json).toEqual([]);
   });
 
   // High tier (a limit on what one agent can file). Bug caught: the cap off by one, counting decided
@@ -2735,7 +2862,7 @@ describe('library changes wait for the owner', () => {
       expect(typeof (await itemFields(w.user, c.kind, itemId))).toBe('object');
 
       const id = await propose();
-      const waiting = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+      const waiting = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
       expect([waiting.operation, waiting.changedFields, waiting.stale]).toEqual([
         'delete',
         [],
@@ -2751,8 +2878,12 @@ describe('library changes wait for the owner', () => {
       ]);
       expect(await itemFields(w.user, c.kind, itemId)).toBe(404);
       expect(
-        await toldOf(run.sessionId, `Your change ${id} to ${c.kind} ${name} was approved`),
-      ).toContain(`was approved and applied; the ${c.kind} is deleted and no longer exists.`);
+        await neverTold(
+          w.user,
+          run.sessionId,
+          `Your change ${id} to ${c.kind} ${name} was approved`,
+        ),
+      ).toBe(true);
     },
   );
 
@@ -2931,9 +3062,9 @@ describe('library changes wait for the owner', () => {
     const [laterCall, laterTool, laterInput] = c.later(r);
     const reply = await laterCall(laterTool, laterInput);
     const read = async (id: number) =>
-      (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+      (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
     const ids = async (status: string) =>
-      (await h.api(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
+      (await ownerApi(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
         (change: { id: number }) => change.id,
       );
     if (c.foldsWith === null) {
@@ -3000,7 +3131,7 @@ describe('library changes wait for the owner', () => {
       }),
     );
     expect(await chartNow()).toEqual(before);
-    const [entry] = (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    const [entry] = (await ownerApi(w.user, 'GET', '/api/v1/library-changes')).json;
     expect([entry.id, entry.kind, entry.targetName, entry.changedFields]).toEqual([
       id,
       'org',
@@ -3029,9 +3160,7 @@ describe('library changes wait for the owner', () => {
     expect((await h.api(w.user, 'GET', `/api/v1/agents/${reviewer}`)).json.grantedHubTools).toEqual(
       ['mcp__hub__ask_agent', ...alwaysOnHubTools].toSorted(),
     );
-    expect(await toldOf(run.sessionId, `Your change ${id} to the org chart`)).toContain(
-      'was approved and applied. This message is from the hub',
-    );
+    expect(await neverTold(w.user, run.sessionId, `Your change ${id} to the org chart`)).toBe(true);
     await socket.close();
   });
 
@@ -3138,7 +3267,7 @@ describe('library changes wait for the owner', () => {
     const id = changeId(
       await call('write_rule', { ruleId: rule, reason: 'clearer', content: 'Write plainly.' }),
     );
-    const pending = (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    const pending = (await ownerApi(w.user, 'GET', '/api/v1/library-changes')).json;
     expect(
       pending.map((change: LibraryChangeEntry) => [
         change.id,
@@ -3165,11 +3294,12 @@ describe('library changes wait for the owner', () => {
       'Write plainly.',
     );
     expect(
-      await toldOf(
+      await neverTold(
+        w.user,
         run.sessionId,
-        `Your change ${id} to rule Tone was approved and applied; it is now rule ${rule}.`,
+        `Your change ${id} to rule Tone was approved and applied`,
       ),
-    ).toStartWith('<hub-message>');
+    ).toBe(true);
     const pushed = await until(() => {
       const rows = socket.received.filter((m: { type: string }) => m.type === 'rowUpdated');
       const changes = rows
@@ -3200,7 +3330,9 @@ describe('library changes wait for the owner', () => {
     );
 
     const listed = textOf(await mine.call('list_library_changes', {}));
-    expect(listed).toContain(`- change ${id}: rule update "Tone" (id ${rule}); pending; filed `);
+    expect(listed).toContain(
+      `- change ${id}: rule update "Tone" (id ${rule}); pending, held (not in the owner's Inbox yet); filed `,
+    );
     expect(textOf(await other.call('list_library_changes', { status: 'all' }))).toBe(
       'You have no all Library change requests.',
     );
@@ -3223,14 +3355,14 @@ describe('library changes wait for the owner', () => {
       true,
       `Could not withdraw the change: No such change ${id + 1000}`,
     ]);
-    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+    expect((await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
       'pending',
     );
 
     const withdrawn = await mine.call('withdraw_library_change', { changeId: id });
     expect(textOf(withdrawn)).toStartWith(`Withdrew change ${id} (rule update "Tone"`);
-    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
-    const decided = (await h.api(w.user, 'GET', '/api/v1/library-changes?status=decided')).json;
+    expect((await ownerApi(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
+    const decided = (await ownerApi(w.user, 'GET', '/api/v1/library-changes?status=decided')).json;
     expect(
       decided.map((change: LibraryChangeEntry) => [change.id, change.status, change.decisionNote]),
     ).toEqual([[id, 'withdrawn', 'Withdrawn by the agent that proposed it.']]);
@@ -3259,12 +3391,12 @@ describe('library changes wait for the owner', () => {
       `Could not withdraw the change: Change ${id} was withdrawn already.`,
     ]);
     // the owner's Undo is for a withdrawn SSH access request only: it must not revive this one
-    const undo = await h.api(w.user, 'POST', `/api/v1/library-changes/${id}/restore`);
+    const undo = await ownerApi(w.user, 'POST', `/api/v1/library-changes/${id}/restore`);
     expect([undo.status, undo.json.error ?? undo.json.message]).toEqual([
       409,
       expect.stringContaining(`Change ${id} is withdrawn`),
     ]);
-    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
+    expect((await ownerApi(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
     const second = changeId(
       await mine.call('write_rule', { ruleId: rule, reason: 'again', content: 'Plainly.' }),
     );
@@ -4624,6 +4756,50 @@ describe('asking the agent that dispatched you', () => {
   });
 });
 
+describe('an ask_agent whose wait throws', () => {
+  // Medium tier (the ask flow). Bug caught (Card #1100): a throw from messageFlow,
+  // markSessionWaiting or timeOrAbort left the asker's question open, so its session showed
+  // asking for good and its dispatcher's wait_for_agents kept returning at once with it.
+  const throwsFrom: Array<[string, string, () => Promise<object>]> = [
+    ['messageFlow', 'flow', async () => import('../modules/sessions/reports')],
+    ['markSessionWaiting', 'mark', async () => import('../modules/sessions/sessions')],
+    ['timeOrAbort', 'wait', async () => import('../modules/sessions/timeOrAbort')],
+  ];
+  test.each(throwsFrom)('a throw from %s still withdraws the question', async (name, tag, load) => {
+    const w = await setUp();
+    const asker = await extraAgent(w, `Asker ${tag}`, ['Read', 'mcp__hub__ask_agent']);
+    const lead = await extraAgent(w, `Lead ${tag}`, ['Read', 'mcp__hub__ask_agent', ...HUB_TOOLS]);
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, leadSeat, await seat(w.user, asker));
+    await line(w.user, w.managerSeat, leadSeat);
+    const leadRun = await startOwn(w.user, lead, w.alpha, `GATE ask-throw-${tag}-l`);
+    const child = dispatched(
+      await toolsOf(leadRun)('dispatch_agent', {
+        agentId: asker,
+        projectId: w.alpha,
+        text: `GATE ask-throw-${tag}-c`,
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+    const failing = spyOn(await load(), name as never).mockImplementation((() => {
+      throw new Error(`${name} broke`);
+    }) as never);
+    let refused: string;
+    try {
+      refused = textOf(await toolsOf(childRun)('ask_agent', { text: 'Which branch?' }));
+    } finally {
+      failing.mockRestore();
+    }
+    expect(refused).toBe('Ask refused: the hub could not do this. Try again later.');
+    const { questionsFor } = await import('../modules/sessions/questions');
+    expect(questionsFor(leadRun.sessionId)).toEqual([]);
+    const view = await h.api(w.user, 'GET', `/api/v1/sessions/${child}`);
+    expect(view.json.asking).toBe(false);
+    release(`ask-throw-${tag}-c`);
+    release(`ask-throw-${tag}-l`);
+  });
+});
+
 describe('the back brief', () => {
   // Medium tier (the back brief flow; the brief mode's tool rule is its own row pair,
   // claude/modeHook.test.ts). Bug caught: a delegate on a back brief line started without the read
@@ -4679,17 +4855,18 @@ describe('the back brief', () => {
     await call('dispatch_agent', { sessionId: child, text: '', approve: true });
     const approved = await until(() => runsOf(child)[2]);
     expect(approved.prompt).toStartWith('<hub-message>\nApproved. Start the work.');
-    // a work run has no mode restriction: its only PreToolUse hook is the Bash idle guard
-    expect(approved.options.hooks?.PreToolUse).toEqual(bashIdleHooks().PreToolUse);
+    // a work run has no mode restriction: its PreToolUse hooks are the Bash idle guard and the
+    // proof setup marker reader, both on Bash
+    expect(workRunPreToolUse(approved.options.hooks?.PreToolUse)).toEqual(WORK_RUN_PRE_TOOL_USE);
     expect(await reported(3)).toStartWith(
       '<hub-message>\nAn agent you dispatched has finished its work.',
     );
     // stored: a later message is read from the row, runs unrestricted and is no addendum
     await call('dispatch_agent', { sessionId: child, text: 'And the fence.' });
     const later = await until(() => runsOf(child)[3]);
-    expect([later.prompt, later.options.hooks?.PreToolUse]).toEqual([
+    expect([later.prompt, workRunPreToolUse(later.options.hooks?.PreToolUse)]).toEqual([
       'And the fence.',
-      bashIdleHooks().PreToolUse,
+      WORK_RUN_PRE_TOOL_USE,
     ]);
     expect(
       textOf(await call('dispatch_agent', { sessionId: child, text: '', approve: true })),
@@ -4702,9 +4879,9 @@ describe('the back brief', () => {
       await call('dispatch_agent', { agentId: w.worker, projectId: w.alpha, text: 'Mow it.' }),
     );
     const plainRun = await until(() => runsOf(plain)[0]);
-    expect([plainRun.prompt, plainRun.options.hooks?.PreToolUse]).toEqual([
+    expect([plainRun.prompt, workRunPreToolUse(plainRun.options.hooks?.PreToolUse)]).toEqual([
       'Mow it.',
-      bashIdleHooks().PreToolUse,
+      WORK_RUN_PRE_TOOL_USE,
     ]);
     await reported(5);
     release('brief-m');
@@ -5219,8 +5396,8 @@ describe("the hub tools in an agent's context breakdown", () => {
   // Low tier, named by the brief: the owner reads the breakdown to see what fills an agent's
   // context outside his control. Bug caught: the hub tools' descriptions and schemas missing from
   // it (or shown for an agent without them), measured from another tool set than the one a run
-  // serves, or the per-use hub texts (the interrupt note, the wake-up, the two nudges while they
-  // are on) not listed or not counted.
+  // serves, or the per-use hub texts (the interrupt note, the wake-up, the question message, the two
+  // nudges while they are on) not listed or not counted.
   test('lists the hub tools as served, and the hub texts each use adds', async () => {
     const w = await setUp();
     const manager = await h.api(w.user, 'GET', `/api/v1/agents/${w.manager}`);
@@ -5243,6 +5420,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     expect(perUse.map((item) => item.kind)).toEqual([
       'interruptNote',
       'wakeUp',
+      'question',
       'runNudge',
       'contextNudge',
     ]);
@@ -5251,7 +5429,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     const { CONTEXT_NUDGE_MESSAGE, RUN_NUDGE_MESSAGE } =
       await import('../modules/sessions/hubMessage');
     const { MID_RUN_MESSAGE_TOKENS } = await import('../modules/claude/context/contextConstants');
-    expect(perUse.slice(2).map((item) => item.tokens)).toEqual([
+    expect(perUse.slice(3).map((item) => item.tokens)).toEqual([
       RUN_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
       CONTEXT_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
     ]);
@@ -5907,7 +6085,8 @@ describe('handing a session over', () => {
   // reachable by the receiver or listed under it; one that stops the session's own run; the
   // receiver's wait on it left hanging or ended without the take-back's report; no failure flow
   // to the receiver, or a flow sent for the hand-over's note; a question the session asked the
-  // receiver left open, so its ask_agent blocks until the hub tool cap.
+  // receiver left open, so its ask_agent blocks until the hub tool cap, or one whose withdrawal is
+  // told as the generic "did not answer" / "had not reached", so the asker retries a dead line.
   test("taking it back ends the receiver's wait and its reach", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
@@ -5942,7 +6121,7 @@ describe('handing a session over', () => {
     await until(() => manager.sent.find((message) => message.includes('Which wall?')));
     await h.api(w.user, 'DELETE', `/api/v1/sessions/${own.sessionId}/handover`);
     expect(textOf(await asking)).toStartWith(
-      'No answer: your question had not reached the agent that dispatched you',
+      'No answer: your owner took you back from the agent that dispatched you',
     );
     await socket.close();
     release('back-w');
@@ -6951,8 +7130,8 @@ describe('continuing a session past the context limit', () => {
   const FRESH_AGENT_TEXT = 'dispatch a fresh agent: carry forward state, not done and traps';
 
   // The manager with a worker and a lead (a seat with a delegate line of its own) it dispatched, both
-  // finished and both past the context nudge.
-  const nudgedWorkerAndLead = async (name: string) => {
+  // finished and both nudged at `nudgedLevel` (default list: 500k is the limit, 300k a reminder).
+  const nudgedWorkerAndLead = async (name: string, nudgedLevel = 500_000) => {
     const w = await setUp();
     const lead = await extraAgent(w, 'Lead', ['Read']);
     const tester = await extraAgent(w, 'Tester', ['Read']);
@@ -6969,7 +7148,10 @@ describe('continuing a session past the context limit', () => {
       expect(textOf(await call('wait_for_agents', { sessionIds: [sessionId] }))).toMatch(
         /finished|idle/,
       );
-      await Session.update({ contextNudgedAt: new Date() }, { where: { id: sessionId } });
+      await Session.update(
+        { contextNudgedAt: new Date(), contextNudgedLevel: nudgedLevel },
+        { where: { id: sessionId } },
+      );
       return sessionId;
     };
     const workerSession = await dispatchAndFinish(w.worker, `${name} worker job`);
@@ -6987,6 +7169,40 @@ describe('continuing a session past the context limit', () => {
     expect(textOf(refused)).toContain(FRESH_AGENT_TEXT);
     // refused before anything was sent: no second run of the worker
     expect(runs.filter((run) => run.sessionId === workerSession)).toHaveLength(1);
+    releaseManager();
+  });
+
+  test('High: a worker with room left is cut off at the first reminder, or one past the highest size continues: with the setting on, one nudged at the first size continues and one nudged at the highest listed size is refused', async () => {
+    await updateHubSettings({ refuseContextLimitWorkers: true });
+    const first = await nudgedWorkerAndLead('ctxf', 300_000);
+    const allowed = await first.call('dispatch_agent', {
+      sessionId: first.workerSession,
+      text: 'ctxf again',
+    });
+    expect(allowed.isError).toBeFalsy();
+    await until(() =>
+      runs.find((run) => run.sessionId === first.workerSession && run.prompt === 'ctxf again'),
+    );
+    first.release();
+    await updateHubSettings({ contextNudgeLevels: [300_000, 400_000] });
+    const second = await nudgedWorkerAndLead('ctxh', 400_000);
+    const refused = await second.call('dispatch_agent', {
+      sessionId: second.workerSession,
+      text: 'more',
+    });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain(`session ${second.workerSession} is over the context limit`);
+    second.release();
+  });
+
+  test('with no sizes listed there is no limit, and a worker continues', async () => {
+    await updateHubSettings({ refuseContextLimitWorkers: true, contextNudgeLevels: [] });
+    const { call, workerSession, release: releaseManager } = await nudgedWorkerAndLead('ctxe');
+    const sent = await call('dispatch_agent', { sessionId: workerSession, text: 'ctxe again' });
+    expect(sent.isError).toBeFalsy();
+    await until(() =>
+      runs.find((run) => run.sessionId === workerSession && run.prompt === 'ctxe again'),
+    );
     releaseManager();
   });
 

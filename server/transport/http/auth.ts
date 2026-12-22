@@ -11,7 +11,7 @@ import {
   signUp,
 } from '../../modules/auth/users';
 import type { SignedIn } from '../../modules/auth/users';
-import { TOO_MANY_ATTEMPTS } from '../../../shared/validation/Auth';
+import { SIGN_UP_CLOSED, TOO_MANY_ATTEMPTS } from '../../../shared/validation/Auth';
 import type { AuthResponse } from '../../../shared/validation/Auth';
 import type { ErrorResponseBody } from '../../../shared/validation/ErrorResponse';
 import type { AuthedContext } from '../hooks/auth';
@@ -23,8 +23,9 @@ import { closeSessionSockets } from '../ws/register';
  * Signup and login are the only public routes besides health (hooks/index.ts publicRoutes); logout,
  * me and password need the session.
  *
- *   POST /auth/signup  { name, email, password } -> 201 { user } and the session cookie
- *                      (sessionCookie.ts names it by the request's Host);
+ *   POST /auth/signup  403 'Sign-up is closed.' while SIGN_UP_OPEN is false, which only a code
+ *                      change turns on, and then { name, email, password } -> 201 { user } and the
+ *                      session cookie (sessionCookie.ts names it by the request's Host);
  *                      400 with one issue per bad field, 409 'That email already has an account.'
  *   POST /auth/login   { email, password } -> 200 { user } and the cookie; 401
  *                      'Email or password is wrong.' for an unknown email and a wrong password alike
@@ -50,12 +51,15 @@ import { closeSessionSockets } from '../ws/register';
 
 export const ATTEMPTS_PER_MINUTE = 10;
 
+const SIGN_UP_OPEN = false;
+
 export interface AuthRouteOptions {
   // the store the per-route limits keep their counters in (the app's rate limiter store)
   store: StoreConfig;
   // bcrypt's cost for new passwords and the unknown-email check; BCRYPT_COST unless a test lowers it
   bcryptCost?: number;
   attemptsPerMinute?: number;
+  signUpOpen?: boolean;
   // the key a request counts under (transport/clientAddress.ts); the app's own, so these limits and
   // the global one agree on who the client is
   keyOf: (ctx: Context) => string;
@@ -101,6 +105,7 @@ export const registerAuthRoutes = (
     store,
     bcryptCost = BCRYPT_COST,
     attemptsPerMinute = ATTEMPTS_PER_MINUTE,
+    signUpOpen = SIGN_UP_OPEN,
     keyOf,
   }: AuthRouteOptions,
 ): void => {
@@ -110,7 +115,11 @@ export const registerAuthRoutes = (
 
   api.post(
     '/auth/signup',
-    async (ctx: Context): Promise<AuthResponse> => {
+    async (ctx: Context): Promise<AuthResponse | ErrorResponseBody> => {
+      if (!signUpOpen) {
+        ctx.response.setStatusCode(httpStatusCode.forbidden);
+        return { error: SIGN_UP_CLOSED };
+      }
       const answer = signedIn(ctx, await signUp(ctx.request.body, bcryptCost));
       ctx.response.setStatusCode(httpStatusCode.created);
       return answer;

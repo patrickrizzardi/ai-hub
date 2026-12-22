@@ -100,12 +100,14 @@ export interface ArtifactReadAnswer {
   // to show
   marksText: string;
   markCount: number;
+  intakeProblems: Array<string>;
   // the hub-recorded screenshots shown as images, in tab order (artifacts/proof/view.ts)
   images: Array<{ frameId: string; label: string; mimeType: string; data: string }>;
   // screenshots left out of `images`, each with the reason; a reader reports them as unchecked
   notShown: Array<{ frameId: string; label: string; reason: string }>;
   // the routes the recording drive visited, in order; null when no drive recorded this artifact
   driveLog: {
+    kind: 'script' | 'manual';
     routes: Array<{ route: string; at: string }>;
     prNumber: number | null;
     prHeadSha: string | null;

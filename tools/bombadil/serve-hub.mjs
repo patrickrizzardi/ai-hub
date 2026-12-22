@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { findFreePort } from './freePort.mjs';
 
 const HUB_READY_TIMEOUT_MILLISECONDS = 90_000;
 const READY_POLL_MILLISECONDS = 200;
@@ -20,16 +22,6 @@ const readRequired = (name) => {
 };
 
 const clientOrigin = (port) => `http://127.0.0.1:${port}`;
-
-const findFreePort = async () =>
-  new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
-    });
-  });
 
 const sleep = async (milliseconds) =>
   new Promise((resolve) => {
@@ -53,16 +45,14 @@ const waitForHealth = async (apiOrigin, hubProcess) => {
   );
 };
 
-const signUp = async (apiOrigin, origin, email, password) => {
-  const response = await fetch(`${apiOrigin}/api/v1/auth/signup`, {
-    method: 'POST',
-    keepalive: false,
-    headers: { 'Content-Type': 'application/json', Origin: origin },
-    body: JSON.stringify({ name: 'Bombadil', email, password }),
+const seedExploringAccount = (hubEnvironment) => {
+  const seeding = spawnSync('bun', [fileURLToPath(new URL('./seed-user.mjs', import.meta.url))], {
+    env: hubEnvironment,
+    stdio: 'inherit',
   });
-  if (!response.ok) {
+  if (seeding.status !== 0) {
     throw new Error(
-      `Sign-up of the exploring account answered ${response.status}: ${await response.text()}. The run needs this account to sign in. Use an empty database: reusing an existing one is not a fix.`,
+      'Creating the exploring account failed (output above). Sign-up is closed on the hub, so the account is made straight in the database; opening sign-up is not a fix.',
     );
   }
 };
@@ -88,11 +78,9 @@ const stopAll = () => {
 };
 
 const main = async () => {
-  const clientPort = readRequired('BOMBADIL_PORT');
-  const email = readRequired('BOMBADIL_HUB_EMAIL');
-  const password = readRequired('BOMBADIL_HUB_PASSWORD');
-  const apiPort = await findFreePort();
-  const mediaPort = await findFreePort();
+  const clientPort = Number(readRequired('BOMBADIL_PORT'));
+  const apiPort = await findFreePort([clientPort]);
+  const mediaPort = await findFreePort([clientPort, apiPort]);
   const scratchRoot = mkdtempSync(join(tmpdir(), 'bombadil-hub-'));
   const apiOrigin = `http://127.0.0.1:${apiPort}`;
   const hubEnvironment = {
@@ -108,6 +96,7 @@ const main = async () => {
     TOOLCHAINS_ROOT: join(scratchRoot, 'toolchains'),
   };
   runMigrations(hubEnvironment);
+  seedExploringAccount(hubEnvironment);
   const hub = spawn('bun', ['run', 'start'], {
     env: hubEnvironment,
     stdio: 'inherit',
@@ -121,10 +110,9 @@ const main = async () => {
   process.on('SIGTERM', stopOnSignal);
   process.on('SIGINT', stopOnSignal);
   await waitForHealth(apiOrigin, hub);
-  await signUp(apiOrigin, clientOrigin(clientPort), email, password);
   const clientServer = spawn(
     'bun',
-    ['run', 'vite', 'preview', '--host', '127.0.0.1', '--port', clientPort, '--strictPort'],
+    ['run', 'vite', 'preview', '--host', '127.0.0.1', '--port', String(clientPort), '--strictPort'],
     {
       cwd: 'client',
       detached: true,

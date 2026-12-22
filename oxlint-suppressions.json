@@ -331,7 +331,7 @@
   },
   "client/src/components/ui/QuestionCard.tsx": {
     "local/no-prose-comments": {
-      "count": 25
+      "count": 22
     }
   },
   "client/src/components/ui/QueuedMessage.tsx": {
@@ -626,7 +626,7 @@
   },
   "client/src/features/artifacts/components/ChatSide.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/features/artifacts/components/CommentPopover.tsx": {
@@ -676,7 +676,7 @@
   },
   "client/src/features/artifacts/components/VersionMarks.tsx": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "client/src/features/artifacts/components/VersionRow.tsx": {
@@ -721,7 +721,7 @@
   },
   "client/src/features/artifacts/logic/marks.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 8
     }
   },
   "client/src/features/artifacts/logic/reporter.ts": {
@@ -779,11 +779,6 @@
       "count": 19
     }
   },
-  "client/src/features/auth/CreateAccountPage.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/features/auth/SignIn.test.tsx": {
     "local/no-prose-comments": {
       "count": 9
@@ -801,12 +796,12 @@
   },
   "client/src/features/auth/components/AuthCard.tsx": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 5
     }
   },
   "client/src/features/auth/components/AuthField.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/features/auth/components/PasswordCard.tsx": {
@@ -2121,7 +2116,7 @@
   },
   "client/src/features/library/api/useReconnectingSocket.ts": {
     "local/no-prose-comments": {
-      "count": 21
+      "count": 6
     }
   },
   "client/src/features/library/bulk/BulkEditor.tsx": {
@@ -3116,7 +3111,7 @@
   },
   "client/src/features/projects/projectActivity.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 4
     }
   },
   "client/src/features/projects/railPlacement.ts": {
@@ -3821,7 +3816,7 @@
   },
   "client/src/features/sessions/components/AgentSessionPane.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/sessions/components/AttachmentChips.tsx": {
@@ -3861,7 +3856,7 @@
   },
   "client/src/features/sessions/components/ImageSet.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 9
     }
   },
   "client/src/features/sessions/components/ImageViewer.tsx": {
@@ -3941,7 +3936,7 @@
   },
   "client/src/features/sessions/components/StreamRow.tsx": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 18
     }
   },
   "client/src/features/sessions/components/SuggestionBlock.tsx": {
@@ -4036,7 +4031,7 @@
   },
   "client/src/features/sessions/logic/live.ts": {
     "local/no-prose-comments": {
-      "count": 47
+      "count": 41
     }
   },
   "client/src/features/sessions/logic/liveItems.ts": {
@@ -4101,7 +4096,7 @@
   },
   "client/src/features/sessions/logic/transcript.ts": {
     "local/no-prose-comments": {
-      "count": 54
+      "count": 44
     }
   },
   "client/src/features/sessions/logic/upload.ts": {
@@ -4161,7 +4156,7 @@
   },
   "client/src/features/sessions/useRowWindow.ts": {
     "local/no-prose-comments": {
-      "count": 24
+      "count": 21
     }
   },
   "client/src/features/sessions/useSessionActions.ts": {
@@ -5096,7 +5091,7 @@
   },
   "server/database/migration-list.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "server/database/migration-utils.ts": {
@@ -5932,11 +5927,6 @@
   "server/database/models/ArtifactFrameRevision.ts": {
     "local/no-prose-comments": {
       "count": 2
-    }
-  },
-  "server/database/models/ArtifactMark.ts": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "server/database/models/ArtifactVersion.ts": {
@@ -7102,7 +7092,7 @@
   },
   "server/modules/artifacts/marks.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "server/modules/artifacts/proof/cleanup.ts": {
@@ -7725,7 +7715,7 @@
       "count": 12
     },
     "local/no-prose-comments": {
-      "count": 117
+      "count": 116
     }
   },
   "server/modules/claude/mainFrame.ts": {
@@ -8572,7 +8562,7 @@
   },
   "server/modules/editor/settings.ts": {
     "local/no-prose-comments": {
-      "count": 23
+      "count": 20
     }
   },
   "server/modules/editor/signIn.ts": {
@@ -8619,12 +8609,12 @@
       "count": 2
     },
     "local/no-prose-comments": {
-      "count": 16
+      "count": 14
     }
   },
   "server/modules/git/errors.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "server/modules/git/git.ts": {
@@ -8690,7 +8680,7 @@
   },
   "server/modules/github/client.ts": {
     "local/no-prose-comments": {
-      "count": 27
+      "count": 26
     }
   },
   "server/modules/github/pause.ts": {
@@ -10472,11 +10462,6 @@
       "count": 8
     }
   },
-  "server/modules/sessions/cancelTurn.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "server/modules/sessions/changeDecisions.ts": {
     "boundaries/module-boundaries": {
       "count": 4
@@ -11293,7 +11278,7 @@
       "count": 6
     },
     "local/no-prose-comments": {
-      "count": 73
+      "count": 40
     }
   },
   "server/modules/sessions/verifierQueue.ts": {
@@ -11655,7 +11640,7 @@
       "count": 2
     },
     "local/no-prose-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "server/modules/worktrees/fetch.ts": {
@@ -11962,7 +11947,7 @@
   },
   "server/transport/clientAddress.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 5
     }
   },
   "server/transport/errors.ts": {
@@ -12367,7 +12352,7 @@
   },
   "shared/utils/schedule.ts": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 11
     }
   },
   "shared/utils/sessionList.ts": {
@@ -12627,7 +12612,7 @@
   },
   "shared/validation/Project.ts": {
     "local/no-prose-comments": {
-      "count": 25
+      "count": 24
     }
   },
   "shared/validation/ProjectTag.ts": {
@@ -12732,7 +12717,7 @@
   },
   "shared/validation/SessionFile.ts": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 16
     }
   },
   "shared/validation/SessionImage.ts": {

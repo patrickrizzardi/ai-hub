@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { ShareSnapshot } from './snapshot';
+import { BAND_STYLE, shareBand } from './viewerBand';
+import { withFrameReporter } from './viewerFrames';
+import { MARKS_STYLE } from './viewerMarks/style';
+import { MARK_LAYER_SCRIPT, MARK_LAYER_SCRIPT_HASH } from './viewerScripts';
 
 export const VIEWER_SCRIPT = `(function(){
 var tabs=[].slice.call(document.querySelectorAll('.tabs a.t'));
@@ -29,6 +33,7 @@ window.addEventListener('popstate',function(){show(numberAt(location.pathname));
 const VIEWER_SCRIPT_HASH = createHash('sha256').update(VIEWER_SCRIPT).digest('base64');
 
 export const VIEWER_POLICY = `default-src 'none'; script-src 'sha256-${VIEWER_SCRIPT_HASH}'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'`;
+export const VIEWER_MARKS_POLICY = `default-src 'none'; script-src 'sha256-${VIEWER_SCRIPT_HASH}' 'sha256-${MARK_LAYER_SCRIPT_HASH}'; style-src 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'`;
 export const DEAD_LINK_POLICY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'";
 
 const LABEL_SEPARATOR = ' — ';
@@ -71,7 +76,7 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .ico{width:14px;height:14px;flex:none;display:inline-block;vertical-align:-2px}
 `;
 
-const VIEWER_STYLE = `${BASE_STYLE}
+const VIEWER_STYLE = `${BASE_STYLE}${BAND_STYLE}
 body{display:flex;flex-direction:column;height:100vh;height:100dvh}
 .bar{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 16px;background:var(--rail);border-bottom:1px solid var(--line-solid);flex:none}
 .ttl{font-weight:600;font-size:14px;min-width:0;overflow-wrap:anywhere;line-height:1.25;margin:0}
@@ -98,8 +103,8 @@ body{min-height:100vh;display:grid;grid-template-columns:minmax(0,400px);justify
 .ico.big{width:16px;height:16px;color:var(--dim)}
 `;
 
-const page = (title: string, style: string, body: string): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${htmlEscape(title)}</title><style>${style}</style></head><body>${body}</body></html>`;
+const page = (title: string, style: string, body: string, bodyAttributes = ''): string =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${htmlEscape(title)}</title><style>${style}</style></head><body${bodyAttributes}>${body}</body></html>`;
 
 const tabLabel = (name: string): string => {
   const match = LETTER_LABEL.exec(name);
@@ -112,7 +117,8 @@ const frameStack = (snapshot: ShareSnapshot, prefix: string, frameNumber: number
   const frames = snapshot.frames
     .map((frame, position) => {
       const current = position + 1 === frameNumber;
-      return `<iframe${current ? ' class="on"' : ''} title="${htmlEscape(frame.label)}" sandbox="allow-scripts" src="/${prefix}/${snapshot.linkId}/${position + 1}/frame"></iframe>`;
+      const scripted = withFrameReporter(frame) !== null && snapshot.marks.setting !== 'hidden';
+      return `<iframe${current ? ' class="on"' : ''}${scripted ? ' data-scripted="1"' : ''} title="${htmlEscape(frame.label)}" sandbox="allow-scripts" src="/${prefix}/${snapshot.linkId}/${position + 1}/frame"></iframe>`;
     })
     .join('');
   return `<div class="frames">${frames}</div>`;
@@ -134,12 +140,28 @@ export const viewerPage = (
   snapshot: ShareSnapshot,
   prefix: string,
   frameNumber: number,
+  viewer: { email: string | null; identity: 'verified' | 'guest' },
 ): string => {
+  const { email: viewerEmail, identity } = viewer;
   const script = snapshot.frames.length > 1 ? `<script>${VIEWER_SCRIPT}</script>` : '';
+  const header = `<header class="bar"><h1 class="ttl">${htmlEscape(snapshot.title)}</h1><span class="sp"></span><span class="ro">${ICON_LOCK} View only</span></header>`;
+  const band = shareBand(snapshot);
+  const tabs = frameTabs(snapshot, prefix, frameNumber);
+  const frames = frameStack(snapshot, prefix, frameNumber);
+  if (snapshot.marks.setting === 'hidden') {
+    return page(snapshot.title, VIEWER_STYLE, `${header}${band}${tabs}${frames}${script}`);
+  }
+  const emailAttribute =
+    snapshot.marks.setting === 'write' && viewerEmail !== null
+      ? ` data-email="${htmlEscape(viewerEmail)}"`
+      : '';
+  const identityAttribute =
+    snapshot.marks.setting === 'write' ? ` data-identity="${identity}"` : '';
   return page(
     snapshot.title,
-    VIEWER_STYLE,
-    `<header class="bar"><h1 class="ttl">${htmlEscape(snapshot.title)}</h1><span class="sp"></span><span class="ro">${ICON_LOCK} View only</span></header>${frameTabs(snapshot, prefix, frameNumber)}${frameStack(snapshot, prefix, frameNumber)}${script}`,
+    `${VIEWER_STYLE}${MARKS_STYLE}`,
+    `${header}${band}${tabs}<div class="tools" hidden></div><div class="view"><div class="stage">${frames}<svg class="ink" aria-hidden="true"></svg></div><aside class="panel" aria-label="Marks" hidden></aside></div>${script}<script>${MARK_LAYER_SCRIPT}</script>`,
+    ` data-marks="${snapshot.marks.setting}" data-version="${snapshot.artifactVersion}"${emailAttribute}${identityAttribute}`,
   );
 };
 

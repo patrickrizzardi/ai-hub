@@ -4,12 +4,7 @@ import Session from '../../database/models/Session';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
 import { hubSettings } from '../settings/hubSettings';
-import {
-  CONTEXT_NUDGE_MESSAGE,
-  CONTEXT_NUDGE_TEXT,
-  RUN_NUDGE_MESSAGE,
-  RUN_NUDGE_TEXT,
-} from '../sessions/hubMessage';
+import { nudgeContent } from '../sessions/nudgeContent';
 import type { SessionEvent, SessionEventBody } from '../../../shared/validation/SessionEvent';
 import { composeSystemPrompt, launchBlocks } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
@@ -17,7 +12,7 @@ import { claimSession, markContextNudged } from './sessionRow';
 import { sessionStore } from './sessionStore';
 import { spawnCli } from './spawnCli';
 import { createBlockStream } from './blockStream';
-import { createDrainReply, startsTurn } from './drainReply';
+import { createDrainReply } from './drainReply';
 import { trackMainFrame } from './mainFrame';
 import type { DrainReply } from './drainReply';
 import type { BlockStream, TurnBlock } from './blockStream';
@@ -41,9 +36,10 @@ import { createContextTracker, contextEvent, contextWindowOfModel } from './cont
 import type { ContextTracker } from './contextTracker';
 import { classifyRunError, TurnError } from './runError';
 import type { RunFailure } from './runError';
+import { firstContextNudgeTokens } from './contextNudgeLevels';
 import { createRunWatch } from './runWatch';
 import type { RunWatch, RunWatchActions } from './runWatch';
-import { createModelWatch, stallNotice } from './turnNotice';
+import { createModelWatch, stallNotice, unrecordedUsageNotice } from './turnNotice';
 import type { ModelWatch } from './turnNotice';
 import { createRequestLog } from './requestLog';
 import type { RequestLog } from './requestLog';
@@ -53,9 +49,10 @@ import type { ToolTracker } from './toolEvents';
 import type { HubToolSet } from './tools';
 import { toolchainsBlock } from '../toolchains/prompt';
 import { isCommandLifecycle } from './commandLifecycle';
-import type { CommandLifecycle } from './commandLifecycle';
+import { trackDelivery } from './turnDelivery';
 import { modelFamily, trackUsage } from './usage';
 import { addResult } from './runOutcome';
+import { recordUsageWithRetry } from './retriedUsage';
 import type { Outcome } from './runOutcome';
 import type { TurnTokens, UsageTracker } from './usage';
 
@@ -152,7 +149,7 @@ export interface TurnResult {
   systemPrompt: Array<PromptPart>;
   // the hub's stall watchdog stopped the turn (runWatch.ts); cancelled is then true too
   stalled: boolean;
-  // the context nudge setting the run read when it started; 0 is off. With contextUsed it tells a
+  // the first context nudge size the run read when it started; 0 is off. With contextUsed it tells a
   // report whether the session's context is large (sessions/reports.ts)
   contextNudgeTokens: number;
   // the hub's context nudge reached the model in this run (the model began it): the run's closing
@@ -232,9 +229,10 @@ const createSafeEmit = (
 };
 
 // A nudge the hub pushed into a turn: its kind and its text as the client shows it.
-interface HubNudge {
+export interface HubNudge {
   kind: 'run' | 'context';
   text: string;
+  level?: number;
 }
 
 // The window the turn starts with: the requested model's, until a call reports the model it ran on
@@ -284,37 +282,8 @@ export interface TurnRun {
   // the answers the CLI gives in the drain, which are never streamed (drainReply.ts)
   drain: DrainReply;
   // told when the model begins a nudge of the hub's, once per nudge
-  nudgeBegun: (kind: HubNudge['kind']) => void;
+  nudgeBegun: (nudge: HubNudge) => void;
 }
-
-/*
- * The model began a pushed message: it is part of the turn now, so it is no longer pending. When the
- * message is the turn's first, the turn can now be interrupted (TurnControl.arm), and the messages
- * it carries from an earlier turn that never delivered them are reported, under the ids that turn
- * gave them, then the first message itself, under its opening id. A nudge the hub pushed is no message of the caller's: its own nudge event goes out
- * instead. Only a lifecycle frame of this turn counts: an interrupted turn's stream is read to its
- * result and no further (readStream), so a message the CLI starts after the stop is never reported
- * by the turn that was stopped.
- */
-const trackDelivery = (c: CommandLifecycle, run: TurnRun, afterResult: boolean): void => {
-  if (c.state !== 'started') return;
-  const nudge = run.hubSent.get(c.command_uuid);
-  if (nudge !== undefined) {
-    run.hubSent.delete(c.command_uuid);
-    run.nudgesTaken.add(nudge.kind);
-    run.nudgeBegun(nudge.kind);
-    run.emit({ type: 'nudge', ...nudge });
-    return;
-  }
-  if (run.pending.delete(c.command_uuid)) {
-    run.emit({ type: 'messageDelivered', id: c.command_uuid, ...startsTurn(afterResult) });
-  } else if (run.opening?.id === c.command_uuid) {
-    for (const id of run.opening.carried) run.emit({ type: 'messageDelivered', id });
-    run.emit({ type: 'messageDelivered', id: run.opening.id });
-    run.opening = null;
-    run.control.arm();
-  }
-};
 
 // Stores the turn's context, then emits the final context and cost (the usage is recorded already,
 // by noteResult). turnEnd is the caller's to emit, so the turn's terminal event stays in one place.
@@ -322,6 +291,7 @@ const finishTurn = async (
   { first: m, last, errored, cancelled, turnMicros, totalMicros, tokens, durationMs }: Outcome,
   run: TurnRun,
   undelivered: TurnResult['undelivered'],
+  unrecorded: Array<string>,
 ): Promise<TurnResult> => {
   const { session, emit } = run;
   run.stream.close();
@@ -353,6 +323,7 @@ const finishTurn = async (
     console.warn(`Session ${session.id}: cacheMiss. ${missNotice.message}`);
     emit(missNotice);
   }
+  if (unrecorded.length > 0) emit(unrecordedUsageNotice(unrecorded));
   // a stall the turn wound down from on its own; one it finished before the stop landed is no stall
   const stalled = run.stalled() && cancelled;
   if (stalled) emit(stallNotice());
@@ -401,9 +372,16 @@ const finishTurn = async (
  */
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
   const results: { outcome: Outcome | null } = { outcome: null };
-  // the one place a result is taken in, the drain's too: recorded as usage, then added up
+  // the one place a result is taken in, the drain's too: recorded as usage (retried, else noted as unrecorded), then added up
+  const unrecorded: Array<string> = [];
   const noteResult = async (m: SDKResultMessage): Promise<void> => {
-    const spent = await run.record(m, run.session);
+    const { spent, recorded } = await recordUsageWithRetry(
+      async () => run.record(m, run.session),
+      m,
+      run.session.id,
+      results.outcome?.totalMicros ?? 0,
+    );
+    if (!recorded) unrecorded.push(m.uuid);
     results.outcome = addResult(results.outcome, m, spent);
   };
   const taken: { list: TurnResult['undelivered'] | null } = { list: null };
@@ -452,7 +430,7 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
   settle();
   // a drain the abort cut off ends with no result of its own, and was still stopped
   const cancelled = outcome.cancelled || (draining && run.aborted());
-  return finishTurn({ ...outcome, cancelled }, run, taken.list ?? []);
+  return finishTurn({ ...outcome, cancelled }, run, taken.list ?? [], unrecorded);
 };
 
 // Hands the prompt channel to the spawned subprocess. If that throws, the subprocess has no
@@ -543,18 +521,22 @@ export const startTurn = (
   // of the session reads it
   let marking: Promise<void> = Promise.resolve();
   const watchActions: RunWatchActions = {
-    nudge: (kind) => {
-      const message = kind === 'run' ? RUN_NUDGE_MESSAGE : CONTEXT_NUDGE_MESSAGE;
+    nudge: (nudge) => {
+      const { kind } = nudge;
+      const { message, text, level } = nudgeContent(nudge);
       if (control.isFinished() || inputClosed) return;
       const held = holdNudge?.(message) === true;
       // A held nudge (a paused session) reaches the model in the resumed run's first message, so it
       // counts as sent: the resumed run, which starts over the threshold, must not ask again. A
       // pushed one counts only once the model begins it (nudgeBegun below): a run that ends first
       // never read it, and the session's next run must ask again.
-      if (held && kind === 'context') marking = markContextNudged(session.id);
+      if (held && level !== null) marking = markContextNudged(session.id, level);
       if (held) return;
-      const text = kind === 'run' ? RUN_NUDGE_TEXT : CONTEXT_NUDGE_TEXT;
-      hubSent.set(input.push(message, 'next'), { kind, text });
+      hubSent.set(input.push(message, 'next'), {
+        kind,
+        text,
+        ...(level === null ? {} : { level }),
+      });
       console.log(`Session ${session.id}: ${kind} nudge sent`);
     },
     stall: () => {
@@ -622,8 +604,13 @@ export const startTurn = (
       watch = createRunWatch(
         {
           runNudgeMs: limits.runNudgeSeconds * 1000,
-          contextNudgeTokens: limits.contextNudgeTokens,
-          contextNudged: row.contextNudgedAt !== null,
+          contextNudgeLevels: limits.contextNudgeLevels,
+          contextNudgeEveryTokens: limits.contextNudgeEveryTokens,
+          contextNudgedLevel:
+            row.contextNudgedLevel ??
+            (row.contextNudgedAt === null
+              ? null
+              : firstContextNudgeTokens(limits.contextNudgeLevels)),
           stallMs: limits.stallSeconds * 1000,
         },
         watchActions,
@@ -671,14 +658,14 @@ export const startTurn = (
         tools: createToolTracker(emit, redactor, Date.now, toolObserverFor(session.id)),
         hubSent,
         nudgesTaken: new Set(),
-        contextNudgeTokens: limits.contextNudgeTokens,
+        contextNudgeTokens: firstContextNudgeTokens(limits.contextNudgeLevels),
         stalled: () => stalled,
         closeInput,
         aborted: () => abort.signal.aborted,
         record: tracked.record,
         drain: createDrainReply(stream.blocks, (text) => redactor.text(text)),
-        nudgeBegun: (kind) => {
-          if (kind === 'context') marking = markContextNudged(session.id);
+        nudgeBegun: ({ level }) => {
+          if (level !== undefined) marking = markContextNudged(session.id, level);
         },
       });
       emit({

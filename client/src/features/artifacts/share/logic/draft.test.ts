@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { ArtifactShare } from '../api';
-import { createBodyOf, draftIssues, patchBodyOf, startDraft } from './draft';
+import {
+  emailsGivenUpOnPublic,
+  createBodyOf,
+  draftIssues,
+  marksChoice,
+  patchBodyOf,
+  startDraft,
+} from './draft';
 import { expiresAtOf, toLocalInput } from './expiry';
 
 const NOW = Date.parse('2026-12-21T12:00:00.000Z');
@@ -14,9 +21,18 @@ const savedShare = (fields: Partial<ArtifactShare> = {}): ArtifactShare => ({
   url: 'https://share.example/s/Kq7vT2mXo9bR4cLw8eYpZa',
   access: 'public',
   emails: [],
+  marks: 'hidden',
   pinnedVersion: null,
   publishedVersion: 5,
   lastPublishError: null,
+  lastIntakeError: null,
+  link: {
+    predatesMarks: false,
+    missingMarks: [],
+    changedMarks: [],
+    marksUpTo: null,
+    publishedAt: null,
+  },
   expiresAt: new Date(NOW + 3 * DAY_MS).toISOString(),
   revokedAt: null,
   status: 'active',
@@ -111,5 +127,40 @@ describe('High: expiry choices', () => {
     expect(expiresAtOf('30d', '', NOW)).toBe(new Date(NOW + 30 * DAY_MS).toISOString());
     expect(expiresAtOf('never', '', NOW)).toBeNull();
     expect(expiresAtOf('date', 'not a date', NOW)).toBeUndefined();
+  });
+});
+
+describe('High: the marks setting', () => {
+  it('starts Hidden on a new share and sends marks only when they are not hidden', () => {
+    const fresh = { ...startDraft(null, 5), access: 'email' as const, emails: ['a@b.co'] };
+    expect(fresh.marks).toBe('hidden');
+    expect(createBodyOf(fresh, NOW)).not.toHaveProperty('marks');
+    expect(createBodyOf({ ...fresh, ...marksChoice('write') }, NOW)).toMatchObject({
+      marks: 'write',
+    });
+  });
+
+  it('lets add stay chosen when the link is public, and counts the emails that stop mattering', () => {
+    const adding = {
+      ...startDraft(null, 5),
+      access: 'email' as const,
+      emails: ['a@b.co', 'C@d.co', 'c@d.co'],
+      ...marksChoice('write'),
+    };
+    expect(emailsGivenUpOnPublic(adding)).toBe(0);
+    const made = { ...adding, access: 'public' as const };
+    expect(made.marks).toBe('write');
+    expect(emailsGivenUpOnPublic(made)).toBe(2);
+    expect(emailsGivenUpOnPublic({ ...made, ...marksChoice('read') })).toBe(0);
+    expect(createBodyOf(made, NOW)).toMatchObject({ access: 'public', marks: 'write' });
+    expect(createBodyOf(made, NOW)).not.toHaveProperty('emails');
+  });
+
+  it('patches only a changed marks setting', () => {
+    const share = savedShare({ access: 'email', emails: ['a@b.co'], marks: 'read' });
+    expect(patchBodyOf(startDraft(share, 5), share, NOW)).toBeNull();
+    expect(patchBodyOf({ ...startDraft(share, 5), ...marksChoice('write') }, share, NOW)).toEqual({
+      marks: 'write',
+    });
   });
 });

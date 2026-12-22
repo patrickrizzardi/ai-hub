@@ -310,7 +310,7 @@ export const gitContext = (
       const answer = await submitted(fields, reason);
       return gate !== undefined && 'waitNote' in gate ? `${gate.waitNote} ${answer}` : answer;
     }
-    const done = await runGitAction(userId, fields);
+    const done = await runGitAction(userId, fields, { callerSessionId: sessionId });
     if (leavesWorktree(fields) && (await liveWorktreeOf(userId, sessionId)) === null) {
       moveSoon(
         `Your worktree is gone (${fields.name}), so this session now works in the project's shared folder, which is read-only. Create a new worktree (worktree_create) before you change any file.`,

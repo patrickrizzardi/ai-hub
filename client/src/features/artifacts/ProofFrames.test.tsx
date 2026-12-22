@@ -74,6 +74,7 @@ const detailOf = (frames: Array<Frame>, overrides: Partial<Detail> = {}): Detail
   updatedAt: '2026-12-08T10:00:00.000Z',
   version: 1,
   proof: null,
+  chat: { sessionId: null, ended: true },
   frames,
   versions: [{ version: 1, createdAt: '2026-12-08T10:00:00.000Z', sessionId: null, agentId: null }],
   marks: [],
@@ -226,7 +227,7 @@ test('a repo frame renders by extension and a problem shows the hub’s words wi
   await waitFor(() => expect(hub.artifactReads()).toBeGreaterThan(readsBefore));
 
   await user.click(within(tabs).getByRole('tab', { name: /Gone project/ }));
-  expect(await screen.findByText('Deleted project')).toBeDefined();
+  expect(await screen.findAllByText('Deleted project')).toHaveLength(2);
   expect(screen.getByText('The project this frame pointed at was deleted')).toBeDefined();
   expect(screen.getByText('none resolved')).toBeDefined();
   expect(screen.getByText('Nothing to open. The frame stays so its marks are kept.')).toBeDefined();
@@ -304,6 +305,31 @@ const videoDetail = (mediaId: string): Detail =>
     ],
     { kinds: ['video'] },
   );
+
+test('Medium: viewer re-picks 1.5x on every proof video — it opens at the last chosen speed, 1x when none or unusable', async () => {
+  window.localStorage.clear();
+  const opened = async (): Promise<HTMLVideoElement> => {
+    const hub = fakeHub(videoDetail('media-1'));
+    render(<Harness transport={hub.transport} />);
+    const video = await screen.findByLabelText('Drive of the streak page');
+    return video as HTMLVideoElement;
+  };
+
+  const first = await opened();
+  expect(first.playbackRate).toBe(1);
+  first.playbackRate = 1.5;
+  fireEvent(first, new Event('ratechange'));
+  cleanup();
+
+  const second = await opened();
+  expect(second.playbackRate).toBe(1.5);
+  cleanup();
+
+  window.localStorage.setItem('hub.proof.playbackRate', 'fast');
+  const third = await opened();
+  expect(third.playbackRate).toBe(1);
+  window.localStorage.clear();
+});
 
 const withMediaProbeAnswer = async (
   answer: (init: RequestInit | undefined) => Response,

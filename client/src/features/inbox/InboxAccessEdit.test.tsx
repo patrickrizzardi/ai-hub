@@ -32,6 +32,7 @@ const sshRequest: LibraryChangeDetail = {
   decidedAt: null,
   replacedById: null,
   inChat: false,
+  held: false,
   authors: [],
   clash: null,
   blocker: null,

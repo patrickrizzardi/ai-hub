@@ -3,6 +3,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectOf } from '../worktrees/project';
 import { touchedEntries } from './touched';
+import { isProofDrive } from './frontEndProof';
 import { decideVerdict } from './decide';
 import { waivedKinds } from './manifest';
 import { DoorVerdictError } from './errors';
@@ -69,7 +70,7 @@ export const computeDoorVerdict = async (
     baseFiles,
     baseRef: pull.baseRef,
     visitedRoutes: drives
-      .filter((drive) => drive.status === 'finished')
+      .filter(isProofDrive)
       .flatMap((drive) => drive.routes.map(({ route }) => route)),
   });
   const again = await readPullRequest(token, project.slug, prNumber);

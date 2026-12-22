@@ -158,6 +158,7 @@ const paths = {
       <path d="M14 3v4h4M12 17v-6M9.5 13.5L12 11l2.5 2.5" />
     </>
   ),
+  publish: <path d="M12 16.5V3.75M6.75 9 12 3.75 17.25 9M3.75 15.75v4.5h16.5v-4.5" />,
   // a stack of disks: the databases and caches the hub runs
   database: (
     <>
@@ -328,10 +329,31 @@ const paths = {
       <path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H18" />
     </>
   ),
+  userPlus: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
+      <path d="M19 8v6M16 11h6" />
+    </>
+  ),
+  userGuest: (
+    <>
+      <circle cx="9" cy="8.25" r="3.75" />
+      <path d="M2.7 20.7c.9-4 3.3-6.15 6.3-6.15 1.5 0 2.85.45 3.9 1.35" />
+      <path d="M16.5 14.1a2.4 2.4 0 1 1 3.3 2.25c-.75.3-1.05.9-1.05 1.65M18.75 21v.15" />
+    </>
+  ),
   commit: (
     <>
       <circle cx="12" cy="12" r="3.5" />
       <path d="M2 12h6.5M15.5 12H22" />
+    </>
+  ),
+  react: (
+    <>
+      <path d="M20 12.5a8.5 8.5 0 1 1-8.5-8.5" />
+      <path d="M8.5 14.5c.8 1.4 1.9 2 3 2s2.2-.6 3-2M9 10h.01M14 10h.01" />
+      <path d="M19 2.5v5M16.5 5h5" />
     </>
   ),
 } as const;

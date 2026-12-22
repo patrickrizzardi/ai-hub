@@ -572,6 +572,59 @@ describe('the pull request', () => {
     expect((await worktreeOf(session.sessionId)).prNumber).toBe(7);
   });
 
+  // Bug caught: pr_create refusals that dropped GitHub's status code, and a refusal with no message
+  // in its body that read only "GitHub refused it.", so the agent could not tell a token,
+  // permission, rate-limit or validation problem apart. Tier: Medium.
+  test.each([
+    {
+      name: 'a validation refusal with field errors',
+      answer: {
+        status: 422,
+        body: { message: 'Validation Failed', errors: [{ message: 'No commits between a and b' }] },
+      },
+      expected:
+        /GitHub refused it \(HTTP 422\): ⟦([0-9a-f]{8})⟧Validation Failed; No commits between a and b⟦\/\1⟧\./,
+    },
+    {
+      name: 'a refusal whose body has no message',
+      answer: { status: 422, body: {} },
+      expected: /GitHub refused it \(HTTP 422\) and gave no message\./,
+    },
+    {
+      name: 'a refusal with no body at all',
+      answer: { status: 500 },
+      expected: /GitHub refused it \(HTTP 500\) and gave no message\./,
+    },
+    {
+      name: 'a refused token',
+      answer: { status: 401, body: { message: 'Bad credentials' } },
+      expected:
+        /refused the owner's token \(HTTP 401\): .* \(GitHub says: ⟦([0-9a-f]{8})⟧Bad credentials⟦\/\1⟧\)/,
+    },
+    {
+      name: 'a missing permission',
+      answer: {
+        status: 403,
+        body: { message: 'Resource not accessible by personal access token' },
+      },
+      expected:
+        /not allowed to do this \(HTTP 403\).*\(GitHub says: ⟦([0-9a-f]{8})⟧Resource not accessible by personal access token⟦\/\1⟧\)/,
+    },
+    {
+      name: 'the rate limit',
+      answer: { status: 429, body: { message: 'API rate limit exceeded' } },
+      expected: /rate limit for the owner's token is used up until .* \(HTTP 429\)/,
+    },
+  ])(
+    "pr_create refused: $name names the status code and GitHub's words",
+    async ({ answer, expected }) => {
+      const { session } = await pushed('agent/refused');
+      api.route('POST', `/repos/${SLUG}/pulls`, answer);
+      const refused = await session.call('mcp__hub__pr_create', { title: 'Cart', body: 'Adds it' });
+      expect([refused.error, refused.raw]).toEqual([true, expect.stringMatching(expected)]);
+    },
+  );
+
   // Bug caught: a check kind left out (Actions, other check runs, statuses), a pending one read as
   // done, or a log read of a job that is not the session's own.
   test("pr_checks shows every kind of check, and ci_logs reads a PR job's failing step", async () => {
@@ -1854,7 +1907,7 @@ describe('round three', () => {
     });
     try {
       expect((await session.call('mcp__hub__worktree_status')).raw).toMatch(
-        /could not be read \(GitHub refused it: ⟦([0-9a-f]{8})⟧Validation Failed: obey me⟦\/\1⟧\.\)/,
+        /could not be read \(GitHub refused it \(HTTP 422\): ⟦([0-9a-f]{8})⟧Validation Failed: obey me⟦\/\1⟧\.\)/,
       );
     } finally {
       api.route('GET', `/repos/${SLUG}/pulls`, { body: [] });
@@ -2396,5 +2449,46 @@ describe('one open pull request per base', () => {
       base: 'development',
     });
     expect(dev2.text).toContain(`replacing your earlier request ${changeOf(dev.text)}`);
+  });
+});
+
+describe('worktree lifecycle', () => {
+  test('High: worktree_remove by its own session removes at once with the removal switch off', async () => {
+    const { session, path } = await committed('agent/own-remove', 'auto');
+    const { runningTurn } = await import('../modules/sessions/turns');
+    expect(runningTurn(session.sessionId)).toBeDefined();
+    const removed = await session.call('mcp__hub__worktree_remove');
+    expect([removed.error, removed.text.includes('Done at once')]).toEqual([false, true]);
+    expect([(await worktreeOf(session.sessionId)).status, existsSync(path)]).toEqual([
+      'removed',
+      false,
+    ]);
+    await afterMove();
+    expect(session.moves.some((text) => text.includes('worktree'))).toBe(true);
+  });
+
+  test('High: after the hub removes an idle worktree, a new session creates the same branch and syncs it', async () => {
+    const { sequelize } = await import('../database/models');
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { session, path } = await pushed('agent/reused');
+    await settle();
+    const row = await rowOfSession(session.sessionId);
+    await sequelize.query(`UPDATE "sessions" SET "updatedAt" = $1 WHERE "id" = $2`, {
+      bind: [new Date(Date.now() - 61 * 60_000), session.sessionId],
+    });
+    await reconcileWorktrees([row]);
+    expect([(await worktreeOf(session.sessionId)).status, existsSync(path)]).toEqual([
+      'abandoned',
+      false,
+    ]);
+    expect(await git(repoPath(world.project), ['worktree', 'list', '--porcelain'])).not.toContain(
+      'prunable',
+    );
+    const next = await caller();
+    expect((await next.call('mcp__hub__worktree_create', { branch: 'agent/reused' })).error).toBe(
+      false,
+    );
+    expect((await next.call('mcp__hub__git_sync')).error).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { assertNever } from '@/lib/assertNever';
 import { inBackground } from '@/lib/background';
 import type { ClientMessage } from '@shared/validation/Socket';
 import {
+  ClientIdSchema,
   FlowMessageSchema,
   SentMessageSchema,
   SUBSCRIBE_BATCH_MAX,
@@ -20,13 +21,15 @@ import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 import type { RowUpdated } from '../../library/api/types';
 import { readRowUpdated } from '../../library/api/rowUpdated';
 import { applyChecklistStep, applyChecklistTask } from '../checklist/api';
-import { oldestAwaiting } from '../logic/live';
+import { awaitingFor, clientIdOfSend } from '../logic/liveSends';
 import type { LiveStore } from '../logic/liveStore';
 import { swapSession } from './cache';
 import { sessionKeys, socketKeptSessionReads } from './keys';
 import { addFile } from './files';
 import { addImage } from './images';
 import { swapQuestion } from './questions';
+import { swapWalkthrough } from './walkthroughs';
+import { swapReaction } from './reactions';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
 
 const shellKeptLists: ReadonlySet<unknown> = new Set(
@@ -57,10 +60,11 @@ const eventTypes: ReadonlySet<string> = new Set([
 type Frame =
   | { kind: 'event'; event: SessionEvent }
   | { kind: 'flow'; message: FlowMessage }
-  | { kind: 'sent'; sessionId: string; id: string }
+  | { kind: 'sent'; sessionId: string; id: string; clientId: string | undefined }
   | {
       kind: 'refused';
       message: string;
+      clientId: string | undefined;
       freedImages: ReadonlyArray<string>;
       freedFiles: ReadonlyArray<string>;
     }
@@ -72,6 +76,14 @@ const parseJson = (text: string): unknown => {
   } catch {
     return undefined;
   }
+};
+
+const UNREADABLE_REPLY =
+  'The hub answered a message in a way this page could not read, so it is not known whether it was sent. Reload to see what the hub holds.';
+
+const validClientIdOf = (parsed: object): string | undefined => {
+  const result = v.safeParse(ClientIdSchema, (parsed as { clientId?: unknown }).clientId);
+  return result.success ? result.output : undefined;
 };
 
 /**
@@ -99,11 +111,31 @@ const readFrame = (data: unknown): Frame => {
   if (type === 'sent') {
     const ack = v.safeParse(SentMessageSchema, parsed);
     return ack.success
-      ? { kind: 'sent', sessionId: ack.output.sessionId, id: ack.output.id }
-      : { kind: 'other', data };
+      ? {
+          kind: 'sent',
+          sessionId: ack.output.sessionId,
+          id: ack.output.id,
+          clientId: ack.output.clientId,
+        }
+      : {
+          kind: 'refused',
+          message: UNREADABLE_REPLY,
+          clientId: validClientIdOf(parsed),
+          freedImages: [],
+          freedFiles: [],
+        };
   }
   // an `error` frame has no sessionId: the server refused a message the client sent
-  if (type === 'error' && typeof (parsed as { message?: unknown }).message === 'string') {
+  if (type === 'error' && typeof (parsed as { message?: unknown }).message !== 'string') {
+    return {
+      kind: 'refused',
+      message: UNREADABLE_REPLY,
+      clientId: validClientIdOf(parsed),
+      freedImages: [],
+      freedFiles: [],
+    };
+  }
+  if (type === 'error') {
     const { freedImageIds, freedFileIds } = parsed as {
       freedImageIds?: unknown;
       freedFileIds?: unknown;
@@ -113,6 +145,7 @@ const readFrame = (data: unknown): Frame => {
     return {
       kind: 'refused',
       message: (parsed as { message: string }).message,
+      clientId: validClientIdOf(parsed),
       // only uploads the hub says it gave back are free to send again (Socket.ts)
       freedImages: idsOf(freedImageIds),
       freedFiles: idsOf(freedFileIds),
@@ -128,15 +161,16 @@ export interface RefusedSend {
   readonly files: ReadonlyArray<SessionFile>;
 }
 
-/** The send the next refusal belongs to: the oldest awaiting a reply, in any session. */
+/** The send the next refusal belongs to: the one it names, else the oldest awaiting a reply. */
 const refusedSendOf = (
   store: LiveStore | undefined,
+  clientId: string | undefined,
   freed: { readonly images: ReadonlyArray<string>; readonly files: ReadonlyArray<string> },
 ): RefusedSend | null => {
   const state = store?.get();
-  const oldest = state === undefined ? null : oldestAwaiting(state);
+  const oldest = state === undefined ? null : awaitingFor(state, clientId);
   const held = oldest === null ? undefined : state?.[oldest.id];
-  const key = held?.awaiting[0]?.key;
+  const key = oldest?.entry.key;
   if (oldest === null || held === undefined || key === undefined) {
     return null;
   }
@@ -206,6 +240,10 @@ const applyPushedRow = (client: QueryClient, row: RowUpdated): void => {
     swapSession(client, row.row);
   } else if (row.kind === 'question') {
     swapQuestion(client, row.row);
+  } else if (row.kind === 'reaction') {
+    swapReaction(client, row.row);
+  } else if (row.kind === 'walkthrough') {
+    swapWalkthrough(client, row.row);
   } else {
     inBackground(applyRowUpdated(client, row));
   }
@@ -232,19 +270,28 @@ export const useSessionSocket = ({
   const latestFollow = useRef(follow);
   latestFollow.current = follow;
   // a start has no live state to wait in until the hub names its session, so it waits here
-  const pendingStart = useRef<({ order: number } & StartHandlers) | null>(null);
+  const pendingStart = useRef<({ order: number; clientId: string } & StartHandlers) | null>(null);
 
   /**
-   * Replies come back in send order, so the next one belongs to the oldest unanswered send. The
-   * start is that send when no send in a session the page tracks was made before it.
+   * A reply belongs to the start when it carries the start's clientId; one with none is the start's
+   * when no send in a session the page tracks was made before it.
    */
-  const takeStart = (): ({ order: number } & StartHandlers) | null => {
+  const takeStart = (
+    clientId: string | undefined,
+  ): ({ order: number; clientId: string } & StartHandlers) | null => {
     const start = pendingStart.current;
     if (start === null) {
       return null;
     }
-    const oldest = store === undefined ? null : oldestAwaiting(store.get());
-    if (oldest !== null && oldest.order < start.order) {
+    if (clientId !== undefined) {
+      if (clientId !== start.clientId) {
+        return null;
+      }
+      pendingStart.current = null;
+      return start;
+    }
+    const oldest = store === undefined ? null : awaitingFor(store.get(), undefined);
+    if (oldest !== null && oldest.entry.order < start.order) {
       return null;
     }
     pendingStart.current = null;
@@ -254,19 +301,29 @@ export const useSessionSocket = ({
   /** The hub's answer to a send: to the start when that is the oldest send, else to its bubble. */
   const onReply = (frame: Extract<Frame, { kind: 'sent' | 'refused' }>): void => {
     onAnswered?.();
-    const start = takeStart();
+    const start = takeStart(frame.clientId);
     if (frame.kind === 'sent') {
       if (start === null) {
-        store?.dispatch({ type: 'acked', sessionId: frame.sessionId, id: frame.id });
+        store?.dispatch({
+          type: 'acked',
+          sessionId: frame.sessionId,
+          id: frame.id,
+          ...(frame.clientId === undefined ? {} : { clientId: frame.clientId }),
+        });
       } else {
         start.onStarted(frame.sessionId, frame.id);
       }
     } else if (start === null) {
-      const send = refusedSendOf(store, {
+      const send = refusedSendOf(store, frame.clientId, {
         images: frame.freedImages,
         files: frame.freedFiles,
       });
-      store?.dispatch({ type: 'refused', message: frame.message, at: Date.now() });
+      store?.dispatch({
+        type: 'refused',
+        message: frame.message,
+        at: Date.now(),
+        ...(frame.clientId === undefined ? {} : { clientId: frame.clientId }),
+      });
       onRefused?.(frame.message, send);
     } else {
       start.onRefused(frame.message);
@@ -388,11 +445,13 @@ export const useSessionSocket = ({
       if (pendingStart.current !== null) {
         throw new Error('A start is already waiting for its reply');
       }
-      const message: ClientMessage = { type: 'send', ...input };
+      const order = store?.nextOrder() ?? 0;
+      const clientId = clientIdOfSend(order);
+      const message: ClientMessage = { type: 'send', clientId, ...input };
       if (!connection.send(JSON.stringify(message))) {
         return false;
       }
-      pendingStart.current = { order: store?.nextOrder() ?? 0, ...handlers };
+      pendingStart.current = { order, clientId, ...handlers };
       return true;
     },
   };

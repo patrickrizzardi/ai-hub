@@ -52,7 +52,10 @@ export type Row =
     };
 
 const staysOpenInFoldedTurn = (part: Part): boolean =>
-  part.kind === 'final' || part.kind === 'interim' || part.kind === 'question';
+  part.kind === 'final' ||
+  part.kind === 'interim' ||
+  part.kind === 'question' ||
+  part.kind === 'walkthrough';
 
 export interface FlattenOptions {
   readonly compact: boolean;
@@ -134,9 +137,9 @@ export const flattenEntries = (
 export const countsAsNew = (row: Row): boolean =>
   row.kind === 'turn' ||
   (row.kind === 'user' && row.ownerTurn) ||
-  (row.kind === 'part' && row.part.kind === 'question');
-
-export const endIsOwners = (rows: ReadonlyArray<Row>): boolean => rows.at(-1)?.ownerTurn ?? true;
+  (row.kind === 'part' &&
+    (row.part.kind === 'question' ||
+      (row.part.kind === 'walkthrough' && row.part.display.as === 'card')));
 
 const sameCall = (a: ToolCall, b: ToolCall): boolean => {
   if (a === b) {
@@ -168,7 +171,7 @@ const sameCallOrNone = (a: ToolCall | undefined, b: ToolCall | undefined): boole
 
 type Narration = Exclude<
   Part,
-  { kind: 'final' | 'tool' | 'dispatch' | 'images' | 'files' | 'question' }
+  { kind: 'final' | 'tool' | 'dispatch' | 'images' | 'files' | 'question' | 'walkthrough' }
 >;
 
 /** The same images, in the same order: an image never changes once stored. */
@@ -183,7 +186,7 @@ const sameFiles = (a: ReadonlyArray<SessionFile>, b: ReadonlyArray<SessionFile>)
 const sameWords = (a: Narration, b: Part): boolean => {
   switch (a.kind) {
     case 'interim':
-      return b.kind === 'interim' && a.text === b.text;
+      return b.kind === 'interim' && a.text === b.text && a.id === b.id;
     case 'cut':
       return b.kind === 'cut' && a.text === b.text && a.cut === b.cut;
     case 'thinking':
@@ -203,9 +206,16 @@ const sameQuestion = (a: Extract<Part, { kind: 'question' }>, b: Part): boolean 
   a.question.closedAt === b.question.closedAt &&
   JSON.stringify(a.question.answer) === JSON.stringify(b.question.answer);
 
+const sameWalkthrough = (a: Extract<Part, { kind: 'walkthrough' }>, b: Part): boolean =>
+  b.kind === 'walkthrough' &&
+  a.key === b.key &&
+  JSON.stringify(a.display) === JSON.stringify(b.display) &&
+  JSON.stringify(a.view) === JSON.stringify(b.view);
+
 const sameAnswer = (a: Extract<Part, { kind: 'final' }>, b: Part): boolean =>
   b.kind === 'final' &&
   a.text === b.text &&
+  a.id === b.id &&
   a.stats?.durationMs === b.stats?.durationMs &&
   a.stats?.tokens === b.stats?.tokens;
 
@@ -226,6 +236,8 @@ const samePart = (a: Part, b: Part): boolean => {
       return b.kind === 'files' && sameFiles(a.files, b.files);
     case 'question':
       return sameQuestion(a, b);
+    case 'walkthrough':
+      return sameWalkthrough(a, b);
     case 'interim':
     case 'cut':
     case 'thinking':
@@ -235,6 +247,21 @@ const samePart = (a: Part, b: Part): boolean => {
       return assertNever(a);
   }
 };
+
+const sameReactionNote = (a: UserEntry['reaction'], b: UserEntry['reaction']): boolean =>
+  a?.reactionId === b?.reactionId && a?.removal === b?.removal && a?.label === b?.label;
+
+const sameUser = (a: UserEntry, b: UserEntry): boolean =>
+  a.text === b.text &&
+  a.id === b.id &&
+  sameReactionNote(a.reaction, b.reaction) &&
+  sameImages(a.images, b.images) &&
+  sameFiles(a.files, b.files) &&
+  a.who === b.who &&
+  a.whoTip === b.whoTip &&
+  a.undelivered === b.undelivered &&
+  a.midTurn === b.midTurn &&
+  a.sentAt === b.sentAt;
 
 /**
  * Two rows with the same key draw the same thing. The assembly rebuilds every part on each live
@@ -252,16 +279,7 @@ export const sameRow = (a: Row, b: Row): boolean => {
     return a.open === b.open && JSON.stringify(a.turn) === JSON.stringify(b.turn);
   }
   if (a.kind === 'user' && b.kind === 'user') {
-    return (
-      a.entry.text === b.entry.text &&
-      sameImages(a.entry.images, b.entry.images) &&
-      sameFiles(a.entry.files, b.entry.files) &&
-      a.entry.who === b.entry.who &&
-      a.entry.whoTip === b.entry.whoTip &&
-      a.entry.undelivered === b.entry.undelivered &&
-      a.entry.midTurn === b.entry.midTurn &&
-      a.entry.sentAt === b.entry.sentAt
-    );
+    return sameUser(a.entry, b.entry);
   }
   if (a.kind === 'part' && b.kind === 'part') {
     return samePart(a.part, b.part);
@@ -293,9 +311,26 @@ const estimateUser = (entry: Extract<Entry, { kind: 'user' }>, compact: boolean)
   return compact ? 28 : 60 + images + files + 22 * linesOf(entry.text, 70);
 };
 
-/** What the agent's shared images (the set and its caption) or files (50 px rows, 4 px apart) take. */
+const sharedFileHeights: Readonly<Record<SessionFile['kind'], number>> = {
+  pdf: 140,
+  video: 262,
+  text: 50,
+  docx: 50,
+  xlsx: 50,
+  pptx: 50,
+  archive: 50,
+};
+
+const sharedFileGap = 6;
+
+const sharedFooter = 28;
+
+/** What the agent's shared images (the set and its caption) or files (a row, a PDF card or a player) take, each with the footer under it. */
 const estimateShared = (part: Extract<Part, { kind: 'images' | 'files' }>): number =>
-  part.kind === 'images' ? setHeight(part.images) + 22 : 54 * part.files.length - 4;
+  part.kind === 'images'
+    ? setHeight(part.images) + 22 + sharedFooter * part.images.length
+    : part.files.reduce((total, file) => total + sharedFileHeights[file.kind] + sharedFooter, 0) +
+      sharedFileGap * (part.files.length - 1);
 
 /**
  * What a row is likely to take before it has been drawn and measured: close enough that the
@@ -337,6 +372,8 @@ export const estimateRow = (row: Row, compact: boolean): number => {
       return (
         gap + (part.question.state === 'open' ? 110 + 46 * (part.question.options.length + 1) : 72)
       );
+    case 'walkthrough':
+      return gap + (part.display.as === 'card' ? 420 : 40);
     default:
       return assertNever(part);
   }

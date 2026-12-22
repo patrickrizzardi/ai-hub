@@ -13,9 +13,11 @@ import type { EditableKind } from './itemText';
  * Exact-text edits on a Library write (write_agent, write_rule, write_runbook): the item's long
  * text changed in part instead of given whole. The edits are resolved into the whole resulting text
  * when the change is proposed, so the request stores, folds, rebases and shows the full item as it
- * does for a write of the whole text. They apply to the item's stored text, or with onPending to the
- * pending request's proposed text, and only when the caller's `version` (a hash of that text, shown
- * by read_agent, read_rule, read_runbook and read_library_change) is still the text's.
+ * does for a write of the whole text. They apply to the item's stored text, with onPending to the
+ * pending request's proposed text, and, when the caller's own job has a pending change to the item
+ * (`own`), to that change's text, so its edit is never lost; and only when the caller's `version`
+ * (a hash of that text, shown by read_agent, read_rule, read_runbook and read_library_change) is
+ * still the text's, or, on one's own pending change, the item's (what the caller read).
  */
 
 export interface EditsGiven {
@@ -28,6 +30,7 @@ export interface EditsGiven {
   // the whole text, when the call also gave it
   wholeText: string | undefined;
   version: string;
+  alsoVersion?: string;
   edits: unknown;
 }
 
@@ -47,6 +50,7 @@ export const resolveItemEdits = ({
   readWith,
   wholeText,
   version,
+  alsoVersion,
   edits,
 }: EditsGiven): EditsResolved => {
   const field = ITEM_TEXT_FIELD[kind];
@@ -56,7 +60,7 @@ export const resolveItemEdits = ({
     );
   }
   const current = textVersion(text);
-  if (version !== current) {
+  if (version !== current && version !== alsoVersion) {
     return refuse(
       `The ${field} of ${whose} changed since you read it: your edits are of version ${version}, and it is now version ${current}. Read it again (${readWith}) and make your edits again. Nothing was filed.`,
     );
@@ -79,13 +83,15 @@ interface Pending {
 
 /*
  * The proposal with its edits resolved into the whole text, or the proposal as it is when it has
- * none. `base` is the item now (null for a create, which has nothing to edit) and `card` the item's
- * pending request. Throws the refusal as a conflict.
+ * none. `base` is the item now (null for a create, which has nothing to edit), `card` the item's
+ * pending request and `own` the caller's own job's contribution to it, which a revision replaces
+ * (the card itself when onPending names it). Throws the refusal as a conflict.
  */
 export const withEditsApplied = (
   proposal: LibraryChangeProposal,
   base: LibraryChangeFields | null,
   card: Pending | null,
+  own: Pending | null,
 ): LibraryChangeProposal => {
   const { textEdits, kind } = proposal;
   if (textEdits === undefined) return proposal;
@@ -101,17 +107,21 @@ export const withEditsApplied = (
   }
   const field = ITEM_TEXT_FIELD[kind];
   const onCard = proposal.onPending !== undefined && card?.id === proposal.onPending;
-  const source = onCard ? card.proposed : base;
+  const onOwn = !onCard && own !== null;
+  const edited = onCard ? card : own;
+  const source = edited === null ? base : edited.proposed;
   const text: unknown = Reflect.get(source, field);
   if (typeof text !== 'string') throw conflict(`The ${kind} has no ${field} to edit.`);
   const whole: unknown = Reflect.get(proposal.fields, field);
+  const live: unknown = Reflect.get(base, field);
   const resolved = resolveItemEdits({
     kind,
     text,
-    whose: onCard ? `change ${card.id}` : `the ${kind}`,
-    readWith: onCard ? 'read_library_change' : `read_${kind}`,
+    whose: edited === null ? `the ${kind}` : `change ${edited.id}`,
+    readWith: edited === null ? `read_${kind}` : 'read_library_change',
     wholeText: typeof whole === 'string' ? whole : undefined,
     version: textEdits.version,
+    ...(onOwn && typeof live === 'string' ? { alsoVersion: textVersion(live) } : {}),
     edits: textEdits.edits,
   });
   if (!resolved.ok) throw conflict(resolved.message);

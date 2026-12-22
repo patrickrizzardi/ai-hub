@@ -3,7 +3,9 @@ import { httpStatusCode } from 'yinzerflow';
 import { getArtifact } from '../../modules/artifacts/artifacts';
 import { listArtifacts, listArtifactsMadeBy } from '../../modules/artifacts/lists';
 import { unwrapArtifact } from '../../modules/artifacts/errors';
-import { createMark, deleteMark } from '../../modules/artifacts/marks';
+import { editMark, deleteMark, undeleteMark } from '../../modules/artifacts/markEdits';
+import { createMark } from '../../modules/artifacts/marks';
+import { takeInOutsideMarks } from '../../modules/artifacts/share/intake';
 import {
   createShare,
   listShares,
@@ -43,11 +45,11 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
   });
 
   // ?version=N, the latest when left out; an archived artifact is readable
-  api.get('/artifacts/:id', async (ctx: AuthedContext) =>
-    unwrapArtifact(
-      await getArtifact(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
-    ),
-  );
+  api.get('/artifacts/:id', async (ctx: AuthedContext) => {
+    const artifactId = ctx.request.params?.['id'] ?? '';
+    await takeInOutsideMarks({ artifactId, userId: ctx.state.userId });
+    return unwrapArtifact(await getArtifact(ctx.state.userId, artifactId, ctx.request.query));
+  });
 
   api.post('/artifacts/:id/marks', async (ctx: AuthedContext) => {
     const mark = unwrapArtifact(
@@ -57,15 +59,38 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
     return mark;
   });
 
+  api.patch('/artifacts/:id/marks/:markId', async (ctx: AuthedContext) =>
+    unwrapArtifact(
+      await editMark(
+        ctx.state.userId,
+        ctx.request.params?.['id'] ?? '',
+        idParam(ctx, 'markId'),
+        ctx.request.body,
+      ),
+    ),
+  );
+
+  api.post('/artifacts/:id/marks/:markId/undelete', async (ctx: AuthedContext) =>
+    unwrapArtifact(
+      await undeleteMark(
+        ctx.state.userId,
+        ctx.request.params?.['id'] ?? '',
+        idParam(ctx, 'markId'),
+      ),
+    ),
+  );
+
   api.delete('/artifacts/:id/marks/:markId', async (ctx: AuthedContext) =>
     unwrapArtifact(
       await deleteMark(ctx.state.userId, ctx.request.params?.['id'] ?? '', idParam(ctx, 'markId')),
     ),
   );
 
-  api.get('/artifacts/:id/shares', async (ctx: AuthedContext) =>
-    unwrapArtifact(await listShares(ctx.state.userId, ctx.request.params?.['id'] ?? '')),
-  );
+  api.get('/artifacts/:id/shares', async (ctx: AuthedContext) => {
+    const artifactId = ctx.request.params?.['id'] ?? '';
+    await takeInOutsideMarks({ artifactId, userId: ctx.state.userId });
+    return unwrapArtifact(await listShares(ctx.state.userId, artifactId));
+  });
 
   api.post('/artifacts/:id/shares', async (ctx: AuthedContext) => {
     const share = unwrapArtifact(

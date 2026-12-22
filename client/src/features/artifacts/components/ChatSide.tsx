@@ -12,18 +12,28 @@ import type { LiveStore } from '../../sessions/logic/liveStore';
 import { useLiveSession } from '../../sessions/logic/liveStore';
 import type { MarkSource, SessionActions } from '../../sessions/useSessionActions';
 import type { SessionView } from '../../sessions/api/types';
+import type { StuckComposer } from '../../sessions/walkthroughs/useStuckComposer';
+import { useStuckComposer } from '../../sessions/walkthroughs/useStuckComposer';
+import type { ArtifactMark } from '../api/types';
+import { changeCountsOf, marksSentTextOf } from '../logic/marks';
+import type { NameLookup } from '../logic/nameLookup';
+import { nameOf, nameText } from '../logic/nameLookup';
+import { clockTime } from '../share/logic/expiry';
+import { useMarkSend } from '../useMarkSend';
 import { SessionPicker } from './SessionPicker';
+import { SentLine, UnsentStrip } from './UnsentStrip';
 
 export type SideTab = 'chat' | 'marks' | 'share';
 
 interface ChatSideProps {
   readonly source: MarkSource;
   readonly totalMarks: number;
+  readonly outsideMarks: number;
   readonly unsentMarks: number;
+  readonly marks: ReadonlyArray<ArtifactMark>;
+  readonly onSelectMark: (frameId: string, markId: number) => void;
   /** The Marks tab's body. */
   readonly marksPanel: ReactNode;
-  /** What the strip above the composer says about the marks that will go; shown with unsent marks. */
-  readonly strip: ReactNode;
   readonly tab: SideTab;
   readonly onTab: (tab: SideTab) => void;
   readonly sessions: ReadonlyArray<SessionView>;
@@ -33,8 +43,8 @@ interface ChatSideProps {
   readonly open: OpenSession;
   readonly store: LiveStore;
   readonly actions: SessionActions;
-  readonly agentName: (session: SessionView) => string;
-  readonly projectName: (session: SessionView) => string;
+  readonly agentName: (session: SessionView) => NameLookup;
+  readonly projectName: (session: SessionView) => NameLookup;
   readonly draft: string;
   readonly onDraftChange: (draft: string) => void;
   readonly share: { readonly tag: ReactNode; readonly panel: ReactNode } | null;
@@ -84,7 +94,7 @@ const Transcript = ({
   readonly open: OpenSession;
   readonly store: LiveStore;
   readonly actions: SessionActions;
-  readonly agentName: (session: SessionView) => string;
+  readonly agentName: (session: SessionView) => NameLookup;
 }): ReactElement => {
   const { session, entries } = open;
   if (session === undefined || entries === undefined) {
@@ -96,7 +106,7 @@ const Transcript = ({
       session={session}
       tree={entries}
       store={store}
-      agentName={agentName}
+      agentName={(sender) => nameText(agentName(sender), 'agent')}
       selectedAgentId={session.id}
       onSelectAgent={() => undefined}
       onForceSend={(item) => actions.forceSend(session.id, item)}
@@ -104,17 +114,44 @@ const Transcript = ({
   );
 };
 
+const sendDraft = ({
+  actions,
+  sessionId,
+  draft,
+  stuck,
+  source,
+}: {
+  readonly actions: SessionActions;
+  readonly sessionId: string;
+  readonly draft: string;
+  readonly stuck: StuckComposer;
+  readonly source: MarkSource | undefined;
+}): boolean =>
+  stuck.active
+    ? stuck.send(actions, draft, undefined)
+    : actions.send(sessionId, draft, undefined, source);
+
+const composerBlock = (
+  blocked: string | null,
+  draft: string,
+  stuckNoted: boolean,
+): string | null =>
+  blocked === null && draft.trim() === '' && !stuckNoted ? 'Write a message first.' : blocked;
+
 /**
  * The right panel (docs/mockups/artifacts.html): the session to chat with, the Chat and Marks
- * tabs, and the composer. Marks not yet sent go with the next message to whichever session is
- * picked: the composer passes the artifact's id and the hub appends them.
+ * tabs, and the composer. Every message passes the artifact's id: the hub follows the chat's
+ * hand-off chain with it (and starts a fresh session when the chain has ended) and appends the
+ * marks not yet sent.
  */
 export const ChatSide = ({
   source,
   totalMarks,
+  outsideMarks,
   unsentMarks,
+  marks,
+  onSelectMark,
   marksPanel,
-  strip,
   tab,
   onTab,
   sessions,
@@ -132,7 +169,7 @@ export const ChatSide = ({
 }: ChatSideProps): ReactElement => {
   const { session } = open;
   const live = useLiveSession(store, sessionId);
-  const name = session === undefined ? 'the agent' : agentName(session);
+  const name = session === undefined ? 'the agent' : (nameOf(agentName(session)) ?? 'the agent');
   const active = session !== undefined && (actions.busy(session.id) || live.open);
 
   let blocked: string | null = null;
@@ -142,12 +179,30 @@ export const ChatSide = ({
     blocked = 'The session is still loading.';
   }
 
+  let marksBlocked = blocked;
+  if (sessionId === null) {
+    marksBlocked = 'Pick a session above to send them to.';
+  }
+  const stuck = useStuckComposer(sessionId ?? '');
   const send = (): void => {
     if (
       session !== undefined &&
-      actions.send(session.id, draft, undefined, unsentMarks > 0 ? source : undefined)
+      sendDraft({ actions, sessionId: session.id, draft, stuck, source })
     ) {
       onDraftChange('');
+    }
+  };
+  const waiting = changeCountsOf(marks);
+  const markSend = useMarkSend(waiting, actions.problem);
+  const sendMarks = (): void => {
+    if (
+      session !== undefined &&
+      actions.send(session.id, '', undefined, {
+        ...source,
+        shownWithNoText: marksSentTextOf(waiting),
+      })
+    ) {
+      markSend.start(waiting, actions.busy(session.id));
     }
   };
 
@@ -182,6 +237,11 @@ export const ChatSide = ({
           {entry.id === 'marks' ? (
             <>
               <em className="font-mono text-small text-dim not-italic">{totalMarks}</em>
+              {outsideMarks > 0 ? (
+                <span className="rounded-chip px-[5px] py-px font-mono text-small text-mark-ext ring-1 ring-mark-ext-edge ring-inset">
+                  {outsideMarks} out
+                </span>
+              ) : null}
               {unsentMarks > 0 ? (
                 <span className="text-small text-mark">{unsentMarks} not sent</span>
               ) : null}
@@ -228,14 +288,28 @@ export const ChatSide = ({
       )}
       <div className="grid flex-none gap-2 border-t border-line pt-2.5">
         {unsentMarks === 0 ? null : (
-          <div
-            role="status"
-            className="mx-3 flex flex-wrap items-center gap-1.5 rounded-control bg-mark-soft px-[9px] py-[7px] text-label text-prose ring-1 ring-mark-edge ring-inset"
-          >
-            {strip}
-          </div>
+          <UnsentStrip
+            marks={marks}
+            onSelectMark={onSelectMark}
+            send={{
+              sending: markSend.sending,
+              failure: markSend.failure,
+              blockedReason: marksBlocked,
+              agentName: session === undefined ? null : name,
+              typing: draft.trim() !== '',
+              onSend: sendMarks,
+            }}
+          />
         )}
-        {actions.problem === null ? null : (
+        {markSend.sent === null ? null : (
+          <SentLine
+            counts={markSend.sent.counts}
+            agentName={name}
+            at={clockTime(markSend.sent.at)}
+            queued={markSend.sent.queued}
+          />
+        )}
+        {actions.problem === null || unsentMarks > 0 ? null : (
           <div className="mx-3">
             <InlineNotice tone="warn" boxed>
               {actions.problem}
@@ -250,9 +324,9 @@ export const ChatSide = ({
             value={draft}
             onValueChange={onDraftChange}
             onSend={send}
-            blockedReason={
-              blocked === null && draft.trim() === '' ? 'Write a message first.' : blocked
-            }
+            attachments={stuck.slot(null)}
+            hasAttachments={stuck.active}
+            blockedReason={composerBlock(blocked, draft, stuck.active)}
             {...(active ? { onStop: () => actions.stop(session.id) } : {})}
             stopLabel="Stop"
           />

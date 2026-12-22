@@ -3,8 +3,9 @@ import type { ReactElement } from 'react';
 import { Icon } from '@/components/ui/Icon';
 
 import type { ArtifactFrame, ArtifactMark } from '../api/types';
-import { letterOf } from '../logic/versions';
-import { MarkBadge } from './Atoms';
+import { isGuest, isOutside } from '../logic/marks';
+import { GuestTag } from './MarkRowAuthor';
+import type { MarkEditing } from '../useMarkEditing';
 import { Row } from './MarkRow';
 
 /** One version (an artifact's frame) with the marks drawn on it, for the strip and the Marks tab. */
@@ -13,90 +14,70 @@ export interface VersionMarks {
   readonly marks: ReadonlyArray<ArtifactMark>;
 }
 
-interface PickProps {
-  readonly onSelectMark: (frameId: string, markId: number) => void;
-}
-
-/** What a version is called in the strip: its letter when its label has one, else the label. */
-const shortName = (frame: ArtifactFrame, name: string): string =>
-  letterOf(name).letter ?? frame.label;
-
-/**
- * The strip above the composer: the unsent marks, one pink-outlined group per version, so the agent
- * gets them grouped as the owner sees them.
- */
-export const UnsentStrip = ({
-  groups,
-  names,
-  version,
-  onSelectMark,
-}: PickProps & {
-  readonly groups: ReadonlyArray<VersionMarks>;
-  /** Each frame's label as the version row shows it, by frame id. */
-  readonly names: Readonly<Record<string, string>>;
-  /** The artifact's version the frames are shown at. */
-  readonly version: number;
-}): ReactElement => {
-  const withUnsent = groups
-    .map((group) => ({ ...group, marks: group.marks.filter((mark) => mark.sentAt === null) }))
-    .filter((group) => group.marks.length > 0);
-  const count = withUnsent.reduce((total, group) => total + group.marks.length, 0);
-  return (
-    <>
-      <b className="font-medium">
-        {count} {count === 1 ? 'mark' : 'marks'} will be attached
-      </b>
-      {withUnsent.map((group) => {
-        const name = shortName(group.frame, names[group.frame.id] ?? group.frame.label);
-        return (
-          <span
-            key={group.frame.id}
-            title={group.frame.label}
-            className="inline-flex max-w-full items-center gap-1 rounded-chip py-0.5 pr-1 pl-[7px] text-small text-fg ring-1 ring-mark-edge ring-inset"
-          >
-            <span className="max-w-[170px] truncate font-mono font-semibold">{name}</span>
-            {group.marks.map((mark) => (
-              <button
-                key={mark.id}
-                type="button"
-                aria-label={`Show mark ${mark.number} on ${group.frame.label}`}
-                onClick={() => onSelectMark(group.frame.id, mark.id)}
-                className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
-              >
-                <MarkBadge number={mark.number} />
-              </button>
-            ))}
-          </span>
-        );
-      })}
-      {withUnsent.some((group) => group.marks.some((mark) => mark.version < version)) ? (
-        <span className="ml-auto text-small text-dim">
-          earliest made on v
-          {Math.min(...withUnsent.flatMap((group) => group.marks.map((mark) => mark.version)))}
-        </span>
-      ) : null}
-    </>
-  );
+const withHeld = (group: VersionMarks, editing: MarkEditing): ReadonlyArray<ArtifactMark> => {
+  const held = [...editing.undoing.values(), ...(editing.editing === null ? [] : [editing.editing])]
+    .filter((mark) => mark.frameId === group.frame.id)
+    .filter((mark) => !group.marks.some((present) => present.id === mark.id));
+  return [...group.marks, ...held].sort((a, b) => a.number - b.number);
 };
+
+const MarksLegend = ({
+  showSigned,
+  showGuest,
+}: {
+  readonly showSigned: boolean;
+  readonly showGuest: boolean;
+}): ReactElement => (
+  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-b border-line px-3.5 py-2.5 text-small text-dim">
+    <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden="true" className="size-3 rounded-round bg-mark" />
+      Yours
+    </span>
+    <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden="true" className="size-3 rounded-[3px] bg-mark-ext" />
+      Outside: people on the link
+    </span>
+    {showSigned ? (
+      <span className="inline-flex items-center gap-1.5">
+        <Icon name="shield" size={12} />
+        verified email
+      </span>
+    ) : null}
+    {showGuest ? <GuestTag /> : null}
+  </div>
+);
 
 /** The Marks tab: a group per version that has marks, in tab order, with its Open version. */
 export const MarksList = ({
   groups,
   version,
   selected,
+  editing,
   onSelectMark,
   onOpenVersion,
-}: PickProps & {
+}: {
+  readonly onSelectMark: (frameId: string, markId: number) => void;
   readonly groups: ReadonlyArray<VersionMarks>;
+  readonly editing: MarkEditing;
   /** The artifact's version the frames are shown at; marks from before it are earlier ones. */
   readonly version: number;
   readonly selected: { readonly frameId: string; readonly markId: number } | null;
   readonly onOpenVersion: (frameId: string) => void;
 }): ReactElement => {
-  const marked = groups.filter((group) => group.marks.length > 0);
-  const bare = groups.filter((group) => group.marks.length === 0);
+  const shown = groups.map((group) => ({ ...group, marks: withHeld(group, editing) }));
+  const marked = shown.filter((group) => group.marks.length > 0);
+  const bare = shown.filter((group) => group.marks.length === 0);
+  const everyMark = groups.flatMap((group) => group.marks);
+  const hasOutside = everyMark.some(isOutside);
+  const hasGuest = everyMark.some(isGuest);
   return (
     <div className="min-h-0 flex-1 overflow-auto">
+      {hasOutside ? (
+        <MarksLegend
+          showSigned={everyMark.some((mark) => isOutside(mark) && !isGuest(mark))}
+          showGuest={hasGuest}
+        />
+      ) : null}
       {marked.length === 0 ? (
         <div className="grid gap-1.5 px-4 py-6 text-ui text-dim">
           No marks on this artifact yet. Pick a tool above and draw on any version.
@@ -126,6 +107,7 @@ export const MarksList = ({
                 earlier={mark.version < version}
                 selected={selected?.frameId === frame.id && selected.markId === mark.id}
                 onSelect={(markId) => onSelectMark(frame.id, markId)}
+                editing={editing}
               />
             ))}
           </section>

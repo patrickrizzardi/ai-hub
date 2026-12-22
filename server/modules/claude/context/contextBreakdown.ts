@@ -13,6 +13,7 @@ import type {
 import type { PromptText } from '../../../../shared/validation/PromptText';
 import {
   CONTEXT_NUDGE_MESSAGE,
+  QUESTION_FIXED_TEXT,
   RUN_NUDGE_MESSAGE,
   WAKE_UP_FIXED_TEXT,
 } from '../../sessions/hubMessage';
@@ -259,17 +260,24 @@ const nudgeItems = (settings: HubSettingValues, measured: MeasuredTexts): Array<
           note: `Sent at most once per run, when the run has been working for ${minutes(settings.runNudgeSeconds)} (time spent waiting on its agents not counted).`,
         },
       ]),
-  ...(settings.contextNudgeTokens === 0
+  ...(settings.contextNudgeLevels.length === 0
     ? []
     : [
         {
           kind: 'contextNudge' as const,
           label: 'Hub: context size nudge',
           tokens: total([measured.of(CONTEXT_NUDGE_MESSAGE), MID_RUN_MESSAGE_TOKENS]),
-          note: `Sent at most once per session, the first time its context reaches ${settings.contextNudgeTokens.toLocaleString('en-US')} tokens.`,
+          note: `Sent once per size: when the context first reaches ${nudgeSizesText(settings.contextNudgeLevels, settings.contextNudgeEveryTokens)}. The first send is this message; each later one is shorter.`,
         },
       ]),
 ];
+
+const nudgeSizesText = (levels: ReadonlyArray<number>, everyTokens: number): string => {
+  const sizes = levels.map((level) => level.toLocaleString('en-US')).join(', ');
+  return everyTokens === 0
+    ? `${sizes} tokens`
+    : `${sizes} tokens, then every ${everyTokens.toLocaleString('en-US')} after that`;
+};
 
 // What one interrupt and one wake-up add. Each is a text block of its own in a user message, so
 // one join is counted with it, the same price as a join in the system prompt.
@@ -293,6 +301,16 @@ const perUseItems = (
             label: 'Hub: report of a dispatched agent',
             tokens: total([measured.of(WAKE_UP_FIXED_TEXT), blockJoin]),
             note: "Sent when an agent it dispatched finishes while it is not waiting for it; the agent's closing reply and the hub's figures come on top, and, when that agent's context is large, the hub's note on it.",
+          },
+        ]
+      : []),
+    ...(granted.includes('mcp__hub__dispatch_agent')
+      ? [
+          {
+            kind: 'question' as const,
+            label: 'Hub: question of a dispatched agent',
+            tokens: total([measured.of(QUESTION_FIXED_TEXT), blockJoin]),
+            note: "Sent when an agent it dispatched asks it a question while it is not waiting for agents; the question's session, agent name and text come on top.",
           },
         ]
       : []),
@@ -345,6 +363,7 @@ const compose = (
       ...RULES_BLOCK_TEXTS,
       INTERRUPT_NOTE_BLOCK,
       WAKE_UP_FIXED_TEXT,
+      QUESTION_FIXED_TEXT,
       RUN_NUDGE_MESSAGE,
       CONTEXT_NUDGE_MESSAGE,
       // a hub block is measured whole, wrapper included; every other part is its stored counts, its

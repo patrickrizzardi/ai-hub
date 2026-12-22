@@ -71,7 +71,11 @@ export interface AppOptions {
   // the name of the proxy whose X-Forwarded-For names the client (transport/clientAddress.ts); main.ts
   // passes HUB_TRUSTED_PROXY_HOST, and left out nothing is trusted
   trustedProxyHost?: string;
+  trustedConnectorHost?: string;
+  signUpOpen?: boolean;
 }
+
+const TUNNEL_CONNECTOR_HOST = 'hub-tunnel';
 
 export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> => {
   const allowedOrigins = readAllowedOrigins();
@@ -80,12 +84,14 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
     client: await createRateLimitClient(),
     keyPrefix: options.rateLimitKeyPrefix ?? 'hub:rate_limit:',
   };
-  const proxy = trustedProxy(options.trustedProxyHost);
+  const proxy = trustedProxy({
+    frontDoor: options.trustedProxyHost,
+    connector: options.trustedConnectorHost ?? TUNNEL_CONNECTOR_HOST,
+  });
   // the first lookup answers (or gives up after LOOKUP_TIMEOUT_MS) before the first request, so a
   // running proxy is trusted from the start
   await proxy.refresh();
-  const keyOf = (ctx: Context): string =>
-    proxy.keyOf(ctx.request.ipAddress, ctx.request.headers['x-forwarded-for']);
+  const keyOf = (ctx: Context): string => proxy.keyOf(ctx.request.ipAddress, ctx.request.headers);
   const app = new YinzerFlow({
     port: Number(Bun.env['PORT'] ?? 3200),
     // inside the container; compose publishes the port on 127.0.0.1 only
@@ -142,6 +148,7 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   registerRoutes(app, {
     store: rateLimitStore,
     keyOf,
+    ...(options.signUpOpen === undefined ? {} : { signUpOpen: options.signUpOpen }),
     ...(options.bcryptCost === undefined ? {} : { bcryptCost: options.bcryptCost }),
     ...(options.authAttemptsPerMinute === undefined
       ? {}

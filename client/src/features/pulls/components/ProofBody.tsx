@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
+import type { MergeApproval } from '@shared/validation/Project';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 
@@ -28,6 +29,7 @@ interface ProofBodyProps {
   readonly choice: HeadChoice;
   readonly projectName: string | null;
   readonly githubUrl: string | null;
+  readonly merge: MergeApproval | null;
   readonly agentNameOf: (sessionId: string | null) => string | null;
 }
 
@@ -36,6 +38,7 @@ export const ProofBody = ({
   choice,
   projectName,
   githubUrl,
+  merge,
   agentNameOf,
 }: ProofBodyProps): ReactElement => {
   const { projectId, prNumber } = view;
@@ -120,6 +123,7 @@ export const ProofBody = ({
       ) : null}
       <VerdictStrip
         verdict={view.verdict}
+        merge={merge}
         reasons={view.reasons}
         ci={view.ciSummary}
         coverage={view.coverage}

@@ -24,6 +24,7 @@ import { LibraryError } from './errors';
 
 export {
   findChange,
+  findChangeForOwner,
   findChanges,
   publishChange,
   ENTRY_COLUMNS,
@@ -127,6 +128,20 @@ export const pendingChange = async (
   return row;
 };
 
+const decidablePending = async (
+  userId: number,
+  id: number,
+  transaction: Transaction,
+): Promise<LibraryChange> => {
+  const row = await pendingChange(userId, id, transaction);
+  if (row.held) {
+    throw conflict(
+      `Change ${id} is held for review and not yet in the Inbox: it cannot be decided until it is released.`,
+    );
+  }
+  return row;
+};
+
 // An error the apply step threw, carried out of the transaction so it is recorded after the
 // rollback; nothing else in an approval is one.
 class ApplyFailure extends Error {
@@ -214,7 +229,7 @@ export const approveChange = async (
       async (
         transaction,
       ): Promise<{ kind: LibraryChangeKind; targetId: number | null } | 'returned'> => {
-        const pending = await pendingChange(userId, id, transaction);
+        const pending = await decidablePending(userId, id, transaction);
         // a write lands on the card under this same row lock, so the count read here is the card
         // this approval applies: one written to since the owner read it is not what they approved
         if (approval.revision !== undefined) {
@@ -331,7 +346,7 @@ export const rejectChange = async (
     typeof body === 'object' && body !== null ? body : {},
   );
   await sequelize.transaction(async (transaction) => {
-    await pendingChange(userId, id, transaction);
+    await decidablePending(userId, id, transaction);
     await LibraryChange.update(
       {
         status: 'rejected',
@@ -460,7 +475,7 @@ export const endChatHolds = async (): Promise<number> => {
 export const markOpened = async (userId: number, id: number): Promise<LibraryChangeEntry> => {
   const [, rows] = await LibraryChange.update(
     { openedAt: new Date() },
-    { where: { id, userId }, returning: ['id'] },
+    { where: { id, userId, held: false }, returning: ['id'] },
   );
   if (rows.length === 0) throw new LibraryError('No such change', 'notFound');
   await publishChange(userId, id);

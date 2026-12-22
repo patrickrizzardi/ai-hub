@@ -3,6 +3,7 @@ import { sequelize } from '../../database/models';
 import RuleSyncProject from '../../database/models/RuleSyncProject';
 import { waitsForOwner } from '../../../shared/validation/Project';
 import { GithubError, githubApi } from '../github/client';
+import { messageQuoting } from '../quotedText';
 import type { FileChange } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
 import { proposeChange } from '../library/changes';
@@ -151,6 +152,18 @@ const messageOf = (changes: ReadonlyArray<FileChange>): string =>
     .map(({ path, text }) => `${text === null ? 'delete' : 'write'} ${path}`)
     .join('\n')}\n`;
 
+const changedOnBranch = async (
+  repoDir: string,
+  base: SyncBase,
+  commit: string,
+): Promise<ReadonlyArray<string>> => {
+  const branchPoint = await repoGit.mergeBase(repoDir, base.tip, commit);
+  if (branchPoint === null) {
+    throw new Error(`Rules sync commit ${commit} shares no history with ${base.branch}`);
+  }
+  return (await repoGit.changedPaths(repoDir, branchPoint, commit)).paths;
+};
+
 export type Published = 'sent';
 
 /*
@@ -179,7 +192,8 @@ export const publishToGithub = async (
   const branch = open?.branch ?? rulesSyncBranchName(Date.now());
   const pushed = await repoGit.push(repoDir, { slug, token, sha: commit, branch });
   if (pushed.state === 'rejected') {
-    throw new WorktreeError(`GitHub rejected ${branch}: ${pushed.reason}`, pushed.reason);
+    const { message, quote } = messageQuoting(`GitHub rejected ${branch}: `, pushed.reason);
+    throw new WorktreeError(message, quote);
   }
   await RuleSyncProject.upsert({
     projectId: project.id,
@@ -187,8 +201,7 @@ export const publishToGithub = async (
     branch,
     prNumber: open?.prNumber ?? null,
   });
-  const changed = await repoGit.changedPaths(repoDir, base.tip, commit);
-  const body = rulesSyncBody(changed.paths);
+  const body = rulesSyncBody(await changedOnBranch(repoDir, base, commit));
   let number = open?.prNumber ?? null;
   if (number === null) {
     const created = await githubApi.request<{ number: number }>(
@@ -279,7 +292,7 @@ export const publishToHubRepo = async (
       branch,
       prNumber: null,
     });
-    const { paths } = await repoGit.changedPaths(repoDir, base.tip, commit);
+    const paths = await changedOnBranch(repoDir, base, commit);
     const fields = requestFields(project, 'localMerge', {
       name: `Merge ${branch} into ${base.branch} in ${project.name}`,
       branch,

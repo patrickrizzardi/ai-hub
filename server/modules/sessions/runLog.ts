@@ -17,8 +17,10 @@ import type { TurnEnded } from './turns';
  * once; the close also only touches a row still open. A run is never recorded for a message sent
  * into a running run, since that starts no run.
  *
- * The writes run in the background and never fail a run: one that fails is logged with the session
- * and run ids and dropped, and the run carries on unrecorded. The close waits for the open, so a
+ * The writes run in the background and never fail a run: an open that fails is logged with the
+ * session and run ids and dropped, and the run carries on unrecorded. A close that fails is logged
+ * and tried again, one second later and then at twice the wait up to thirty seconds, until it lands;
+ * the run stays unclosed here meanwhile, as its row is still open. The close waits for the open, so a
  * run that ends before its row is written is still closed. Each write that lands, the open and the
  * close, is announced to onRunChange listeners, so a session's view is pushed only once the row it
  * reads is true.
@@ -145,6 +147,9 @@ export interface ClosedRun extends RunStart {
   outcome: RunOutcome;
 }
 
+const CLOSE_RETRY_FIRST_MS = 1000;
+const CLOSE_RETRY_MAX_MS = 30_000;
+
 const closesRunning = new Set<Promise<void>>();
 
 export const runClosesInFlight = (): Array<Promise<void>> => [...closesRunning];
@@ -236,26 +241,51 @@ export const openRun = (start: RunStart): RunRecord => {
     runs.delete(run);
     if (runs.size === 0 && unclosed.get(start.sessionId) === runs) unclosed.delete(start.sessionId);
   };
+  const writeClose = async (change: Record<string, unknown>): Promise<void> => {
+    await Run.update(change, { where: { runId: start.runId, endedAt: { [Op.is]: null } } });
+  };
+  // forgotten after the write and before the announcement, so the view it pushes reads idle with
+  // the outcome
+  const announceClosed = (ending: Pick<ClosedRun, 'outcome'>): void => {
+    closed();
+    runChanged(start);
+    runClosed({ ...start, startedAt, ...ending });
+  };
+  const retryClose = async (
+    change: Record<string, unknown>,
+    ending: Pick<ClosedRun, 'outcome'>,
+  ): Promise<void> => {
+    for (
+      let delayMs = CLOSE_RETRY_FIRST_MS;
+      ;
+      delayMs = Math.min(delayMs * 2, CLOSE_RETRY_MAX_MS)
+    ) {
+      await Bun.sleep(delayMs);
+      try {
+        await writeClose(change);
+        break;
+      } catch (failure) {
+        logged(start, 'closing again')(failure);
+      }
+    }
+    announceClosed(ending);
+  };
   const finish = async (
     change: Record<string, unknown>,
     ending: Pick<ClosedRun, 'outcome'>,
   ): Promise<void> => {
-    let landed = false;
+    if (!(await opened)) {
+      closed();
+      return;
+    }
     try {
-      if (await opened) {
-        await Run.update(change, { where: { runId: start.runId, endedAt: { [Op.is]: null } } });
-        landed = true;
-      }
+      await writeClose(change);
     } catch (failure) {
       logged(start, 'closing')(failure);
+      retryClose(change, ending).catch(logged(start, 'closing again'));
+      return;
     }
-    // forgotten after the write and before the announcement, so the view it pushes reads idle with
-    // the outcome
-    closed();
-    if (landed) {
-      runChanged(start);
-      runClosed({ ...start, startedAt, ...ending });
-    }
+    announceClosed(ending);
   };
   return {
     close: (ended) => {

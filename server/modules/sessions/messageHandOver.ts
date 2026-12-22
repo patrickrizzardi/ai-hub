@@ -6,6 +6,7 @@ import type {
   loadRelevanceRules,
 } from '../claude/context/loadContext';
 import type { RulePicker } from '../relevance/picker';
+import { noteCarried } from './droppedInjections';
 import { carryingLibrary } from './libraryDelivery';
 import type { LibraryAtMessage } from './libraryDelivery';
 import type { Emit } from './noting';
@@ -116,6 +117,13 @@ export const handOver = async (
     stopping,
   ]);
   if (textless && (stopped === null || next === null)) return;
+  const carriedOnSent: OnSent = (id) => {
+    noteCarried(sessionId, id, {
+      ruleIds: picked.injected.map((rule) => rule.id),
+      noteIds: picked.injectedNoteIds,
+    });
+    onSent?.(id);
+  };
   // the library note goes after the rules block, on a message that has words to carry it
   const where = await carryingLibrary(
     { sessionId, library: textless ? null : library },
@@ -130,11 +138,11 @@ export const handOver = async (
             text: textless ? null : message,
             start: next,
             emit,
-            onSent: textless ? undefined : onSent,
+            onSent: textless ? undefined : carriedOnSent,
             from,
           })
         : sendOrStart(
-            { sessionId, userId, agentId, onSent, from },
+            { sessionId, userId, agentId, onSent: carriedOnSent, from },
             message,
             async () => next ?? prepare(),
             resume,

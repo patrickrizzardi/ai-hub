@@ -5,6 +5,8 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 
+import type { MergeApproval } from '@shared/validation/Project';
+
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import type { DoorVerdict } from './api/queries';
@@ -62,6 +64,7 @@ const verdictOf = (overrides: Partial<DoorVerdict>): DoorVerdict => ({
   drives: [
     {
       id: DRIVE_ONE,
+      kind: 'script',
       status: 'finished',
       sessionId: null,
       startedAt: '2026-12-08T10:00:00.000Z',
@@ -71,6 +74,7 @@ const verdictOf = (overrides: Partial<DoorVerdict>): DoorVerdict => ({
     },
     {
       id: DRIVE_TWO,
+      kind: 'manual',
       status: 'abandoned',
       sessionId: null,
       startedAt: '2026-12-08T10:05:00.000Z',
@@ -102,6 +106,7 @@ const fakeHub = (
   stored: Array<DoorVerdict>,
   computed: DoorVerdict | null = null,
   listedHeadSha: string | null = null,
+  merge: MergeApproval = 'gated',
 ): Hub => {
   let computeCalls = 0;
   const json = (body: unknown, status = 200): Response =>
@@ -132,13 +137,21 @@ const fakeHub = (
               { id: 'f1', label: 'Drive video', kind: 'video', content: 'media-1', repo: null },
             ],
             proof: null,
+            chat: { sessionId: null, ended: true },
           });
         }
         if (path === '/artifacts/') {
           return json({ artifacts: [] });
         }
         if (path === '/projects') {
-          return json([{ id: 7, name: 'orchard', githubUrl: 'https://github.com/acme/orchard' }]);
+          return json([
+            {
+              id: 7,
+              name: 'orchard',
+              githubUrl: 'https://github.com/acme/orchard',
+              gitApprovals: { merge },
+            },
+          ]);
         }
         if (path === '/agents') {
           return json([]);
@@ -216,6 +229,8 @@ test('the newest head shows the door verdict, the touched paths, the drive video
   expect(within(coverage).getAllByText('Billing plan')).toHaveLength(2);
   expect(within(coverage).getByText('visited by D1')).toBeDefined();
 
+  expect(screen.getByText('Scripted')).toBeDefined();
+  expect(screen.getByText('Per-action, not counted')).toBeDefined();
   expect((await screen.findByLabelText('Drive D1')).getAttribute('src')).toBe(
     '/api/v1/media/proof/media-1',
   );
@@ -303,6 +318,21 @@ test('opening a PR whose newest stored verdict is for an older head computes the
   render(<Harness transport={direct.transport} />);
   expect(await screen.findByText('Would auto-merge')).toBeDefined();
   expect(direct.computes()).toBe(1);
+});
+
+test('Medium: a one-way door labelled Needs Chief under never ask, where the hub merges it itself: reads Merges itself there and Needs Chief under gated and always ask', async () => {
+  const labelUnder = async (merge: MergeApproval): Promise<string> => {
+    const hub = fakeHub([verdictOf({})], null, null, merge);
+    render(<Harness transport={hub.transport} />);
+    const verdict = await screen.findByRole('region', { name: 'Merge verdict' });
+    const text = await within(verdict).findByText(/^(Needs Chief|Merges itself)$/);
+    const label = text.textContent;
+    cleanup();
+    return label;
+  };
+  expect(await labelUnder('never')).toBe('Merges itself');
+  expect(await labelUnder('gated')).toBe('Needs Chief');
+  expect(await labelUnder('always')).toBe('Needs Chief');
 });
 
 test('an address that names no pull request says so', async () => {

@@ -171,6 +171,7 @@ const ops = {
     version: 1,
     markCount: 0,
     marksText: '',
+    intakeProblems: [],
     frames: [{ id: 'f1', label: HOSTILE, kind: 'markdown', width: 800, content: 'frame' }],
     images: [],
     notShown: [],

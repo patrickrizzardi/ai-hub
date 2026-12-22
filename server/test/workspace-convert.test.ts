@@ -420,6 +420,35 @@ describe('converting a workspace keeps every commit that is not safe', () => {
   });
 });
 
+describe('the snapshot a no-change test compares', () => {
+  // Bug caught: git's own background maintenance (objects/maintenance.lock written between two
+  // snapshots) failing a no-change test on code that wrote nothing, or the snapshot ignoring so
+  // much that a real write by the code under test passes.
+  test.each<[string, (workspace: string) => Promise<void>, boolean]>([
+    [
+      'git writing maintenance.lock between the snapshots is not a change',
+      async (workspace) => writeFile(join(workspace, '.git', 'objects', 'maintenance.lock'), ''),
+      false,
+    ],
+    [
+      'a write into the objects folder is a change',
+      async (workspace) => writeFile(join(workspace, '.git', 'objects', 'written'), 'x'),
+      true,
+    ],
+    [
+      'a write into the work tree is a change',
+      async (workspace) => writeFile(join(workspace, 'written.txt'), 'x'),
+      true,
+    ],
+  ])('%s', async (_name, write, changed) => {
+    const world = await oldProject(false);
+    await commit(world.workspace, 'a.txt', 'a\n');
+    const before = await snapshot(world.workspace);
+    await write(world.workspace);
+    expect((await snapshot(world.workspace)).join('\n') !== before.join('\n')).toBe(changed);
+  });
+});
+
 describe('a conversion that stops part way', () => {
   // the failures injected here are logged as the unexpected errors they stand in for
   let errors: ReturnType<typeof spyOn>;
@@ -644,11 +673,26 @@ describe("the hub's own checks of what the conversion reads and commits", () => 
   });
 });
 
-// Every path under a folder with its size and change time, to see that nothing was written.
+// What git writes on its own in the background of a repository (auto gc and maintenance), which
+// no code under test wrote.
+const GIT_BACKGROUND_FILES = new Set([
+  '.git/objects/maintenance.lock',
+  '.git/gc.pid',
+  '.git/gc.log',
+  '.git/gc.log.lock',
+]);
+const GIT_BACKGROUND_DIRECTORIES = new Set(['.git/objects']);
+
+// Every path under a folder with its size and change time, to see that nothing was written. Git's
+// own background files are left out, and so are the size and change time of the folder they are
+// made in: a write by the code under test still shows as its own entry.
 const snapshot = async (dir: string): Promise<Array<string>> => {
-  const names = await readdir(dir, { recursive: true });
+  const names = (await readdir(dir, { recursive: true })).filter(
+    (name) => !GIT_BACKGROUND_FILES.has(name),
+  );
   const entries = await Promise.all(
     names.map(async (name) => {
+      if (GIT_BACKGROUND_DIRECTORIES.has(name)) return `${name}:`;
       const info = await stat(join(dir, name)).catch(() => null);
       return `${name}:${info?.size ?? 'link'}:${info?.mtimeMs ?? ''}`;
     }),

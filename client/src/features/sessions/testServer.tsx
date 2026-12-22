@@ -9,6 +9,7 @@ import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import type { SessionChecklist } from '@shared/validation/SessionChecklist';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
+import type { WalkthroughView } from '@shared/validation/Walkthrough';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
@@ -22,9 +23,13 @@ import type {
   TranscriptToolResult,
   TranscriptToolUse,
 } from './api/types';
+import { fireRetriesAfter } from '../library/api/fireRetries';
 import { SessionsPage } from './SessionsPage';
 import { sessionsReadFake } from './sessionsReadFake';
-import { imageRoutes, questionRoute, rootId, stamp } from './testRoutes';
+import type { ReactionHub } from './reactionRoutes';
+import { reactionHub, reactionRoute } from './reactionRoutes';
+import { imageRoutes, rootId, stamp } from './testRoutes';
+import { recordedRoute } from './walkthroughRoutes';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
 
@@ -207,7 +212,7 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
     },
     reconnect: async () =>
       act(async () => {
-        socket.onclose?.(new Event('close') as CloseEvent);
+        fireRetriesAfter(() => socket.onclose?.(new Event('close') as CloseEvent));
         socket.onopen?.(new Event('open'));
         await settle();
       }),
@@ -230,14 +235,15 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
         (frame['text'] !== '' || images > 0)
       ) {
         messages += 1;
+        const echo = typeof frame['clientId'] === 'string' ? { clientId: frame['clientId'] } : {};
         if (frame['sessionId'] === undefined && frame['agentId'] === refusedAgentId) {
-          const refusal = { type: 'error', message: refusedStartMessage };
+          const refusal = { type: 'error', message: refusedStartMessage, ...echo };
           reply(async () => socket.push(refusal));
           return;
         }
         const existing = frame['sessionId'];
         if (existing !== undefined) {
-          const ack = { type: 'sent', sessionId: existing, id: `msg-${messages}` };
+          const ack = { type: 'sent', sessionId: existing, id: `msg-${messages}`, ...echo };
           reply(async () => socket.push(ack));
           return;
         }
@@ -255,7 +261,7 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
           subtreeCostMicros: 0,
         });
         started.set(created.id, created);
-        const ack = { type: 'sent', sessionId: created.id, id: `msg-${messages}` };
+        const ack = { type: 'sent', sessionId: created.id, id: `msg-${messages}`, ...echo };
         const row = { type: 'rowUpdated', kind: 'session', row: created };
         reply(async () => socket.pushAll([row, ack]));
       }
@@ -341,13 +347,16 @@ export const fakeSessionsServer = (
     artifacts = {},
     checklists = {},
     questions = {},
+    walkthroughs = {},
     others = [],
     topLevelAnswersEvery = false,
+    reactions = reactionHub(),
   }: {
     /** More top-level sessions, such as another project's, which GET /sessions lists beside the root. */
     readonly others?: ReadonlyArray<SessionTreeEntry>;
     /** Set to make GET /sessions?topLevel=true answer every session, dispatched ones too, as a stale or wrong answer would. */
     readonly topLevelAnswersEvery?: boolean;
+    readonly reactions?: ReactionHub;
     /** Each session's images, as GET /sessions/:id/images lists them. */
     readonly images?: Record<string, Array<SessionImage>>;
     /** Each session's files, as GET /sessions/:id/files lists them. */
@@ -358,6 +367,7 @@ export const fakeSessionsServer = (
     readonly checklists?: Record<string, SessionChecklist>;
     /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
     readonly questions?: Record<string, Array<SessionQuestionView>>;
+    readonly walkthroughs?: Record<string, Array<WalkthroughView>>;
     /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
     readonly refuseHandover?: boolean;
     /** The most entries one page of a transcript holds; a test with a long one raises it. */
@@ -522,8 +532,8 @@ export const fakeSessionsServer = (
     const after = Number(url.searchParams.get('after') ?? -1);
     const limit = Math.min(Number(url.searchParams.get('limit') ?? pageLimit), pageLimit);
     return json({
-      messages: entries.filter((entry) => entry.index > after).slice(0, limit),
-      total: entries.length,
+      messages: entries.filter((entry) => entry.index > after && entry.index <= after + limit),
+      total: (entries.at(-1)?.index ?? -1) + 1,
     });
   };
 
@@ -538,6 +548,10 @@ export const fakeSessionsServer = (
     if (imageAnswer !== undefined) {
       requests.push({ method, path });
       return imageAnswer;
+    }
+    const reactionAnswer = reactionRoute(reactions, { method, path, body: init?.body }, requests);
+    if (reactionAnswer !== undefined) {
+      return reactionAnswer;
     }
     const artifactList = /^\/sessions\/([^/]+)\/artifacts$/.exec(path);
     if (artifactList?.[1] !== undefined) {
@@ -557,15 +571,11 @@ export const fakeSessionsServer = (
         sessions: [{ sessionId: control[1], outcome: 'applied' }],
       });
     }
-    const questionAnswer = questionRoute(questions, path, method, init?.body);
-    if (questionAnswer !== undefined) {
-      requests.push({
-        method,
-        path,
-        ...(method === 'POST' ? { body: JSON.parse(init?.body as string) as unknown } : {}),
-      });
-    }
-    return questionAnswer;
+    return recordedRoute({
+      held: { questions, walkthroughs },
+      exchange: { method, path, body: init?.body },
+      requests,
+    });
   };
 
   /** One of `others`: its row, or its tree, which is only itself. */

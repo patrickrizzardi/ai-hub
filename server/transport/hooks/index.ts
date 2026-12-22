@@ -1,5 +1,6 @@
 import type { YinzerFlow } from 'yinzerflow';
 import { requireUser } from './auth';
+import { announceConnectionClose } from './connectionClose';
 import { refuseForeignOrigin } from './origin';
 
 /*
@@ -36,6 +37,7 @@ export const publicRoutes: Array<string> = [
 ];
 
 export const registerHooks = (app: YinzerFlow, allowedOrigins: ReadonlyArray<string>): void => {
+  app.beforeRouting([announceConnectionClose]);
   app.beforeAll([refuseForeignOrigin(allowedOrigins)]);
   app.beforeAll([requireUser], { routesToExclude: publicRoutes });
 };

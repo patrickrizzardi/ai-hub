@@ -3,6 +3,9 @@ import * as v from 'valibot';
 const shareAccesses = ['public', 'email'] as const;
 export type ShareAccessKind = (typeof shareAccesses)[number];
 
+const shareMarksSettings = ['hidden', 'read', 'write'] as const;
+export type ShareMarksSetting = (typeof shareMarksSettings)[number];
+
 const SHARE_EMAILS_MAX = 50;
 
 const ShareEmailSchema = v.pipe(
@@ -27,6 +30,7 @@ export const ArtifactShareCreateSchema = v.pipe(
   v.strictObject({
     access: v.picklist(shareAccesses),
     emails: v.optional(ShareEmailsSchema),
+    marks: v.optional(v.picklist(shareMarksSettings)),
     version: v.optional(VersionSchema),
     expiresAt: v.optional(v.nullable(ExpiresAtSchema)),
   }),
@@ -39,15 +43,29 @@ export const ArtifactShareCreateSchema = v.pipe(
 export const ArtifactSharePatchSchema = v.pipe(
   v.strictObject({
     emails: v.optional(ShareEmailsSchema),
+    marks: v.optional(v.picklist(shareMarksSettings)),
     version: v.optional(v.nullable(VersionSchema)),
     expiresAt: v.optional(v.nullable(ExpiresAtSchema)),
   }),
   v.check(
     (input) =>
-      input.emails !== undefined || input.version !== undefined || input.expiresAt !== undefined,
-    'Give at least one of emails, version, expiresAt',
+      input.emails !== undefined ||
+      input.marks !== undefined ||
+      input.version !== undefined ||
+      input.expiresAt !== undefined,
+    'Give at least one of emails, marks, version, expiresAt',
   ),
 );
+
+export type ArtifactSharePatch = v.InferOutput<typeof ArtifactSharePatchSchema>;
+
+export interface ShareLinkState {
+  predatesMarks: boolean;
+  missingMarks: Array<number>;
+  changedMarks: Array<number>;
+  marksUpTo: Date | null;
+  publishedAt: Date | null;
+}
 
 export interface ArtifactShareView {
   id: string;
@@ -56,12 +74,15 @@ export interface ArtifactShareView {
   url: string;
   access: ShareAccessKind;
   emails: Array<string>;
+  marks: ShareMarksSetting;
   pinnedVersion: number | null;
   publishedVersion: number | null;
   lastPublishError: string | null;
+  lastIntakeError: string | null;
   expiresAt: Date | null;
   revokedAt: Date | null;
   status: 'active' | 'expired' | 'revoked';
+  link: ShareLinkState | null;
   createdAt: Date;
   updatedAt: Date;
 }

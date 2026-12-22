@@ -14,7 +14,7 @@ import { pageKindOf } from './logic/proofFrames';
 /** The Markdown overlay reaches this far past the reading column on each side, so marks can hang off it. */
 export const MARKDOWN_BLEED = 24;
 
-const NOTHING: ElementReport = { selector: null, snippet: null };
+const NOTHING: ElementReport = { selector: null, snippet: null, anchor: null };
 
 /** A mark just drawn, waiting for its comment. */
 export interface Draft {
@@ -48,6 +48,7 @@ export interface MarkDraftState {
   /** Why the last save failed, in words to show. */
   readonly problem: string | null;
   readonly draw: (shape: MarkShape) => void;
+  readonly anchored: (shape: MarkShape) => Promise<MarkShape>;
   readonly save: (comment: string) => void;
   readonly discard: () => void;
 }
@@ -87,7 +88,7 @@ export const useMarkDraft = ({
         (element) => documentRef.current?.contains(element) && !(element instanceof SVGElement),
       );
     const root = found?.closest('[data-artifact-root]') ?? undefined;
-    return found === undefined ? NOTHING : describeElement(found, root);
+    return found === undefined ? NOTHING : { ...describeElement(found, root), anchor: null };
   };
 
   const draw = async (shape: MarkShape): Promise<void> => {
@@ -95,6 +96,11 @@ export const useMarkDraft = ({
     setDraft({ shape, version: artifact.version, element: null });
     const element = await elementAt(anchorOf(shape));
     setDraft((held) => (held !== null && held.shape === shape ? { ...held, element } : held));
+  };
+
+  const anchored = async (shape: MarkShape): Promise<MarkShape> => {
+    const { anchor } = await elementAt(anchorOf(shape));
+    return anchor === null ? shape : { ...shape, anchor };
   };
 
   const save = (comment: string): void => {
@@ -105,7 +111,9 @@ export const useMarkDraft = ({
       {
         version: draft.version,
         frameId: frame.id,
-        shape: draft.shape,
+        shape: draft.element?.anchor
+          ? { ...draft.shape, anchor: draft.element.anchor }
+          : draft.shape,
         comment,
         elementSelector: draft.element?.selector ?? null,
         elementSnippet: draft.element?.snippet ?? null,
@@ -125,6 +133,7 @@ export const useMarkDraft = ({
     saving: addMark.isPending,
     problem: addMark.isError ? addMark.error.message : null,
     draw: (shape: MarkShape): void => inBackground(draw(shape)),
+    anchored,
     save,
     discard: (): void => setDraft(null),
   };

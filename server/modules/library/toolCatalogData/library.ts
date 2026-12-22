@@ -148,20 +148,36 @@ export const LIBRARY_TOOLS = {
   },
   mcp__hub__list_library_changes: {
     category: 'library',
+    label: 'Library List Changes',
+    description: "Lists the agent's own Library change requests and how each stands",
     useFor: 'use for your library requests, listed',
     lookAlikes: [{ notFor: 'one whole', instead: ['read_library_change'] }],
   },
   mcp__hub__read_library_change: {
     category: 'library',
+    label: 'Library Read Change',
+    description:
+      'Reads one Library change request whole, by its number or by the item a pending change waits on',
     useFor: 'use for one library request whole',
     lookAlikes: [{ notFor: 'the list', instead: ['list_library_changes'] }],
   },
+  mcp__hub__release_library_change: {
+    category: 'library',
+    label: 'Library Release Change',
+    description:
+      "Releases a held Library change to the owner's Inbox, where the owner can approve or reject it; nothing is applied",
+    useFor: 'use for releasing a held library request to the owner',
+    lookAlikes: [{ notFor: 'taking back a request', instead: ['withdraw_library_change'] }],
+  },
   mcp__hub__withdraw_library_change: {
     category: 'library',
-    useFor: 'use for taking back your pending library request',
+    label: 'Library Withdraw Change',
+    description: "Withdraws the agent's own pending Library change request",
+    useFor: 'use for taking back your pending request',
     lookAlikes: [
+      { notFor: 'releasing one', instead: ['release_library_change'] },
       {
-        notFor: 'removing a live item',
+        notFor: 'removing an item',
         instead: ['delete_agent', 'delete_rule', 'delete_runbook', 'delete_role'],
       },
     ],

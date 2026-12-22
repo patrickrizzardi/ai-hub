@@ -21,7 +21,7 @@ export const askingSession = (history: ReadonlyArray<TaskEventView> | undefined)
   null;
 
 /**
- * A card waiting on Patrick, as the Inbox shows an author's request: what is asked, who asked, and
+ * A card waiting on the owner, as the Inbox shows an author's request: what is asked, who asked, and
  * Approve or Reject. Approve answers at once; Reject opens a box for the note, which the asking
  * agent reads and which is required.
  */

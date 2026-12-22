@@ -20,6 +20,7 @@ import { useHandingOffSince } from '../handOffState';
 import { useAttachments } from '../useAttachments';
 import type { SessionActions } from '../useSessionActions';
 import { AttachmentChips } from './AttachmentChips';
+import { useStuckComposer } from '../walkthroughs/useStuckComposer';
 import { ContentsMenu } from '../contents/ContentsMenu';
 import { ContentsOutline } from '../contents/ContentsOutline';
 import type { ContentsModel } from '../contents/useContentsModel';
@@ -104,10 +105,11 @@ export const Conversation = ({
   const below = tree.filter((entry) => entry.id !== session.id && entry.state !== 'idle').length;
 
   const attachments = useAttachments();
+  const stuck = useStuckComposer(session.id);
   const box = attachments.of(session.id);
   const hold = sendHold(box);
   const sendable = readyToSend(box);
-  const hasSendable = sendable.images.length + sendable.files.length > 0;
+  const hasSendable = stuck.hasSomethingToSend(sendable.images.length + sendable.files.length);
   const blockedReason = handingOff ? HAND_OFF_HOLD_NOTE : hold;
   const [overflow, setOverflow] = useState<string | null>(null);
   const attach = (files: ReadonlyArray<File>): void =>
@@ -245,22 +247,24 @@ export const Conversation = ({
               if (blockedReason !== null) {
                 return;
               }
-              if (actions.send(session.id, draft, sendable)) {
+              const sent = stuck.send(actions, draft, sendable);
+              if (sent) {
+                stuck.clear();
                 attachments.take(session.id);
                 setOverflow(null);
                 setDrafts({ ...drafts, [session.id]: '' });
               }
             }}
             attach={{ onFiles: attach, accept: attachAccept }}
-            attachments={
+            attachments={stuck.slot(
               box.length === 0 ? null : (
                 <AttachmentChips
                   attachments={box}
                   onRemove={(key) => attachments.remove(session.id, key)}
                   onRetry={(key) => attachments.retry(session.id, key)}
                 />
-              )
-            }
+              ),
+            )}
             hasAttachments={hasSendable}
             {...(blockedReason === null ? {} : { blockedReason })}
             {...(box.some(

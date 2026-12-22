@@ -2,16 +2,18 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type {
   HubChoiceName,
+  HubListName,
   HubSettingName,
   HubToggleName,
 } from '../../../shared/validation/HubSettings';
 
 // The hub's one settings row (migration 24; cacheMissTokens from migration 33, taskDependencyGate from 51,
 // worktreeIdleDays from 71, noteBudgetTokens from 97, maxTurns and
-// refuseContextLimitWorkers from 120, autoNameSessions from 133): a nullable column
+// refuseContextLimitWorkers from 120, autoNameSessions from 133, the nudge list from 185): a nullable column
 // per setting, null when not stored.
 export type HubSettingsAttributes = Record<HubSettingName, number | null> &
   Record<HubChoiceName, string | null> &
+  Record<HubListName, Array<number> | null> &
   Record<HubToggleName, boolean | null> & {
     id: number;
     updatedAt: Date;
@@ -25,7 +27,8 @@ export default class HubSettings
   declare readonly maxRunningSessions: number | null;
   declare readonly waitTimeoutSeconds: number | null;
   declare readonly runNudgeSeconds: number | null;
-  declare readonly contextNudgeTokens: number | null;
+  declare readonly contextNudgeLevels: Array<number> | null;
+  declare readonly contextNudgeEveryTokens: number | null;
   declare readonly stallSeconds: number | null;
   declare readonly cacheMissTokens: number | null;
   declare readonly worktreeIdleDays: number | null;
@@ -45,7 +48,8 @@ HubSettings.init(
     maxRunningSessions: { ...setting },
     waitTimeoutSeconds: { ...setting },
     runNudgeSeconds: { ...setting },
-    contextNudgeTokens: { ...setting },
+    contextNudgeLevels: { type: DataTypes.ARRAY(DataTypes.INTEGER), allowNull: true },
+    contextNudgeEveryTokens: { ...setting },
     stallSeconds: { ...setting },
     cacheMissTokens: { ...setting },
     worktreeIdleDays: { ...setting },

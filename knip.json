@@ -15,7 +15,8 @@
         "**/*.test.{ts,tsx}",
         "tests/bombadil/spec.ts",
         "tools/bombadil/serve-hub.mjs",
-        "hub-share/main.ts"
+        "hub-share/main.ts",
+        "hub-share/viewerMarks/*Entry.ts"
       ]
     },
     "client": {

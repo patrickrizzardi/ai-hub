@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { pathsListedIn } from '../modules/rulesSync/syncPullRequest';
 
 /*
  * The rules sync of a project on GitHub (rulesSync/publish.ts), against git's own smart HTTP server
@@ -187,6 +190,23 @@ describe('a project on GitHub', () => {
     expect((await world.models.RuleSyncProject.findByPk(world.projectId))?.prNumber).toBe(
       FIRST_PULL,
     );
+  });
+
+  // Bug caught: the pull request body listed every file the default branch gained since the sync
+  // branch was cut (a two-dot diff against the moved tip), not the files the pull request changes.
+  test('the body lists only the synced files after the default branch gains unrelated commits', async () => {
+    const clone = await mkdtemp(join(tmpdir(), 'rules-sync-unrelated-'));
+    await git(clone, ['clone', '--quiet', world.bare, 'work']);
+    await writeFile(join(clone, 'work', 'unrelated.ts'), 'export {};\n');
+    await git(join(clone, 'work'), ['add', 'unrelated.ts']);
+    await git(join(clone, 'work'), ['commit', '--quiet', '-m', 'feat: unrelated']);
+    await git(join(clone, 'work'), ['push', '--quiet', 'origin', 'HEAD:main']);
+    expect(await world.fetch()).toBe(true);
+    await saveRule('two again');
+    expect(syncFailures()).toEqual([]);
+    const patches = api.requests.filter((request) => request.method === 'PATCH');
+    const lastBody = (patches.at(-1)?.body as { body: string }).body;
+    expect(pathsListedIn(lastBody)).toEqual(['.claude/rules/be-kind.md']);
   });
 
   // Bug caught: a merged pull request sent again, or its content reverted by the import.

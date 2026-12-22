@@ -15,8 +15,11 @@ export interface DrawnMark {
   /** The version tag of a mark from an earlier version ("v2"); null for this version's. */
   readonly earlierTag: string | null;
   readonly selected: boolean;
+  readonly outsideTag: string | null;
+  readonly guestTag?: boolean;
   /** Not saved yet: dotted. */
   readonly draft: boolean;
+  readonly replaced?: boolean;
 }
 
 const ARROWHEAD = 13;
@@ -32,6 +35,8 @@ interface PenLook {
 
 /** How a mark's pen is drawn: its width, and a dash for a mark that is dimmed or not saved yet. */
 interface Pen {
+  readonly outside: boolean;
+  readonly muted: boolean;
   readonly width: number;
   readonly dash: string | undefined;
 }
@@ -50,7 +55,11 @@ const Stroke = ({
       strokeWidth: 6,
     })}
     {children({
-      className: 'fill-none stroke-mark [stroke-linecap:round] [stroke-linejoin:round]',
+      className: cx(
+        'fill-none [stroke-linecap:round] [stroke-linejoin:round]',
+        pen.muted && 'stroke-dim',
+        !pen.muted && (pen.outside ? 'stroke-mark-ext' : 'stroke-mark'),
+      ),
       strokeWidth: pen.width,
       ...(pen.dash === undefined ? {} : { strokeDasharray: pen.dash }),
     })}
@@ -59,6 +68,11 @@ const Stroke = ({
 
 const pathOf = (points: ReadonlyArray<Point>): string =>
   points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x} ${point.y}`).join(' ');
+
+const pinFill = (pen: Pen): string => {
+  if (pen.muted) return 'fill-dim';
+  return pen.outside ? 'fill-mark-ext' : 'fill-mark';
+};
 
 const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }): ReactElement => {
   const box = boxOf(shape.points);
@@ -99,7 +113,7 @@ const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }):
       return (
         <>
           <path d={d} className="fill-mark stroke-halo stroke-2 [stroke-linejoin:round]" />
-          <path d={d} className="fill-mark" />
+          <path d={d} className={pinFill(pen)} />
         </>
       );
     }
@@ -108,7 +122,7 @@ const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }):
 
 /** Dotted while a mark is not saved, dashed once it belongs to an earlier version, else solid. */
 const dashOf = (mark: DrawnMark): string | undefined => {
-  if (mark.draft) {
+  if (mark.draft || mark.replaced === true) {
     return '2 5';
   }
   return mark.earlierTag === null ? undefined : '6 5';
@@ -131,19 +145,71 @@ const Badge = ({
       onPointerDown={(event) => event.stopPropagation()}
       onClick={() => onSelect(mark.key)}
     >
-      {mark.selected ? (
-        <circle cx={at.x} cy={at.y} r={14} className="fill-none stroke-mark stroke-2" />
-      ) : null}
-      <circle cx={at.x} cy={at.y} r={10.5} className="fill-mark stroke-halo stroke-2" />
+      {mark.outsideTag === null ? (
+        <>
+          {mark.selected ? (
+            <circle cx={at.x} cy={at.y} r={14} className="fill-none stroke-mark stroke-2" />
+          ) : null}
+          <circle cx={at.x} cy={at.y} r={10.5} className="fill-mark stroke-halo stroke-2" />
+        </>
+      ) : (
+        <>
+          {mark.selected ? (
+            <rect
+              x={at.x - 14}
+              y={at.y - 14}
+              width={28}
+              height={28}
+              rx={5}
+              className="fill-none stroke-mark-ext stroke-2"
+            />
+          ) : null}
+          <rect
+            x={at.x - 10.5}
+            y={at.y - 10.5}
+            width={21}
+            height={21}
+            rx={3}
+            className="fill-mark-ext stroke-halo stroke-2"
+          />
+        </>
+      )}
       <text
         x={at.x}
         y={at.y + 0.5}
         textAnchor="middle"
         dominantBaseline="central"
-        className="fill-on-mark font-mono text-[11px] font-bold"
+        className={cx(
+          'font-mono text-[11px] font-bold',
+          mark.outsideTag === null ? 'fill-on-mark' : 'fill-on-mark-ext',
+        )}
       >
         {mark.number}
       </text>
+      {mark.outsideTag === null ? null : (
+        <>
+          <rect
+            x={at.x + 13}
+            y={at.y - 8}
+            width={8 + 8 * (mark.outsideTag.length + (mark.guestTag === true ? 1 : 0))}
+            height={16}
+            rx={2}
+            className={cx(
+              'fill-halo',
+              mark.guestTag === true && 'stroke-mark-ext [stroke-dasharray:2_2]',
+            )}
+          />
+          <text
+            x={at.x + 17}
+            y={at.y}
+            dominantBaseline="central"
+            className="fill-mark-ext font-mono text-[10px] font-semibold"
+          >
+            {mark.outsideTag}
+            {mark.guestTag === true ? <tspan className="fill-prose font-medium">?</tspan> : null}
+          </text>
+        </>
+      )}
       {mark.earlierTag === null ? null : (
         <>
           <rect x={at.x + 13} y={at.y - 8} width={24} height={16} rx={2} className="fill-halo" />
@@ -277,7 +343,15 @@ export const MarkOverlay = ({
       ? marks
       : [
           ...marks,
-          { key: 'live', number: 0, shape: live, earlierTag: null, selected: false, draft: true },
+          {
+            key: 'live',
+            number: 0,
+            shape: live,
+            earlierTag: null,
+            outsideTag: null,
+            selected: false,
+            draft: true,
+          },
         ];
 
   return (
@@ -310,11 +384,15 @@ export const MarkOverlay = ({
               <Body
                 shape={mark.shape}
                 pen={{
+                  outside: mark.outsideTag !== null,
+                  muted: mark.replaced === true,
                   width: mark.selected ? 3.5 : 2.5,
                   dash: dashOf(mark),
                 }}
               />
-              {mark.key === 'live' ? null : <Badge mark={mark} onSelect={onSelect} />}
+              {mark.key === 'live' || mark.replaced === true ? null : (
+                <Badge mark={mark} onSelect={onSelect} />
+              )}
             </g>
           );
         })}

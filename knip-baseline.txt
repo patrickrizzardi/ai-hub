@@ -16,7 +16,6 @@ exports client/src/components/canvas/view.ts CHART_FIT
 exports client/src/components/ui/MixedValue.tsx keepValue
 exports client/src/components/ui/QueuedMessage.tsx forceSendWarning
 exports client/src/features/artifacts/api/cache.ts layArtifact
-exports client/src/features/artifacts/logic/marks.ts unsentOf
 exports client/src/features/backup/banner/useBackupBanner.ts runIdOf
 exports client/src/features/backup/logic/backupDraft.ts emptyKeyDraft
 exports client/src/features/board/components/Toolbar.tsx agentsOn
@@ -123,7 +122,6 @@ exports client/src/features/sessions/checklist/api.ts checklistKeys
 exports client/src/features/sessions/checklist/stand.ts agoText
 exports client/src/features/sessions/checklist/stand.ts minutesSince
 exports client/src/features/sessions/components/HandoverControls.tsx canHandOver
-exports client/src/features/sessions/components/ImageSet.tsx baseName
 exports client/src/features/sessions/components/ImageSet.tsx captionOf
 exports client/src/features/sessions/contents/chatLayoutStub.ts rowHeight
 exports client/src/features/sessions/contents/chatLayoutStub.ts viewHeight
@@ -165,7 +163,6 @@ exports client/src/features/usage/logic/useUsageAddress.ts efficiencyViewOf
 exports client/src/features/usage/logic/useUsageAddress.ts lensOf
 exports client/src/features/usage/logic/useUsageAddress.ts rangeOf
 exports client/src/features/usage/logic/waiting.ts blockOnLabel
-exports client/src/features/usage/usageTestKit.tsx accounts
 exports client/src/features/usage/usageTestKit.tsx owner
 exports client/src/lib/diffLines.ts classifyDiffLine
 exports client/src/lib/sort.ts parseQuantity
@@ -173,11 +170,9 @@ exports server/database/rehearsal-guards.ts isLeftover
 exports server/modules/artifacts/errors.ts invalidInput
 exports server/modules/artifacts/format.ts formatMark
 exports server/modules/artifacts/format.ts shapePlace
-exports server/modules/artifacts/marks.ts listMarks
 exports server/modules/artifacts/proof/cleanup.ts readPullStateFromGithub
 exports server/modules/artifacts/proof/files.ts TEMP_FILE_GRACE_MS
 exports server/modules/artifacts/proof/paths.ts proofDataRoot
-exports server/modules/artifacts/proof/serve.ts parseByteRange
 exports server/modules/artifacts/proof/view.ts PROOF_IMAGES_TOTAL_MAX_BYTES
 exports server/modules/auth/sessions.ts SESSION_MAX_SECONDS
 exports server/modules/auth/sessions.ts SESSION_RENEW_BELOW_SECONDS
@@ -246,7 +241,6 @@ exports server/modules/claude/tools/browser.ts BROWSER_SCREENSHOT_DESCRIPTION
 exports server/modules/claude/tools/browser.ts BROWSER_SNAPSHOT_DESCRIPTION
 exports server/modules/claude/tools/browser.ts BROWSER_START_DRIVE_DESCRIPTION
 exports server/modules/claude/tools/browser.ts BROWSER_TYPE_DESCRIPTION
-exports server/modules/claude/tools/browser.ts endText
 exports server/modules/claude/tools/browser.ts startText
 exports server/modules/claude/tools/changeProject.ts CHANGE_PROJECT_DESCRIPTION
 exports server/modules/claude/tools/consultAgent.ts CONSULT_AGENT_DESCRIPTION
@@ -321,8 +315,6 @@ exports server/modules/claude/tools/services.ts SERVICES_STATUS_DESCRIPTION
 exports server/modules/claude/tools/services.ts startText
 exports server/modules/claude/tools/services.ts statusText
 exports server/modules/claude/tools/settings.ts WAIT_MARGIN_MS
-exports server/modules/claude/tools/shareFile.ts SHARE_FILE_DESCRIPTION
-exports server/modules/claude/tools/shareImage.ts SHARE_IMAGE_DESCRIPTION
 exports server/modules/claude/tools/sshFetch.ts sshFetchAnswerText
 exports server/modules/claude/tools/stopAgent.ts STOP_AGENT_DESCRIPTION
 exports server/modules/claude/tools/suggest.ts SUGGEST_DESCRIPTION
@@ -363,9 +355,7 @@ exports server/modules/editor/extension/presenceModel.ts liveEntries
 exports server/modules/editor/launch.ts RECONNECTION_GRACE_SECONDS
 exports server/modules/editor/paths.ts editorDataRoot
 exports server/modules/editor/place.ts isLiveRow
-exports server/modules/editor/settings.ts MAX_STRING
 exports server/modules/editor/settings.ts SYNC_EVERY_MS
-exports server/modules/editor/settings.ts isEmptyDelta
 exports server/modules/editor/signIn.ts EDITOR_COOKIE
 exports server/modules/editor/signIn.ts ENDED_KEEP_MS
 exports server/modules/editor/signIn.ts MAX_SESSIONS
@@ -619,10 +609,6 @@ exports shared/validation/Artifact.ts ArtifactMarkSchema
 exports shared/validation/Artifact.ts ArtifactProofSchema
 exports shared/validation/Artifact.ts ArtifactVersionEntrySchema
 exports shared/validation/Artifact.ts FrameKindSchema
-exports shared/validation/Artifact.ts MARK_COMMENT_MAX
-exports shared/validation/Artifact.ts MARK_POINTS_MAX
-exports shared/validation/Artifact.ts MARK_SELECTOR_MAX
-exports shared/validation/Artifact.ts MARK_SNIPPET_MAX
 exports shared/validation/Artifact.ts MarkShapeSchema
 exports shared/validation/Artifact.ts frameKinds
 exports shared/validation/Artifact.ts markShapeTypes
@@ -658,7 +644,6 @@ exports shared/validation/Claude.ts READ_TOOL_NAME
 exports shared/validation/Claude.ts codingClaudeTools
 exports shared/validation/Claude.ts isAlwaysOnHubTool
 exports shared/validation/Claude.ts isCleanupSessionHubTool
-exports shared/validation/Claude.ts isLibraryChangeHubTool
 exports shared/validation/Claude.ts isSshAccessHubTool
 exports shared/validation/Claude.ts isSshRequestHubTool
 exports shared/validation/ContextBreakdown.ts ContextEntrySchema

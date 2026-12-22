@@ -129,8 +129,8 @@ const storeVerdict = async (number: number, sha: string, verdict: 'needsChief' |
 
 const insertDrive = async (number: number, sha: string, status: string): Promise<void> => {
   await sequelize.query(
-    `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt")
-     VALUES ($1, $2, $3, $4, $5, $6, ${status === 'open' ? 'NULL' : 'now()'})`,
+    `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "kind")
+     VALUES ($1, $2, $3, $4, $5, $6, ${status === 'open' ? 'NULL' : 'now()'}, 'script')`,
     {
       type: QueryTypes.INSERT,
       bind: [world.user, world.session, world.project, number, sha, status],
@@ -349,7 +349,7 @@ describe('the pull request list of a project', () => {
     expect(v.parse(ProjectPullsSchema, answer.json)).toMatchObject({
       projectId: world.project,
       state: 'failed',
-      error: 'GitHub refused it: Bad Gateway.',
+      error: 'GitHub refused it (HTTP 502): Bad Gateway.',
       pulls: [],
       closedTruncated: false,
     });

@@ -192,6 +192,7 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
           token,
           prNumber: pull.number,
           headSha: pull.headSha,
+          merge: project.gitApprovals.merge,
         });
       }
       if (project.gitApprovals.merge !== 'never') {

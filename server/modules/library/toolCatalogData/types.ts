@@ -2,7 +2,6 @@ import type {
   alwaysOnHubTools,
   claudeTools,
   HubToolName,
-  libraryChangeHubTools,
   sshAccessHubTools,
   sshRequestHubTools,
 } from '../../../../shared/validation/Claude';
@@ -46,6 +45,5 @@ export interface PickerEntry extends MapEntry {
 // The hub tools no one ticks on the Tools tab (see toolCatalog.ts).
 export type UnpickedName =
   | (typeof alwaysOnHubTools)[number]
-  | (typeof libraryChangeHubTools)[number]
   | (typeof sshAccessHubTools)[number]
   | (typeof sshRequestHubTools)[number];

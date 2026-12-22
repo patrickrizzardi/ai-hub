@@ -4,6 +4,8 @@ import { compareCells } from '@/lib/sort';
 
 import { matchesSearch } from '../../library/logic/libraryLists';
 import type { ArtifactRow } from '../api/types';
+import type { NameLookup } from './nameLookup';
+import { nameOf } from './nameLookup';
 
 export type SharingValue = ArtifactRow['sharing'];
 
@@ -12,8 +14,8 @@ export type ProjectFilter = 'all' | 'none' | number;
 
 export interface ListRow {
   readonly artifact: ArtifactRow;
-  readonly agent: string;
-  readonly project: string | null;
+  readonly agent: NameLookup;
+  readonly project: NameLookup | null;
 }
 
 const sharingRank: Record<SharingValue, number> = { public: 2, email: 1, none: 0 };
@@ -42,9 +44,9 @@ const cellOf = (row: ListRow, key: string): number | string => {
     case 'frames':
       return row.artifact.frameCount;
     case 'project':
-      return row.project ?? '';
+      return row.project === null ? '' : (nameOf(row.project) ?? '');
     case 'agent':
-      return row.agent;
+      return nameOf(row.agent) ?? '';
     case 'sharing':
       return sharingRank[row.artifact.sharing];
     case 'version':
@@ -88,7 +90,12 @@ export const visibleRows = (
   rows
     .filter((row) => matchesProject(row, filters.project) && matchesSharing(row, filters.sharing))
     .filter((row) =>
-      matchesSearch(filters.query, { id: row.artifact.id }, row.artifact.title, row.agent),
+      matchesSearch(
+        filters.query,
+        { id: row.artifact.id },
+        row.artifact.title,
+        nameOf(row.agent) ?? '',
+      ),
     )
     .sort(
       (a, b) =>

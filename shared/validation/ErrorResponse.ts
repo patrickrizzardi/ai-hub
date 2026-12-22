@@ -4,6 +4,8 @@ import { HubSuggestionViewSchema } from './HubSuggestion';
 import { LessonViewSchema } from './Lesson';
 import { NoteViewSchema } from './Note';
 import { NoteCleanupViewSchema } from './NoteCleanup';
+import { reactionErrorCodes } from './Reaction';
+import { walkthroughErrorCodes } from './Walkthrough';
 import { ruleSyncErrorCodes } from './RuleSync';
 import { servicesErrorCodes } from './ServiceAttachment';
 import { serversErrorCodes } from './Server';
@@ -30,7 +32,7 @@ import { toolchainsErrorCodes } from './Toolchains';
  * `code` too (Toolchains.ts ToolchainsErrorCode); the services and toolchains lists share a few names (versionNotFound,
  * versionInUse, versionNotAllowed), each meaning the same refusal of its own feature. A refusal from the
  * rule-sync card routes carries `code` and, for a refused field, `issues` (RuleSync.ts RuleSyncErrorCode). A refusal from the
- * servers routes carries `code` as well (Server.ts ServersErrorCode), names of its own. The server builds these and a client can
+ * servers routes carries `code` as well (Server.ts ServersErrorCode), names of its own, and one from the reaction routes carries `code` sessionRetired or notReactable (Reaction.ts ReactionErrorCode). The server builds these and a client can
  * parse a failed response with the same schema to show each message under its field.
  */
 export const ErrorResponseSchema = v.object({
@@ -42,6 +44,8 @@ export const ErrorResponseSchema = v.object({
         ...toolchainsErrorCodes,
         ...serversErrorCodes,
         ...ruleSyncErrorCodes,
+        ...reactionErrorCodes,
+        ...walkthroughErrorCodes,
       ]),
     ]),
   ),

@@ -21,6 +21,8 @@ import type { UsageSnapshot } from './budget';
 import { currentCall } from './callContext';
 import type { CallContext } from './callContext';
 import { EtagCache } from './etagCache';
+import { messageQuoting } from '../quotedText';
+import type { MessageWithQuote, QuotedText } from '../quotedText';
 
 const TIMEOUT_MS = 20_000;
 // a job's log may be long: it is read to its end, keeping only the tail, within this time
@@ -42,14 +44,18 @@ export class GithubError extends Error {
   override readonly name = 'GithubError';
   readonly kind: GithubErrorKind;
   readonly status: number;
-  // GitHub's own words quoted in the message, which anyone's input can shape; '' when none
-  readonly quoted: string;
+  readonly quote: QuotedText | null;
 
-  constructor(message: string, kind: GithubErrorKind, status: number, quoted = '') {
+  constructor(
+    message: string,
+    kind: GithubErrorKind,
+    status: number,
+    quote: QuotedText | null = null,
+  ) {
     super(message);
     this.kind = kind;
     this.status = status;
-    this.quoted = quoted;
+    this.quote = quote;
   }
 }
 
@@ -138,6 +144,11 @@ const resetText = (headers: Headers): string => {
     : 'a few minutes from now';
 };
 
+const saysReason = (head: string, reason: string, tail: string): MessageWithQuote =>
+  reason === ''
+    ? messageQuoting(`${head}${tail}`, '')
+    : messageQuoting(`${head} (GitHub says: `, reason, `)${tail}`);
+
 // The refusal of a non-2xx answer, in the words the agent reads.
 export const refusalOf = (status: number, headers: Headers, body: unknown): GithubError => {
   const reason = reasonOf(body);
@@ -148,40 +159,41 @@ export const refusalOf = (status: number, headers: Headers, body: unknown): Gith
       (headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after')));
   if (limited) {
     return new GithubError(
-      `GitHub's rate limit for the owner's token is used up until ${resetText(headers)}. Try again after that; nothing was done.`,
+      `GitHub's rate limit for the owner's token is used up until ${resetText(headers)} (HTTP ${status}). Try again after that; nothing was done.`,
       'rateLimited',
       status,
     );
   }
   if (status === 401) {
-    return new GithubError(
-      "GitHub refused the owner's token: it is expired, revoked or wrong. The owner has to replace it in Settings › Secrets; nothing was done.",
-      'auth',
-      status,
+    const { message, quote } = saysReason(
+      `GitHub refused the owner's token (HTTP ${status}): it is expired, revoked or wrong`,
+      reason,
+      `. The owner has to replace it in Settings › Secrets; nothing was done.`,
     );
+    return new GithubError(message, 'auth', status, quote);
   }
   if (status === 403) {
     const needs = permissionsText(headers.get('x-accepted-github-permissions'));
-    return new GithubError(
-      `The owner's GitHub token is not allowed to do this${needs === null ? '' : `: it needs ${needs}`}${reason === '' ? '' : ` (GitHub says: ${reason})`}. The owner has to give the token that permission on GitHub; nothing was done.`,
-      'permission',
-      status,
+    const { message, quote } = saysReason(
+      `The owner's GitHub token is not allowed to do this (HTTP ${status})${needs === null ? '' : `: it needs ${needs}`}`,
       reason,
+      `. The owner has to give the token that permission on GitHub; nothing was done.`,
     );
+    return new GithubError(message, 'permission', status, quote);
   }
   if (status === 404) {
-    return new GithubError(
-      "GitHub has no such thing in this repository, or the owner's token cannot see it.",
-      'notFound',
-      status,
+    const { message, quote } = saysReason(
+      `GitHub has no such thing in this repository, or the owner's token cannot see it (HTTP ${status})`,
+      reason,
+      '.',
     );
+    return new GithubError(message, 'notFound', status, quote);
   }
-  return new GithubError(
-    `GitHub refused it${reason === '' ? '' : `: ${reason}`}.`,
-    'refused',
-    status,
-    reason,
-  );
+  const refused =
+    reason === ''
+      ? messageQuoting(`GitHub refused it (HTTP ${status}) and gave no message.`, '')
+      : messageQuoting(`GitHub refused it (HTTP ${status}): `, reason, '.');
+  return new GithubError(refused.message, 'refused', status, refused.quote);
 };
 
 const unreachable = (path: string, error: unknown): GithubError => {

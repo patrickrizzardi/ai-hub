@@ -13,7 +13,7 @@ import type { ShareDraft, ShareIssue } from './logic/draft';
 import { isEmail } from './logic/draft';
 import type { ExpiryChoice } from './logic/expiry';
 import { clockTime, dayStamp, expiresAtOf, expiryOptions, longStamp } from './logic/expiry';
-import { FieldProblem, LaterTag, Legend } from './ShareFormLegend';
+import { FieldProblem, Legend } from './ShareFormLegend';
 
 export interface FormSectionProps {
   readonly draft: ShareDraft;
@@ -224,53 +224,6 @@ export const ExpirySection = ({
         </div>
       ) : null}
       {expiryIssue === undefined ? null : <FieldProblem>{expiryIssue.message}</FieldProblem>}
-    </fieldset>
-  );
-};
-
-export const MarksSection = (): ReactElement => {
-  const group = useId();
-  const noop = (): void => undefined;
-  return (
-    <fieldset className="m-0 min-w-0 border-0 p-0">
-      <Legend>Marks on the page</Legend>
-      <div className="flex flex-wrap gap-1.5">
-        <ChoiceRow name={group} value="hidden" checked onChoose={noop} compact title="Hidden" />
-        <ChoiceRow
-          name={group}
-          value="see"
-          checked={false}
-          onChoose={noop}
-          disabled
-          later
-          compact
-          title={
-            <>
-              Viewers see them
-              <LaterTag />
-            </>
-          }
-        />
-        <ChoiceRow
-          name={group}
-          value="add"
-          checked={false}
-          onChoose={noop}
-          disabled
-          later
-          compact
-          title={
-            <>
-              Viewers add them
-              <LaterTag />
-            </>
-          }
-        />
-      </div>
-      <p className="mt-1.5 mb-0 text-small leading-normal text-dim">
-        Your marks never show on a shared page yet. Showing them, and letting viewers mark up, come
-        in a later release.
-      </p>
     </fieldset>
   );
 };

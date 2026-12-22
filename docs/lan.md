@@ -147,9 +147,11 @@ filesystem, no capability and `no-new-privileges`. It joins `edge`, beside `cadd
 dials Cloudflare out through that network's route. Its token is `CLOUDFLARE_HUB_TUNNEL_TOKEN` in
 `.env`; compose refuses to start the profile without it.
 
-The origin is `https://caddy:8443` with the origin server name `hub.redact.digital`: Caddy answers
-that name on its Let's Encrypt certificate, verification stays on, and the Host header stays the
-public name, which the session cookie and the Origin check depend on. Websockets pass through
+The origin is `https://caddy:8443` with _Match SNI to host_ on: cloudflared sends the public name
+`hub.redact.digital` as the server name, Caddy answers it on its Let's Encrypt certificate,
+verification stays on, and the Host header stays the public name, which the session cookie and the
+Origin check depend on. Without Match SNI to host, cloudflared sends the name `caddy`, Caddy fails
+the handshake with `tls: internal error`, and the visitor gets a 502. Websockets pass through
 unchanged.
 
 **Client addresses.** Behind the tunnel the hub's socket peer is `caddy`, and the last
@@ -169,15 +171,22 @@ network never loses it.
 
 1. **Local DNS first.** On the Ubiquiti gateway, a local record `hub.redact.digital` → `10.1.4.4`,
    and the laptop uses the gateway for DNS. Without it the home network would follow the public
-   name through Cloudflare and Access once step 5 is done.
+   name through Cloudflare and Access once step 5 is done. In UniFi Network 11.x: Settings › Policy
+   Table › Create New Policy › DNS, Type Host (A), Domain Name `hub.redact.digital`, IP Address
+   `10.1.4.4`.
 2. **Deploy the code**: the hub change that closes sign-up and reads the tunnel's client address,
    and this compose change.
 3. **Create the tunnel and start the connector.** In the Cloudflare dashboard, Zero Trust, then
    Networking › Tunnels (or Networks › Connectors) › Create a tunnel › Cloudflared, named `hub`.
-   Copy the token it shows. The wizard will not go on without a live connector, so start it first:
+   Copy the token it shows. The wizard will not go on without a live connector, so start it first.
+   Put the token in `.env` so that exactly one `CLOUDFLARE_HUB_TUNNEL_TOKEN` line is there: delete
+   any existing line, such as a `not-set-yet` placeholder, before adding it, so that no stale value
+   is left beside it:
 
    ```sh
+   sed -i '/^CLOUDFLARE_HUB_TUNNEL_TOKEN=/d' .env
    echo 'CLOUDFLARE_HUB_TUNNEL_TOKEN=<the token>' >> .env
+   grep -c '^CLOUDFLARE_HUB_TUNNEL_TOKEN=' .env   # must print 1
    docker compose --profile hub-tunnel up -d hub-tunnel
    docker compose logs hub-tunnel | grep -i 'registered tunnel connection'
    ```
@@ -193,9 +202,10 @@ network never loses it.
    route while it exists. In the zone's DNS page delete the A record `hub`; keep `*.edit`. Then on
    the tunnel's own page (Networking › Tunnels › `hub` › Published application routes, from the
    tunnel's page because the wizard won't go on without a connector) add: hostname
-   `hub.redact.digital`, service type `HTTPS`, URL `https://caddy:8443` (the scheme is required),
-   and under Additional application settings › TLS, Origin Server Name `hub.redact.digital`. Leave
-   No TLS Verify off and HTTP Host Header empty. Cloudflare creates the proxied CNAME `hub` itself.
+   `hub.redact.digital`, service type `HTTPS`, and the Service URL `https://caddy:8443` as one value
+   (the scheme is required). Under Additional application settings › TLS, turn Match SNI to host on.
+   Leave Disable TLS certificate verification off and HTTP Host Header empty. Cloudflare creates the
+   proxied CNAME `hub` itself.
 6. **Check from outside.** Between steps 5 and 6 the name can answer the old way for a few minutes:
    DNS caches hold the old A record, so a device may still reach `10.1.4.4` or fail. Test from a
    phone off Wi-Fi: `https://hub.redact.digital` must show the Cloudflare Access sign-in, then the
@@ -250,6 +260,18 @@ explicit origins carry the port, since a browser sends it in Origin and Host whe
   for a moment keeps the last address, and one that finds no `caddy` trusts nothing. Caddy trusts no proxy in front of itself, so it
   replaces any `X-Forwarded-For` a client sends with the client's real address
   (`server/transport/clientAddress.ts`). The hub's access log still shows Caddy's address.
+- **Through the Cloudflare tunnel, the client is `CF-Connecting-IP`.** A visit from outside goes
+  Cloudflare, the `hub-tunnel` connector (cloudflared, on the `edge` network), Caddy, the hub, so
+  the hub's peer is Caddy again and the last `X-Forwarded-For` entry Caddy wrote is the connector's
+  address. Only when that address is one `hub-tunnel` resolves to (looked up like `caddy`, the name
+  is `TUNNEL_CONNECTOR_HOST` in `server/transport/app.ts`) does the hub count the request under
+  its `CF-Connecting-IP`, when that is one valid IP address, and else under the connector. A LAN
+  client sends its own `CF-Connecting-IP` too, but Caddy writes the client's own address last, so
+  the header counts for nothing. With no `hub-tunnel` container the name does not resolve and
+  nothing is read from that header.
+- **Nobody can sign up.** `POST /auth/signup` answers 403 `Sign-up is closed.` and the client has
+  no sign-up page: `SIGN_UP_OPEN` in `server/transport/http/auth.ts` is `false`, and only a code
+  change turns it on. Accounts that exist keep signing in.
 - **The hub and the editors are one site.** Both names are under `redact.digital`, so the browser
   counts an editor page and the hub as the same site, and sends the hub's `SameSite=Strict` cookie
   with requests an editor page makes to the hub. What refuses them is the hub's Origin check:

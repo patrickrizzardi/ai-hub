@@ -15,7 +15,7 @@ services:
       context: .
     ports:
       # loopback only: the hub serves plain http, where a session cookie can be read and replayed
-      # on the network, and anyone who reaches the port can sign up, while users have no roles yet
+      # on the network, and any signed-in user may change the hub's settings, since users have no roles yet
       # (.claude/plans/parked.md, "Any signed-in user may change the hub's settings"). The LAN
       # reaches it only through `caddy` below, over https (docs/lan.md)
       # HUB_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side
@@ -48,6 +48,9 @@ services:
       # (server/modules/artifacts/share/snapshotFiles.ts) and read by `hub-share` below, which
       # mounts this volume read-only: the only link between the two containers
       - share_data:/share-data
+      # what outside viewers of email shares sent, written only by `hub-share` below and read here, read-only
+      # (server/modules/artifacts/share/intake.ts): the other half of the link, running the other way
+      - share_inbox:/share-inbox:ro
       # the services daemon's API socket (services-host below; server/modules/services/daemon.ts).
       # Never bound into an agent's sandbox: whoever holds it controls every project's services
       - services_sock:/services-sock
@@ -364,7 +367,8 @@ services:
   # Serves the frozen pages of shared artifacts on their own host (docs/artifact-sharing.md,
   # hub-share/). It has its own image with no packages and none of the hub's secrets, and no
   # network path to the hub in either direction: the hub writes snapshot files into share_data and
-  # this container only reads them. It publishes no port; `cloudflared` below is its one way in.
+  # this container only reads them; it writes outside viewers' marks into share_inbox, which the hub
+  # only reads. It publishes no port; `cloudflared` below is its one way in.
   hub-share:
     build:
       context: .
@@ -381,6 +385,7 @@ services:
       - no-new-privileges:true
     volumes:
       - share_data:/share-data:ro
+      - share_inbox:/share-inbox
     # ACCESS_TEAM_DOMAIN and ACCESS_AUDIENCE belong to the Cloudflare Access application that sits
     # in front of /e/* (the infra card); unset, email shares answer 503 and public shares still serve
     environment:
@@ -408,16 +413,19 @@ services:
 
   # The tunnel that carries share.redact.digital to `hub-share`, off unless asked for: it starts
   # only with the `share-tunnel` profile (`docker compose --profile share-tunnel up -d`), and
-  # CLOUDFLARE_TUNNEL_TOKEN must be set then (compose refuses without it). The hostname-to-service
-  # mapping (share.redact.digital -> http://hub-share:3400) is set in the Cloudflare dashboard, so
-  # there is no config file here. The token shows in `docker inspect`: it can only run this tunnel.
+  # CLOUDFLARE_TUNNEL_TOKEN must be set then (the `require-CLOUDFLARE_TUNNEL_TOKEN` check fails the
+  # start without it). The hostname-to-service mapping (share.redact.digital -> http://hub-share:3400)
+  # is set in the Cloudflare dashboard, so there is no config file here. The token shows in `docker inspect`: it can only run this tunnel.
   cloudflared:
     profiles: ['share-tunnel']
+    depends_on:
+      require-CLOUDFLARE_TUNNEL_TOKEN:
+        condition: service_completed_successfully
     image: cloudflare/cloudflared:2026.12.2
     restart: unless-stopped
     command: ['tunnel', '--no-autoupdate', 'run']
     environment:
-      TUNNEL_TOKEN: '${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in the root .env}'
+      TUNNEL_TOKEN: '${CLOUDFLARE_TUNNEL_TOKEN:-}'
     user: '65532:65532'
     read_only: true
     cap_drop:
@@ -431,11 +439,36 @@ services:
     memswap_limit: '${HUB_CLOUDFLARED_MEMORY:-256m}'
     pids_limit: 128
 
+  # Compose interpolates every service's variables, profile off or not, so a `${VAR:?}` on a tunnel
+  # token would break every compose command until the token exists. The tunnels take the token
+  # with `:-` instead, and a check service of the same profile, which the tunnel `depends_on`,
+  # fails the start naming the variable. The check runs the `postgres` image the stack already
+  # pulls: cloudflared's image has no shell.
+  require-CLOUDFLARE_TUNNEL_TOKEN:
+    profiles: ['share-tunnel']
+    image: postgres:16-alpine
+    entrypoint:
+      - sh
+      - -c
+      - 'test -n "$$TUNNEL_TOKEN" || { echo "CLOUDFLARE_TUNNEL_TOKEN is not set: set it in the root .env" >&2; exit 1; }'
+    environment:
+      TUNNEL_TOKEN: '${CLOUDFLARE_TUNNEL_TOKEN:-}'
+    user: '65532:65532'
+    read_only: true
+    network_mode: none
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 16m
+    memswap_limit: 16m
+    pids_limit: 16
+
   # The tunnel that carries hub.redact.digital to `caddy` for access from outside the LAN
   # (docs/lan.md, "Reaching the hub from outside"), off unless asked for: it starts only with the
   # `hub-tunnel` profile (`docker compose --profile hub-tunnel up -d hub-tunnel`), and
-  # CLOUDFLARE_HUB_TUNNEL_TOKEN must be set then (compose refuses without it). It is a tunnel of
-  # its own, apart from `cloudflared` above, so `hub-share` stays cut off from the hub. The
+  # CLOUDFLARE_HUB_TUNNEL_TOKEN must be set then (the `require-CLOUDFLARE_HUB_TUNNEL_TOKEN` check
+  # fails the start without it). It is a tunnel of its own, apart from `cloudflared` above, so `hub-share` stays cut off from the hub. The
   # hostname-to-service mapping (hub.redact.digital -> https://caddy:8443, origin server name
   # hub.redact.digital) is set in the Cloudflare dashboard, so there is no config file here. The
   # token shows in `docker inspect`: it can only run this tunnel. It joins `edge`, where the hub
@@ -443,11 +476,14 @@ services:
   # added in the dashboard would bypass `caddy`, so add none.
   hub-tunnel:
     profiles: ['hub-tunnel']
+    depends_on:
+      require-CLOUDFLARE_HUB_TUNNEL_TOKEN:
+        condition: service_completed_successfully
     image: cloudflare/cloudflared:2026.12.2
     restart: unless-stopped
     command: ['tunnel', '--no-autoupdate', 'run']
     environment:
-      TUNNEL_TOKEN: '${CLOUDFLARE_HUB_TUNNEL_TOKEN:?set CLOUDFLARE_HUB_TUNNEL_TOKEN in the root .env}'
+      TUNNEL_TOKEN: '${CLOUDFLARE_HUB_TUNNEL_TOKEN:-}'
     user: '65532:65532'
     read_only: true
     cap_drop:
@@ -460,6 +496,26 @@ services:
     mem_limit: '${HUB_TUNNEL_MEMORY:-256m}'
     memswap_limit: '${HUB_TUNNEL_MEMORY:-256m}'
     pids_limit: 128
+
+  require-CLOUDFLARE_HUB_TUNNEL_TOKEN:
+    profiles: ['hub-tunnel']
+    image: postgres:16-alpine
+    entrypoint:
+      - sh
+      - -c
+      - 'test -n "$$TUNNEL_TOKEN" || { echo "CLOUDFLARE_HUB_TUNNEL_TOKEN is not set: set it in the root .env" >&2; exit 1; }'
+    environment:
+      TUNNEL_TOKEN: '${CLOUDFLARE_HUB_TUNNEL_TOKEN:-}'
+    user: '65532:65532'
+    read_only: true
+    network_mode: none
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 16m
+    memswap_limit: 16m
+    pids_limit: 16
 
 networks:
   default:
@@ -486,6 +542,7 @@ volumes:
   editor_data:
   proof_data:
   share_data:
+  share_inbox:
   services_sock:
   services_data:
   caddy_data:

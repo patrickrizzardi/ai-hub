@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn, TurnResult } from '../modules/claude/execute';
@@ -29,8 +29,14 @@ let accountId: number;
 
 type Frame = Record<string, unknown>;
 type Script = (prompt: AsyncIterator<SDKUserMessage>) => AsyncGenerator<Frame, void>;
-// one script per CLI the hub spawns, in spawn order
-const scripts: Array<Script> = [];
+// One script per CLI the hub spawns for a session, in spawn order. The queue is the session's own,
+// so a CLI the hub spawns by mistake for one test's session can never take another test's script.
+const scripts = new Map<string, Array<Script>>();
+const scriptsOf = ({ sessionId }: { sessionId: string }): Array<Script> => {
+  const queue = scripts.get(sessionId) ?? [];
+  scripts.set(sessionId, queue);
+  return queue;
+};
 
 beforeAll(async () => {
   db = await startScratchDatabase();
@@ -41,11 +47,15 @@ beforeAll(async () => {
   accountId = (await createAccount(userId, { name: 'Claude', token: TEST_CLAUDE_TOKEN })).id;
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({
     ...sdk,
-    startup: async () => ({
+    startup: async (startupArgs: Parameters<typeof sdk.startup>[0]) => ({
       close: () => undefined,
       query: (prompt: AsyncIterable<SDKUserMessage>) => {
-        const script = scripts.shift();
-        if (script === undefined) throw new Error('the hub spawned a CLI the test did not script');
+        const options = startupArgs?.options;
+        const sessionId = options?.resume ?? options?.sessionId ?? '';
+        const script = scripts.get(sessionId)?.shift();
+        if (script === undefined) {
+          throw new Error(`the hub spawned a CLI for session ${sessionId} the test did not script`);
+        }
         return Object.assign(script(prompt[Symbol.asyncIterator]()), {
           close: () => undefined,
           interrupt: async () => Promise.resolve(),
@@ -58,10 +68,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db.stop();
-});
-
-beforeEach(() => {
-  scripts.length = 0;
 });
 
 const options: RunOptions = {
@@ -95,7 +101,7 @@ const lifecycle = (uuid: string, state: string): Frame => ({
   state,
 });
 
-const result = (): Frame => ({
+const result = (usage: Record<string, unknown> = modelUsage): Frame => ({
   type: 'result',
   subtype: 'success',
   is_error: false,
@@ -107,7 +113,7 @@ const result = (): Frame => ({
   num_turns: 1,
   total_cost_usd: 0.001,
   usage: {},
-  modelUsage,
+  modelUsage: usage,
   permission_denials: [],
   uuid: crypto.randomUUID(),
   session_id: 'unused',
@@ -231,32 +237,30 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     });
     let wakeId = '';
-    scripts.push(
-      async function* (prompt) {
-        const first = await prompt.next();
-        yield init;
-        yield lifecycle(first.value.uuid ?? '', 'started');
-        yield* answer('final answer to Chief');
-        // the worker finishes now, while the lead's turn is ending
-        deliver(owned(worker.sessionId), 'do the job', worker.start, false);
-        const wake = await prompt.next();
-        wakeId = wake.value.uuid ?? '';
-        yield lifecycle(wakeId, 'queued');
-        yield result();
-        yield lifecycle(wakeId, 'started');
-        yield* answer('reply to the report');
-        yield result();
-        for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
-          // the hub ended the CLI's input after the first result
-        }
-      },
-      async function* (prompt) {
-        const first = await prompt.next();
-        yield init;
-        yield lifecycle(first.value.uuid ?? '', 'started');
-        yield result();
-      },
-    );
+    scriptsOf(lead).push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('final answer to Chief');
+      // the worker finishes now, while the lead's turn is ending
+      deliver(owned(worker.sessionId), 'do the job', worker.start, false);
+      const wake = await prompt.next();
+      wakeId = wake.value.uuid ?? '';
+      yield lifecycle(wakeId, 'queued');
+      yield result();
+      yield lifecycle(wakeId, 'started');
+      yield* answer('reply to the report');
+      yield result();
+      for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+        // the hub ended the CLI's input after the first result
+      }
+    });
+    scriptsOf(worker).push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield result();
+    });
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
     await until(() => lead.turns.length === 1);
     const ended: TurnResult = await (lead.turns[0] as Turn).done;
@@ -278,7 +282,7 @@ describe('a hub message sent into a turn in its last moments', () => {
   test('never started by the CLI: carried into a new turn', async () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
-    scripts.push(
+    scriptsOf(lead).push(
       async function* (prompt) {
         const first = await prompt.next();
         yield init;
@@ -306,13 +310,54 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(second.undelivered).toEqual([]);
   });
 
+  // Medium tier. Bug caught (seen live): a message the owner sent into a running turn waits in the
+  // chat as "queued" under the id the hub told the page. The CLI never started it, so the next turn
+  // carried it, but that turn reported its first message delivered under a fresh id: the page never
+  // matched it, and the message showed twice, delivered and still queued.
+  test('never started by the CLI: its new turn reports it delivered under the id the sender was told', async () => {
+    const lead = await seat();
+    const { deliver } = await import('../modules/sessions/turns');
+    const told: Array<string> = [];
+    scriptsOf(lead).push(
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield* answer('final answer to Chief');
+        deliver(
+          { ...owned(lead.sessionId), onSent: (id) => told.push(id) },
+          WAKE,
+          lead.start,
+          true,
+        );
+        const wake = await prompt.next();
+        yield lifecycle(wake.value.uuid ?? '', 'queued');
+        yield result();
+        for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+          // the CLI ends with its input without starting the message
+        }
+      },
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield result();
+      },
+    );
+    deliver(owned(lead.sessionId), 'hello', lead.start, false);
+    await until(() => lead.turns.length === 2);
+    await (lead.turns[1] as Turn).done;
+    expect(told).toHaveLength(1);
+    expect(deliveredIds(lead.events)).toContain(told[0] ?? '');
+  });
+
   // Bug asked about (Medium tier): the message is sent a moment after readStream settled the turn
   // (control finished, pending taken), before the turn's done resolves. send() must answer null so
   // turns.ts starts a turn for it, instead of pushing it into a CLI that is about to be closed.
   test('sent just after the turn settled: a new turn starts with it', async () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
-    scripts.push(
+    scriptsOf(lead).push(
       async function* (prompt) {
         const first = await prompt.next();
         yield init;
@@ -345,14 +390,10 @@ describe('a hub message sent into a turn in its last moments', () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
     let wakeId = '';
-    scripts.push(async function* (prompt) {
+    scriptsOf(lead).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
-      // fires during the database write the hub makes for the result
-      setTimeout(() => {
-        deliver(owned(lead.sessionId), WAKE, lead.start, true);
-      }, 0);
       yield result();
       const wake = await prompt.next();
       wakeId = wake.value.uuid ?? '';
@@ -363,12 +404,27 @@ describe('a hub message sent into a turn in its last moments', () => {
         // the hub ended the CLI's input
       }
     });
-    deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 1);
-    const ended: TurnResult = await (lead.turns[0] as Turn).done;
-    expect(lead.turns).toHaveLength(1);
-    expect(ended.undelivered).toEqual([]);
-    expect(deliveredIds(lead.events)).toContain(wakeId);
+    // the hub's write of the result's usage rows is held until the message is sent: it lands inside
+    // the write every time, whatever the database's speed
+    const { default: Usage } = await import('../database/models/Usage');
+    const hookName = `late-message-${lead.sessionId}`;
+    let sentDuringWrite = false;
+    Usage.addHook('beforeBulkCreate', hookName, (rows) => {
+      if (sentDuringWrite || rows[0]?.get('sessionId') !== lead.sessionId) return;
+      sentDuringWrite = true;
+      deliver(owned(lead.sessionId), WAKE, lead.start, true);
+    });
+    try {
+      deliver(owned(lead.sessionId), 'hello', lead.start, false);
+      await until(() => lead.turns.length === 1);
+      const ended: TurnResult = await (lead.turns[0] as Turn).done;
+      expect(sentDuringWrite).toBe(true);
+      expect(lead.turns).toHaveLength(1);
+      expect(ended.undelivered).toEqual([]);
+      expect(deliveredIds(lead.events)).toContain(wakeId);
+    } finally {
+      Usage.removeHook('beforeBulkCreate', hookName);
+    }
   });
 
   // Medium tier. Bug caught (seen live): a worker finished task A and wrote its reply; the
@@ -389,10 +445,10 @@ describe('a hub message sent into a turn in its last moments', () => {
     const stateOfRuns = (): unknown => ({
       runsStarted: worker.turns.length,
       runsEnded: worker.ended,
-      scriptsNotSpawned: scripts.length,
+      scriptsNotSpawned: scriptsOf(worker).length,
       reportsReceived: reported,
     });
-    scripts.push(
+    scriptsOf(worker).push(
       async function* (prompt) {
         const first = await prompt.next();
         yield init;
@@ -444,7 +500,7 @@ describe('a hub message sent into a turn in its last moments', () => {
         reported.push(reportText(report));
       },
     });
-    scripts.push(async function* (prompt) {
+    scriptsOf(worker).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
@@ -481,7 +537,7 @@ describe('a hub message sent into a turn in its last moments', () => {
         reported.push(reportText(report));
       },
     });
-    scripts.push(async function* (prompt) {
+    scriptsOf(worker).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
@@ -514,7 +570,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     };
     reportTo(worker.sessionId, dispatcher);
-    scripts.push(async function* (prompt) {
+    scriptsOf(worker).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
@@ -591,7 +647,7 @@ describe('a hub message sent into a turn in its last moments', () => {
             }
           : null,
       );
-      scripts.push(async function* (prompt) {
+      scriptsOf(worker).push(async function* (prompt) {
         const first = await prompt.next();
         yield init;
         yield lifecycle(first.value.uuid ?? '', 'started');
@@ -667,7 +723,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     });
     const scriptReply = (text: string): void => {
-      scripts.push(async function* (prompt) {
+      scriptsOf(worker).push(async function* (prompt) {
         const first = await prompt.next();
         yield init;
         yield lifecycle(first.value.uuid ?? '', 'started');
@@ -697,5 +753,157 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(hasOwedReport(worker.sessionId)).toBe(false);
     const [again] = await wait();
     expect(again).toMatchObject({ state: 'idle' });
+  });
+});
+
+describe('a late result whose usage is not recorded at first', () => {
+  const lateTurn = (lead: Seat, lateResult: Frame): void => {
+    scriptsOf(lead).push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('final answer');
+      yield result();
+      const late = await prompt.next();
+      const lateId = late.value.uuid ?? '';
+      yield lifecycle(lateId, 'queued');
+      yield lifecycle(lateId, 'started');
+      yield* answer('reply to the late message');
+      yield lateResult;
+      for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+        // the hub ended the CLI's input
+      }
+    });
+  };
+
+  // Runs the lead's turn with a hub message sent while the first result's usage is written, so the
+  // CLI answers it in the drain; `onDrainWrite` runs inside the drain result's usage write.
+  const runWithLateMessage = async (
+    lead: Seat,
+    onDrainWrite: (writes: number) => void,
+  ): Promise<TurnResult> => {
+    const { deliver } = await import('../modules/sessions/turns');
+    const { default: Usage } = await import('../database/models/Usage');
+    const hookName = `late-usage-${lead.sessionId}`;
+    let writes = 0;
+    Usage.addHook('beforeBulkCreate', hookName, (rows) => {
+      if (rows[0]?.get('sessionId') !== lead.sessionId) return;
+      writes += 1;
+      if (writes === 1) deliver(owned(lead.sessionId), WAKE, lead.start, true);
+      else onDrainWrite(writes);
+    });
+    try {
+      deliver(owned(lead.sessionId), 'hello', lead.start, false);
+      await until(() => lead.turns.length === 1);
+      return await (lead.turns[0] as Turn).done;
+    } finally {
+      Usage.removeHook('beforeBulkCreate', hookName);
+    }
+  };
+
+  const usageRows = async (sessionId: string): Promise<number> => {
+    const { default: Usage } = await import('../database/models/Usage');
+    return Usage.count({ where: { sessionId } });
+  };
+
+  // Bug (Medium tier: usage drives the spend figures): readStream logged a failed record() of the
+  // drain's result and went on, so its tokens and cost went missing with only a console line. The
+  // failing record here is reportedTotals refusing a model id that names no family, which no retry
+  // can cure.
+  test('a result no retry can record ends the turn normally, with a notice naming it', async () => {
+    const lead = await seat();
+    const lateResult = result({ 'claude-mystery-9': modelUsage['claude-haiku-5-5'] });
+    lateTurn(lead, lateResult);
+    const ended = await runWithLateMessage(lead, () => undefined);
+    expect(ended.isError).toBe(false);
+    expect(ended.resultUuid).toBe(lateResult['uuid'] as string);
+    expect(lead.events.at(-1)).toMatchObject({ type: 'turnEnd', isError: false });
+    expect(lead.events.filter((event) => event.type === 'turnNotice')).toMatchObject([
+      { kind: 'usageUnrecorded', message: expect.stringContaining(lateResult['uuid'] as string) },
+    ]);
+    expect(await usageRows(lead.sessionId)).toBe(1);
+  });
+
+  // Bug (Medium tier): a database blip on the drain's usage write losing the late turn's spend.
+  test('a failed write is retried and lands once, with no notice', async () => {
+    const lead = await seat();
+    lateTurn(lead, result());
+    const { ConnectionError } = await import('sequelize');
+    const ended = await runWithLateMessage(lead, (writes) => {
+      if (writes === 2) throw new ConnectionError(new Error('the database blipped'));
+    });
+    expect(ended.isError).toBe(false);
+    expect(lead.events.some((event) => event.type === 'turnNotice')).toBe(false);
+    expect(await usageRows(lead.sessionId)).toBe(2);
+  });
+});
+
+describe('a first result whose usage is not recorded at first', () => {
+  const firstResultTurn = (lead: Seat): void => {
+    scriptsOf(lead).push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('the good reply');
+      yield result();
+      for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+        // the hub ended the CLI's input
+      }
+    });
+  };
+
+  // Runs a one-result turn with the usage write failing on the writes `failsOnWrite` names.
+  const runWithFailingWrites = async (
+    lead: Seat,
+    failsOnWrite: (writes: number) => boolean,
+  ): Promise<TurnResult> => {
+    const { deliver } = await import('../modules/sessions/turns');
+    const { default: Usage } = await import('../database/models/Usage');
+    const { ConnectionError } = await import('sequelize');
+    const hookName = `first-usage-${lead.sessionId}`;
+    let writes = 0;
+    Usage.addHook('beforeBulkCreate', hookName, (rows) => {
+      if (rows[0]?.get('sessionId') !== lead.sessionId) return;
+      writes += 1;
+      if (failsOnWrite(writes)) throw new ConnectionError(new Error('the database blipped'));
+    });
+    try {
+      deliver(owned(lead.sessionId), 'hello', lead.start, false);
+      await until(() => lead.turns.length === 1);
+      return await (lead.turns[0] as Turn).done;
+    } finally {
+      Usage.removeHook('beforeBulkCreate', hookName);
+    }
+  };
+
+  const usageRows = async (sessionId: string): Promise<number> => {
+    const { default: Usage } = await import('../database/models/Usage');
+    return Usage.count({ where: { sessionId } });
+  };
+
+  // Bug (Medium tier: a database blip lost a good reply): the turn's first result was recorded with
+  // no retry, so one failed usage write threw out of readStream and failed the whole turn.
+  test('a failed write of the first result is retried and lands once, with no notice', async () => {
+    const lead = await seat();
+    firstResultTurn(lead);
+    const ended = await runWithFailingWrites(lead, (writes) => writes === 1);
+    expect(ended.isError).toBe(false);
+    expect(answers(lead.events)).toEqual(['the good reply']);
+    expect(lead.events.at(-1)).toMatchObject({ type: 'turnEnd', isError: false });
+    expect(lead.events.some((event) => event.type === 'turnNotice')).toBe(false);
+    expect(await usageRows(lead.sessionId)).toBe(1);
+  });
+
+  test('a first result no retry can record ends the turn normally, with a notice naming it', async () => {
+    const lead = await seat();
+    firstResultTurn(lead);
+    const ended = await runWithFailingWrites(lead, () => true);
+    expect(ended.isError).toBe(false);
+    expect(answers(lead.events)).toEqual(['the good reply']);
+    expect(lead.events.at(-1)).toMatchObject({ type: 'turnEnd', isError: false });
+    expect(lead.events.filter((event) => event.type === 'turnNotice')).toMatchObject([
+      { kind: 'usageUnrecorded', message: expect.stringContaining(ended.resultUuid) },
+    ]);
+    expect(await usageRows(lead.sessionId)).toBe(0);
   });
 });

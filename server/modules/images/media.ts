@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { UPLOAD_CHUNK_BYTES } from '../../../shared/validation/SessionImage';
-import { serveProofMedia } from '../artifacts/proof/serve';
-import { readFile } from '../files/store';
+import { parseByteRange, serveProofMedia } from '../artifacts/proof/serve';
+import { readFileBytes, readFileInfo } from '../files/store';
 import type { FileDownload } from '../files/store';
 import { signedInBy } from '../../transport/hooks/auth';
 import { isAllowedOrigin, readAllowedOrigins } from '../../transport/ws/options';
@@ -32,11 +32,12 @@ import { putChunk, readImage } from './store';
  * hub client's (WS_ALLOWED_ORIGINS), else 403, as every write to the app (transport/hooks/origin.ts).
  * An upload or image that is not the caller's is 404, the same as one that does not exist.
  *
- * A file goes out as shared/validation/SessionFile.ts says: a PDF inline as application/pdf, a text
- * file inline as text/plain whatever its extension (so .html and .svg show as source and never run),
- * an Office file as an attachment under its own type; always with the file's name in
- * Content-Disposition, nosniff, a sandbox Content-Security-Policy (not on a PDF, which Chrome's viewer
- * refuses to show under it) and the images' cache header.
+ * A file goes out as shared/validation/SessionFile.ts says: a PDF inline as application/pdf, a video
+ * inline under the type its bytes show, a text file inline as text/plain whatever its extension (so
+ * .html and .svg show as source and never run), an Office file or an archive as an attachment under
+ * its own type; always with the file's name in Content-Disposition, nosniff, a sandbox
+ * Content-Security-Policy (not on a PDF, which Chrome's viewer refuses to show under it) and the
+ * images' cache header. A PDF and a video honor Range, a video streamed in FILE_SLICE_BYTES slices.
  *
  * A PUT's body is read only up to UPLOAD_CHUNK_BYTES: a Content-Length over it, or a body that runs
  * past it, is 413 and the connection is closed. An image goes out with the type found in its bytes
@@ -219,29 +220,83 @@ const PDF_SECURITY_HEADERS = {
 const contentDispositionOf = (disposition: 'inline' | 'attachment', name: string): string =>
   `${disposition}; filename*=UTF-8''${encodeURIComponent(name).replaceAll(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 
-const fileHeaders = (file: FileDownload): Record<string, string | number> => {
-  const inline = file.kind === 'pdf' || file.kind === 'text';
-  return {
-    ...(file.kind === 'pdf' ? PDF_SECURITY_HEADERS : FILE_SECURITY_HEADERS),
-    'content-type': file.kind === 'text' ? 'text/plain; charset=utf-8' : file.mime,
-    'content-length': file.data.length,
-    'content-disposition': contentDispositionOf(inline ? 'inline' : 'attachment', file.name),
-    'cache-control': 'private, max-age=31536000, immutable',
-  };
+const RANGED_KINDS: ReadonlySet<FileDownload['kind']> = new Set(['pdf', 'video']);
+const INLINE_KINDS: ReadonlySet<FileDownload['kind']> = new Set(['pdf', 'text', 'video']);
+
+export const FILE_SLICE_BYTES = 2 * 1024 * 1024;
+
+const fileHeaders = (file: FileDownload): Record<string, string> => ({
+  ...(file.kind === 'pdf' ? PDF_SECURITY_HEADERS : FILE_SECURITY_HEADERS),
+  'content-type': file.kind === 'text' ? 'text/plain; charset=utf-8' : file.mime,
+  'content-disposition': contentDispositionOf(
+    INLINE_KINDS.has(file.kind) ? 'inline' : 'attachment',
+    file.name,
+  ),
+  'cache-control': 'private, max-age=31536000, immutable',
+  ...(RANGED_KINDS.has(file.kind) ? { 'accept-ranges': 'bytes' } : {}),
+});
+
+const untilDrainedOrClosed = async (response: ServerResponse): Promise<'drained' | 'closed'> =>
+  new Promise((resolve) => {
+    if (response.destroyed) {
+      resolve('closed');
+      return;
+    }
+    const settle = (outcome: 'drained' | 'closed'): void => {
+      response.off('drain', onDrain);
+      response.off('close', onClose);
+      resolve(outcome);
+    };
+    const onDrain = (): void => settle('drained');
+    const onClose = (): void => settle('closed');
+    response.once('drain', onDrain);
+    response.once('close', onClose);
+  });
+
+export const streamFileBytes = async (
+  response: ServerResponse,
+  fileId: string,
+  range: { offset: number; length: number },
+): Promise<void> => {
+  const end = range.offset + range.length;
+  for (let at = range.offset; at < end && !response.destroyed; at += FILE_SLICE_BYTES) {
+    const chunk = await readFileBytes(fileId, at, Math.min(FILE_SLICE_BYTES, end - at));
+    if (chunk.length === 0) {
+      response.destroy();
+      return;
+    }
+    if (!response.write(chunk) && (await untilDrainedOrClosed(response)) === 'closed') return;
+  }
+  response.end();
 };
 
 const getFileRoute = async (
+  request: IncomingMessage,
   response: ServerResponse,
   userId: number,
   fileId: string,
 ): Promise<void> => {
-  const file = await readFile(userId, fileId);
+  const file = await readFileInfo(userId, fileId);
   if (file === null) {
     answer(response, 404, { error: 'No such file' });
     return;
   }
-  response.writeHead(200, fileHeaders(file));
-  response.end(file.data);
+  const headers = fileHeaders(file);
+  const range = RANGED_KINDS.has(file.kind)
+    ? parseByteRange(request.headers.range, file.bytes)
+    : null;
+  if (range === 'unsatisfiable') {
+    response.writeHead(416, { ...headers, 'content-range': `bytes */${file.bytes}` });
+    response.end();
+    return;
+  }
+  const { start, end } = range ?? { start: 0, end: file.bytes - 1 };
+  response.writeHead(range === null ? 200 : 206, {
+    ...headers,
+    'content-length': end - start + 1,
+    ...(range === null ? {} : { 'content-range': `bytes ${start}-${end}/${file.bytes}` }),
+  });
+  await streamFileBytes(response, fileId, { offset: start, length: end - start + 1 });
 };
 
 interface Route {
@@ -302,7 +357,7 @@ export const createMediaListener = ({
       return;
     }
     if (route.kind === 'proof') await serveProofMedia(request, response, userId, route.id);
-    else if (route.kind === 'file') await getFileRoute(response, userId, route.id);
+    else if (route.kind === 'file') await getFileRoute(request, response, userId, route.id);
     else await getImageRoute(response, userId, route.id);
   };
   return createServer((request, response) => {

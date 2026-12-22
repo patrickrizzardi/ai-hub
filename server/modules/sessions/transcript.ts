@@ -307,6 +307,7 @@ const messageOf = (row: Row, index: number, images: PageImages): Entry | null =>
       type: 'message',
       index,
       role: 'assistant',
+      ...(row.messageUuid === null ? {} : { id: row.messageUuid }),
       text: strings(row.texts).join('\n\n'),
       timestamp,
       midTurn,

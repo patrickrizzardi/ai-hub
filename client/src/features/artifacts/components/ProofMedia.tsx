@@ -8,6 +8,7 @@ import { cx } from '@/lib/cx';
 
 import { useMediaProbe } from '../api/media';
 import { proofMediaUrl } from '../logic/proofFrames';
+import { useRememberedPlaybackRate } from '../useRememberedPlaybackRate';
 
 const SLOW_LOAD_MS = 1000;
 
@@ -68,6 +69,7 @@ export const ProofMedia = ({
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
   const probe = useMediaProbe(`${url}?attempt=${attempt}`, failed);
+  const { attachVideo, onRateChange } = useRememberedPlaybackRate(videoRef);
 
   useEffect(() => {
     setFailed(false);
@@ -135,7 +137,7 @@ export const ProofMedia = ({
       {kind === 'video' ? (
         <video
           key={attempt}
-          ref={videoRef}
+          ref={attachVideo}
           src={url}
           controls
           preload="metadata"
@@ -144,6 +146,7 @@ export const ProofMedia = ({
             setReady(true);
             onVideoMetadata?.(event.currentTarget.duration);
           }}
+          onRateChange={onRateChange}
           onTimeUpdate={(event) => onTime?.(event.currentTarget.currentTime)}
           onError={() => setFailed(true)}
           className={cx('max-h-full max-w-full bg-black', mediaClassName)}

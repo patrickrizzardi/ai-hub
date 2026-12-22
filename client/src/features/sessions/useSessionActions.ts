@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 
+import type { StuckOn } from '@shared/validation/Walkthrough';
+
 import type { SessionTreeEntry } from './api/types';
 import type { StartInput } from './api/useSessionSocket';
 import { useSessionSocket } from './api/useSessionSocket';
 import type { QueuedItem } from './logic/live';
+import { clientIdOfSend } from './logic/liveSends';
 import type { LiveStore } from './logic/liveStore';
 import type { Sendable } from './logic/upload';
 
@@ -23,6 +26,10 @@ export interface MarkSource {
   readonly artifactId: string;
 }
 
+export interface MarksSend extends MarkSource {
+  readonly shownWithNoText?: string;
+}
+
 /** The start panel's one send in flight, and why the last one was refused. */
 export interface StartState {
   readonly pending: boolean;
@@ -36,14 +43,15 @@ export interface SessionActions {
   readonly busy: (sessionId: string) => boolean;
   /**
    * Sends `text` with `attached` (finished image and file uploads) attached; false when the socket
-   * was down, so the caller keeps the draft and its attachments. With `marksFrom` the hub appends the unsent marks of every
-   * frame of that artifact, grouped by frame label, to the message.
+   * was down, so the caller keeps the draft and its attachments. With `marksFrom` the hub follows
+   * the artifact's chat chain, and appends the unsent marks of every frame of that artifact,
+   * grouped by frame label, to the message.
    */
   readonly send: (
     sessionId: string,
     text: string,
     attached: Sendable | undefined,
-    marksFrom?: MarkSource,
+    marksFrom?: MarksSend,
   ) => boolean;
   /**
    * Force send for a queued message: an interrupt with no text, which stops the step and carries
@@ -51,6 +59,12 @@ export interface SessionActions {
    * not sent again.
    */
   readonly forceSend: (sessionId: string, item: QueuedItem) => void;
+  readonly sendStuck: (
+    sessionId: string,
+    stuck: { readonly on: StuckOn; readonly shown: string },
+    text: string,
+    attached: Sendable | undefined,
+  ) => boolean;
   /** Cancels the session's running turn. */
   readonly stop: (sessionId: string) => void;
   /** Where the start panel's send stands. */
@@ -143,6 +157,49 @@ export const useSessionActions = ({
   const held = (sessionId: string): boolean =>
     (entries?.find((entry) => entry.id === sessionId)?.pause ?? 'none') !== 'none';
 
+  const deliver = ({
+    sessionId,
+    text,
+    shown,
+    attached,
+    extra,
+  }: {
+    readonly sessionId: string;
+    readonly text: string;
+    readonly shown: string;
+    readonly attached: Sendable | undefined;
+    readonly extra: Readonly<Record<string, unknown>>;
+  }): boolean => {
+    const { images, files } = attached ?? nothing;
+    const waiting = busy(sessionId) || held(sessionId);
+    const imageIds = images.map((image) => image.id);
+    const fileIds = files.map((file) => file.id);
+    const frame = {
+      ...(imageIds.length === 0 ? {} : { imageIds }),
+      ...(fileIds.length === 0 ? {} : { fileIds }),
+      ...extra,
+    };
+    const order = store.nextOrder();
+    const clientId = clientIdOfSend(order);
+    if (!socket.send({ type: 'send', sessionId, text, clientId, ...frame })) {
+      setProblem(notConnected);
+      return false;
+    }
+    setProblem(null);
+    store.dispatch({
+      type: 'sent',
+      sessionId,
+      text: shown,
+      ...(images.length === 0 ? {} : { images }),
+      ...(files.length === 0 ? {} : { files }),
+      busy: waiting,
+      at: Date.now(),
+      order,
+      clientId,
+    });
+    return true;
+  };
+
   return {
     problem,
     returned: (sessionId) => returned.current[sessionId] ?? nothing,
@@ -156,35 +213,27 @@ export const useSessionActions = ({
     busy,
     starting,
     send: (sessionId, text, attached, marksFrom) => {
-      const { images, files } = attached ?? nothing;
-      const waiting = busy(sessionId) || held(sessionId);
-      const imageIds = images.map((image) => image.id);
-      const fileIds = files.map((file) => file.id);
-      const frame = {
-        ...(imageIds.length === 0 ? {} : { imageIds }),
-        ...(fileIds.length === 0 ? {} : { fileIds }),
-        ...marksFrom,
-      };
-      if (!socket.send({ type: 'send', sessionId, text, ...frame })) {
-        setProblem(notConnected);
-        return false;
-      }
-      setProblem(null);
-      store.dispatch({
-        type: 'sent',
+      const { shownWithNoText = '', ...source } = marksFrom ?? {};
+      return deliver({
         sessionId,
         text,
-        ...(images.length === 0 ? {} : { images }),
-        ...(files.length === 0 ? {} : { files }),
-        busy: waiting,
-        at: Date.now(),
-        order: store.nextOrder(),
+        shown: text === '' ? shownWithNoText : text,
+        attached,
+        extra: source,
       });
-      return true;
     },
+    sendStuck: (sessionId, stuck, text, attached) =>
+      deliver({
+        sessionId,
+        text,
+        shown: text === '' ? stuck.shown : text,
+        attached,
+        extra: { walkthroughStuck: stuck.on },
+      }),
     forceSend: (sessionId, item) => {
-      if (socket.send({ type: 'send', sessionId, interrupt: true })) {
-        store.dispatch({ type: 'forceSend', sessionId, key: item.key });
+      const clientId = clientIdOfSend(store.nextOrder());
+      if (socket.send({ type: 'send', sessionId, interrupt: true, clientId })) {
+        store.dispatch({ type: 'forceSend', sessionId, key: item.key, clientId });
       } else {
         setProblem(notConnected);
       }
@@ -209,6 +258,8 @@ export const useSessionActions = ({
       setStart({ owner, pending: true, problem: null });
       const sent = socket.start(input, {
         onStarted: (sessionId, id) => {
+          const order = store.nextOrder();
+          const clientId = clientIdOfSend(order);
           // the first message starts the session's turn, so it shows as sent, as any send to an
           // idle agent does, and the ack stamps the id the hub gave it
           store.dispatch({
@@ -217,9 +268,10 @@ export const useSessionActions = ({
             text: input.text,
             busy: false,
             at: Date.now(),
-            order: store.nextOrder(),
+            order,
+            clientId,
           });
-          store.dispatch({ type: 'acked', sessionId, id });
+          store.dispatch({ type: 'acked', sessionId, id, clientId });
           setStart({ owner, pending: false, problem: null });
           if (openDraft.current === owner) {
             onStarted(sessionId);

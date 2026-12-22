@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react';
 import { useMemo } from 'react';
-import { Link } from 'react-router';
 
 import type { ChecklistItem } from '@shared/validation/SessionChecklist';
 
 import { Spinner } from '@/components/ui/Spinner';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 
 import { useChecklist } from './api';
@@ -16,6 +16,12 @@ import { usePersistedFlag } from './usePersistedFlag';
 import { COLLAPSED_ROWS, windowOf } from './window';
 
 const EXPANDED_MAX_HEIGHT = 'max-h-[320px]';
+
+const TRAY_LOOK =
+  'relative mx-auto flex min-h-0 w-full max-w-[760px] flex-col px-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-b before:from-transparent before:to-region';
+
+const EMPTY_EXPLANATION =
+  'Nothing handed down yet. Cards this session files or leads show here as a checklist, ticked as they’re done, with the agent working each one. The board lists them all.';
 
 const Chevron = ({ open }: { readonly open: boolean }): ReactElement => (
   <svg
@@ -122,17 +128,6 @@ export const ChecklistTray = ({ sessionId }: { readonly sessionId: string }): Re
       );
     } else if (checklist.isPending) {
       body = <SkeletonRows />;
-    } else if (ordered.length === 0) {
-      body = (
-        <p className="py-1.5 text-label leading-[1.5] text-dim">
-          <b className="block font-medium text-prose">Nothing handed down yet.</b>
-          Cards this session files or leads show here as a checklist, ticked as they’re done, with
-          the agent working each one.{' '}
-          <Link to="/board" className="text-acc underline decoration-acc-dash underline-offset-2">
-            Open the board
-          </Link>
-        </p>
-      );
     } else {
       body = (
         <>
@@ -163,11 +158,25 @@ export const ChecklistTray = ({ sessionId }: { readonly sessionId: string }): Re
     }
   }
 
+  if (checklist.data !== undefined && ordered.length === 0) {
+    return (
+      <section aria-label="Checklist" className={TRAY_LOOK}>
+        <Tooltip content={EMPTY_EXPLANATION} align="start">
+          <div
+            tabIndex={0}
+            className="-mx-0.5 flex h-8 flex-none items-center gap-1.5 rounded-control px-0.5 text-label font-medium text-dim"
+          >
+            <Chevron open={false} />
+            Checklist
+            <span className="font-mono text-meta">nothing yet</span>
+          </div>
+        </Tooltip>
+      </section>
+    );
+  }
+
   return (
-    <section
-      aria-label="Checklist"
-      className="relative mx-auto flex min-h-0 w-full max-w-[760px] flex-col px-4 pb-1 before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-b before:from-transparent before:to-region"
-    >
+    <section aria-label="Checklist" className={cx(TRAY_LOOK, 'pb-1')}>
       <div className="flex h-7 flex-none items-center gap-2 text-label font-medium text-dim">
         <button
           type="button"

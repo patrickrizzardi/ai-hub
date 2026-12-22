@@ -1,5 +1,5 @@
 import type { ReactElement, RefCallback } from 'react';
-import { createContext, memo, Profiler, useContext, useMemo, useSyncExternalStore } from 'react';
+import { memo, Profiler, useMemo } from 'react';
 
 import { AgentName, InterimLine, Narration } from '@/components/ui/AgentMessage';
 import { DispatchCard } from '@/components/ui/DispatchCard';
@@ -26,7 +26,6 @@ import { splitHubBlocks } from '../logic/hubBlocks';
 import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
-import type { OpenRows } from '../logic/openRows';
 import {
   agentStatus,
   clockOf,
@@ -38,29 +37,25 @@ import {
 } from '../logic/present';
 import type { Lead, Row } from '../logic/rows';
 import { sameRow } from '../logic/rows';
+import { shareRefusal } from '../logic/sharedMedia';
 import type { ToolCall } from '../logic/tools';
 import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
 import { isFromOwner } from '../logic/transcript';
 import { DispatchLine } from './DispatchLine';
+import { OpenRowsContext, useRowOpen } from './openRowsContext';
 import { MessageAttachments } from './MessageAttachments';
+import { ShareRefusal } from './ShareRefusal';
 import { TurnRow } from './TurnRow';
+import { WalkthroughPart } from '../walkthroughs/WalkthroughPart';
 import { AgentFiles } from './FileList';
-import { AgentImages } from './ImageSet';
+import { AgentImages, baseName } from './ImageSet';
 import { SuggestionBlock, useObserverSuggestions } from './SuggestionBlock';
+import { FooterReactions, ReactableItems, ReactableText } from '../reactions/ReactableText';
+import { ReactionBubble } from '../reactions/ReactionBubble';
+import { ReactionStatus } from '../reactions/ReactionFooter';
 
-/** The stream's record of which rows are open; see `OpenRows`. */
-export const OpenRowsContext = createContext<OpenRows | null>(null);
-
-/** Whether the row is open, and the way to change it; the state outlives the row being mounted. */
-const useRowOpen = (key: string): readonly [boolean, (open: boolean) => void] => {
-  const rows = useContext(OpenRowsContext);
-  if (rows === null) {
-    throw new Error('A folding row is drawn outside a session stream');
-  }
-  const open = useSyncExternalStore(rows.subscribe, () => rows.isOpen(key));
-  return [open, (next) => rows.setOpen(key, next)];
-};
+export { OpenRowsContext };
 
 /** A dispatch card for one session below this one, kept current by its pushed row. */
 const CardFor = ({
@@ -346,60 +341,126 @@ export interface StreamRowProps {
   readonly onRender: ((key: string) => void) | undefined;
 }
 
+const ToolWithRefusal = ({
+  rowKey,
+  call,
+  active,
+  agentName,
+  onSelectAgent,
+}: {
+  readonly rowKey: string;
+  readonly call: ToolCall;
+  readonly active: boolean;
+  readonly agentName: string;
+  readonly onSelectAgent: (id: string) => void;
+}): ReactElement => {
+  const refusal = shareRefusal(call);
+  return (
+    <>
+      <ToolRow rowKey={rowKey} call={call} active={active} onSelectAgent={onSelectAgent} />
+      {refusal === null ? null : <ShareRefusal refusal={refusal} agentName={agentName} />}
+    </>
+  );
+};
+
+const InterimPart = ({
+  part,
+  row,
+  compact,
+}: {
+  readonly part: Extract<Part, { kind: 'interim' }>;
+  readonly row: Row;
+  readonly compact: boolean;
+}): ReactElement => {
+  const line = (
+    <ReactableText
+      target={
+        part.id === undefined || part.writing === true ? null : { kind: 'message', id: part.id }
+      }
+    >
+      <Narration source={part.text} writing={part.writing === true} />
+      <ArtifactLinkCards text={part.text} />
+    </ReactableText>
+  );
+  return compact ? (
+    <Folded rowKey={row.key} icon={<span aria-hidden="true">↳</span>} name="Said" text={part.text}>
+      {line}
+    </Folded>
+  ) : (
+    line
+  );
+};
+
+const FinalPart = ({
+  part,
+  row,
+  compact,
+}: {
+  readonly part: Extract<Part, { kind: 'final' }>;
+  readonly row: Row;
+  readonly compact: boolean;
+}): ReactElement => {
+  const answer = (
+    <>
+      <FinalAnswer
+        source={part.text}
+        {...(part.stats === undefined
+          ? {}
+          : { duration: formatCallTime(part.stats.durationMs), tokens: part.stats.tokens })}
+        {...(part.id === undefined
+          ? {}
+          : {
+              reactions: <FooterReactions target={{ kind: 'message', id: part.id }} />,
+              reactionStatus: <ReactionStatus target={{ kind: 'message', id: part.id }} />,
+            })}
+      />
+      <ArtifactLinkCards text={part.text} />
+    </>
+  );
+  return compact ? (
+    <Folded
+      rowKey={row.key}
+      icon={<Icon name="check" size={14} className="text-ok" />}
+      name="Answer"
+      text={part.text}
+      {...(part.stats === undefined ? {} : { trailing: formatCallTime(part.stats.durationMs) })}
+    >
+      {answer}
+    </Folded>
+  ) : (
+    answer
+  );
+};
+
 const partBody = (
   part: Part,
-  { row, compact, active, child, childName, tree, store, selected, onSelectAgent }: StreamRowProps,
+  {
+    row,
+    compact,
+    active,
+    name,
+    child,
+    childName,
+    tree,
+    store,
+    selected,
+    onSelectAgent,
+  }: StreamRowProps,
 ): ReactElement => {
   switch (part.kind) {
-    case 'interim': {
-      const line = (
-        <>
-          <Narration source={part.text} writing={part.writing === true} />
-          <ArtifactLinkCards text={part.text} />
-        </>
-      );
-      return compact ? (
-        <Folded
-          rowKey={row.key}
-          icon={<span aria-hidden="true">↳</span>}
-          name="Said"
-          text={part.text}
-        >
-          {line}
-        </Folded>
-      ) : (
-        line
-      );
-    }
-    case 'final': {
-      const answer = (
-        <>
-          <FinalAnswer
-            source={part.text}
-            {...(part.stats === undefined
-              ? {}
-              : { duration: formatCallTime(part.stats.durationMs), tokens: part.stats.tokens })}
-          />
-          <ArtifactLinkCards text={part.text} />
-        </>
-      );
-      return compact ? (
-        <Folded
-          rowKey={row.key}
-          icon={<Icon name="check" size={14} className="text-ok" />}
-          name="Answer"
-          text={part.text}
-          {...(part.stats === undefined ? {} : { trailing: formatCallTime(part.stats.durationMs) })}
-        >
-          {answer}
-        </Folded>
-      ) : (
-        answer
-      );
-    }
+    case 'interim':
+      return <InterimPart part={part} row={row} compact={compact} />;
+    case 'final':
+      return <FinalPart part={part} row={row} compact={compact} />;
     case 'tool':
       return (
-        <ToolRow rowKey={row.key} call={part.call} active={active} onSelectAgent={onSelectAgent} />
+        <ToolWithRefusal
+          rowKey={row.key}
+          call={part.call}
+          active={active}
+          agentName={name}
+          onSelectAgent={onSelectAgent}
+        />
       );
     case 'cut':
       return (
@@ -420,11 +481,29 @@ const partBody = (
     case 'thinking':
       return <ThinkingPart rowKey={row.key} part={part} />;
     case 'images':
-      return <AgentImages images={part.images} />;
+      return (
+        <>
+          <AgentImages images={part.images} />
+          <ReactableItems
+            kind="image"
+            items={part.images.map((image) => ({ id: image.id, name: baseName(image.name) }))}
+          />
+        </>
+      );
     case 'files':
-      return <AgentFiles files={part.files} />;
+      return (
+        <>
+          <AgentFiles files={part.files} />
+          <ReactableItems
+            kind="file"
+            items={part.files.map((file) => ({ id: file.id, name: file.name }))}
+          />
+        </>
+      );
     case 'question':
       return <QuestionPart part={part} />;
+    case 'walkthrough':
+      return <WalkthroughPart view={part.view} display={part.display} rowKey={row.key} />;
     case 'notice':
       return (
         <div className="pl-6">
@@ -478,6 +557,9 @@ const bodyOf = (props: StreamRowProps): ReactElement => {
     return partBody(row.part, props);
   }
   const { entry } = row;
+  if (entry.reaction !== undefined) {
+    return <ReactionBubble note={entry.reaction} sentAt={entry.sentAt} fill={compact} />;
+  }
   const who = entry.undelivered ? `${entry.who} · not delivered` : entry.who;
   const { typed, blocks } = isFromOwner(entry)
     ? splitHubBlocks(entry.text)

@@ -6,9 +6,7 @@ import * as v from 'valibot';
 import type { AuthUser } from '@shared/validation/Auth';
 import {
   ChangePasswordSchema,
-  EMAIL_TAKEN,
   LoginSchema,
-  SignupSchema,
   WRONG_CREDENTIALS,
   WRONG_CURRENT_PASSWORD,
 } from '@shared/validation/Auth';
@@ -106,18 +104,6 @@ export const fakeAuthServer = (
     return json(view(user));
   };
 
-  const signUp = (body: unknown): Response => {
-    const parsed = v.safeParse(SignupSchema, body);
-    if (!parsed.success) return invalid(parsed.issues);
-    if (users.some((one) => one.email === parsed.output.email)) {
-      return json({ error: EMAIL_TAKEN }, 409);
-    }
-    const user = { ...parsed.output, id: users.length + 1 };
-    users.push(user);
-    session = user;
-    return json(view(user), 201);
-  };
-
   const changePassword = (caller: Account, body: unknown): Response => {
     const parsed = v.safeParse(ChangePasswordSchema, body);
     if (!parsed.success) return invalid(parsed.issues);
@@ -138,7 +124,6 @@ export const fakeAuthServer = (
     requests.push({ method, path, body });
     if (throttled.has(path)) return json({ error: 'Too many requests' }, 429);
     if (method === 'POST' && path === '/auth/login') return signIn(body);
-    if (method === 'POST' && path === '/auth/signup') return signUp(body);
     if (session === null) return notSignedIn();
     if (method === 'GET' && path === '/auth/me') return json(view(session));
     if (method === 'POST' && path === '/auth/logout') {

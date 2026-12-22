@@ -7,6 +7,7 @@ import { createArtifact, getArtifact, updateArtifact } from '../artifacts/artifa
 import type { ArtifactActor, ArtifactWritten as ModuleWritten } from '../artifacts/artifacts';
 import type { ArtifactError, ArtifactResult } from '../artifacts/errors';
 import { artifactIdOf, artifactLink, formatMarks } from '../artifacts/format';
+import { takeInOutsideMarks } from '../artifacts';
 import { frameNamesOf } from '../artifacts/frames';
 import { HubToolError } from '../claude/tools/contract';
 import type { ArtifactOps, ArtifactWritten } from '../claude/tools/artifactOps';
@@ -117,6 +118,7 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
     readable(caller, 'artifact_read', async () => {
       await stillGranted(caller, 'mcp__hub__artifact_read');
       const id = idOf(artifact);
+      const intakeProblems = await takeInOutsideMarks({ artifactId: id, userId: caller.userId });
       const detail = valueOf(
         await getArtifact(
           caller.userId,
@@ -125,6 +127,10 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
           { unsentMarksOnly: unsentMarksOnly === true },
         ),
       );
+      const shownMarks =
+        unsentMarksOnly === true
+          ? detail.marks
+          : detail.marks.filter((mark) => mark.deletedAt === null);
       const [project, creator, frameNames, proofFrames, driveLog] = await Promise.all([
         detail.projectId === null ? null : Project.findByPk(detail.projectId),
         detail.createdByAgentId === null
@@ -149,8 +155,11 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
           width: frame.width,
           content: frameText(frame, proofFrames.textByFrameId),
         })),
-        marksText: formatMarks(detail, detail.marks, frameNames),
-        markCount: detail.marks.length,
+        marksText: formatMarks(detail, shownMarks, frameNames, {
+          deltas: unsentMarksOnly === true,
+        }),
+        markCount: shownMarks.length,
+        intakeProblems,
         images: proofFrames.images,
         notShown: proofFrames.notShown,
         driveLog,

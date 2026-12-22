@@ -59,6 +59,7 @@ const toolsOfTurn = async ({
     mcpServerIds,
   });
   const options = await buildRunOptions(await findAgent(userId, id), '/workspaces/unused', 't', {
+    sessionId: crypto.randomUUID(),
     hubTools,
     lineContext: [],
     mode,

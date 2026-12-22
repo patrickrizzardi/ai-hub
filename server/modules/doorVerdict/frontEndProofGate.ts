@@ -1,5 +1,10 @@
 import type { DoorReason } from '../../../shared/validation/DoorVerdict';
-import { entryProofs, gatesOnFrontEndProof, undrivenEntryReasons } from './frontEndProof';
+import {
+  entryProofs,
+  gatesOnFrontEndProof,
+  isProofDrive,
+  undrivenEntryReasons,
+} from './frontEndProof';
 import type { ProofEntry } from './frontEndProof';
 import { readBranchTip, readChangedFiles, readFeatureMap, readManifest } from './gather';
 import { changedPaths } from './decide';
@@ -26,7 +31,7 @@ export type FrontEndProof =
     };
 
 const HOW_TO_PROVE =
-  'Drive each of those paths in the hub browser at this exact head (browser_start_drive with prNumber and headSha, visit a route of each undriven feature, then finish the drive); the hub merges by itself on its next pass. Do not edit feature-map.json or verification.json, or change the project setting, to get past this.';
+  'Drive each of those paths in the hub browser at this exact head (one browser_run_script call with prNumber and headSha whose steps visit a route of each undriven feature; drives made with the per-action browser tools do not count); the hub merges by itself on its next pass. Do not edit feature-map.json or verification.json, or change the project setting, to get past this.';
 
 const unreadable = (head: string, problem: string): string =>
   `The front-end proof of head ${head} could not be judged (${problem}), so the hub holds the merge and reads it again on its next pass. ${HOW_TO_PROVE}`;
@@ -57,7 +62,7 @@ export const readFrontEndProof = async (pull: ProofGatedPull): Promise<FrontEndP
     }
     const finished = (
       await drivesAt(pull.userId, pull.projectId, pull.prNumber, pull.headSha)
-    ).filter((drive) => drive.status === 'finished');
+    ).filter(isProofDrive);
     const paths = changedPaths(changed.files);
     return {
       kind: 'judged',

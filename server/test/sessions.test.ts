@@ -26,9 +26,17 @@ import { SessionRunsSchema } from '../../shared/validation/Run';
 import { SessionTreeEntrySchema, SessionViewSchema } from '../../shared/validation/Session';
 import type { SessionView } from '../../shared/validation/Session';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
-import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
+import {
+  CONSTRUCTION_ONLY_PORT,
+  listenOnFreePort,
+  openSocket,
+  startHarness,
+  TEST_ORIGIN,
+  upgradeStatus,
+} from './harness';
 import type { Harness, SocketClient } from './harness';
 import { standInSession } from './signInStandIn';
+import { settleHubWork } from './settleHubWork';
 import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
@@ -99,6 +107,7 @@ const stubEvents = (
 // undelivered. Any other turn ends on its own a moment after it starts.
 const HOLD = 'HOLD';
 const IGNORES_CANCEL = 'ignores cancel';
+const FAILS_WHEN_RELEASED = 'fails when released';
 interface HeldTurn {
   sent: Array<string>;
   // the ids send() gave the messages in `sent`
@@ -145,6 +154,7 @@ const stubRunner: typeof startTurn = (
     await Bun.sleep(5);
     const cancelled = await released.promise;
     finished = true;
+    if (text.includes(FAILS_WHEN_RELEASED)) throw new Error('the run failed');
     const undelivered = cancelled || text.includes(IGNORES_CANCEL) ? ids : [];
     for (const event of stubEvents(session.id, { cancelled, undelivered })) emit(event);
     return {
@@ -189,12 +199,14 @@ const pickNothing: PickWith = async () => ({ ruleIds: [], model: null, usage: nu
 let pickWith: PickWith = pickNothing;
 const picks: Array<{ message: string; ruleIds: Array<number> }> = [];
 const PICK_TIMEOUT_MS = 200;
+let pickNoteIds: Array<number> = [];
 const fakePicker: RulePicker = {
   model: 'fake-picker',
   timeoutMs: PICK_TIMEOUT_MS,
-  pick: async (message, rules, signal) => {
+  pick: async (message, rules, signal, { notes }) => {
     picks.push({ message, ruleIds: rules.map((rule) => rule.id) });
-    return pickWith(message, rules, signal);
+    const answer = await pickWith(message, rules, signal);
+    return notes.length === 0 ? answer : { ...answer, noteIds: pickNoteIds };
   },
 };
 
@@ -380,9 +392,8 @@ describe('opening the session socket', () => {
   // only the helper can refuse here.
   test('a route registered through the helper refuses a caller no hook signed in', async () => {
     const { registerWsRoute } = await import('../transport/ws/register');
-    const port = await freePort();
     const app = new YinzerFlow({
-      port,
+      port: CONSTRUCTION_ONLY_PORT,
       host: '127.0.0.1',
       websocket: { allowedOrigins: [TEST_ORIGIN] },
     });
@@ -405,7 +416,7 @@ describe('opening the session socket', () => {
         },
       },
     });
-    await app.listen();
+    const port = await listenOnFreePort(app);
     try {
       expect(await upgradeStatus(`ws://127.0.0.1:${port}/probe`, { origin: TEST_ORIGIN })).toBe(
         401,
@@ -582,17 +593,22 @@ describe("one user's session, reached by another", () => {
     const forgedAgent = { ...agent.json, userId: b.user, ruleIds, runbookIds };
     // B's agent with A's ids, in a session that names A's project
     const forged = await buildRunOptions(forgedAgent, h.workspaceRoot, 't', {
+      sessionId: crypto.randomUUID(),
       hubTools: null,
       lineContext: [],
       mode: 'work',
       rows: unwrapNote(await loadContextRows(forgedAgent, a.projectId)),
     });
     expect(forged.context).toEqual([]);
-    // no glob rule reached the hooks; the Bash idle guard is the only one a work run has
-    expect(forged.hooks).toEqual(bashIdleHooks());
+    // no glob rule reached the hooks: a work run's only Bash-matched pre-call hooks are the idle
+    // guard and the proof setup marker, and its only post-call hooks are the proof setup ones
+    expect(forged.hooks?.PreToolUse?.map((entry) => entry.matcher)).toEqual(['Bash', 'Bash']);
+    expect(forged.hooks?.PreToolUse?.[0]).toEqual(bashIdleHooks().PreToolUse?.[0]);
+    expect(forged.hooks?.PostToolUse?.map((entry) => entry.matcher)).toEqual(['Bash']);
     // the same ids are injected for their owner, so the empty list above is the filter's doing
     const ownAgent = { ...agent.json, userId: a.user, ruleIds, runbookIds };
     const own = await buildRunOptions(ownAgent, h.workspaceRoot, 't', {
+      sessionId: crypto.randomUUID(),
       hubTools: null,
       lineContext: [],
       mode: 'work',
@@ -741,9 +757,14 @@ describe('a conversation over the session socket', () => {
     expect(second?.prompt).toBe('and again');
     expect([first?.session.userId, second?.session.userId]).toEqual([u.user, u.user]);
     // the hub tools are built fresh for each run, closures and all: their names are what repeats
-    expect({ ...second?.options, hubTools: second?.options.hubTools?.names }).toEqual({
+    expect({
+      ...second?.options,
+      hubTools: second?.options.hubTools?.names,
+      hooks: Object.keys(second?.options.hooks ?? {}),
+    }).toEqual({
       ...first?.options,
       hubTools: first?.options.hubTools?.names,
+      hooks: Object.keys(first?.options.hooks ?? {}),
     });
     // an agent with no runbooks is sent its definition and no runbooks section
     expect(first?.options).toMatchObject({
@@ -764,6 +785,57 @@ describe('a conversation over the session socket', () => {
       projectId: u.projectId,
       title: 'hello',
     });
+    await socket.close();
+  });
+
+  // Medium tier (the socket's send contract). Bugs caught: replies that carry no label of their
+  // send, so a client pairs them by order and a refused send nothing is awaiting (an interrupt with
+  // no text, a frame that fails the schema) takes the place of an older send; a label echoed on a
+  // frame that carried none or an invalid one.
+  test('echoes the clientId of a send on its sent and on its error, and nothing when it has none', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    const answerTo = async (label: string): Promise<Record<string, unknown>> =>
+      socket.next((m) => (m.type === 'sent' || m.type === 'error') && m.clientId === label);
+    const nextTurnEnd = async (index: number) =>
+      socket.next(
+        (m) =>
+          m.type === 'turnEnd' &&
+          socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === index,
+      );
+
+    socket.send({
+      type: 'send',
+      agentId: u.agentId,
+      projectId: u.projectId,
+      text: 'hello',
+      clientId: 'start',
+    });
+    const started = await answerTo('start');
+    expect(started).toMatchObject({ type: 'sent', clientId: 'start' });
+    const sessionId = started['sessionId'] as string;
+    await nextTurnEnd(0);
+    socket.send({ type: 'send', sessionId, text: 'again', clientId: 'second' });
+    expect(await answerTo('second')).toMatchObject({ type: 'sent', sessionId, clientId: 'second' });
+    await nextTurnEnd(1);
+
+    const unknown = crypto.randomUUID();
+    socket.send({ type: 'send', sessionId: unknown, interrupt: true, clientId: 'force' });
+    expect(await answerTo('force')).toMatchObject({ type: 'error', message: 'No such session' });
+    socket.send({ type: 'send', sessionId, text: 5, clientId: 'broken' });
+    expect(await answerTo('broken')).toMatchObject({ type: 'error', message: 'Invalid message' });
+
+    const before = socket.received.length;
+    socket.send({ type: 'send', sessionId: unknown, text: 'no label' });
+    socket.send({ type: 'send', sessionId: unknown, text: 'too long', clientId: 'x'.repeat(101) });
+    await socket.next(
+      (m) =>
+        m.type === 'error' &&
+        socket.received.indexOf(m) >= before &&
+        socket.received.slice(before).filter((x) => x.type === 'error').length === 2,
+    );
+    const errors = socket.received.slice(before).filter((m) => m.type === 'error');
+    expect(errors.map((m) => 'clientId' in m)).toEqual([false, false]);
     await socket.close();
   });
 });
@@ -1532,6 +1604,97 @@ describe('relevance-triggered rules', () => {
 
   afterEach(() => {
     pickWith = pickNothing;
+    pickNoteIds = [];
+  });
+
+  // Medium tier. Bug caught (card #931): a rule or note picked for a mid-turn message that a plain
+  // cancel dropped before the model read it, still counted as sent, so no later message of the
+  // session ever sends it.
+  test('sends again the rule and note a cancelled turn dropped with their message', async () => {
+    const u = await setUpAgent();
+    const note = await h.api(u.user, 'POST', '/api/v1/notes', {
+      agentId: u.agentId,
+      title: 'Cancelled note',
+      readWhen: 'Read when building the login endpoint',
+      body: 'cancellednoteword',
+      trigger: 'RELEVANCE',
+    });
+    expect(note.status).toBe(201);
+    const socket = await opened(h.connect(u.user));
+    try {
+      const { sessionId, turn } = await heldSession(socket, u);
+      pickWith = picking(u.login);
+      pickNoteIds = [note.json.id as number];
+      socket.send({ type: 'send', sessionId, text: 'build the login endpoint' });
+      await eventually(async () => turn.sent.length === 1);
+      expect(turn.sent[0]).toContain('relevanceloginword');
+      expect(turn.sent[0]).toContain('cancellednoteword');
+
+      const before = socket.received.length;
+      socket.send({ type: 'cancel', sessionId });
+      await socket.next(
+        (m) =>
+          m.type === 'turnEnd' && m.sessionId === sessionId && socket.received.indexOf(m) >= before,
+      );
+      const { sequelize } = await import('../database/models');
+      await eventually(async () => {
+        const [recorded] = await sequelize.query(
+          `SELECT (SELECT count(*) FROM "sessionRuleInjections" WHERE "sessionId" = '${sessionId}')
+                + (SELECT count(*) FROM "sessionNoteInjections" WHERE "sessionId" = '${sessionId}') AS n`,
+        );
+        return Number((recorded[0] as { n: string }).n) === 0;
+      });
+
+      await sendTurn(socket, { sessionId, text: 'build the login endpoint again' });
+      const prompt = runsOf(sessionId).at(-1)?.prompt;
+      expect(prompt).toContain('relevanceloginword');
+      expect(prompt).toContain('cancellednoteword');
+    } finally {
+      await socket.close();
+    }
+  });
+
+  test('Medium: a rule and note dropped with a failed turn are sent again by the next message', async () => {
+    const u = await setUpAgent();
+    const note = await h.api(u.user, 'POST', '/api/v1/notes', {
+      agentId: u.agentId,
+      title: 'Failed note',
+      readWhen: 'Read when building the login endpoint',
+      body: 'failednoteword',
+      trigger: 'RELEVANCE',
+    });
+    expect(note.status).toBe(201);
+    const socket = await opened(h.connect(u.user));
+    try {
+      const { sessionId, turn } = await heldSession(
+        socket,
+        u,
+        `${HOLD} on, ${FAILS_WHEN_RELEASED}`,
+      );
+      pickWith = picking(u.login);
+      pickNoteIds = [note.json.id as number];
+      socket.send({ type: 'send', sessionId, text: 'build the login endpoint' });
+      await eventually(async () => turn.sent.length === 1);
+      expect(turn.sent[0]).toContain('relevanceloginword');
+      expect(turn.sent[0]).toContain('failednoteword');
+
+      turn.release();
+      const { sequelize } = await import('../database/models');
+      await eventually(async () => {
+        const [recorded] = await sequelize.query(
+          `SELECT (SELECT count(*) FROM "sessionRuleInjections" WHERE "sessionId" = '${sessionId}')
+                + (SELECT count(*) FROM "sessionNoteInjections" WHERE "sessionId" = '${sessionId}') AS n`,
+        );
+        return Number((recorded[0] as { n: string }).n) === 0;
+      });
+
+      await sendTurn(socket, { sessionId, text: 'build the login endpoint again' });
+      const prompt = runsOf(sessionId).at(-1)?.prompt;
+      expect(prompt).toContain('relevanceloginword');
+      expect(prompt).toContain('failednoteword');
+    } finally {
+      await socket.close();
+    }
   });
 
   // Medium tier (the dispatch flow). Bug caught: a picked rule that never reaches the agent, reaches
@@ -2288,6 +2451,7 @@ describe("a session's transcript", () => {
         rulesAdded: false,
         interrupted: false,
         fromHub: false,
+        id: expect.any(String),
       },
       { type: 'toolUse', index: 3, id: 't1', name: 'Bash', label: 'ls', startedAt: at(2) },
       {
@@ -2321,6 +2485,7 @@ describe("a session's transcript", () => {
         rulesAdded: false,
         interrupted: false,
         fromHub: false,
+        id: expect.any(String),
       },
       {
         type: 'message',
@@ -2928,6 +3093,7 @@ describe('retiring a session with sub-agents', () => {
   ): Promise<{ lead: string; child: string; grandchild: string }> => {
     const lead = await startSession(socket, owner.agentId, owner.projectId);
     const child = await startSession(socket, owner.agentId, owner.projectId);
+    await settleHubWork();
     const before = calls.length;
     socket.send({
       type: 'send',

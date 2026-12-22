@@ -160,16 +160,18 @@ const nextOnMatchingDay = (
   return null;
 };
 
+const QUARTER_HOUR_MS = 15 * MINUTE_MS;
+const HOURLY_SEARCH_STEPS = 8 * 4;
+
 const nextHourly = (after: number, timeZone: string, minute: number): number => {
-  let candidate = Math.floor(after / MINUTE_MS) * MINUTE_MS;
-  // a zone's clock only ever moves by whole quarter hours, so the second step lands on the minute
-  for (let step = 0; step < 6; step += 1) {
-    const wait = (minute - wallClockAt(candidate, timeZone).minute + 60) % 60;
-    candidate += wait * MINUTE_MS;
-    if (candidate > after) return candidate;
-    candidate += HOUR_MS;
+  const firstMinuteAfter = Math.floor(after / MINUTE_MS) + 1;
+  const gridRemainder = (((minute - firstMinuteAfter) % 15) + 15) % 15;
+  const firstOnGrid = (firstMinuteAfter + gridRemainder) * MINUTE_MS;
+  for (let step = 0; step < HOURLY_SEARCH_STEPS; step += 1) {
+    const candidate = firstOnGrid + step * QUARTER_HOUR_MS;
+    if (wallClockAt(candidate, timeZone).minute === minute) return candidate;
   }
-  return candidate;
+  throw new Error(`No hourly due time at minute ${minute} found in ${timeZone} after ${after}`);
 };
 
 const nextEveryNHours = (after: number, hours: number, startAt: number): number => {

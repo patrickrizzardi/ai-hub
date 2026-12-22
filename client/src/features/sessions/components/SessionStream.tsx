@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import type { ReactionView } from '@shared/validation/Reaction';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { InlineNotice } from '@/components/ui/InlineNotice';
@@ -21,6 +22,8 @@ import { useSessionFiles } from '../api/files';
 import { useSessionImages } from '../api/images';
 import { useTranscript } from '../api/queries';
 import { useSessionQuestions } from '../api/questions';
+import { useSessionWalkthroughs } from '../api/walkthroughs';
+import { useSessionReactions } from '../api/reactions';
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveSession, QueuedItem } from '../logic/live';
 import { awaitsSettle } from '../logic/live';
@@ -32,7 +35,10 @@ import { createOpenRows } from '../logic/openRows';
 import type { ToolCall } from '../logic/tools';
 import { hasStoppableStep, openTool, toolCalls } from '../logic/tools';
 import { assembleTranscript } from '../logic/transcript';
-import { countsAsNew, endIsOwners, estimateRow, flattenEntries } from '../logic/rows';
+import { rowHoldingTarget } from '../logic/reactionRows';
+import type { ReactionQueueState } from '../reactions/ReactionsContext';
+import { ReactionsProvider } from '../reactions/ReactionsContext';
+import { countsAsNew, estimateRow, flattenEntries } from '../logic/rows';
 import { useRowWindow } from '../useRowWindow';
 import { JumpToEnd } from './JumpToEnd';
 import { MessageAttachments } from './MessageAttachments';
@@ -64,6 +70,8 @@ interface SessionStreamProps {
    */
   readonly onContents?: (model: ContentsModel | null) => void;
 }
+
+const noReactions: ReadonlyArray<ReactionView> = [];
 
 /** What the agent is doing, for a queued message's "after its current step": the tool call first. */
 const doingOf = (tool: ToolCall | null, session: SessionView, live: LiveSession): string => {
@@ -152,8 +160,11 @@ export const SessionStream = ({
   const transcript = useTranscript(session.id, awaitsSettle(live));
   const active = session.state !== 'idle' || live.open;
   const questions = useSessionQuestions(session.id);
+  const walkthroughs = useSessionWalkthroughs(session.id);
   const sessionImages = useSessionImages(session.id);
   const sessionFiles = useSessionFiles(session.id);
+  const reactionsRead = useSessionReactions(session.id);
+  const reactions = reactionsRead.data ?? noReactions;
   const entries = useMemo(
     () =>
       assembleTranscript({
@@ -161,9 +172,11 @@ export const SessionStream = ({
         live,
         children: tree.filter((entry) => entry.parentSessionId === session.id),
         questions: questions.data ?? [],
+        walkthroughs: walkthroughs.data ?? [],
         active,
         forwards: (sessionImages.data ?? []).filter((image) => image.source === 'forward'),
         sessionFiles: sessionFiles.data ?? [],
+        reactions,
         senderName: (sessionId) => {
           const sender = tree.find((entry) => entry.id === sessionId);
           return sender === undefined ? 'Agent' : agentName(sender);
@@ -175,7 +188,9 @@ export const SessionStream = ({
       tree,
       session.id,
       questions.data,
+      walkthroughs.data,
       sessionImages.data,
+      reactions,
       active,
       agentName,
     ],
@@ -201,15 +216,6 @@ export const SessionStream = ({
     () => (compact ? [] : rows.filter(countsAsNew).map((row) => row.key)),
     [rows, compact],
   );
-  const sent = useMemo(
-    () => [
-      ...rows.flatMap((row) =>
-        row.kind === 'user' && row.ownerTurn && row.entry.sentAt === undefined ? [row.key] : [],
-      ),
-      ...live.queued.map((item) => item.key),
-    ],
-    [rows, live.queued],
-  );
   const estimate = useCallback(
     (index: number) => {
       const row = rows[index];
@@ -221,9 +227,6 @@ export const SessionStream = ({
     useRowWindow({
       keys,
       estimate,
-      foot: live.queued,
-      followsEnd: compact || live.queued.length > 0 || endIsOwners(rows),
-      sent,
       countKeys,
     });
   useContentsModel({ rows, scroller, reveal, onContents });
@@ -258,92 +261,128 @@ export const SessionStream = ({
   });
   const select = useCallback((id: string) => latest.current.onSelectAgent(id), []);
 
+  const jumpToLatest = useRef<(targetKey: string) => void>(() => undefined);
+  useLayoutEffect(() => {
+    jumpToLatest.current = (targetKey): void => {
+      const row = rowHoldingTarget(rows, targetKey);
+      if (row !== undefined) {
+        reveal(row.key);
+      }
+    };
+  });
+  const jumpToReacted = useCallback((targetKey: string) => jumpToLatest.current(targetKey), []);
+  const doing = doingOf(stepTool, session, live);
+  const since =
+    stepTool?.startedAt ??
+    (session.state !== 'idle' && session.lastRunAt !== null
+      ? Date.parse(session.lastRunAt)
+      : live.openedAt);
+  const forceSendQueue = useCallback(
+    () => onForceSend({ key: 'reaction-force-send', text: '', at: 0, interrupting: false }),
+    [onForceSend],
+  );
+  const canForceSend = hasStoppableStep(session, stepTool);
+  const held = session.pause !== 'none';
+  const queueState = useMemo<ReactionQueueState>(
+    () => ({ step: doing, since, canForceSend, held, onForceSend: forceSendQueue }),
+    [doing, since, canForceSend, held, forceSendQueue],
+  );
+
   const queuedLead = compact ? 'pt-0.5' : 'pt-3.5';
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div
-        ref={scroller}
-        role="region"
-        aria-label="Conversation transcript"
-        onScroll={onScroll}
-        // the window holds the view in place itself; the browser's own adjustment would add to it.
-        // relative: the `sr-only` labels of the rows are absolute, and with no positioned scroller
-        // their containing block is a wrapper outside it, so a long chat stretched the page's own
-        // scroll range by the distance to its last row (the page then scrolled past the shell)
-        className="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
-      >
+    <ReactionsProvider
+      sessionId={session.id}
+      agent={name}
+      retired={session.retired}
+      reactions={reactions}
+      queue={queueState}
+      jumpTo={jumpToReacted}
+    >
+      <div className="relative flex min-h-0 flex-1 flex-col">
         <div
-          className={cx(
-            'mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] content-start',
-            // a phone's chat keeps the mockup's 12px gutters
-            compact ? 'px-3 pt-2 pb-4' : 'px-6 pt-5 pb-7 max-sm:px-3',
-          )}
+          ref={scroller}
+          role="region"
+          aria-label="Conversation transcript"
+          onScroll={onScroll}
+          // the window holds the view in place itself; the browser's own adjustment would add to it.
+          // relative: the `sr-only` labels of the rows are absolute, and with no positioned scroller
+          // their containing block is a wrapper outside it, so a long chat stretched the page's own
+          // scroll range by the distance to its last row (the page then scrolled past the shell)
+          className="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
         >
-          {transcript.isPending ? (
-            <Spinner className="m-auto" label="Loading the conversation" />
-          ) : null}
-          {transcript.isError ? (
-            <InlineNotice tone="warn" boxed>
-              The conversation could not be loaded: {transcript.error.message}
-            </InlineNotice>
-          ) : null}
-          <OpenRowsContext value={openRows}>
-            <div ref={list} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
-              <div aria-hidden="true" style={{ height: before }} />
-              {rows.slice(range.start, range.end).map((row) => {
-                const dispatch =
-                  row.kind === 'part' && row.part.kind === 'dispatch' ? row.part : null;
-                const child =
-                  dispatch === null
-                    ? undefined
-                    : tree.find((entry) => entry.id === dispatch.childId);
-                return (
-                  <StreamRow
-                    key={row.key}
-                    row={row}
-                    compact={compact}
-                    active={active}
-                    name={name}
-                    store={store}
-                    child={child}
-                    childName={child === undefined ? '' : agentName(child)}
-                    tree={child === undefined ? undefined : tree}
-                    selected={child !== undefined && selectedAgentId === child.id}
-                    onSelectAgent={select}
-                    onToggleTurn={onToggleTurn}
-                    measure={measure}
-                    onRender={onRowRender}
-                  />
-                );
-              })}
-              <div aria-hidden="true" style={{ height: after }} />
-            </div>
-          </OpenRowsContext>
-          {live.queued.map((item, position) => (
-            <div
-              key={item.key}
-              className={cx(
-                'grid min-w-0 grid-cols-[minmax(0,1fr)]',
-                rows.length === 0 && position === 0 ? '' : queuedLead,
-              )}
-            >
-              <Queued
-                item={item}
-                session={session}
-                live={live}
-                agent={name}
-                compact={compact}
-                tool={stepTool}
-                onForceSend={onForceSend}
-              />
-            </div>
-          ))}
-          {transcript.isSuccess && rows.length === 0 && live.queued.length === 0 ? (
-            <p className="m-0 text-ui text-dim">No messages yet.</p>
-          ) : null}
+          <div
+            className={cx(
+              'mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] content-start',
+              // a phone's chat keeps the mockup's 12px gutters
+              compact ? 'px-3 pt-2 pb-4' : 'px-6 pt-5 pb-7 max-sm:px-3',
+            )}
+          >
+            {transcript.isPending ? (
+              <Spinner className="m-auto" label="Loading the conversation" />
+            ) : null}
+            {transcript.isError ? (
+              <InlineNotice tone="warn" boxed>
+                The conversation could not be loaded: {transcript.error.message}
+              </InlineNotice>
+            ) : null}
+            <OpenRowsContext value={openRows}>
+              <div ref={list} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
+                <div aria-hidden="true" style={{ height: before }} />
+                {rows.slice(range.start, range.end).map((row) => {
+                  const dispatch =
+                    row.kind === 'part' && row.part.kind === 'dispatch' ? row.part : null;
+                  const child =
+                    dispatch === null
+                      ? undefined
+                      : tree.find((entry) => entry.id === dispatch.childId);
+                  return (
+                    <StreamRow
+                      key={row.key}
+                      row={row}
+                      compact={compact}
+                      active={active}
+                      name={name}
+                      store={store}
+                      child={child}
+                      childName={child === undefined ? '' : agentName(child)}
+                      tree={child === undefined ? undefined : tree}
+                      selected={child !== undefined && selectedAgentId === child.id}
+                      onSelectAgent={select}
+                      onToggleTurn={onToggleTurn}
+                      measure={measure}
+                      onRender={onRowRender}
+                    />
+                  );
+                })}
+                <div aria-hidden="true" style={{ height: after }} />
+              </div>
+            </OpenRowsContext>
+            {live.queued.map((item, position) => (
+              <div
+                key={item.key}
+                className={cx(
+                  'grid min-w-0 grid-cols-[minmax(0,1fr)]',
+                  rows.length === 0 && position === 0 ? '' : queuedLead,
+                )}
+              >
+                <Queued
+                  item={item}
+                  session={session}
+                  live={live}
+                  agent={name}
+                  compact={compact}
+                  tool={stepTool}
+                  onForceSend={onForceSend}
+                />
+              </div>
+            ))}
+            {transcript.isSuccess && rows.length === 0 && live.queued.length === 0 ? (
+              <p className="m-0 text-ui text-dim">No messages yet.</p>
+            ) : null}
+          </div>
         </div>
+        {compact ? null : <JumpToEnd shown={!end.atEnd} unseen={end.unseen} onJump={jumpToEnd} />}
       </div>
-      {compact ? null : <JumpToEnd shown={!end.atEnd} unseen={end.unseen} onJump={jumpToEnd} />}
-    </div>
+    </ReactionsProvider>
   );
 };

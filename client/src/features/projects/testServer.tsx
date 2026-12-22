@@ -33,8 +33,10 @@ import type { Recorded } from '../library/testServer';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import type { SecretsSeed } from '../secrets/testServer';
 import { secretsHub } from '../secrets/testServer';
+import { fireRetriesAfter } from '../library/api/fireRetries';
 import { ArtifactsPage } from '../artifacts/ArtifactsPage';
 import { fakeEditor, json } from './fakeEditor';
+import { pauseAllOf } from './fakePauseAll';
 import { ProjectsPage } from './ProjectsPage';
 
 /*
@@ -522,9 +524,11 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     sentFrames,
     closeSockets: async () =>
       act(async () => {
-        for (const socket of sockets) {
-          socket.onclose?.({ code: 1006 } as CloseEvent);
-        }
+        fireRetriesAfter(() => {
+          for (const socket of [...sockets]) {
+            socket.onclose?.({ code: 1006 } as CloseEvent);
+          }
+        });
         await settle();
       }),
     openSockets: async () =>
@@ -540,12 +544,16 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
 
 /**
  * One transport for a page that reads both hubs: the sessions routes go to the sessions hub
- * (features/sessions/testServer.tsx), everything else to the projects hub, whose stand-in sockets
+ * (features/sessions/testServer.tsx), /pause-all is answered from the sessions that hub holds, everything else goes to the projects hub, whose stand-in sockets
  * the page opens.
  */
 export const joinHubs = (projects: ProjectsServer, sessions: SessionsServer): Transport => ({
   fetch: async (input, init) => {
     const path = new URL(input, 'http://localhost').pathname.replace(/^\/api\/v1/, '');
+    if (path === '/pause-all') {
+      const everySession = await sessions.transport.fetch('/api/v1/sessions?running=true');
+      return json(pauseAllOf(await everySession.json()));
+    }
     return (path.startsWith('/sessions') ? sessions : projects).transport.fetch(input, init);
   },
   openSocket: projects.transport.openSocket,

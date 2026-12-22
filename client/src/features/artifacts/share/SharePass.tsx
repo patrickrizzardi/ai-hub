@@ -12,6 +12,8 @@ const COPIED_MS = 1200;
 
 const copyWords = { idle: 'Copy link', copied: 'Copied', failed: 'Not copied' } as const;
 
+const marksWords = { hidden: 'Hidden', read: 'Viewers see', write: 'Viewers add' } as const;
+
 const expiresText = (expiresAt: Date | null, expired: boolean): string => {
   if (expiresAt === null) return 'Never';
   return expired ? `Expired ${dayStamp(expiresAt)}` : stubStamp(expiresAt);
@@ -108,7 +110,7 @@ export const SharePass = ({ share }: { readonly share: ArtifactShare }): ReactEl
           value={share.pinnedVersion === null ? 'Latest' : `v${share.pinnedVersion} pinned`}
         />
         <Stub label="Expires" value={expiresText(expiresAt, expired)} warn={expired} />
-        <Stub label="Marks" value="Hidden" />
+        <Stub label="Marks" value={marksWords[share.marks]} />
       </div>
     </div>
   );

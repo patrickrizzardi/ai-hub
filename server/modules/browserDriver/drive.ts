@@ -14,11 +14,16 @@ import {
   MAX_SCREENSHOT_BYTES_PER_DRIVE,
   MAX_SCREENSHOTS_PER_DRIVE,
   NAVIGATION_TIMEOUT_MS,
-  SETTLE_MAX_MS,
-  SETTLE_QUIET_MS,
-  SNAPSHOT_MAX_CHARS,
   VIEWPORT,
 } from './limits';
+import { checkDriveUrl, routeOf } from './driveUrl';
+import { applyNetworkLatency } from './networkLatency';
+import { routeOfPage, snapshotOfPage } from './pageState';
+import { runSteps } from './scriptRunner';
+import type { ScriptOutcome } from './scriptRunner';
+import type { ScriptStep } from './scriptSteps';
+import { settlePage } from './settle';
+import { TakeVideo } from './takeVideo';
 import type { BrowserEnvironment } from './kit';
 import { startCdpForwarder } from './cdpForwarder';
 import { connectWhenReady } from './connectWhenReady';
@@ -86,42 +91,9 @@ interface OpenParameters {
   onGone: (reason: string) => void;
 }
 
-const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const VIDEO_LABEL = 'Video of the drive';
 
-const sleep = async (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
-const routeOf = (url: string): string | null => {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-      ? `${parsed.pathname}${parsed.search}${parsed.hash}`
-      : null;
-  } catch {
-    return null;
-  }
-};
-
-export const checkDriveUrl = (text: string): DriveResult<string> => {
-  const parsed = URL.parse(text);
-  if (parsed === null) {
-    return driveRefused(
-      `"${text}" is not a URL. Give the app's address in the sandbox, such as http://localhost:3000/.`,
-    );
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return driveRefused(`Only http and https URLs are opened, not ${parsed.protocol}`);
-  }
-  if (!LOCAL_HOSTS.has(parsed.hostname)) {
-    return driveRefused(
-      `${parsed.hostname} is refused: the browser opens only the app in the sandbox, on localhost, 127.0.0.1 or [::1] with the app's port`,
-    );
-  }
-  return driveOk(parsed.href);
-};
+export { checkDriveUrl };
 
 export class Drive {
   readonly id: string;
@@ -132,6 +104,7 @@ export class Drive {
   private routeWrites: Promise<void> = Promise.resolve();
   private actions: Promise<unknown> = Promise.resolve();
   private ending: Promise<DriveOutcome> | null = null;
+  private take: TakeVideo | null = null;
 
   private constructor(
     private readonly parameters: OpenParameters,
@@ -154,7 +127,6 @@ export class Drive {
       browser = await connectWhenReady(environment.chromium, forwarder.url, launched.exited);
       const context = await browser.newContext({
         viewport: VIEWPORT,
-        recordVideo: { dir: join(folder, 'video'), size: VIEWPORT },
         serviceWorkers: 'block',
         acceptDownloads: false,
       });
@@ -237,22 +209,15 @@ export class Drive {
   }
 
   private async settle(): Promise<void> {
-    const deadline = Date.now() + SETTLE_MAX_MS;
-    let last = this.parts.page.url();
-    let stableSince = Date.now();
-    while (Date.now() < deadline) {
-      await sleep(50);
-      const now = this.parts.page.url();
-      if (now !== last) {
-        last = now;
-        stableSince = Date.now();
-      } else if (Date.now() - stableSince >= SETTLE_QUIET_MS) break;
-    }
-    await this.parts.page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => undefined);
+    await settlePage(this.parts.page);
   }
 
   private where(): string {
-    return routeOf(this.parts.page.url()) ?? this.parts.page.url();
+    return routeOfPage(this.parts.page);
+  }
+
+  private async ensureTake(): Promise<void> {
+    this.take ??= await TakeVideo.start(this.parts.page, join(this.parts.folder, 'video'));
   }
 
   async navigate(url: string): Promise<DriveResult<string>> {
@@ -261,19 +226,13 @@ export class Drive {
     return this.exclusive(async () => {
       await this.parts.page.goto(checked.value, { waitUntil: 'load' });
       await this.settle();
+      await this.ensureTake();
       return this.where();
     });
   }
 
   async snapshot(): Promise<DriveResult<string>> {
-    return this.exclusive(async () => {
-      const text = await this.parts.page.ariaSnapshot();
-      const shown =
-        text.length <= SNAPSHOT_MAX_CHARS
-          ? text
-          : `${text.slice(0, SNAPSHOT_MAX_CHARS)}\n[snapshot cut at ${SNAPSHOT_MAX_CHARS} of ${text.length} characters]`;
-      return `Page ${this.where()}\n${shown}`;
-    });
+    return this.exclusive(async () => snapshotOfPage(this.parts.page));
   }
 
   private async target(role: DriveRole, name: string): Promise<Locator> {
@@ -292,7 +251,9 @@ export class Drive {
 
   async click(role: DriveRole, name: string): Promise<DriveResult<string>> {
     return this.exclusive(async () => {
-      await (await this.target(role, name)).click();
+      const found = await this.target(role, name);
+      await this.take?.glideTo(found);
+      await found.click();
       await this.settle();
       return this.where();
     });
@@ -306,6 +267,7 @@ export class Drive {
   ): Promise<DriveResult<string>> {
     return this.exclusive(async () => {
       const found = await this.target(role, name);
+      await this.take?.glideTo(found);
       await found.fill(text);
       if (submit) await found.press('Enter');
       await this.settle();
@@ -340,23 +302,61 @@ export class Drive {
     });
   }
 
-  async end(reason: string): Promise<DriveOutcome> {
-    this.ending ??= this.finalise(reason);
+  async runScript(
+    steps: ReadonlyArray<ScriptStep>,
+    options: { dwellMs: number; latencyMs: number },
+  ): Promise<DriveResult<ScriptOutcome>> {
+    return this.exclusive(async () => {
+      if (options.latencyMs > 0) await applyNetworkLatency(this.parts.page, options.latencyMs);
+      return runSteps(this.parts.page, steps, {
+        dwellMs: options.dwellMs,
+        onFirstPageRendered: async () => this.ensureTake(),
+        glideTo: async (target) => this.take?.glideTo(target),
+      });
+    });
+  }
+
+  async end(reason: string, keep: 'store' | 'discard' = 'store'): Promise<DriveOutcome> {
+    this.ending ??= keep === 'store' ? this.finalise(reason) : this.discard(reason);
     return this.ending;
   }
 
-  private async finalise(reason: string): Promise<DriveOutcome> {
-    let videoPath: string | null = null;
-    try {
-      videoPath = (await this.parts.page.video()?.path()) ?? null;
-    } catch {
-      videoPath = null;
-    }
+  private async closeBrowser(): Promise<void> {
     await this.parts.context.close().catch(() => undefined);
     await this.parts.browser.close().catch(() => undefined);
     await this.parts.forwarder.close().catch(() => undefined);
     await this.parts.launched.close().catch(() => undefined);
     await this.routeWrites;
+  }
+
+  private async discard(reason: string): Promise<DriveOutcome> {
+    await this.take?.discard();
+    await this.closeBrowser();
+    await finishDrive(this.id, { status: 'failed', endReason: reason, artifactId: null }).catch(
+      (error: unknown) => {
+        console.error(`Closing browser drive ${this.id} in the drive log failed`, error);
+      },
+    );
+    await rm(this.parts.folder, { recursive: true, force: true });
+    return {
+      status: 'failed',
+      endReason: reason,
+      artifactId: null,
+      routes: [...this.visited],
+      screenshots: 0,
+      videoStored: false,
+      problem: null,
+    };
+  }
+
+  private async finalise(reason: string): Promise<DriveOutcome> {
+    let videoPath: string | null = null;
+    try {
+      videoPath = (await this.take?.stop()) ?? null;
+    } catch {
+      videoPath = null;
+    }
+    await this.closeBrowser();
     const video = await this.readVideo(videoPath);
     const frames: RecordProofInput['frames'] = [
       ...(video.data === null
@@ -439,7 +439,11 @@ export class Drive {
       lost: reason,
       problem,
     });
-    if (videoPath === null) return lost('The browser made no video', 'videoLost');
+    if (videoPath === null) {
+      return this.take === null
+        ? { data: null, lost: null, problem: null }
+        : lost('The browser made no video', 'videoLost');
+    }
     try {
       const data = new Uint8Array(await readFile(videoPath));
       if (data.length === 0) return lost('The video is empty', 'videoLost');

@@ -35,7 +35,12 @@ export const useAccountInView = (
     failed: answer.error === null ? null : readFailure(answer.error),
     accounts,
     account,
-    scope: { accountId, range, tz: timeZone, ready: answer.data !== undefined },
+    scope: {
+      accountId,
+      range,
+      tz: timeZone,
+      ready: answer.isSuccess && answer.isFetchedAfterMount,
+    },
     live: { fiveHour: own?.fiveHour ?? null, sevenDay: own?.sevenDay ?? null },
   };
 };

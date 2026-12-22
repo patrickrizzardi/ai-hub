@@ -2,9 +2,11 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onRunScratchEnd } from '../claude/runScratch';
+import { claimSetupForDrive } from '../proofSetup';
 import { Drive } from './drive';
 import type { DriveOutcome, DriveOwner, PullRequestOfDrive } from './drive';
 import { abandonOpenDrives, finishDrive, insertOpenDrive, setDrivePullRequest } from './driveLog';
+import type { DriveKind } from './driveLog';
 import { browserEnvironment } from './kit';
 import { IDLE_END_MS, MAX_DRIVE_MS, MAX_DRIVES_HUB_WIDE } from './limits';
 import { dialOfSession } from './reach';
@@ -52,6 +54,7 @@ export const endSessionDrive = async (
   sessionId: string,
   reason: string,
   own = false,
+  keep: 'store' | 'discard' = 'store',
 ): Promise<DriveOutcome | null> => {
   const entry = live.get(sessionId);
   if (entry === undefined) {
@@ -59,7 +62,7 @@ export const endSessionDrive = async (
     return null;
   }
   forget(sessionId, entry);
-  const outcome = await entry.drive.end(reason);
+  const outcome = await entry.drive.end(reason, keep);
   if (!own) endedNotes.set(sessionId, describeEnd(reason, outcome));
   return outcome;
 };
@@ -81,10 +84,11 @@ const armIdle = (sessionId: string): ReturnType<typeof setTimeout> => {
 const launch = async (
   owner: DriveOwner,
   pullRequest: PullRequestOfDrive,
+  kind: DriveKind,
 ): Promise<DriveResult<Entry>> => {
   const environment = await browserEnvironment();
   if (!environment.ok) return environment;
-  const driveId = await insertOpenDrive({ ...owner, ...pullRequest });
+  const driveId = await insertOpenDrive({ ...owner, ...pullRequest, kind });
   const opened = await Drive.open({
     driveId,
     owner,
@@ -100,6 +104,9 @@ const launch = async (
     await finishDrive(driveId, { status: 'failed', endReason: 'launchFailed', artifactId: null });
     return opened;
   }
+  await claimSetupForDrive(owner.sessionId, driveId).catch((error: unknown) => {
+    console.error(`Drive ${driveId}: recording its proof setup phases failed`, error);
+  });
   const maxTimer = setTimeout(() => {
     endLater(owner.sessionId, 'maxDuration');
   }, MAX_DRIVE_MS);
@@ -125,6 +132,7 @@ const checkPullRequest = (
 
 export const driveOfSession = async (
   owner: DriveOwner,
+  kind: DriveKind,
   given: PullRequestGiven = {},
 ): Promise<DriveResult<DriveStarted>> => {
   const { sessionId } = owner;
@@ -158,8 +166,9 @@ export const driveOfSession = async (
     );
   }
   const note = takeNote(sessionId);
-  const opening = launch(owner, pullRequest.value).catch((error: unknown): DriveResult<Entry> =>
-    driveRefused(`The drive could not be started: ${messageOf(error)}`),
+  const opening = launch(owner, pullRequest.value, kind).catch(
+    (error: unknown): DriveResult<Entry> =>
+      driveRefused(`The drive could not be started: ${messageOf(error)}`),
   );
   starting.set(sessionId, opening);
   const entry = await opening.finally(() => starting.delete(sessionId));

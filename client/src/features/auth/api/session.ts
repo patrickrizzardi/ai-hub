@@ -2,13 +2,7 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
 
-import type {
-  AuthResponse,
-  AuthUser,
-  ChangePassword,
-  Login,
-  Signup,
-} from '@shared/validation/Auth';
+import type { AuthResponse, AuthUser, ChangePassword, Login } from '@shared/validation/Auth';
 
 import { ApiError, useRequest } from '../../library/api/http';
 
@@ -87,17 +81,6 @@ export const useSignIn = (): UseMutationResult<AuthUser, ApiError | Error, Login
   return useMutation({
     mutationFn: async (body: Login) =>
       (await request<AuthResponse>('POST', '/auth/login', body)).user,
-    onSuccess: signedIn,
-    ...forgetPassword,
-  });
-};
-
-export const useSignUp = (): UseMutationResult<AuthUser, ApiError | Error, Signup> => {
-  const request = useRequest();
-  const signedIn = useSetMe();
-  return useMutation({
-    mutationFn: async (body: Signup) =>
-      (await request<AuthResponse>('POST', '/auth/signup', body)).user,
     onSuccess: signedIn,
     ...forgetPassword,
   });

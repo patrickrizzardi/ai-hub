@@ -27,6 +27,15 @@ import * as v from 'valibot';
  *  - running    how many of the user's sessions still have a run open; while allPaused, the runs the
  *               hold is still ending: it falls to 0 as they end and no run starts meanwhile; the
  *               state is also pushed as each run starts or ends
+ *  - runningIds the sessions `running` counts, so any other count of running sessions (the Agents
+ *               panel's, a session's agents running below it) is taken from this one list
+ *  - runningLeadIds  the sessions of `runningIds` that have dispatched an agent of their own (a child
+ *               session not retired), the bar's "leads": the rest of `runningIds` are its "agents", so
+ *               leads and agents always add up to `running`
+ *  - runningByProject  those same running sessions split by project, the one definition of "running" the
+ *               projects list reads: a session counts toward its own project, else its nearest
+ *               ancestor's (dispatcher, or for an observer the session it watches); one no project
+ *               owns is in none, so the entries sum to at most `running`
  *  - held       how many messages the user's sessions hold in all, whichever pause holds them
  *  - sessions   while allPaused, each session still being stopped or pausing (stopping true) and each one held only
  *               by this pause, for the Sessions page's rows: waiting is how many messages it holds,
@@ -56,12 +65,20 @@ const PauseAllSessionSchema = v.object({
   cut: v.boolean(),
 });
 
+const RunningInProjectSchema = v.object({
+  projectId: v.pipe(v.number(), v.integer()),
+  running: v.pipe(v.number(), v.integer(), v.minValue(1)),
+});
+
 export const PauseAllStateSchema = v.object({
   allPaused: v.boolean(),
   kind: v.nullable(v.picklist(['pause', 'stop'])),
   pausedAt: v.nullable(v.string()),
   toStop: v.pipe(v.number(), v.integer(), v.minValue(0)),
   running: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  runningIds: v.array(v.pipe(v.string(), v.uuid())),
+  runningLeadIds: v.array(v.pipe(v.string(), v.uuid())),
+  runningByProject: v.array(RunningInProjectSchema),
   held: v.pipe(v.number(), v.integer(), v.minValue(0)),
   sessions: v.array(PauseAllSessionSchema),
   pausedOwn: v.pipe(v.number(), v.integer(), v.minValue(0)),

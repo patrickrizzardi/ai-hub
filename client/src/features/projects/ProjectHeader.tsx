@@ -118,7 +118,7 @@ const Stats = ({ activity }: { readonly activity: ProjectActivity }): ReactEleme
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small leading-none text-dim">
       <Stat
-        tip="Sessions in this project working now, or waiting on an agent they dispatched"
+        tip="Sessions in this project with a run open: working, or waiting on an agent or on you"
         figure={activity.working}
         after="running"
       />

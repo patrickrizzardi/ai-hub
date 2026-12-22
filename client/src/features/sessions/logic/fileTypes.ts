@@ -84,6 +84,10 @@ export const typeWords = (file: { readonly name: string; readonly kind: FileKind
       return officeTypeWords[file.kind];
     case 'text':
       return textTypeWords[extensionOf(file.name) ?? ''] ?? 'Text';
+    case 'video':
+      return 'Video';
+    case 'archive':
+      return stampOf(file.name);
     default:
       return file.kind satisfies never;
   }

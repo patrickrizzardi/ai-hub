@@ -1,6 +1,6 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import * as v from 'valibot';
 
 import { inBackground } from '@/lib/background';
@@ -105,14 +105,18 @@ const readPreview = (data: unknown): ControlsPreview | null => {
 
 /**
  * Follows one target set while a dialog is open: the first state over GET, then a fresh preview
- * pushed by the server on every change (at most every 200 ms). The watch is the dialog's own socket,
- * so it ends when the dialog closes; after a reconnect the state is read over GET again. A later
+ * pushed by the server on every change (at most every 200 ms). The watch is named by the scope and
+ * shares the page's socket with the other scopes' watches; it ends, by a `controlsUnwatch`, when the
+ * last hook watching that scope unmounts; after a reconnect the state is read over GET again. A later
  * push replaces anything the GET gave.
  */
+const watchersOfScope = new Map<string, number>();
+
 export const useControlsWatch = (scope: ControlsScope): ControlsWatch => {
   const request = useRequest();
   const client = useQueryClient();
   const key = previewKey(scope);
+  const watchName = scopeKey(scope).join('|');
   const receivedAt = useRef(Date.now());
   const query = useQuery({
     queryKey: key,
@@ -137,10 +141,23 @@ export const useControlsWatch = (scope: ControlsScope): ControlsWatch => {
       }
     },
     onOpen: () => {
-      connection.send(JSON.stringify({ type: 'controlsWatch', scope }));
+      connection.send(JSON.stringify({ type: 'controlsWatch', scope, scopeKey: watchName }));
       inBackground(client.invalidateQueries({ queryKey: key }));
     },
   });
+  useLayoutEffect(() => {
+    watchersOfScope.set(watchName, (watchersOfScope.get(watchName) ?? 0) + 1);
+    connection.send(JSON.stringify({ type: 'controlsWatch', scope, scopeKey: watchName }));
+    return (): void => {
+      const remaining = (watchersOfScope.get(watchName) ?? 1) - 1;
+      if (remaining > 0) {
+        watchersOfScope.set(watchName, remaining);
+        return;
+      }
+      watchersOfScope.delete(watchName);
+      connection.send(JSON.stringify({ type: 'controlsUnwatch', scopeKey: watchName }));
+    };
+  }, [watchName, connection]);
   return {
     query,
     watched:

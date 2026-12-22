@@ -7,6 +7,7 @@ import type { RunScratch } from '../claude/runScratch';
 import { hubPathOf } from '../sandbox/worktreeMount';
 import { inspectImage } from './decode';
 import { ImageError } from './errors';
+import { overLimitSentence } from '../../../shared/utils/overLimitSentence';
 import { storeAgentImage } from './store';
 
 /*
@@ -140,10 +141,7 @@ export const readConfined = async (
     const stats = await handle.stat();
     if (!stats.isFile()) throw outside(path, read);
     if (stats.size > read.maxBytes) {
-      throw new ImageError(
-        `${read.noun === 'image' ? 'An image' : 'A file'} can be at most ${read.maxBytes / 1024 / 1024} MB.`,
-        'invalid',
-      );
+      throw new ImageError(overLimitSentence(stats.size, read.maxBytes), 'invalid');
     }
     const data = Buffer.alloc(stats.size);
     const { bytesRead } = await handle.read(data, 0, stats.size, 0);

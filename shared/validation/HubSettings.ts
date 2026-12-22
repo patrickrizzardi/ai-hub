@@ -17,9 +17,9 @@ import type { DependencyGate } from './Board';
  *                      ask_user_question left out) after
  *                      which the hub asks the agent once to finish its step and report; 0 turns it
  *                      off
- * contextNudgeTokens   the context size at which the hub asks the agent, once per session, to finish
- *                      its step and report; 0 turns it off. The report of a session at or over it
- *                      also carries a note on its context for the agent that dispatched it
+ * contextNudgeLevels   sizes (no repeats) at which the hub asks the agent to hand off, once each
+ *                      per session, then every contextNudgeEveryTokens after the last (0 stops);
+ *                      empty is off. A report at or over the first also carries a context note
  * stallSeconds         how long a run may send nothing while no tool call is open before the hub
  *                      stops it; 0 turns it off
  * cacheMissTokens      how many tokens a request may fail to read from the prompt cache, with
@@ -41,7 +41,7 @@ import type { DependencyGate } from './Board';
  *                      replaced the per-agent cap of migration 113). The bounds are #438's
  *
  * refuseContextLimitWorkers  on or off, off by default: when on, dispatch_agent refuses to continue
- *                      a session at or over contextNudgeTokens whose agent dispatches no one (a
+ *                      a session at or over the highest contextNudgeLevels size whose agent dispatches no one (a
  *                      worker, by the org chart), and a lead's session continues. A toggle, not a
  *                      number, so it sits beside the choice settings (hubToggleSpecs) and follows
  *                      the same sources. Only the setting lives here;
@@ -94,9 +94,9 @@ export const hubSettingSpecs = {
     max: DAY_SECONDS,
     zeroAllowed: true,
   },
-  contextNudgeTokens: {
-    fallback: 300_000,
-    min: 1000,
+  contextNudgeEveryTokens: {
+    fallback: 100_000,
+    min: 10_000,
     max: 1_000_000,
     zeroAllowed: true,
   },
@@ -146,6 +146,40 @@ export const hubChoiceSpecs = {
 
 export type HubChoiceName = keyof typeof hubChoiceSpecs;
 
+export interface ListSpec {
+  fallback: ReadonlyArray<number>;
+  min: number;
+  max: number;
+  maxCount: number;
+}
+
+export const hubListSpecs = {
+  contextNudgeLevels: {
+    fallback: [300_000, 500_000],
+    min: 1000,
+    max: 1_000_000,
+    maxCount: 20,
+  },
+} as const satisfies Record<string, ListSpec>;
+
+export type HubListName = keyof typeof hubListSpecs;
+
+export const hubListNames = Object.keys(hubListSpecs) as Array<HubListName>;
+
+export const listRefusal = (name: HubListName, values: ReadonlyArray<number>): string | null => {
+  const { min, max, maxCount }: ListSpec = hubListSpecs[name];
+  if (values.length > maxCount) return `At most ${maxCount} sizes`;
+  const outOfBounds = values.find(
+    (value) => !Number.isSafeInteger(value) || value < min || value > max,
+  );
+  if (outOfBounds !== undefined) {
+    return `${outOfBounds} is not allowed: each size must be a whole number from ${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}`;
+  }
+  const repeated = values.find((value, position) => values.indexOf(value) !== position);
+  if (repeated !== undefined) return `${repeated.toLocaleString('en-US')} is listed twice`;
+  return null;
+};
+
 export interface ToggleSpec {
   fallback: boolean;
 }
@@ -183,6 +217,17 @@ const boundsText = (name: HubSettingName): string => {
   return `Must be a whole number from ${spec.min} to ${spec.max}${spec.zeroAllowed ? ', or 0' : ''}`;
 };
 
+const listValue = (name: HubListName): v.GenericSchema<Array<number>> =>
+  v.pipe(
+    v.array(v.number()),
+    v.rawCheck(({ dataset, addIssue }) => {
+      if (!dataset.typed) return;
+      const refusal = listRefusal(name, dataset.value);
+      if (refusal !== null) addIssue({ message: refusal });
+    }),
+    v.transform((values) => [...values].sort((first, second) => first - second)),
+  );
+
 const settingValue = (name: HubSettingName): v.GenericSchema<number> =>
   v.pipe(
     v.number(),
@@ -197,7 +242,8 @@ export const HubSettingsPatchSchema = v.strictObject({
   maxRunningSessions: v.optional(v.nullable(settingValue('maxRunningSessions'))),
   waitTimeoutSeconds: v.optional(v.nullable(settingValue('waitTimeoutSeconds'))),
   runNudgeSeconds: v.optional(v.nullable(settingValue('runNudgeSeconds'))),
-  contextNudgeTokens: v.optional(v.nullable(settingValue('contextNudgeTokens'))),
+  contextNudgeLevels: v.optional(v.nullable(listValue('contextNudgeLevels'))),
+  contextNudgeEveryTokens: v.optional(v.nullable(settingValue('contextNudgeEveryTokens'))),
   stallSeconds: v.optional(v.nullable(settingValue('stallSeconds'))),
   cacheMissTokens: v.optional(v.nullable(settingValue('cacheMissTokens'))),
   worktreeIdleDays: v.optional(v.nullable(settingValue('worktreeIdleDays'))),
@@ -222,6 +268,13 @@ export const HubSettingSchema = v.object({
   fallback: v.number(),
 });
 
+const HubListSettingSchema = v.object({
+  value: v.array(v.number()),
+  source: v.picklist(['stored', 'default']),
+  stored: v.nullable(v.array(v.number())),
+  fallback: v.array(v.number()),
+});
+
 // A choice setting as GET and PATCH return it, in the numeric settings' shape with a text value.
 export const HubChoiceSettingSchema = v.object({
   value: v.picklist(dependencyGates),
@@ -243,7 +296,8 @@ export const HubSettingsSchema = v.object({
   maxRunningSessions: HubSettingSchema,
   waitTimeoutSeconds: HubSettingSchema,
   runNudgeSeconds: HubSettingSchema,
-  contextNudgeTokens: HubSettingSchema,
+  contextNudgeLevels: HubListSettingSchema,
+  contextNudgeEveryTokens: HubSettingSchema,
   stallSeconds: HubSettingSchema,
   cacheMissTokens: HubSettingSchema,
   worktreeIdleDays: HubSettingSchema,
@@ -256,11 +310,13 @@ export const HubSettingsSchema = v.object({
 });
 
 export type HubSetting = v.InferOutput<typeof HubSettingSchema>;
+export type HubListSetting = v.InferOutput<typeof HubListSettingSchema>;
 export type HubChoiceSetting = v.InferOutput<typeof HubChoiceSettingSchema>;
 export type HubToggleSetting = v.InferOutput<typeof HubToggleSettingSchema>;
 export type HubSettingsView = v.InferOutput<typeof HubSettingsSchema>;
 
 // The values in force, the shape everything in the hub that needs a setting reads.
 export type HubSettingValues = Record<HubSettingName, number> &
+  Record<HubListName, Array<number>> &
   Record<HubChoiceName, DependencyGate> &
   Record<HubToggleName, boolean>;

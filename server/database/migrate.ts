@@ -9,11 +9,13 @@ import {
 
 // Applies every migration not yet recorded, in order; with `through`, stops once that one is
 // applied (the migration rehearsal applies one at a time and compares the copy between them).
-export const migrate = async (options: { through?: string } = {}): Promise<void> =>
+export const migrate = async (
+  options: { through?: string; directory?: string } = {},
+): Promise<void> =>
   withMigrationLock(async () => {
     const applied = await appliedMigrations();
-    const names = await listMigrations();
-    const { through } = options;
+    const { through, directory } = options;
+    const names = await listMigrations(directory);
     if (through !== undefined && !names.includes(through)) {
       throw new Error(`No migration named "${through}"`);
     }
@@ -23,7 +25,7 @@ export const migrate = async (options: { through?: string } = {}): Promise<void>
     )) {
       if (applied.has(name)) continue;
       console.log(`Running migration ${name}`);
-      const migration = await loadMigration(name);
+      const migration = await loadMigration(name, directory);
       // A throw rolls back the migration and its record together, and stops the run.
       await sequelize.transaction(async (transaction) => {
         await migration.up(transaction);

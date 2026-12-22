@@ -4,10 +4,14 @@ import type { SessionFile } from '@shared/validation/SessionFile';
 
 import { Icon } from '@/components/ui/Icon';
 
+import { useFileGone } from '../api/files';
 import { fileUrl } from '../api/uploads';
 import { opensInTab, typeWords } from '../logic/fileTypes';
 import { formatBytes } from '../logic/upload';
+import { PdfCard } from './PdfCard';
+import { GoneRow } from './GoneRow';
 import { TypeTile } from './TypeTile';
+import { VideoPlayer } from './VideoPlayer';
 
 /**
  * One sent file: its type tile, name, and the type in words with the size. The row is a link to
@@ -15,9 +19,19 @@ import { TypeTile } from './TypeTile';
  * inline); a Word, Excel or PowerPoint file has no browser view, so its row downloads it. Download
  * sits on every row.
  */
-const FileRow = ({ file }: { readonly file: SessionFile }): ReactElement => {
+const FileRow = ({
+  file,
+  checkStored = false,
+}: {
+  readonly file: SessionFile;
+  readonly checkStored?: boolean;
+}): ReactElement => {
   const url = fileUrl(file.id);
   const inTab = opensInTab(file.kind);
+  const gone = useFileGone(file, checkStored);
+  if (gone) {
+    return <GoneRow file={file} />;
+  }
   return (
     <li className="group/file grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-control bg-file-row py-[5px] pr-[5px] pl-1.5 ring-1 ring-acc-hair transition-[background-color,box-shadow] duration-150 ease-out ring-inset hover:bg-file-row-hover hover:ring-acc-edge has-[.open:active]:bg-file-row-press has-[.open:focus-visible]:outline-2 has-[.open:focus-visible]:outline-offset-2 has-[.open:focus-visible]:outline-acc @max-[620px]/pane:py-1.5">
       <a
@@ -63,19 +77,39 @@ const FileRow = ({ file }: { readonly file: SessionFile }): ReactElement => {
 /** A message's files as the chat shows them: a list of rows under its images, above its words. */
 export const FileList = ({
   files,
+  checkStored = false,
 }: {
   readonly files: ReadonlyArray<SessionFile>;
+  readonly checkStored?: boolean;
 }): ReactElement => (
   <ul aria-label="Files" className="m-0 grid list-none gap-1 p-0">
     {files.map((file) => (
-      <FileRow key={file.id} file={file} />
+      <FileRow key={file.id} file={file} checkStored={checkStored} />
     ))}
   </ul>
 );
 
+const SharedFile = ({ file }: { readonly file: SessionFile }): ReactElement => {
+  switch (file.kind) {
+    case 'video':
+      return <VideoPlayer file={file} />;
+    case 'pdf':
+      return <PdfCard file={file} />;
+    case 'text':
+    case 'docx':
+    case 'xlsx':
+    case 'pptx':
+    case 'archive':
+      return <FileList files={[file]} checkStored />;
+    default:
+      return file.kind satisfies never;
+  }
+};
+
 /**
  * An agent's shared files in its turn, under the call that shared them, indented as its images are
- * and, as the image set is, no wider than 420px.
+ * and, as the image set is, no wider than 420px: a video as a player, a PDF as a preview card and
+ * any other file as a download row.
  */
 export const AgentFiles = ({
   files,
@@ -83,8 +117,10 @@ export const AgentFiles = ({
   readonly files: ReadonlyArray<SessionFile>;
 }): ReactElement => (
   <div className="min-w-0 pl-6 max-sm:pl-0">
-    <div className="max-w-[420px]">
-      <FileList files={files} />
+    <div className="grid max-w-[420px] gap-1.5">
+      {files.map((file) => (
+        <SharedFile key={file.id} file={file} />
+      ))}
     </div>
   </div>
 );

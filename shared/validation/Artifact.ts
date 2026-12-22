@@ -27,12 +27,24 @@ import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
  *   GET    /artifacts/:id?version=N         ArtifactDetailView: the row, `version` (the latest when
  *                                           left out), `versions`, `frames` as of that version
  *                                           (content included) and every mark of
- *                                           every version, oldest first. An archived artifact is
+ *                                           every version, oldest first. A deleted mark is left
+ *                                           out, except a tombstone: one that was sent to an agent
+ *                                           and whose deletion is not sent yet (change 'deleted').
+ *                                           `change` is what the next send carries for the mark:
+ *                                           'new', 'changed' (`sent` holds what the agent last
+ *                                           read), 'deleted' or null. An archived artifact is
  *                                           readable here.
  *   POST   /artifacts/:id/marks             201 ArtifactMarkView; ArtifactMarkInputSchema; the frame
  *                                           must exist at the mark's version, else 404
- *   DELETE /artifacts/:id/marks/:markId     200 ArtifactMarkView, the deleted mark; a mark already
- *                                           sent to an agent answers 409
+ *   PATCH  /artifacts/:id/marks/:markId     200 ArtifactMarkView; MarkEditBodySchema (comment, a
+ *                                           redrawn shape of the same type, or both); 409 for a
+ *                                           mark that was deleted, 400 for a shape of another type
+ *   DELETE /artifacts/:id/marks/:markId     200 ArtifactMarkView with deletedAt set. Soft: the row
+ *                                           and its number stay. Deleting a deleted mark answers
+ *                                           it again
+ *   POST   /artifacts/:id/marks/:markId/undelete
+ *                                           200 ArtifactMarkView; 409 after 10 s, once the deletion
+ *                                           was sent to an agent, or for a mark a viewer deleted
  * Socket: rowUpdated kind `artifact` (ArtifactView, with its latestVersion) when an agent creates
  * or updates an artifact; an open viewer reloads over GET. The owner's
  * chat message that carries `artifactId` (Socket.ts) takes the artifact's unsent marks, listed
@@ -46,8 +58,11 @@ import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
  * proof is deleted PROOF_RETENTION_DAYS after its PR closed, or after it was recorded when it has no PR.
  *
  * Coordinates of a mark are in pixels of its frame's own document (the iframe's page, not the hub
- * window), so a mark lands on the same spot whatever the viewer's size. A mark stays pinned to
- * `version`, the version it was drawn on, and to `frameId`.
+ * window) at the width it was drawn. A page that centres or reflows its content moves under them, so
+ * a mark drawn on an element also records that element's top-left in the same pixels (`shape.anchor`):
+ * the viewer finds the element again by `elementSelector` and `elementSnippet` and moves the mark by
+ * how far the element's top-left has moved. A mark with no anchor, or whose element is gone, stays
+ * at its pixels. A mark stays pinned to `version`, the version it was drawn on, and to `frameId`.
  */
 
 export const textFrameKinds = ['html', 'markdown'] as const;
@@ -205,7 +220,11 @@ const PointSchema = v.object({
 export const MarkShapeSchema = v.object({
   type: v.picklist(markShapeTypes),
   points: v.pipe(v.array(PointSchema), v.minLength(1), v.maxLength(MARK_POINTS_MAX)),
+  anchor: v.optional(PointSchema),
 });
+
+const markSources = ['owner', 'external'] as const;
+export type MarkSource = (typeof markSources)[number];
 
 export type MarkShape = v.InferOutput<typeof MarkShapeSchema>;
 
@@ -228,6 +247,20 @@ export const ArtifactMarkInputSchema = v.object({
 
 export type ArtifactMarkInput = v.InferOutput<typeof ArtifactMarkInputSchema>;
 
+const markChanges = ['new', 'changed', 'deleted'] as const;
+export type MarkChange = (typeof markChanges)[number];
+
+export const MarkEditBodySchema = v.pipe(
+  v.strictObject({
+    comment: v.optional(v.pipe(v.string(), v.maxLength(MARK_COMMENT_MAX))),
+    shape: v.optional(MarkShapeSchema),
+  }),
+  v.check(
+    (input) => input.comment !== undefined || input.shape !== undefined,
+    'Give a comment, a shape or both',
+  ),
+);
+
 export const ArtifactMarkSchema = v.object({
   id: v.number(),
   artifactId: v.string(),
@@ -244,6 +277,17 @@ export const ArtifactMarkSchema = v.object({
   // null until the owner's next message to a session took the mark
   sentAt: v.nullable(v.date()),
   sentSessionId: v.nullable(v.string()),
+  source: v.picklist(markSources),
+  authorEmail: v.nullable(v.string()),
+  authorName: v.nullable(v.string()),
+  browserCode: v.nullable(v.string()),
+  change: v.nullable(v.picklist(markChanges)),
+  sent: v.nullable(v.object({ comment: v.string(), shape: MarkShapeSchema })),
+  editedAt: v.nullable(v.date()),
+  editedByOwner: v.boolean(),
+  deletedAt: v.nullable(v.date()),
+  deletedBy: v.nullable(v.string()),
+  deletionSentAt: v.nullable(v.date()),
 });
 
 export type ArtifactMarkView = v.InferOutput<typeof ArtifactMarkSchema>;
@@ -267,8 +311,16 @@ export const ArtifactProofSchema = v.object({
 
 export type ArtifactProofView = v.InferOutput<typeof ArtifactProofSchema>;
 
+const ArtifactChatSchema = v.object({
+  sessionId: v.nullable(v.string()),
+  ended: v.boolean(),
+});
+
+export type ArtifactChatView = v.InferOutput<typeof ArtifactChatSchema>;
+
 export const ArtifactDetailSchema = v.object({
   ...ArtifactSchema.entries,
+  chat: ArtifactChatSchema,
   // the version `frames` are as of
   version: v.number(),
   // the frames present at `version`, in tab order

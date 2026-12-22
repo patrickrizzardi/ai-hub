@@ -126,6 +126,33 @@ export const baselineFrom = (entries: ReadonlyArray<SessionStoreEntry> | null): 
 const reportedTotals = (result: SDKResultMessage): Baseline =>
   totalsByFamily(Object.entries(result.modelUsage), false);
 
+const hasRestarted = (before: Counts, now: Counts): boolean => {
+  const counted = counters.filter((c) => before[c] > 0);
+  return counted.length > 0 && counted.every((c) => now[c] < before[c]);
+};
+
+const rowShare = (before: Counts, now: Counts): Counts => {
+  const restarted = hasRestarted(before, now);
+  const share = zero();
+  for (const c of counters) share[c] = restarted ? now[c] : Math.max(now[c] - before[c], 0);
+  return share;
+};
+
+const advanced = (baseline: Baseline, reported: Baseline): Baseline => {
+  const next: Baseline = new Map(baseline);
+  for (const [model, now] of reported) {
+    const before = baseline.get(model);
+    if (before === undefined || hasRestarted(before, now)) {
+      next.set(model, now);
+      continue;
+    }
+    const highest = zero();
+    for (const c of counters) highest[c] = Math.max(before[c], now[c]);
+    next.set(model, highest);
+  }
+  return next;
+};
+
 // What recording a result found: its cost, the session's running total, and the tokens it spent.
 export interface RecordedUsage {
   turnMicros: number;
@@ -175,7 +202,7 @@ export const trackUsage = (store: SessionStore): UsageTracker => {
     record: async (result, session) => {
       const recorded = queue.then(async () => {
         const turn = await recordUsage(result, session, baseline);
-        baseline = new Map([...baseline, ...reportedTotals(result)]);
+        baseline = advanced(baseline, reportedTotals(result));
         return turn;
       });
       queue = recorded.catch(() => undefined);
@@ -231,9 +258,9 @@ export interface TurnTokens {
  * session continues from the totals its transcript saved"), not per turn. Each row therefore holds
  * the result's own share: the reported total minus the baseline the process started from (see
  * trackUsage, which also advances it between results), so a result whose process started before the previous turn's totals were saved
- * is neither inflated nor short. When any counter reports less than the baseline, the process's
- * running total has restarted (a zeroed crash result, a /clear), so the reported numbers are this
- * turn's alone.
+ * is neither inflated nor short. When every counter the baseline holds reports less than it, the
+ * process's running total has restarted (a zeroed crash result, a /clear), so the reported numbers
+ * are this turn's alone. A single counter reading low is no restart: it adds nothing this turn.
  *
  * Several model ids can share a family (an alias and its full id, two versions), so they are
  * summed first: the (resultUuid, model) unique key would otherwise keep only one of them.
@@ -251,9 +278,7 @@ export const recordUsage = async (
   const turnTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   for (const [model, now] of reported) {
     const before = baseline.get(model) ?? zero();
-    const restarted = counters.some((c) => now[c] < before[c]);
-    const turn = zero();
-    for (const c of counters) turn[c] = restarted ? now[c] : now[c] - before[c];
+    const turn = rowShare(before, now);
     turnMicros += turn.costMicros;
     turnTokens.input += turn.inputTokens;
     turnTokens.output += turn.outputTokens;

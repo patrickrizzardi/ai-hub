@@ -16,6 +16,7 @@ import type {
   TaskUpdate,
   TaskView,
 } from '../../../shared/validation/Board';
+import { workingStatuses } from '../../../shared/validation/Board';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMayAssign, assertMayDepend, assertMayEdit } from './permission';
@@ -474,7 +475,7 @@ export const updateTask = async (
 };
 
 // An agent cannot take a card off a plan that holds its cards (write.ts holdingPlan): it would start
-// work the owner has not approved. Moving a card onto such a plan only holds it too.
+// work the owner has not approved. Moving a card not yet started onto one only holds it (assertStartedNotOntoHeld refuses a started one).
 const assertNotHeld = async (write: Write, task: Task): Promise<void> => {
   const held = await holdingPlan(write, task.planId);
   if (held === null) return;
@@ -485,6 +486,23 @@ const assertNotHeld = async (write: Write, task: Task): Promise<void> => {
     write,
     task,
     `Card #${task.id} stays on plan #${task.planId ?? '?'}: ${plan} ${why}, and only the owner moves a card off it`,
+  );
+};
+
+const assertStartedNotOntoHeld = async (
+  write: Write,
+  task: Task,
+  targetPlanId: number | null,
+): Promise<void> => {
+  if (targetPlanId === null || !workingStatuses.includes(task.status)) return;
+  const held = await holdingPlan(write, targetPlanId);
+  if (held === null) return;
+  const why =
+    held.approval === 'pending' ? "awaits the owner's approval" : 'was rejected by the owner';
+  throw await taskConflict(
+    write,
+    task,
+    `Card #${task.id} is ${task.status}, and plan #${targetPlanId} ${why}: only the owner moves a started card onto it`,
   );
 };
 
@@ -522,7 +540,10 @@ export const updateTaskAsAgent = async (
     await assertSees(userId, actor.agentId, taskId, actor.sessionId);
     await assertMayEdit(write, actor, task);
     const { assignedAgentId, dependsOn, planId } = changes.fields;
-    if (planId !== undefined && planId !== task.planId) await assertNotHeld(write, task);
+    if (planId !== undefined && planId !== task.planId) {
+      await assertNotHeld(write, task);
+      await assertStartedNotOntoHeld(write, task, planId);
+    }
     if (assignedAgentId !== undefined) await assertMayAssign(write, actor, task, assignedAgentId);
     if (dependsOn !== undefined) {
       const assignee = assignedAgentId === undefined ? task.assignedAgentId : assignedAgentId;
