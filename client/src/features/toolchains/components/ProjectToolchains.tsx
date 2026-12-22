@@ -20,9 +20,10 @@ import {
   useSavePicks,
   useToolchainsView,
 } from '../api/queries';
+import { useTickPicks } from '../api/useTickPicks';
 import { catalogText } from '../logic/catalogText';
 import { formatSize } from '../logic/format';
-import { isPicked, pickedOf, withPick } from '../logic/picks';
+import { isPicked, pickedOf, withEdits } from '../logic/picks';
 import { failureWords } from '../logic/refusals';
 import { StateBadge } from './StateBadge';
 
@@ -151,6 +152,7 @@ export const ProjectToolchains = ({
   const view = useToolchainsView();
   const held = useProjectPicks(projectId);
   const save = useSavePicks(projectId);
+  const { waiting, tick } = useTickPicks(projectId, save);
   // the toolchains the repo needs and the project lacks: the warning strip's own read, held already
   const missing = useMissingToolchains(projectId, true).data?.missing;
   const missingNames = new Set(missing?.map((one) => one.toolchain));
@@ -179,8 +181,8 @@ export const ProjectToolchains = ({
       />
     );
   }
-  // the list being saved shows at once; a refusal puts the hub's list back
-  const picks = save.isPending ? save.variables.picks : held.data.picks;
+  // the list being saved and the ticks waiting behind it show at once; a refusal puts the hub's back
+  const picks = withEdits(save.isPending ? save.variables.picks : held.data.picks, waiting);
   // what the repo needs comes first; each group keeps the catalog's order
   const offered = view.data.toolchains
     .filter((toolchain) => toolchain.versions.some((version) => version.allowed))
@@ -269,11 +271,7 @@ export const ProjectToolchains = ({
                     versions={toolchain.versions.filter((version) => version.allowed)}
                     picks={picks}
                     onPick={(version, next) => {
-                      if (!save.isPending) {
-                        save.mutate({
-                          picks: withPick(held.data.picks, toolchain.toolchain, version, next),
-                        });
-                      }
+                      tick({ toolchain: toolchain.toolchain, version, ticked: next });
                     }}
                   />
                 ) : (

@@ -141,11 +141,32 @@ const missingView = (
         missing: needs.filter((need) => !picks.some((pick) => pick.toolchain === need.toolchain)),
       });
 
+const gateOf = (): {
+  readonly hold: () => () => void;
+  readonly passed: () => Promise<void>;
+} => {
+  let closed: Promise<void> | null = null;
+  return {
+    hold: () => {
+      let open = (): void => undefined;
+      closed = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return () => {
+        closed = null;
+        open();
+      };
+    },
+    passed: async () => closed ?? undefined,
+  };
+};
+
 export interface ToolchainsServer {
   readonly transport: Transport;
   readonly requests: Array<Recorded>;
   /** Sends one frame down every open socket, as the hub's push would. */
   readonly push: (frame: unknown) => void;
+  readonly holdSaves: () => () => void;
   /** Replaces the picks the hub holds for Game server (a push of them follows from the test). */
   readonly setPicks: (next: ProjectToolchainsView['picks']) => void;
   /** The toolchain as the hub now holds it, for a push of the row that changed. */
@@ -216,6 +237,7 @@ export const fakeToolchainsServer = ({
   let picks: ProjectToolchainsView['picks'] = empty
     ? []
     : [{ toolchain: 'node', version: '22.11.0' }];
+  const saveGate = gateOf();
   let tick = 0;
   const touch = (): string => {
     tick += 1;
@@ -433,6 +455,7 @@ export const fakeToolchainsServer = ({
         installRevision: current.installRevision + 1,
       });
     },
+    holdSaves: saveGate.hold,
     setPicks: (next) => {
       picks = next;
     },
@@ -463,6 +486,9 @@ export const fakeToolchainsServer = ({
         // the SSH card's reads are not what these screens' tests assert on
         if (!sshCardPath.test(path)) {
           requests.push({ method, path, body });
+        }
+        if (method === 'PUT' && path === '/projects/2/toolchains') {
+          await saveGate.passed();
         }
         return sshCardAnswer(method, path) ?? answer(method, path, body);
       },

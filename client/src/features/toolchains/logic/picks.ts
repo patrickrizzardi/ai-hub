@@ -13,7 +13,7 @@ export const isPicked = (
 ): boolean => picks.some((pick) => pick.toolchain === toolchain && pick.version === version);
 
 /** The list after `version` of `toolchain` is ticked or unticked. */
-export const withPick = (
+const withPick = (
   picks: ProjectToolchainsView['picks'],
   toolchain: string,
   version: string,
@@ -26,3 +26,18 @@ export const withPick = (
 /** How many versions of one toolchain are ticked. */
 export const pickedOf = (picks: ReadonlyArray<ToolchainPick>, toolchain: string): number =>
   picks.filter((pick) => pick.toolchain === toolchain).length;
+
+export interface PickEdit {
+  readonly toolchain: string;
+  readonly version: string;
+  readonly ticked: boolean;
+}
+
+export const withEdits = (
+  picks: ProjectToolchainsView['picks'],
+  edits: ReadonlyArray<PickEdit>,
+): Array<ToolchainPick> =>
+  edits.reduce(
+    (list, edit) => withPick(list, edit.toolchain, edit.version, edit.ticked),
+    [...picks],
+  );
