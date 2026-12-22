@@ -163,7 +163,6 @@ exports client/src/features/usage/logic/useUsageAddress.ts efficiencyViewOf
 exports client/src/features/usage/logic/useUsageAddress.ts lensOf
 exports client/src/features/usage/logic/useUsageAddress.ts rangeOf
 exports client/src/features/usage/logic/waiting.ts blockOnLabel
-exports client/src/features/usage/usageTestKit.tsx accounts
 exports client/src/features/usage/usageTestKit.tsx owner
 exports client/src/lib/diffLines.ts classifyDiffLine
 exports client/src/lib/sort.ts parseQuantity
