@@ -50,7 +50,7 @@ export const fetchHeld = async (
   maxAgeMs = 0,
 ): Promise<boolean> => {
   const at = lastFetched.get(projectId);
-  if (at !== undefined && Date.now() - at < maxAgeMs) return true;
+  if (at !== undefined && maxAgeMs > 0 && Date.now() - at <= maxAgeMs) return true;
   try {
     const project = await repoProjectOf(userId, projectId);
     if (project.github === null) return true;
