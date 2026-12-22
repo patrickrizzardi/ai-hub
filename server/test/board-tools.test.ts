@@ -116,6 +116,7 @@ const untilRun = async (
 interface World {
   user: number;
   workerId: number;
+  leadId: number;
   project: number;
   lead: Call;
   worker: Call;
@@ -157,7 +158,7 @@ beforeAll(async () => {
     start(leadId, 'lead run'),
     start(workerId, 'worker run'),
   ]);
-  w = { user, workerId, project, lead, worker };
+  w = { user, workerId, leadId, project, lead, worker };
   planId = await newPlanRow(user, 'Pool', project);
 });
 
@@ -577,9 +578,11 @@ describe('lessons', () => {
   // Medium tier. Bug caught: a fourth lesson on one plan stored as pending (the three-lesson
   // default not held); an archive with no reason let through; an archived lesson gone from the
   // owner's reads or read without its reason; an owner edit against a stale version overwriting
-  // the lead's review; an agent's lesson write never reaching the owner's open clients.
+  // the lead's review; an agent's lesson write never reaching the owner's open clients; the
+  // owner's apply overwriting the lead who approved it, and an apply or a restore with no reason
+  // wiping the reason a review gave; an applied lesson with no applied plan link.
   test('four lessons on one plan park the fourth, a lead reviews them, the owner applies one', async () => {
-    const { user, worker, lead } = w;
+    const { user, worker, lead, leadId } = w;
     const plan = await newPlan('Reviewed');
     const socket = h.connect(user);
     await socket.opened;
@@ -605,9 +608,15 @@ describe('lessons', () => {
     const bare = await lead('review_lesson', { lessonId: archived, status: 'archived' });
     expect(textOf(bare)).toContain('needs a reason');
     await lead('review_lesson', { lessonId: archived, status: 'archived', reason: 'An instance' });
-    expect(textOf(await lead('review_lesson', { lessonId: kept, status: 'approved' }))).toContain(
-      `Lesson ${kept} is now approved`,
-    );
+    expect(
+      textOf(
+        await lead('review_lesson', {
+          lessonId: kept,
+          status: 'approved',
+          reason: 'Fits the next plan',
+        }),
+      ),
+    ).toContain(`Lesson ${kept} is now approved`);
     const read = await h.api(user, 'GET', lessonUrl(archived ?? 0));
     expect(read.json).toMatchObject({
       status: 'archived',
@@ -625,11 +634,39 @@ describe('lessons', () => {
     });
     expect(stale.status).toBe(409);
     expect(stale.json.current).toMatchObject({ id: kept, status: 'approved', version: 2 });
+    const appliedPlan = await newPlan('Applied in');
+    const misplaced = await h.api(user, 'PATCH', lessonUrl(kept ?? 0), {
+      version: 2,
+      status: 'archived',
+      reason: 'No',
+      planId: appliedPlan,
+    });
+    expect(misplaced.status).toBe(400);
     const applied = await h.api(user, 'PATCH', lessonUrl(kept ?? 0), {
       version: 2,
       status: 'applied',
+      planId: appliedPlan,
     });
-    expect(applied.json).toMatchObject({ status: 'applied', reviewedByKind: 'owner', version: 3 });
+    expect(applied.json).toMatchObject({
+      status: 'applied',
+      reviewedByKind: 'agent',
+      reviewedByAgentId: leadId,
+      statusReason: 'Fits the next plan',
+      appliedPlanIds: [appliedPlan],
+      version: 3,
+    });
+
+    const restored = await h.api(user, 'PATCH', lessonUrl(archived ?? 0), {
+      version: read.json.version,
+      status: 'approved',
+    });
+    expect(restored.json).toMatchObject({ status: 'approved', statusReason: 'An instance' });
+    const parkedId = idOf(recorded[3] ?? '');
+    const unparked = await h.api(user, 'PATCH', lessonUrl(parkedId), {
+      version: 1,
+      status: 'approved',
+    });
+    expect(unparked.json).toMatchObject({ status: 'approved', statusReason: null });
   });
 
   // High tier (authorization). Bug caught: an agent reviewing a lesson whose writer it does not
@@ -679,7 +716,7 @@ describe('lessons', () => {
     const socket = h.connect(user);
     await socket.opened;
     const sent = await sentLesson(plan, 1);
-    const marked = await sent.call('mark_lesson_applied', { lessonId: sent.id });
+    const marked = await sent.call('mark_lesson_applied', { lessonId: sent.id, planId: plan });
     expect(textOf(marked)).toContain(`Lesson ${sent.id} is now applied`);
     await socket.next(
       (m) => m.kind === 'lesson' && m.row.id === sent.id && m.row.status === 'applied',
@@ -693,13 +730,14 @@ describe('lessons', () => {
         reviewedByKind: 'owner',
         reviewedByAgentId: null,
         appliedByAgentId: workerId,
+        appliedPlanIds: [plan],
         version: 4,
       },
     ]);
 
-    expect(textOf(await sent.call('mark_lesson_applied', { lessonId: sent.id }))).toContain(
-      'applied already',
-    );
+    expect(
+      textOf(await sent.call('mark_lesson_applied', { lessonId: sent.id, planId: plan })),
+    ).toContain('applied already');
     expect((await h.api(user, 'GET', lessonUrl(sent.id))).json.version).toBe(4);
 
     const taken = await sentLesson(plan, 2);
@@ -709,9 +747,9 @@ describe('lessons', () => {
       { replacedBySessionId: successor.sessionId },
       { where: { id: taken.sessionId } },
     );
-    expect(textOf(await successor.call('mark_lesson_applied', { lessonId: taken.id }))).toContain(
-      'is now applied',
-    );
+    expect(
+      textOf(await successor.call('mark_lesson_applied', { lessonId: taken.id, planId: plan })),
+    ).toContain('is now applied');
   });
 
   // High tier (authorization). Bug caught: an agent that was not given the lesson closing it (a
@@ -723,13 +761,18 @@ describe('lessons', () => {
     const mine = await sentLesson(plan, 1);
     const other = await sentLesson(plan, 2);
     const refuse = async (call: Call, lessonId: number, reason: string): Promise<void> => {
-      const refused = await call('mark_lesson_applied', { lessonId });
+      const refused = await call('mark_lesson_applied', { lessonId, planId: plan });
       expect(refused.isError).toBe(true);
       expect(textOf(refused)).toContain(reason);
     };
     await refuse(w.lead, mine.id, 'sent to your session');
     await refuse(other.call, mine.id, 'sent to your session');
     await refuse(mine.call, 999_999, 'Lesson not found');
+    const unknownPlan = await mine.call('mark_lesson_applied', {
+      lessonId: mine.id,
+      planId: 999_999,
+    });
+    expect(textOf(unknownPlan)).toContain('Plan 999999 not found');
 
     const unsentId = idOf(textOf(await w.worker('record_lesson', lesson(plan, 3))));
     await w.lead('review_lesson', { lessonId: unsentId, status: 'approved' });

@@ -12,7 +12,7 @@ export const REVIEW_LESSON_DESCRIPTION =
   'Approve or archive a pending or parked lesson written by an agent you lead, meaning one your delegate lines reach (view_org shows them). Any other lesson is refused, your own and one whose writer was deleted included. Approving does not make the change. Leave lessonId out to list the lessons you may review.';
 
 export const MARK_LESSON_APPLIED_DESCRIPTION =
-  'Mark an approved lesson applied, after you changed what its change target names and checked its end state. Only the session the owner sent the lesson to, or one that took over from it by hand_off, may call it; any other caller is refused, and so is a lesson never sent. An applied lesson answers as applied already and changes nothing; a lesson that is neither approved nor applied is refused naming its status.';
+  "Mark an approved lesson applied, after you changed what its change target names and checked its end state, and link the plan it was made under. A plan that is not one of the owner's is refused. Only the session the owner sent the lesson to, or one that took over from it by hand_off, may call it; any other caller is refused, and so is a lesson never sent. An applied lesson answers as applied already and changes nothing; a lesson that is neither approved nor applied is refused naming its status.";
 
 const id = z.number().int().positive();
 const text = z.string().trim().min(1).max(4000);
@@ -59,6 +59,7 @@ const markAppliedInput = {
   lessonId: id.describe(
     'The lesson to mark applied: the id named by the message that sent it to you',
   ),
+  planId: id.describe('The plan the change was made in (read_board)'),
 };
 
 const lessonLine = (lesson: LessonView): string =>
@@ -111,9 +112,9 @@ export const markLessonAppliedTool = (
     'mark_lesson_applied',
     MARK_LESSON_APPLIED_DESCRIPTION,
     markAppliedInput,
-    async ({ lessonId }) => {
+    async ({ lessonId, planId }) => {
       try {
-        const { view, alreadyApplied } = await ops.lessonMarkApplied({ id: lessonId });
+        const { view, alreadyApplied } = await ops.lessonMarkApplied({ id: lessonId, planId });
         return toolText(
           alreadyApplied
             ? `Lesson ${view.id} is applied already; nothing changed.`
