@@ -12,6 +12,7 @@ import { databaseRefusals } from './attachmentPlan';
 import {
   failureColumns,
   failureOf,
+  markProvisioned,
   passwordsOf,
   provisionUsers,
   storeFailure,
@@ -34,7 +35,6 @@ import {
   throwRefusals,
   WORK_HOLDER,
   withProjectRunning,
-  writeDatabases,
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded, NewDatabase } from './attachmentRows';
 import { deleteServiceSecret } from '../secrets/serviceSecrets';
@@ -43,6 +43,8 @@ import { databaseUserOf } from './names';
 import type { ServiceDefinition } from './definition';
 import { plainCause, removalEffect, ServicesError } from './errors';
 import { beginAttempts } from './madeByAttempt';
+import { dropRemoved, putBackServer, writeAdded } from './attachmentEditServer';
+import type { PutBack } from './attachmentEditServer';
 
 /*
  * PATCH /service-attachments/:id (ServiceAttachment.ts AttachmentPatch): rename variables, add or
@@ -52,17 +54,20 @@ import { beginAttempts } from './madeByAttempt';
  *
  * A patch that adds or removes databases does its server work holding a lease on the instance (so
  * its idle timer cannot stop it under the statements), the instance's lock and then the
- * attachment's, under the project's lock the caller holds, and writes the rows inside them. The
- * order is the server first, then the rows, so a row never names a database the server lost:
- * new databases are made, each with its own new user and password (sealed with the rows), removed
- * ones dropped with their own users (with their scratch databases and session copies,
- * never one the attachment keeps), then the rows are written. When the
- * provision, the drop or the rows fail, the server is put back as the rows still have it: the
+ * attachment's, under the project's lock the caller holds. An added database's row (with its
+ * sealed password) is written first, with the attachment marked unprovisioned, and its user made
+ * after, so a user on the server always has a row that names it; the rest of the patch (variables,
+ * the removed databases' rows) is written last. New databases are made, each with its own new user
+ * and password, removed ones dropped with their own users (with their scratch databases and
+ * session copies, never one the attachment keeps), then the rest is written. When the
+ * provision, the drop or the rest fail, the server is put back as the rows still have it: the
  * attachment's databases provisioned again once a drop began, and the added databases this edit
  * made taken back (madeByAttempt.ts, read before the provision: one that was on the server before
- * the edit stays), so one the drop reached before it failed comes back empty and still owned (the
- * answer names it, and any scratch database or session copy it took), never a row pointing at a
- * missing database nor a database this edit made that no row declares. When putting back fails
+ * the edit stays) and their rows deleted, so one the drop reached before it failed comes back empty
+ * and still owned (the answer names it, and any scratch database or session copy it took), never a
+ * row pointing at a missing database nor a database this edit made that no row declares. When the
+ * added databases cannot be taken back their rows stay, unprovisioned, and the next launch makes
+ * them. When putting back fails
  * too, or the hub dies between the drop and the rows, the attachment is left marked failed, so the
  * project's next launch makes its databases again before its agent runs; a failure a start of the
  * instance recorded during the edit is kept, read under the attachment's lock. Removing is refused
@@ -261,16 +266,6 @@ const UNFINISHED: AttachmentFailure = {
 const quotedNames = (names: ReadonlyArray<string>): string =>
   namesOf(names.map((name) => `"${name}"`));
 
-interface PutBack {
-  // the attachment's databases that were missing and were made again, empty
-  remade: Array<string>;
-  // databases the server held before the edit and lost (scratch databases or session copies a
-  // drop took first, which are not made again), or null when the server could not be read again
-  gone: Array<string> | null;
-  // why making them again failed, or null
-  failed: unknown;
-}
-
 /*
  * The answer to a removal whose drop or rows failed, once the server was put back as the rows have
  * it, leading with what happened to the data: which databases came back empty, which scratch
@@ -346,7 +341,7 @@ const editOnServer = async (
   { adding, removed }: { adding: ReadonlyArray<NewDatabase>; removed: ReadonlyArray<string> },
   write: (failure: { restore: AttachmentFailure | null } | null) => Promise<void>,
 ): Promise<Array<string>> => {
-  const { attachment, databases } = loaded;
+  const { attachment } = loaded;
   const added = adding.map(({ name }) => name);
   const definition = ctx.registry.get(attachment.service);
   const label = `${definition.label} ${attachment.version}`;
@@ -363,7 +358,6 @@ const editOnServer = async (
         ...passwords.values(),
         ...adding.map(({ password }) => password),
       ]);
-      const own = databases.map(({ name }) => name);
       // a session-scoped attachment's databases are made per session, at its launch
       const made = (list: ReadonlyArray<string>): ReadonlyArray<string> =>
         attachment.scope === 'project' ? list : [];
@@ -378,6 +372,7 @@ const editOnServer = async (
             { detail: scrub(reasonOf(error)) },
           );
         });
+        await markProvisioned(attachment.id, true);
         /*
          * Each added database's user is new, so a failure drops it with what it made, and gives
          * back to the attachment's own user what it was given (an agent's own database the patch
@@ -399,29 +394,11 @@ const editOnServer = async (
             { detail: scrub(reasonOf(error)) },
           );
         });
-        // the server as the rows still have it: every database the attachment has made again when
-        // the drop began (one it reached comes back empty), then what this edit made taken back
-        const putBack = async (dropBegan: boolean): Promise<PutBack> => {
-          const back: PutBack = { remade: [], gone: null, failed: null };
-          if (dropBegan) {
-            try {
-              const created = await provisionUsers(definition, admin, loaded, passwords);
-              back.remade = created.filter((name) => own.includes(name));
-            } catch (error) {
-              back.failed = error;
-            }
-          }
-          try {
-            back.gone = (await attempt.undo()).gone;
-          } catch (error) {
-            // left on the project's own instance with no row, with the new user: an edit that
-            // names it again takes it over (definition.ts ProjectGrant), and a wipe clears it
-            console.error(
-              `Taking back a failed edit's new databases failed: ${scrub(reasonOf(error))}`,
-            );
-          }
-          return back;
-        };
+        const putBack = async (dropBegan: boolean): Promise<PutBack> =>
+          putBackServer(
+            { definition, admin, loaded, passwords, attempt, adding, scrub },
+            dropBegan,
+          );
         let provisionError: unknown = null;
         let dropError: unknown = null;
         // the failure as it stands under the attachment's lock, which the start hook takes to set
@@ -429,6 +406,7 @@ const editOnServer = async (
         let restore: { restore: AttachmentFailure | null } | null = null;
         try {
           if (adding.length > 0) {
+            await writeAdded(loaded, adding, label);
             try {
               // a name the attachment's own user already holds (its agent made it) becomes the new
               // user's alone, as every provision makes a database (definition.ts ProjectGrant)
@@ -439,6 +417,7 @@ const editOnServer = async (
                   databases: made([database.name]),
                 });
               }
+              await markProvisioned(attachment.id, true);
             } catch (error) {
               provisionError = error;
               throw error;
@@ -450,28 +429,7 @@ const editOnServer = async (
             restore = { restore: now === null ? null : failureOf(now) };
             await storeUnpublished(attachment.id, UNFINISHED);
             try {
-              const keep = [...own.filter((name) => !removed.includes(name)), ...added];
-              // each removed database with its own user, which goes once its databases have
-              for (const name of removed) {
-                const row = databases.find((database) => database.name === name);
-                const dbUser = row?.dbUser ?? attachment.dbUser;
-                dropped.push(
-                  ...(await definition.dropDatabases(admin, {
-                    user: dbUser,
-                    databases: [name],
-                    keep: [...keep, ...removed.filter((other) => other !== name)],
-                  })),
-                );
-                if (dbUser !== attachment.dbUser) {
-                  await definition.revert(admin, {
-                    user: dbUser,
-                    databases: [],
-                    revoke: [],
-                    regrant: [],
-                    dropUser: true,
-                  });
-                }
-              }
+              dropped.push(...(await dropRemoved({ definition, admin, loaded, removed, added })));
             } catch (error) {
               dropError = error;
               throw error;
@@ -482,8 +440,12 @@ const editOnServer = async (
         } catch (error) {
           const back = await putBack(restore !== null);
           if (provisionError !== null) {
+            const stays =
+              back.kept.length === 0
+                ? ''
+                : ` What it made could not be taken back, so ${quotedNames(back.kept)} stays, and the next session start finishes making ${back.kept.length === 1 ? 'it' : 'them'}.`;
             throw new ServicesError(
-              `Nothing changed: ${label} would not make ${quotedNames(added)} (${plainCause(provisionError)}).`,
+              `${stays === '' ? 'Nothing changed: ' : ''}${label} would not make ${quotedNames(added)} (${plainCause(provisionError)}).${stays}`,
               'conflict',
               'editFailed',
               { detail: scrub(reasonOf(provisionError)) },
@@ -554,18 +516,10 @@ const writeEdit = async (
       const again = await takenNames(attachment.projectId, id, ctx.registry, transaction);
       throwRefusals(envRefusals(judged.changed, again, project.name));
       const removed = new Set(patch.removeDatabases ?? []);
-      // after the highest position, so a gap a removal left is never taken twice
-      const next = Math.max(-1, ...databases.map(({ position }) => position)) + 1;
-      const definition = ctx.registry.get(attachment.service);
-      const made = await writeDatabases(transaction, {
-        userId: attachment.userId,
-        projectId: attachment.projectId,
-        attachmentId: id,
-        instanceId: attachment.instanceId,
-        label: `${definition.label} ${attachment.version}`,
-        databases: adding,
-        positionFrom: next,
-        first: null,
+      const made = await ServiceDatabase.findAll({
+        where: { id: adding.map(({ id: databaseId }) => databaseId), attachmentId: id },
+        order: [['position', 'ASC']],
+        transaction,
       });
       const all = [...databases.filter(({ name }) => !removed.has(name)), ...made];
       const dbId = (name: string | undefined): number | null =>

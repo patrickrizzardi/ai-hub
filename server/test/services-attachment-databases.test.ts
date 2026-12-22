@@ -536,6 +536,7 @@ describe("each database's own user and password", () => {
       await m.Database.findAll({ where: { attachmentId: view.id }, order: [['position', 'ASC']] })
     ).slice(1);
     const { sequelize } = await import('../database/models');
+    await m.Attachment.update({ provisioned: false }, { where: { id: view.id } });
     for (const row of rows) {
       await sequelize.query(`UPDATE "serviceDatabases" SET "secretId" = NULL WHERE "id" = :id`, {
         replacements: { id: row.id },
@@ -573,13 +574,14 @@ describe("each database's own user and password", () => {
     ]).toEqual([false, opened.get(sealed?.secretId ?? 0), [row?.dbUser ?? '']]);
   });
 
-  // High tier (the convergent step, pinned). Every password sealed, no failure recorded, and the
-  // server wrong anyway: a database owned (Postgres) or granted (MySQL) by the attachment's own user
+  // High tier (the convergent step, pinned). Every password sealed, no failure recorded, the
+  // attachment not marked provisioned (as the migration that added the mark leaves every row), and
+  // the server wrong: a database owned (Postgres) or granted (MySQL) by the attachment's own user
   // instead of its own. Bug caught: a launch that provisions only what is unsealed or marked failed,
   // handing out a database's credentials while another of the project's users still holds it and
   // its own cannot reach it.
   test.each(['postgres', 'mysql'] as const)(
-    "a launch makes a sealed, unfailed database its own user's again: %s",
+    "a launch makes a sealed, unfailed, unmarked database its own user's again: %s",
     async (service) => {
       const w = world();
       const view = await w.attachments.attach(user, shop, {
@@ -593,6 +595,7 @@ describe("each database's own user and password", () => {
       });
       server.owners.set('reports', view.user);
       server.grants.set('reports', new Set([view.user]));
+      await m.Attachment.update({ provisioned: false }, { where: { id: view.id } });
       const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
       launch.release();
       const after = await m.Database.findOne({ where: { attachmentId: view.id, name: 'reports' } });
@@ -843,5 +846,112 @@ describe('a failed edit takes back only what it made', () => {
     } finally {
       await allowWrites?.();
     }
+  });
+});
+
+describe('a user is made after its row, and a marked attachment is provisioned once', () => {
+  beforeEach(reset);
+
+  afterEach(() => {
+    for (const instances of made.splice(0)) instances.close();
+  });
+
+  // The rows and the mark as they stand when the server finishes making the next user.
+  const rowsAtProvision = (w: World): { seen: Array<{ rows: number; marked: boolean }> } => {
+    const record: { seen: Array<{ rows: number; marked: boolean }> } = { seen: [] };
+    w.servers.afterProvision.run = async () => {
+      record.seen.push({
+        rows: await m.Database.count(),
+        marked: (await m.Attachment.findOne())?.provisioned ?? true,
+      });
+    };
+    return record;
+  };
+
+  // High tier (data integrity: a user no row names). Bug caught: an attach that makes its users
+  // before writing its rows, so a crash between the two leaves users on the server that nothing
+  // names, which no provision from the rows ever finds.
+  test('an attach has written its rows, unmarked, when its first user is made', async () => {
+    const w = world();
+    const record = rowsAtProvision(w);
+    const view = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['shop', 'reports'],
+    });
+    expect([record.seen, (await m.Attachment.findByPk(view.id))?.provisioned]).toEqual([
+      [{ rows: 2, marked: false }],
+      true,
+    ]);
+  });
+
+  // High tier (data integrity: a user no row names). Bug caught: an edit that adds a database making
+  // its user before its row exists, so a crash between the two leaves a user nothing names.
+  test("an edit that adds a database has written the database's row when its user is made", async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
+    const record: { seen: Array<{ rows: number; marked: boolean }> } = { seen: [] };
+    w.servers.afterProvision.run = async () => {
+      // the edit's first provision remakes the attachment's own users; the next is the new user's
+      w.servers.afterProvision.run = async () => {
+        record.seen.push({
+          rows: await m.Database.count(),
+          marked: (await m.Attachment.findOne())?.provisioned ?? true,
+        });
+      };
+    };
+    await w.attachments.update(user, view.id, { addDatabases: ['reports'] });
+    expect([record.seen, (await m.Attachment.findByPk(view.id))?.provisioned]).toEqual([
+      [{ rows: 2, marked: false }],
+      true,
+    ]);
+  });
+
+  // High tier (data integrity: a failed edit's row). Bug caught: an edit whose new user could not be
+  // made leaving the new database's row behind, so the attachment names a database it never got.
+  test('an edit whose new user cannot be made leaves no row for it', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
+    w.servers.afterProvision.run = async () => {
+      w.servers.failNext.message = 'ERROR: GRANT was refused';
+      w.servers.failNext.after = true;
+    };
+    const refused = await refusalOf(
+      w.attachments.update(user, view.id, { addDatabases: ['reports'] }),
+    );
+    expect([
+      refused.code,
+      (await w.attachments.list(user, shop)).map(({ databases }) => databases),
+      await m.Database.count(),
+      (await m.Attachment.findByPk(view.id))?.provisioned,
+    ]).toEqual(['editFailed', [['shop']], 1, true]);
+  });
+
+  // High tier (provisioning on every launch). Bug caught: every launch and every restart's first
+  // launch making each attachment's users again, an admin round trip per database, though nothing
+  // about its rows changed since they were made.
+  test('a launch of a marked attachment makes no user, and a restart makes them once', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['shop', 'reports'],
+    });
+    const provisions = (): number => w.servers.provisions.length;
+    const atAttach = provisions();
+    for (let launches = 0; launches < 2; launches += 1) {
+      const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+      launch.release();
+    }
+    const afterLaunches = provisions();
+    w.servers.wipe(view.instance.port);
+    await w.instances.stop(view.instance.id).done;
+    await w.instances.ensureRunning(view.instance.id);
+    const afterRestart = provisions();
+    const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+    launch.release();
+    expect([
+      afterLaunches - atAttach,
+      afterRestart - afterLaunches,
+      provisions() - afterRestart,
+    ]).toEqual([0, 2, 0]);
   });
 });

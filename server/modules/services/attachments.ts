@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { sequelize } from '../../database/models';
 import type Project from '../../database/models/Project';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceInstance from '../../database/models/ServiceInstance';
@@ -14,7 +15,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { updateAttachment } from './attachmentEdit';
 import { planAttach } from './attachmentPlan';
 import type { Plan } from './attachmentPlan';
-import { provisionOnStart } from './attachmentProvision';
+import { provisionOnStart, provisionRows, storeFailure } from './attachmentProvision';
 import {
   deleteRows,
   fail,
@@ -152,11 +153,13 @@ const removeUnused = async (ctx: AttachmentCtx, instanceId: number): Promise<voi
     });
 
 /*
- * Provisions a planned attach on its (locked, leased, running) instance and writes its rows;
+ * Writes a planned attach's rows, then makes their users on its (locked, leased, running) instance;
  * returns its id. Every database gets its own user and password, the first the attachment's own
- * (`hub_p<project>`), each other `hub_p<project>_d<id>` on an id reserved now, so the server is
- * provisioned before the rows that name the users exist; a service with no databases gets the
- * attachment's user alone.
+ * (`hub_p<project>`), each other `hub_p<project>_d<id>` on an id reserved now; a service with no
+ * databases gets the attachment's user alone. The rows come first, written unprovisioned, so a
+ * crash between the two leaves rows the next launch provisions, never a user no row names. A
+ * failure takes the server back as it was read before (madeByAttempt.ts), then deletes the rows;
+ * when the server cannot be taken back, the rows stay, marked failed, so the users have a record.
  */
 const provisionAndWrite = async (
   ctx: AttachmentCtx,
@@ -212,33 +215,48 @@ const provisionAndWrite = async (
   ).catch((error: unknown) => {
     throw failed(error);
   });
-  const undo = async (): Promise<void> => {
-    await attempt.undo().catch((error: unknown) => {
-      console.error(
-        `Taking back a failed attach's users and databases on ${definition.label} ${version} failed: ${scrub(reasonOf(error))}`,
-      );
-    });
-  };
+  const attachmentId = await writeRows(
+    { ...p, userId, project, instanceId, password, databases },
+    ctx.registry,
+  );
   try {
-    for (const { user, password: own, names } of users) {
-      await definition.provision(admin, {
-        user,
-        password: own,
-        databases: p.scope === 'project' ? names : [],
-      });
-    }
+    await provisionRows(ctx, attachmentId, admin);
+    return attachmentId;
   } catch (error) {
-    await undo();
-    throw failed(error);
-  }
-  try {
-    return await writeRows(
-      { ...p, userId, project, instanceId, password, databases },
-      ctx.registry,
+    const takenBack = await attempt.undo().then(
+      () => true,
+      (undoError: unknown) => {
+        console.error(
+          `Taking back a failed attach's users and databases on ${definition.label} ${version} failed: ${scrub(reasonOf(undoError))}`,
+        );
+        return false;
+      },
     );
-  } catch (error) {
-    await undo();
-    throw error;
+    if (takenBack) {
+      await ctx
+        .withAttachment(attachmentId, async () =>
+          sequelize.transaction(async (transaction) => {
+            const row = await ServiceAttachment.findByPk(attachmentId, { transaction });
+            if (row !== null) await deleteRows(transaction, row);
+          }),
+        )
+        .catch((deleteError: unknown) => {
+          console.error(
+            `Deleting the rows of a failed attach (attachment ${attachmentId}) failed: ${scrub(reasonOf(deleteError))}`,
+          );
+        });
+      throw failed(error);
+    }
+    await storeFailure(ctx, attachmentId, {
+      kind: 'provision',
+      cause: `${plainCause(error)}, and the users it made could not be taken back.`,
+    });
+    throw new ServicesError(
+      `${definition.label} ${version} would not make the project's users or databases: ${plainCause(error)}, and what it made could not be taken back, so the attachment was kept, marked broken: the next session start tries again. Remove it to delete it.`,
+      'conflict',
+      'provisionFailed',
+      { detail: scrub(reasonOf(error)) },
+    );
   }
 };
 

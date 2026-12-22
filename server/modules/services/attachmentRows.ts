@@ -513,6 +513,21 @@ export const writeRows = async (fields: NewAttachment, registry: Registry): Prom
     }),
   );
 
+export const deleteDatabases = async (
+  transaction: Transaction,
+  attachment: ServiceAttachment,
+  ids: ReadonlyArray<number>,
+): Promise<void> => {
+  const rows = await ServiceDatabase.findAll({
+    where: { id: [...ids], attachmentId: attachment.id },
+    transaction,
+  });
+  await ServiceDatabase.destroy({ where: { id: rows.map(({ id }) => id) }, transaction });
+  for (const { secretId } of rows) {
+    if (secretId !== null) await deleteServiceSecret(transaction, attachment.userId, secretId);
+  }
+};
+
 // Deletes an attachment's rows (its databases and variables by cascade) and its secrets: its own
 // and each database's.
 export const deleteRows = async (
