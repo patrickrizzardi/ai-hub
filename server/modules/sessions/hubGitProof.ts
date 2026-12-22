@@ -43,7 +43,7 @@ const proofText = (
       : [
           'Undriven:',
           ...undriven.map((entry) => entryLine(entry, fence)),
-          'Drive each at this exact head (browser_start_drive with prNumber and headSha, visit a route of each, then finish the drive).',
+          'Drive each at this exact head with one browser_run_script call giving prNumber and headSha, its steps visiting a route of each (drives made with the per-action browser tools do not count).',
         ]),
     ...(proof.entries.length === undriven.length
       ? []

@@ -1311,6 +1311,7 @@ describe("a 'never ask' project's pr_merge still checks CI before it merges", ()
       projectId: w.project,
       prNumber: number,
       prHeadSha: sha,
+      kind: 'script',
     });
     await appendRoute(driveId, { route, at: new Date().toISOString() });
     await finish(driveId, { status: 'finished', endReason: 'done', artifactId: null });
@@ -1981,7 +1982,12 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(await pendingFor(w)).toEqual([]);
     });
 
-    const finishDriveOf = async (w: World, pull: HubPull, route: string): Promise<void> => {
+    const finishDriveOf = async (
+      w: World,
+      pull: HubPull,
+      route: string,
+      kind: 'script' | 'manual' = 'script',
+    ): Promise<void> => {
       const { appendRoute, finishDrive, insertOpenDrive } =
         await import('../modules/browserDriver/driveLog');
       const driveId = await insertOpenDrive({
@@ -1990,6 +1996,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
         projectId: w.project,
         prNumber: pull.number,
         prHeadSha: pull.sha,
+        kind,
       });
       await appendRoute(driveId, { route, at: new Date().toISOString() });
       await finishDrive(driveId, { status: 'finished', endReason: 'done', artifactId: null });
@@ -2016,7 +2023,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       return (await pull.session.call('mcp__hub__pr_read', { number: pull.number })).text;
     };
 
-    test("High: a 'never ask' project merging a pull request whose front-end path no drive reached (PR #313 merged at 4 of 21 paths driven), by pr_merge or by the sweep, a server-only one being held with it, or a drive finished after the pass not releasing it", async () => {
+    test("High: a 'never ask' project merging a pull request whose front-end path no drive reached (PR #313 merged at 4 of 21 paths driven), by pr_merge or by the sweep, a server-only one being held with it, or a per-action drive of the path counted, or a scripted drive finished after the pass not releasing it", async () => {
       const w = await world('auto');
       const frontEnd = await hubPull(w, 131, ['client/src/cart/Cart.vue'], {
         manifest: READY_MANIFEST,
@@ -2029,7 +2036,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       const refused = await frontEnd.session.call('mcp__hub__pr_merge', { deleteBranch: false });
       expect(refused.error).toBe(true);
       expect(refused.text).toContain('undriven paths: client/src/cart/Cart.vue');
-      expect(refused.text).toContain('browser_start_drive');
+      expect(refused.text).toContain('browser_run_script');
       expect(mergesOf(w, 131)).toBe(0);
       await sweepOnce();
       expect([131, 132].map((number) => mergesOf(w, number))).toEqual([0, 1]);
@@ -2037,6 +2044,12 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(held).toContain('Auto-merge: the hub is holding this pull request');
       expect(held).toContain('undriven paths: client/src/cart/Cart.vue');
       expect(await pendingFor(w)).toEqual([]);
+
+      await finishDriveOf(w, frontEnd, '/cart', 'manual');
+      routeOpen(w, [frontEnd]);
+      await sweepOnce();
+      expect(mergesOf(w, 131)).toBe(0);
+      expect(await holdOf(w, frontEnd)).toContain('undriven paths: client/src/cart/Cart.vue');
 
       await finishDriveOf(w, frontEnd, '/cart');
       routeOpen(w, [frontEnd]);

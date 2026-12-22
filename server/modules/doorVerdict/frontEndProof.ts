@@ -1,8 +1,11 @@
-import type { DoorReason } from '../../../shared/validation/DoorVerdict';
+import type { DoorReason, DriveProof } from '../../../shared/validation/DoorVerdict';
 import { entryDrivenBy, entryTouchedBy } from './featureMap';
 import type { FeatureEntry } from './featureMap';
 import type { CategoryMapping } from './manifest';
 import { FEATURE_MAP_CATEGORY } from './verificationCategories';
+
+export const isProofDrive = (drive: Pick<DriveProof, 'status' | 'kind'>): boolean =>
+  drive.status === 'finished' && drive.kind === 'script';
 
 export const undrivenEntryReasons = (
   entries: ReadonlyArray<FeatureEntry>,
