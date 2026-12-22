@@ -129,6 +129,24 @@ describe('a refresh that meets trouble still finishes what it can', () => {
   });
 });
 
+describe('a fetch with no age limit', () => {
+  // Bug caught: a fetch under a millisecond old read as fresh with maxAgeMs 0, so "always fetch"
+  // skipped the fetch and the shared folder stayed on the old commit.
+  test('fetches every time, even when the clock has not moved since the last fetch', async () => {
+    const { fetchProject } = await import('../modules/worktrees/fetch');
+    const { projectId, workspace, fixtureDir } = await convertedGithubProject();
+    setSystemTime(new Date());
+    try {
+      expect(await fetchProject(user, projectId)).toBe(true);
+      await commitFiles(fixtureDir, { 'same-instant.txt': 'now\n' });
+      expect(await fetchProject(user, projectId)).toBe(true);
+    } finally {
+      setSystemTime();
+    }
+    expect(await readFile(join(workspace, 'same-instant.txt'), 'utf8')).toBe('now\n');
+  });
+});
+
 describe('the rest of the shared folder refresh', () => {
   const localProjectRow = async () => {
     const { default: Project } = await import('../database/models/Project');
