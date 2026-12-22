@@ -4,7 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { artifactKeys, sessionArtifactKeys, swapMark } from './cache';
-import type { ArtifactDetail, ArtifactMark, ArtifactMarkInput, ArtifactRow } from './types';
+import type {
+  ArtifactDetail,
+  ArtifactMark,
+  ArtifactMarkInput,
+  ArtifactRow,
+  MarkShape,
+} from './types';
 
 /* The Artifacts reads and writes. Paths follow shared/validation/Artifact.ts. */
 
@@ -66,6 +72,48 @@ export const useAddMark = (
   return useMutation({
     mutationFn: async (body) =>
       request<ArtifactMark>('POST', `/artifacts/${artifactId}/marks`, body),
+    onSuccess: (mark) => swapMark(client, mark),
+  });
+};
+
+export interface MarkEdit {
+  readonly markId: number;
+  readonly comment?: string;
+  readonly shape?: MarkShape;
+}
+
+export const useEditMark = (
+  artifactId: string,
+): UseMutationResult<ArtifactMark, ApiError, MarkEdit> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ markId, ...body }) =>
+      request<ArtifactMark>('PATCH', `/artifacts/${artifactId}/marks/${markId}`, body),
+    onSuccess: (mark) => swapMark(client, mark),
+  });
+};
+
+export const useDeleteMark = (
+  artifactId: string,
+): UseMutationResult<ArtifactMark, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (markId) =>
+      request<ArtifactMark>('DELETE', `/artifacts/${artifactId}/marks/${markId}`),
+    onSuccess: (mark) => swapMark(client, mark),
+  });
+};
+
+export const useUndeleteMark = (
+  artifactId: string,
+): UseMutationResult<ArtifactMark, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (markId) =>
+      request<ArtifactMark>('POST', `/artifacts/${artifactId}/marks/${markId}/undelete`),
     onSuccess: (mark) => swapMark(client, mark),
   });
 };

@@ -62,6 +62,7 @@ const viewOfShare = async (share: ArtifactShare): Promise<ArtifactShareView> => 
   return {
     ...plainViewOf(share, status),
     link: await linkStateOf({
+      id: share.id,
       linkId: share.linkId,
       artifactId: share.artifactId,
       marks: share.marks,
@@ -171,7 +172,13 @@ const publish = async (input: PublishInput, transaction: Transaction): Promise<v
     artifactVersion: version,
     versionMode: pinned ? 'pinned' : 'latest',
     frames,
-    marks: await freezeMarks(artifact.id, version, marks, frames),
+    marks: await freezeMarks({
+      artifactId: artifact.id,
+      version,
+      setting: marks,
+      frames,
+      linkId,
+    }),
     publishedAt: new Date().toISOString(),
   };
   await writeSnapshot(snapshot);
@@ -291,7 +298,13 @@ const rewriteSettings = async (rewrite: SettingsRewrite): Promise<boolean> => {
     marks:
       patch.marks === undefined
         ? published.marks
-        : await freezeMarks(artifact.id, published.artifactVersion, next.marks, published.frames),
+        : await freezeMarks({
+            artifactId: artifact.id,
+            version: published.artifactVersion,
+            setting: next.marks,
+            frames: published.frames,
+            linkId: share.linkId,
+          }),
   });
   return false;
 };
@@ -408,7 +421,13 @@ const refreezeMarksOfPinned = async (
   }
   await writeSnapshot({
     ...published,
-    marks: await freezeMarks(artifact.id, published.artifactVersion, share.marks, published.frames),
+    marks: await freezeMarks({
+      artifactId: artifact.id,
+      version: published.artifactVersion,
+      setting: share.marks,
+      frames: published.frames,
+      linkId: share.linkId,
+    }),
     publishedAt: new Date().toISOString(),
   });
 };

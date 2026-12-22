@@ -7,6 +7,7 @@ import { loadMarks } from './layerMarks';
 import { renderChrome, renderInkNow } from './layerRender';
 import { attachTools } from './layerTools';
 import { applyLayout } from './layerView';
+import { attachEditKeys } from './markEdit';
 import type { LayerContext } from './types';
 
 const removeLayer = (context: LayerContext): void => {
@@ -29,8 +30,10 @@ const wireActions = (context: LayerContext): (() => void) => {
   context.actions.render = (): void => renderChrome(context);
   context.actions.selectMark = (key: string): void => selectMark(context, key);
   context.actions.goToFrame = (frame: number): void => goToFrame(context, frame);
-  context.actions.reload = (): void => {
-    loadMarks(context, remove).catch(reportFailure);
+  context.actions.reload = (done?: () => void): void => {
+    loadMarks(context, remove)
+      .catch(reportFailure)
+      .finally(() => done?.());
   };
   return remove;
 };
@@ -48,6 +51,7 @@ export const startMarkLayer = (): void => {
     renderChrome(context);
   });
   attachTools(context);
+  attachEditKeys(context);
   attachDrawing(context, remove);
   attachFrameMessages(context);
   new MutationObserver(() => renderChrome(context)).observe(elements.framesBox, {

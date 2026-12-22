@@ -12,7 +12,12 @@ import type { LiveStore } from '../../sessions/logic/liveStore';
 import { useLiveSession } from '../../sessions/logic/liveStore';
 import type { MarkSource, SessionActions } from '../../sessions/useSessionActions';
 import type { SessionView } from '../../sessions/api/types';
+import type { ArtifactMark } from '../api/types';
+import { changeCountsOf } from '../logic/marks';
+import { clockTime } from '../share/logic/expiry';
+import { useMarkSend } from '../useMarkSend';
 import { SessionPicker } from './SessionPicker';
+import { SentLine, UnsentStrip } from './UnsentStrip';
 
 export type SideTab = 'chat' | 'marks' | 'share';
 
@@ -21,10 +26,10 @@ interface ChatSideProps {
   readonly totalMarks: number;
   readonly outsideMarks: number;
   readonly unsentMarks: number;
+  readonly marks: ReadonlyArray<ArtifactMark>;
+  readonly onSelectMark: (frameId: string, markId: number) => void;
   /** The Marks tab's body. */
   readonly marksPanel: ReactNode;
-  /** What the strip above the composer says about the marks that will go; shown with unsent marks. */
-  readonly strip: ReactNode;
   readonly tab: SideTab;
   readonly onTab: (tab: SideTab) => void;
   readonly sessions: ReadonlyArray<SessionView>;
@@ -116,8 +121,9 @@ export const ChatSide = ({
   totalMarks,
   outsideMarks,
   unsentMarks,
+  marks,
+  onSelectMark,
   marksPanel,
-  strip,
   tab,
   onTab,
   sessions,
@@ -145,9 +151,20 @@ export const ChatSide = ({
     blocked = 'The session is still loading.';
   }
 
+  let marksBlocked = blocked;
+  if (sessionId === null) {
+    marksBlocked = 'Pick a session above to send them to.';
+  }
   const send = (): void => {
     if (session !== undefined && actions.send(session.id, draft, undefined, source)) {
       onDraftChange('');
+    }
+  };
+  const waiting = changeCountsOf(marks);
+  const markSend = useMarkSend(waiting, actions.problem);
+  const sendMarks = (): void => {
+    if (session !== undefined && actions.send(session.id, '', undefined, source)) {
+      markSend.start(waiting, actions.busy(session.id));
     }
   };
 
@@ -233,14 +250,28 @@ export const ChatSide = ({
       )}
       <div className="grid flex-none gap-2 border-t border-line pt-2.5">
         {unsentMarks === 0 ? null : (
-          <div
-            role="status"
-            className="mx-3 flex flex-wrap items-center gap-1.5 rounded-control bg-mark-soft px-[9px] py-[7px] text-label text-prose ring-1 ring-mark-edge ring-inset"
-          >
-            {strip}
-          </div>
+          <UnsentStrip
+            marks={marks}
+            onSelectMark={onSelectMark}
+            send={{
+              sending: markSend.sending,
+              failure: markSend.failure,
+              blockedReason: marksBlocked,
+              agentName: session === undefined ? null : name,
+              typing: draft.trim() !== '',
+              onSend: sendMarks,
+            }}
+          />
         )}
-        {actions.problem === null ? null : (
+        {markSend.sent === null ? null : (
+          <SentLine
+            counts={markSend.sent.counts}
+            agentName={name}
+            at={clockTime(markSend.sent.at)}
+            queued={markSend.sent.queued}
+          />
+        )}
+        {actions.problem === null || unsentMarks > 0 ? null : (
           <div className="mx-3">
             <InlineNotice tone="warn" boxed>
               {actions.problem}

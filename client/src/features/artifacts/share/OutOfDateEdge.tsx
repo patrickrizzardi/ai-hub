@@ -57,10 +57,23 @@ const Reason = ({
     );
   }
   const missing = link?.missingMarks ?? [];
+  const changed = link?.changedMarks ?? [];
   return (
     <span>
-      {missing.length} of your marks {missing.length === 1 ? 'isn’t' : 'aren’t'} on the link:{' '}
-      <MarkNumbers numbers={missing} marks={marks} onShowMark={onShowMark} />
+      {missing.length > 0 ? (
+        <>
+          {missing.length} of your marks {missing.length === 1 ? 'isn’t' : 'aren’t'} on the link:{' '}
+          <MarkNumbers numbers={missing} marks={marks} onShowMark={onShowMark} />
+        </>
+      ) : null}
+      {missing.length > 0 && changed.length > 0 ? ' ' : null}
+      {changed.length > 0 ? (
+        <>
+          {changed.length} of your marks {changed.length === 1 ? 'was' : 'were'} edited or deleted
+          since the link was published:{' '}
+          <MarkNumbers numbers={changed} marks={marks} onShowMark={onShowMark} />
+        </>
+      ) : null}
     </span>
   );
 };

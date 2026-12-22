@@ -18,6 +18,7 @@ export interface DrawnMark {
   readonly outsideTag: string | null;
   /** Not saved yet: dotted. */
   readonly draft: boolean;
+  readonly replaced?: boolean;
 }
 
 const ARROWHEAD = 13;
@@ -34,6 +35,7 @@ interface PenLook {
 /** How a mark's pen is drawn: its width, and a dash for a mark that is dimmed or not saved yet. */
 interface Pen {
   readonly outside: boolean;
+  readonly muted: boolean;
   readonly width: number;
   readonly dash: string | undefined;
 }
@@ -54,7 +56,8 @@ const Stroke = ({
     {children({
       className: cx(
         'fill-none [stroke-linecap:round] [stroke-linejoin:round]',
-        pen.outside ? 'stroke-mark-ext' : 'stroke-mark',
+        pen.muted && 'stroke-dim',
+        !pen.muted && (pen.outside ? 'stroke-mark-ext' : 'stroke-mark'),
       ),
       strokeWidth: pen.width,
       ...(pen.dash === undefined ? {} : { strokeDasharray: pen.dash }),
@@ -64,6 +67,11 @@ const Stroke = ({
 
 const pathOf = (points: ReadonlyArray<Point>): string =>
   points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x} ${point.y}`).join(' ');
+
+const pinFill = (pen: Pen): string => {
+  if (pen.muted) return 'fill-dim';
+  return pen.outside ? 'fill-mark-ext' : 'fill-mark';
+};
 
 const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }): ReactElement => {
   const box = boxOf(shape.points);
@@ -104,7 +112,7 @@ const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }):
       return (
         <>
           <path d={d} className="fill-mark stroke-halo stroke-2 [stroke-linejoin:round]" />
-          <path d={d} className={pen.outside ? 'fill-mark-ext' : 'fill-mark'} />
+          <path d={d} className={pinFill(pen)} />
         </>
       );
     }
@@ -113,7 +121,7 @@ const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }):
 
 /** Dotted while a mark is not saved, dashed once it belongs to an earlier version, else solid. */
 const dashOf = (mark: DrawnMark): string | undefined => {
-  if (mark.draft) {
+  if (mark.draft || mark.replaced === true) {
     return '2 5';
   }
   return mark.earlierTag === null ? undefined : '6 5';
@@ -372,11 +380,14 @@ export const MarkOverlay = ({
                 shape={mark.shape}
                 pen={{
                   outside: mark.outsideTag !== null,
+                  muted: mark.replaced === true,
                   width: mark.selected ? 3.5 : 2.5,
                   dash: dashOf(mark),
                 }}
               />
-              {mark.key === 'live' ? null : <Badge mark={mark} onSelect={onSelect} />}
+              {mark.key === 'live' || mark.replaced === true ? null : (
+                <Badge mark={mark} onSelect={onSelect} />
+              )}
             </g>
           );
         })}

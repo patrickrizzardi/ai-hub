@@ -2,10 +2,11 @@ import type { ReactElement } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { clamp } from '@/lib/clamp';
+import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 import type { ElementSize } from '@/lib/useElementSize';
 
-import type { ArtifactDetail, ArtifactFrame, ArtifactMark } from '../api/types';
+import type { ArtifactDetail, ArtifactFrame, ArtifactMark, MarkShape } from '../api/types';
 import { shiftShape, watchedOf } from '../logic/anchors';
 import type { FoundAnchor, PageScroll } from '../logic/frameMessage';
 import { pageKindOf } from '../logic/proofFrames';
@@ -64,6 +65,8 @@ interface FramePaneProps {
   readonly onLockedPointer: () => void;
   readonly onMarkSaved: (frameId: string, markId: number) => void;
   readonly onMarkSelect: (frameId: string, markId: number) => void;
+  readonly redraw: { readonly markId: number; readonly shape: MarkShape | null } | null;
+  readonly onRedrawn: (shape: MarkShape) => void;
   readonly onImageSize?: (size: { width: number; height: number }) => void;
 }
 
@@ -101,6 +104,8 @@ export const FramePane = ({
   onLockedPointer,
   onMarkSaved,
   onMarkSelect,
+  redraw,
+  onRedrawn,
   onImageSize,
 }: FramePaneProps): ReactElement => {
   const page = pageKindOf(frame);
@@ -228,9 +233,11 @@ export const FramePane = ({
   };
 
   const drawn = markShapes(
-    { marks, version: artifact.version, earlier, selectedId: selectedMarkId, anchors },
+    { marks, version: artifact.version, earlier, selectedId: selectedMarkId, anchors, redraw },
     marking,
   );
+  const redrawShape = (shape: MarkShape): void =>
+    inBackground(marking.anchored(shape).then(onRedrawn));
   const { draft } = marking;
   const comment =
     draft === null ? null : (
@@ -294,7 +301,7 @@ export const FramePane = ({
           scroll={scroll}
           scale={scale}
           locked={locked}
-          onShape={marking.draw}
+          onShape={redraw === null ? marking.draw : redrawShape}
           onSelect={(key) => key !== 'draft' && onMarkSelect(frame.id, Number(key))}
           onLockedPointer={onLockedPointer}
           onWheel={scrollPageBy}

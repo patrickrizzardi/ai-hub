@@ -223,6 +223,8 @@ const routedToArtifactChat = async (
   return route.kind === 'started' ? null : { ...message, sessionId: route.sessionId };
 };
 
+const NOTHING_NEW_TO_SEND = 'Nothing new to send';
+
 // A send: a message to a session that has started, or the first message of a new one.
 const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Promise<void> => {
   const { userId } = ws.data;
@@ -239,6 +241,10 @@ const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Pro
   const { skipRelevance = false, interrupt = false, imageIds = [], fileIds = [] } = message;
   const marked = await withMarksOf(userId, message);
   const { text } = marked;
+  if (text === '' && !interrupt && imageIds.length + fileIds.length === 0) {
+    reply(ws, { type: 'error', message: NOTHING_NEW_TO_SEND });
+    return;
+  }
   if (message.sessionId !== undefined) {
     try {
       await dispatch({

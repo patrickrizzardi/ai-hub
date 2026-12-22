@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { AccessVerifier } from './access';
 import { LINK_ID_PATTERN, parseSnapshot, snapshotFileName } from './snapshot';
 import type { ShareSnapshot } from './snapshot';
+import { changeMark } from './markChanges';
+import type { MarkEventKind } from './markEvents';
 import { marksOfSnapshot, writeMark } from './marks';
 import {
   DEAD_LINK_POLICY,
@@ -21,7 +23,7 @@ export interface ServeOptions {
 }
 
 const PATH_PATTERN =
-  /^\/(?<prefix>[se])\/(?<linkId>[A-Za-z0-9_-]{22})(?:\/(?<frame>[0-9]{1,3})(?<raw>\/frame)?|\/(?<marks>marks))?\/?$/u;
+  /^\/(?<prefix>[se])\/(?<linkId>[A-Za-z0-9_-]{22})(?:\/(?<frame>[0-9]{1,3})(?<raw>\/frame)?|\/(?<marks>marks)(?:\/(?<markId>[0-9a-f]{16}-[A-Za-z0-9_-]{22})(?<undelete>\/undelete)?)?)?\/?$/u;
 const ACCESS_JWT_HEADER = 'cf-access-jwt-assertion';
 const PREFIX_ACCESS = { s: 'public', e: 'email' } as const;
 
@@ -66,14 +68,31 @@ interface Route {
   frame: string | undefined;
   raw: boolean;
   marks: boolean;
+  markId: string | undefined;
+  undelete: boolean;
 }
 
 const routeOf = (request: Request): Route | null => {
-  const { prefix, linkId, frame, raw, marks } =
+  const { prefix, linkId, frame, raw, marks, markId, undelete } =
     PATH_PATTERN.exec(new URL(request.url).pathname)?.groups ?? {};
   if (prefix !== 's' && prefix !== 'e') return null;
   if (linkId === undefined || !LINK_ID_PATTERN.test(linkId)) return null;
-  return { prefix, linkId, frame, raw: raw !== undefined, marks: marks !== undefined };
+  return {
+    prefix,
+    linkId,
+    frame,
+    raw: raw !== undefined,
+    marks: marks !== undefined,
+    markId,
+    undelete: undelete !== undefined,
+  };
+};
+
+const changeOf = (request: Request, route: Route): MarkEventKind | null => {
+  if (route.markId === undefined) return null;
+  if (request.method === 'PATCH' && !route.undelete) return 'edit';
+  if (request.method === 'DELETE' && !route.undelete) return 'delete';
+  return request.method === 'POST' && route.undelete ? 'undelete' : null;
 };
 
 const emailRefusal = async (
@@ -119,37 +138,92 @@ const pageResponse = (
   });
 };
 
+const refusedRequest = (request: Request, route: Route | null): Response | null => {
+  const isRead = request.method === 'GET' || request.method === 'HEAD';
+  const isMarkWrite =
+    request.method === 'POST' && route?.marks === true && route.markId === undefined;
+  const isMarkChange = route !== null && changeOf(request, route) !== null;
+  if (!isRead && !isMarkWrite && !isMarkChange) return refusal(405, 'Method not allowed');
+  if (route === null || (isRead && route.markId !== undefined)) return notFound();
+  return null;
+};
+
+const liveSnapshot = async (
+  options: ServeOptions,
+  route: Route,
+  nowMs: number,
+): Promise<ShareSnapshot | null> => {
+  const snapshot = await readSnapshotFile(options.dataDirectory, route.linkId);
+  if (snapshot === null || snapshot.linkId !== route.linkId) return null;
+  if (snapshot.access !== PREFIX_ACCESS[route.prefix]) return null;
+  if (snapshot.expiresAt !== null && Date.parse(snapshot.expiresAt) <= nowMs) return null;
+  return snapshot;
+};
+
+interface MarkRequest {
+  options: ServeOptions;
+  request: Request;
+  snapshot: ShareSnapshot;
+  route: Route;
+  verifiedEmail: string | null;
+  nowMs: number;
+}
+
+const markRequestResponse = async ({
+  options,
+  request,
+  snapshot,
+  route,
+  verifiedEmail,
+  nowMs,
+}: MarkRequest): Promise<Response | null> => {
+  const kind = changeOf(request, route);
+  const isMarkWrite = request.method === 'POST' && route.marks && route.markId === undefined;
+  if (kind === null && !isMarkWrite) return null;
+  if (verifiedEmail === null) return refusal(405, 'Method not allowed');
+  const write = {
+    request,
+    snapshot,
+    verifiedEmail,
+    inboxDirectory: options.inboxDirectory ?? null,
+    nowMs,
+  };
+  return kind !== null && route.markId !== undefined
+    ? changeMark({ ...write, kind, markId: route.markId })
+    : writeMark(write);
+};
+
 export const createShareHandler =
   (options: ServeOptions) =>
   async (request: Request): Promise<Response> => {
     const route = routeOf(request);
-    const isRead = request.method === 'GET' || request.method === 'HEAD';
-    const isMarkWrite = request.method === 'POST' && route?.marks === true;
-    if (!isRead && !isMarkWrite) return refusal(405, 'Method not allowed');
-    if (route === null) return notFound();
-    const snapshot = await readSnapshotFile(options.dataDirectory, route.linkId);
-    if (snapshot === null || snapshot.linkId !== route.linkId) return notFound();
-    if (snapshot.access !== PREFIX_ACCESS[route.prefix]) return notFound();
+    const early = refusedRequest(request, route);
+    if (early !== null || route === null) return early ?? notFound();
     const nowMs = (options.now ?? Date.now)();
-    if (snapshot.expiresAt !== null && Date.parse(snapshot.expiresAt) <= nowMs) return notFound();
+    const snapshot = await liveSnapshot(options, route, nowMs);
+    if (snapshot === null) return notFound();
     let verifiedEmail: string | null = null;
     if (snapshot.access === 'email') {
       const verdict = await emailRefusal(snapshot, options.verifier, request);
       if ('refused' in verdict) return verdict.refused;
       verifiedEmail = verdict.email;
     }
-    if (isMarkWrite) {
-      if (verifiedEmail === null) return refusal(405, 'Method not allowed');
-      return writeMark({
-        request,
+    const marked = await markRequestResponse({
+      options,
+      request,
+      snapshot,
+      route,
+      verifiedEmail,
+      nowMs,
+    });
+    if (marked !== null) return marked;
+    if (route.marks && route.markId === undefined) {
+      return marksOfSnapshot(
         snapshot,
+        options.inboxDirectory ?? null,
+        request.method === 'HEAD',
         verifiedEmail,
-        inboxDirectory: options.inboxDirectory ?? null,
-        nowMs,
-      });
-    }
-    if (route.marks) {
-      return marksOfSnapshot(snapshot, options.inboxDirectory ?? null, request.method === 'HEAD');
+      );
     }
     return pageResponse(request, snapshot, route, verifiedEmail);
   };

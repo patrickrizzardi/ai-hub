@@ -121,3 +121,62 @@ describe('withArtifactMarks', () => {
     await expect(world.send(stranger, world.id, await newSession(stranger), 'x')).rejects.toThrow();
   });
 });
+
+describe('withArtifactMarks deltas', () => {
+  const afterFirstSend = async () => {
+    const world = await setup();
+    const marked = await world.mark(world.first?.id, 1, 'bigger');
+    const kept = await world.mark(world.first?.id, 1, 'untouched');
+    const first = await world.send(world.userId, world.id, await world.newSession(), 'one');
+    await first.assignTo(await world.newSession());
+    return { world, marked, kept };
+  };
+
+  test('a changed mark goes as CHANGED with was and now, an untouched one is not repeated', async () => {
+    const { world, marked } = await afterFirstSend();
+    const { editMark } = await import('../modules/artifacts/markEdits');
+    const edited = await editMark(world.userId, world.id, marked.id, { comment: 'smaller' });
+    expect(edited.ok).toBe(true);
+    const sent = await world.send(world.userId, world.id, await world.newSession(), 'two');
+    expect(sent.text).toContain('CHANGED Mark 1');
+    expect(sent.text).toContain('Comment was: bigger');
+    expect(sent.text).toContain('Comment now: smaller');
+    expect(sent.text).not.toContain('untouched');
+  });
+
+  test('an edit back to the sent text sends nothing', async () => {
+    const { world, marked } = await afterFirstSend();
+    const { editMark } = await import('../modules/artifacts/markEdits');
+    await editMark(world.userId, world.id, marked.id, { comment: 'smaller' });
+    await editMark(world.userId, world.id, marked.id, { comment: 'bigger' });
+    const sent = await world.send(world.userId, world.id, await world.newSession(), 'two');
+    expect(sent.text).toBe('two');
+  });
+
+  test('a deleted mark goes once as DELETED with the old text and Drop it, a never-sent one never', async () => {
+    const { world, marked } = await afterFirstSend();
+    const { deleteMark } = await import('../modules/artifacts/markEdits');
+    const neverSent = await world.mark(world.first?.id, 1, 'drawn and dropped');
+    await deleteMark(world.userId, world.id, marked.id);
+    await deleteMark(world.userId, world.id, neverSent.id);
+    const sent = await world.send(world.userId, world.id, await world.newSession(), 'two');
+    expect(sent.text).toContain('DELETED Mark 1');
+    expect(sent.text).toContain('Comment was: bigger');
+    expect(sent.text).toContain('Drop it.');
+    expect(sent.text).not.toContain('drawn and dropped');
+    const again = await world.send(world.userId, world.id, await world.newSession(), 'three');
+    expect(again.text).toBe('three');
+  });
+
+  test('giveBack restores the change to be sent with the next message', async () => {
+    const { world, marked } = await afterFirstSend();
+    const { editMark } = await import('../modules/artifacts/markEdits');
+    await editMark(world.userId, world.id, marked.id, { comment: 'smaller' });
+    const refused = await world.send(world.userId, world.id, await world.newSession(), 'two');
+    expect(refused.text).toContain('CHANGED Mark 1');
+    await refused.giveBack();
+    const retried = await world.send(world.userId, world.id, await world.newSession(), 'two');
+    expect(retried.text).toContain('Comment was: bigger');
+    expect(retried.text).toContain('Comment now: smaller');
+  });
+});

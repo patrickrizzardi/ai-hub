@@ -28,6 +28,40 @@ const Clock = ({ children }: { readonly children: string }): ReactElement => (
   <b className="font-mono font-medium text-prose">{children}</b>
 );
 
+const ChangeLines = ({
+  missing,
+  changed,
+  marks,
+  onShowMark,
+}: {
+  readonly missing: ReadonlyArray<number>;
+  readonly changed: ReadonlyArray<number>;
+  readonly marks: OnTheLinkProps['marks'];
+  readonly onShowMark: OnTheLinkProps['onShowMark'];
+}): ReactElement => (
+  <>
+    {missing.length > 0 ? (
+      <>
+        <br />
+        <span className="text-prose">
+          {missing.length} of your marks {missing.length === 1 ? 'is' : 'are'} not on it yet:{' '}
+        </span>
+        <MarkNumbers numbers={missing} marks={marks} onShowMark={onShowMark} />
+      </>
+    ) : null}
+    {changed.length > 0 ? (
+      <>
+        <br />
+        <span className="text-prose">
+          {changed.length} of your marks {changed.length === 1 ? 'was' : 'were'} edited or deleted
+          since it was published:{' '}
+        </span>
+        <MarkNumbers numbers={changed} marks={marks} onShowMark={onShowMark} />
+      </>
+    ) : null}
+  </>
+);
+
 const Lines = ({
   share,
   latestVersion,
@@ -41,6 +75,7 @@ const Lines = ({
   const marksUpTo = whenOrNull(link?.marksUpTo, now);
   const pinned = share.pinnedVersion !== null;
   const missing = link?.missingMarks ?? [];
+  const changed = link?.changedMarks ?? [];
   const published = publishedAt === null ? null : <> · published {publishedAt}</>;
   if (share.marks === 'hidden') {
     return (
@@ -90,15 +125,7 @@ const Lines = ({
   return (
     <>
       {head}
-      {missing.length > 0 ? (
-        <>
-          <br />
-          <span className="text-prose">
-            {missing.length} of your marks {missing.length === 1 ? 'is' : 'are'} not on it yet:{' '}
-          </span>
-          <MarkNumbers numbers={missing} marks={marks} onShowMark={onShowMark} />
-        </>
-      ) : null}
+      <ChangeLines missing={missing} changed={changed} marks={marks} onShowMark={onShowMark} />
       {pinned ? (
         <>
           <br />
@@ -127,7 +154,8 @@ export const OnTheLink = ({
     !failed &&
     share.link !== null &&
     !share.link.predatesMarks &&
-    share.link.missingMarks.length === 0;
+    share.link.missingMarks.length === 0 &&
+    share.link.changedMarks.length === 0;
   return (
     <section aria-label="On the link" className="flex flex-col gap-2 pt-0.5">
       <h3 className="m-0 text-ui font-semibold">On the link</h3>

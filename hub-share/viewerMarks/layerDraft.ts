@@ -2,7 +2,7 @@ import { buildCommentBox } from './comment';
 import { reportFailure } from './dom';
 import { anchorOf, thinPoints } from './geometry';
 import type { PagePoint, PageShape } from './geometry';
-import { SHAPE_NAMES } from './panel';
+import { SHAPE_NAMES } from './shapeNames';
 import { loadMarks, nextBadge, shownMarks } from './layerMarks';
 import { layoutScale } from './layerView';
 import type { ElementReport, LayerContext, LayerDraft } from './types';
@@ -15,7 +15,7 @@ export const sendToFrame = (
   context.frames.iframes[frame - 1]?.contentWindow?.postMessage(message, '*');
 };
 
-const requestElement = async (
+export const requestElement = async (
   context: LayerContext,
   frame: number,
   at: PagePoint,
@@ -77,14 +77,18 @@ const postMark = async (
     }),
   });
 
-const rememberSaved = (context: LayerContext): void => {
-  const own = shownMarks(context).filter((mark) => mark.mine);
-  context.state.savedKey = own[own.length - 1]?.key ?? null;
+export const flashSaved = (context: LayerContext, key: string | null): void => {
+  context.state.savedKey = key;
   window.clearTimeout(context.state.savedTimer);
   context.state.savedTimer = window.setTimeout(() => {
     context.state.savedKey = null;
     context.actions.render();
   }, context.limits.savedShownMs);
+};
+
+const rememberSaved = (context: LayerContext): void => {
+  const own = shownMarks(context).filter((mark) => mark.mine);
+  flashSaved(context, own[own.length - 1]?.key ?? null);
 };
 
 const settleSave = async (
@@ -149,16 +153,18 @@ const placeBox = (
   box.style.top = `${Math.max(8, (anchor.y - scroll.y) * scale - 40)}px`;
 };
 
+export const thinned = (context: LayerContext, rawShape: PageShape): PageShape =>
+  rawShape.type === 'freehand'
+    ? { type: 'freehand', points: thinPoints(rawShape.points, context.limits.pointsMax) }
+    : rawShape;
+
 export const openDraft = (
   context: LayerContext,
   frame: number,
   rawShape: PageShape,
   removeLayer: () => void,
 ): void => {
-  const shape: PageShape =
-    rawShape.type === 'freehand'
-      ? { type: 'freehand', points: thinPoints(rawShape.points, context.limits.pointsMax) }
-      : rawShape;
+  const shape = thinned(context, rawShape);
   const badge = nextBadge(context);
   const box = buildCommentBox({
     badge,

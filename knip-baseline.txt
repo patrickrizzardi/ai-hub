@@ -16,7 +16,6 @@ exports client/src/components/canvas/view.ts CHART_FIT
 exports client/src/components/ui/MixedValue.tsx keepValue
 exports client/src/components/ui/QueuedMessage.tsx forceSendWarning
 exports client/src/features/artifacts/api/cache.ts layArtifact
-exports client/src/features/artifacts/logic/marks.ts unsentOf
 exports client/src/features/backup/banner/useBackupBanner.ts runIdOf
 exports client/src/features/backup/logic/backupDraft.ts emptyKeyDraft
 exports client/src/features/board/components/Toolbar.tsx agentsOn

@@ -9,7 +9,9 @@ import type { SessionView } from '../sessions/api/types';
 import { createLiveStore } from '../sessions/logic/liveStore';
 import type { OpenSession } from '../sessions/useOpenSession';
 import type { MarkSource, SessionActions } from '../sessions/useSessionActions';
+import type { ArtifactMark } from './api/types';
 import { ChatSide } from './components/ChatSide';
+import { markRow } from './testRows';
 
 const ARTIFACT_ID = '0b0f1d6e-1111-4a11-8a11-000000000001';
 const RETIRED_SESSION_ID = '0b0f1d6e-4444-4a44-8a44-000000000001';
@@ -73,7 +75,15 @@ const actionsRecording = (calls: Array<SendCall>): SessionActions => ({
 
 const noop = (): undefined => undefined;
 
-const Chat = ({ calls }: { readonly calls: Array<SendCall> }): ReactElement => {
+const Chat = ({
+  calls,
+  marks = [],
+  draft = 'Is this still right?',
+}: {
+  readonly calls: Array<SendCall>;
+  readonly marks?: ReadonlyArray<ArtifactMark>;
+  readonly draft?: string;
+}): ReactElement => {
   const open: OpenSession = {
     session: retiredSession,
     entries: undefined,
@@ -86,9 +96,10 @@ const Chat = ({ calls }: { readonly calls: Array<SendCall> }): ReactElement => {
         source={{ artifactId: ARTIFACT_ID }}
         totalMarks={0}
         outsideMarks={0}
-        unsentMarks={0}
+        unsentMarks={marks.filter((mark) => mark.change !== null).length}
+        marks={marks}
+        onSelectMark={noop}
         marksPanel={null}
-        strip={null}
         tab="chat"
         onTab={noop}
         sessions={[retiredSession]}
@@ -100,7 +111,7 @@ const Chat = ({ calls }: { readonly calls: Array<SendCall> }): ReactElement => {
         actions={actionsRecording(calls)}
         agentName={() => 'Frontend Engineer'}
         projectName={() => 'AI Hub'}
-        draft="Is this still right?"
+        draft={draft}
         onDraftChange={noop}
         share={null}
       />
@@ -120,5 +131,28 @@ test('Medium: a plain send with no unsent marks names the artifact, so a retired
       text: 'Is this still right?',
       marksFrom: { artifactId: ARTIFACT_ID },
     },
+  ]);
+});
+
+test('Medium: the Send button counts new, changed and deleted marks and sends them with no message text, so a changed or deleted mark reaches the agent too', async () => {
+  const calls: Array<SendCall> = [];
+  render(
+    <Chat
+      calls={calls}
+      draft=""
+      marks={[
+        markRow(1),
+        markRow(2),
+        markRow(3, { change: 'changed' }),
+        markRow(4, { change: 'deleted', deletedAt: '2026-11-24T02:00:00.000Z' }),
+        markRow(5, { change: null }),
+      ]}
+    />,
+  );
+  const send = screen.getByRole('button', { name: 'Send 2 new · 1 changed · 1 deleted' });
+  expect(screen.getByText('4 changes')).toBeDefined();
+  await userEvent.setup().click(send);
+  expect(calls).toEqual([
+    { sessionId: RETIRED_SESSION_ID, text: '', marksFrom: { artifactId: ARTIFACT_ID } },
   ]);
 });
