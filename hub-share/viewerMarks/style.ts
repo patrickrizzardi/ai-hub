@@ -99,7 +99,8 @@ body.marks-on .panel{width:auto;flex:none;border-left:0;border-top:1px solid var
 }
 @media (max-width:700px){
 .mk-toggle,.btn,.btn.sm{height:44px}
-.row .acts .btn,.edit .ft .btn{flex:1}
+.row .acts .btn,.edit .ft .btn{flex:1;white-space:nowrap}
+.edit .ft .k{display:none}
 .row{padding:12px}
 .seg .s{min-width:44px;height:44px;justify-content:center}
 .seg .s .lbl,.seg .s kbd{display:none}
