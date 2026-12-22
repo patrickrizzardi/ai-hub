@@ -1,6 +1,5 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import { once } from 'node:events';
 import { UPLOAD_CHUNK_BYTES } from '../../../shared/validation/SessionImage';
 import { parseByteRange, serveProofMedia } from '../artifacts/proof/serve';
 import { readFileBytes, readFileInfo } from '../files/store';
@@ -237,7 +236,24 @@ const fileHeaders = (file: FileDownload): Record<string, string> => ({
   ...(RANGED_KINDS.has(file.kind) ? { 'accept-ranges': 'bytes' } : {}),
 });
 
-const streamFileBytes = async (
+const untilDrainedOrClosed = async (response: ServerResponse): Promise<'drained' | 'closed'> =>
+  new Promise((resolve) => {
+    if (response.destroyed) {
+      resolve('closed');
+      return;
+    }
+    const settle = (outcome: 'drained' | 'closed'): void => {
+      response.off('drain', onDrain);
+      response.off('close', onClose);
+      resolve(outcome);
+    };
+    const onDrain = (): void => settle('drained');
+    const onClose = (): void => settle('closed');
+    response.once('drain', onDrain);
+    response.once('close', onClose);
+  });
+
+export const streamFileBytes = async (
   response: ServerResponse,
   fileId: string,
   range: { offset: number; length: number },
@@ -249,7 +265,7 @@ const streamFileBytes = async (
       response.destroy();
       return;
     }
-    if (!response.write(chunk)) await once(response, 'drain');
+    if (!response.write(chunk) && (await untilDrainedOrClosed(response)) === 'closed') return;
   }
   response.end();
 };
