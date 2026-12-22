@@ -15,6 +15,7 @@ import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
 import { useTokenCountCli } from './fakeTokenCountCli';
 import type { TokenCounters } from './fakeTokenCountCli';
 import { replaceModelSeams } from './modelSeams';
+import { storingTranscript } from './storingTranscript';
 import { routeGithubOrigins } from './routeGithubOrigins';
 import { standInForSignIn } from './signInStandIn';
 import { settleHubWork } from './settleHubWork';
@@ -511,7 +512,8 @@ const replaceSeams = async (
   if (options.runner !== undefined) {
     const { runner } = options;
     const realExecute = await import('../modules/claude/execute');
-    await mock.module('../modules/claude/execute', () => ({ ...realExecute, startTurn: runner }));
+    const startTurn = storingTranscript(runner);
+    await mock.module('../modules/claude/execute', () => ({ ...realExecute, startTurn }));
   }
 
   await replaceModelSeams(options);

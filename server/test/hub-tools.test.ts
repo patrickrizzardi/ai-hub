@@ -1,4 +1,5 @@
 import { withDispatchCard } from './dispatchCard';
+import { storeConversationMarker } from './storingTranscript';
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { textVersion } from '../modules/library/itemText';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
@@ -6067,6 +6068,7 @@ describe('handing a session over', () => {
       grantedHubTools: await grantedHubTools(w.user, w.manager, null),
       mode: 'work',
     });
+    await storeConversationMarker(receiver.id);
     // a client following the receiver, as the owner's open view of it does
     const socket = h.connect(w.user);
     await socket.opened;

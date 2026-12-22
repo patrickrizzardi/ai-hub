@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { storeConversationMarker } from './storingTranscript';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import { grantedHubTools } from '../modules/org/reach';
 import Session from '../database/models/Session';
@@ -424,6 +425,7 @@ describe('the observer run and suggest', () => {
         noProject: true,
       })
     ).id;
+    await storeConversationMarker(successor);
     await Session.update({ replacedBySessionId: successor }, { where: { id: lead.sessionId } });
     const suggested = await toolsOf(observer)('suggest', {
       sessionId: lead.sessionId,
