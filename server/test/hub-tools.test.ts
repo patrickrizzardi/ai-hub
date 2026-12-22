@@ -4713,6 +4713,50 @@ describe('asking the agent that dispatched you', () => {
   });
 });
 
+describe('an ask_agent whose wait throws', () => {
+  // Medium tier (the ask flow). Bug caught (Card #1100): a throw from messageFlow,
+  // markSessionWaiting or timeOrAbort left the asker's question open, so its session showed
+  // asking for good and its dispatcher's wait_for_agents kept returning at once with it.
+  const throwsFrom: Array<[string, string, () => Promise<object>]> = [
+    ['messageFlow', 'flow', async () => import('../modules/sessions/reports')],
+    ['markSessionWaiting', 'mark', async () => import('../modules/sessions/sessions')],
+    ['timeOrAbort', 'wait', async () => import('../modules/sessions/timeOrAbort')],
+  ];
+  test.each(throwsFrom)('a throw from %s still withdraws the question', async (name, tag, load) => {
+    const w = await setUp();
+    const asker = await extraAgent(w, `Asker ${tag}`, ['Read', 'mcp__hub__ask_agent']);
+    const lead = await extraAgent(w, `Lead ${tag}`, ['Read', 'mcp__hub__ask_agent', ...HUB_TOOLS]);
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, leadSeat, await seat(w.user, asker));
+    await line(w.user, w.managerSeat, leadSeat);
+    const leadRun = await startOwn(w.user, lead, w.alpha, `GATE ask-throw-${tag}-l`);
+    const child = dispatched(
+      await toolsOf(leadRun)('dispatch_agent', {
+        agentId: asker,
+        projectId: w.alpha,
+        text: `GATE ask-throw-${tag}-c`,
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+    const failing = spyOn(await load(), name as never).mockImplementation((() => {
+      throw new Error(`${name} broke`);
+    }) as never);
+    let refused: string;
+    try {
+      refused = textOf(await toolsOf(childRun)('ask_agent', { text: 'Which branch?' }));
+    } finally {
+      failing.mockRestore();
+    }
+    expect(refused).toBe('Ask refused: the hub could not do this. Try again later.');
+    const { questionsFor } = await import('../modules/sessions/questions');
+    expect(questionsFor(leadRun.sessionId)).toEqual([]);
+    const view = await h.api(w.user, 'GET', `/api/v1/sessions/${child}`);
+    expect(view.json.asking).toBe(false);
+    release(`ask-throw-${tag}-c`);
+    release(`ask-throw-${tag}-l`);
+  });
+});
+
 describe('the back brief', () => {
   // Medium tier (the back brief flow; the brief mode's tool rule is its own row pair,
   // claude/modeHook.test.ts). Bug caught: a delegate on a back brief line started without the read
