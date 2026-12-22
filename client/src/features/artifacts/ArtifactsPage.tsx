@@ -13,8 +13,16 @@ import { useArtifacts } from './api/queries';
 import { useArtifactRows } from './api/useArtifactRows';
 import { ArtifactList } from './components/ArtifactList';
 import { PageHead } from './components/PageHead';
-import type { ProjectFilter } from './logic/list';
-import { countFor, defaultSort, filterNameOf, visibleRows } from './logic/list';
+import { SharingFilterChips } from './components/SharingFilterChips';
+import type { ProjectFilter, SharingFilter } from './logic/list';
+import {
+  countFor,
+  defaultSort,
+  filterNameOf,
+  sharingCountFor,
+  sharingLabel,
+  visibleRows,
+} from './logic/list';
 
 /*
  * The Artifacts page (docs/mockups/artifacts.html, screen 1): every artifact an agent made, one row
@@ -28,12 +36,13 @@ export const ArtifactsPage = (): ReactElement => {
   const artifacts = useArtifacts();
   const projects = useProjects();
   const [filter, setFilter] = useState<ProjectFilter>('all');
+  const [sharing, setSharing] = useState<SharingFilter>(new Set());
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortState>(defaultSort);
 
   const rows = useArtifactRows(artifacts.data);
   const loading = artifacts.isPending;
-  const shown = visibleRows(rows, filter, query, sort);
+  const shown = visibleRows(rows, { project: filter, sharing, query }, sort);
   const filterName = filterNameOf(filter, projects.data ?? []);
 
   const chips: ReadonlyArray<{ value: ProjectFilter; label: string }> = [
@@ -43,25 +52,40 @@ export const ArtifactsPage = (): ReactElement => {
   ];
 
   const noMatch = ((): ReactElement => {
-    const elsewhere = rows.length - countFor(rows, filter);
+    const elsewhere = rows.length - countFor(rows, filter, sharing);
+    const outside = `${elsewhere} ${elsewhere === 1 ? 'artifact is' : 'artifacts are'}`;
+    const searching = query.trim() !== '';
+    const sharingPicked = sharing.size > 0;
+    const sharingNames = [...sharing].map(sharingLabel).join(' or ');
+    const where = filter === 'all' ? '' : ` in ${filterName}`;
+    const title = ((): string => {
+      if (searching) return 'No artifact matches';
+      return sharingPicked ? 'No artifacts match these filters' : `No artifacts in ${filterName}`;
+    })();
+    const description = ((): string => {
+      if (searching) {
+        return 'Nothing matches that search. Clear it, or try a part of the title or the agent’s name.';
+      }
+      if (sharingPicked) {
+        return `No artifact${where} is ${sharingNames}. ${outside} outside these filters.`;
+      }
+      return `No agent has made an artifact in this project yet. ${outside} in other projects.`;
+    })();
     return (
       <EmptyState
         className="mx-auto max-w-[520px] py-16"
-        title={query.trim() === '' ? `No artifacts in ${filterName}` : 'No artifact matches'}
-        description={
-          query.trim() === ''
-            ? `No agent has made an artifact in this project yet. ${elsewhere} ${elsewhere === 1 ? 'artifact is' : 'artifacts are'} in other projects.`
-            : 'Nothing matches that search. Clear it, or try a part of the title or the agent’s name.'
-        }
+        title={title}
+        description={description}
         action={
           <Button
             variant="secondary"
             onClick={() => {
               setFilter('all');
+              setSharing(new Set());
               setQuery('');
             }}
           >
-            Show all projects
+            {sharingPicked ? 'Clear filters' : 'Show all projects'}
           </Button>
         }
       />
@@ -82,24 +106,36 @@ export const ArtifactsPage = (): ReactElement => {
           />
         }
       />
-      <div
-        role="group"
-        aria-label="Project"
-        className="flex flex-none items-center gap-1.5 overflow-x-auto border-b border-line bg-region px-5 py-2.5 max-sm:px-4"
-      >
-        <span className="mr-1 text-small whitespace-nowrap text-dim">Project</span>
-        {chips.map((chip) => (
-          <FilterChip
-            key={chip.value}
-            framed
-            pressed={filter === chip.value}
-            onPressedChange={() => setFilter(chip.value)}
-            disabled={loading}
-            {...(loading ? {} : { count: countFor(rows, chip.value) })}
+      <div className="@container flex-none border-b border-line bg-region">
+        <div className="flex @max-[899px]:flex-wrap">
+          <div
+            role="group"
+            aria-label="Project"
+            className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-5 py-2.5 max-sm:px-4 @max-[899px]:basis-full"
           >
-            {chip.label}
-          </FilterChip>
-        ))}
+            <span className="mr-1 text-small whitespace-nowrap text-dim">Project</span>
+            {chips.map((chip) => (
+              <FilterChip
+                key={chip.value}
+                framed
+                pressed={filter === chip.value}
+                onPressedChange={() => setFilter(chip.value)}
+                disabled={loading}
+                className="max-sm:min-h-11"
+                {...(loading ? {} : { count: countFor(rows, chip.value, sharing) })}
+              >
+                {chip.label}
+              </FilterChip>
+            ))}
+          </div>
+          <div className="flex-none border-l border-line-solid @max-[899px]:basis-full @max-[899px]:border-t @max-[899px]:border-l-0 @max-[899px]:border-line">
+            <SharingFilterChips
+              picked={sharing}
+              onPickedChange={setSharing}
+              countOf={loading ? null : (value) => sharingCountFor(rows, filter, value)}
+            />
+          </div>
+        </div>
       </div>
       <ArtifactList
         query={artifacts}

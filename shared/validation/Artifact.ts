@@ -185,6 +185,9 @@ export const ArtifactFrameSchema = v.object({
 
 export type ArtifactFrameView = v.InferOutput<typeof ArtifactFrameSchema>;
 
+const artifactSharings = ['public', 'email', 'none'] as const;
+export type ArtifactSharing = (typeof artifactSharings)[number];
+
 export const ArtifactSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   userId: v.number(),
@@ -198,6 +201,8 @@ export const ArtifactSchema = v.object({
   // the frames present at latestVersion, and their distinct kinds (for a list icon), sorted
   frameCount: v.number(),
   kinds: v.array(FrameKindSchema),
+  sharing: v.picklist(artifactSharings),
+  sharedWith: v.number(),
   // an archived artifact is hidden from the list and still readable by id; migration 123 archives
   // the artifacts that sat on a board
   archivedAt: v.nullable(v.date()),

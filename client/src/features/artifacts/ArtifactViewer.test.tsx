@@ -52,6 +52,8 @@ const startDetail = (): Detail => ({
   latestVersion: 1,
   frameCount: 3,
   kinds: ['html'],
+  sharing: 'none',
+  sharedWith: 0,
   archivedAt: null,
   createdAt: '2026-11-24T01:00:00.000Z',
   updatedAt: '2026-11-24T01:00:00.000Z',
