@@ -16,7 +16,6 @@ import { useTokenCountCli } from './fakeTokenCountCli';
 import type { TokenCounters } from './fakeTokenCountCli';
 import { replaceModelSeams } from './modelSeams';
 import { storingTranscript } from './storingTranscript';
-import { listenWhilePortsAreFree } from './listenWhilePortsAreFree';
 import { routeGithubOrigins } from './routeGithubOrigins';
 import { standInForSignIn } from './signInStandIn';
 import { settleHubWork } from './settleHubWork';
@@ -386,7 +385,7 @@ export const listenOnFreePort = async (app: YinzerFlow): Promise<number> => {
     );
   }
   configuration.port = 0;
-  await listenWhilePortsAreFree(app);
+  await app.listen();
   const server: unknown = Reflect.get(app, '_server');
   if (!(server instanceof NetServer)) {
     throw new Error(
