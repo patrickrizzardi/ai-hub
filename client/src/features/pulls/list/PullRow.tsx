@@ -7,6 +7,7 @@ import { cx } from '@/lib/cx';
 import type { ListedPull } from '../logic/pullListModel';
 import { whenText } from '../logic/pullListModel';
 import { FromHubTag } from './FromHubTag';
+import { useMergeSetting } from '../api/useMergeSetting';
 import { VerdictChip } from './VerdictChip';
 
 const rowGrid = {
@@ -48,6 +49,7 @@ interface PullRowProps {
 
 export const PullRow = ({ listed, showProject, now }: PullRowProps): ReactElement => {
   const { pull, projectId, projectName } = listed;
+  const merge = useMergeSetting(projectId);
   const when = whenText(pull, now);
   const ended = pull.state !== 'open';
   const className = rowClass(showProject);
@@ -127,7 +129,7 @@ export const PullRow = ({ listed, showProject, now }: PullRowProps): ReactElemen
           </span>
         </span>
         {whenCell}
-        <VerdictChip verdict={pull.verdict} />
+        <VerdictChip verdict={pull.verdict} merge={merge} />
         <span className="text-right text-small whitespace-nowrap text-dim [grid-area:drv]">
           <b
             className={cx(

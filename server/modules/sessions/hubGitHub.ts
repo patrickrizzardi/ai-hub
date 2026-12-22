@@ -6,6 +6,7 @@ import { repoGit } from '../git/repoGit';
 import { githubApi } from '../github/client';
 import { isBranchName } from '../../../shared/validation/Worktree';
 import { heldNote, mergeGate } from '../autoMerge/autoMerge';
+import { mergeSettingLine } from '../autoMerge';
 import { notReadyNote } from '../autoMerge/notReadyNote';
 import { requestFields } from '../worktrees/gated';
 import { readPull, repoInfo } from '../worktrees/github';
@@ -207,6 +208,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         return [
           `Pull request ${pullLine(pull, fence)}`,
           `Mergeable: ${mergeableText(pull.mergeable)} (${pull.mergeableState})`,
+          mergeSettingLine(project.gitApprovals.merge),
           ...heldNote(project.id, pull, fence),
           `Body:\n${pull.body.trim() === '' ? '(empty)' : fence(pull.body.trim())}`,
           `Reviews: ${reviews.length}`,

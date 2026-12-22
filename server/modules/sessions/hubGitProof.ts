@@ -1,6 +1,8 @@
 import { proofHolds, readFrontEndProof } from '../doorVerdict';
 import type { FrontEndProof, ProofEntry } from '../doorVerdict';
+import { mergeSettingLine } from '../autoMerge';
 import { gitTokenOf } from '../worktrees';
+import type { MergeApproval } from '../../../shared/validation/Project';
 import type { Fence, GitContext } from './hubGitContext';
 
 const entryLine = (entry: ProofEntry, fence: Fence): string => {
@@ -34,9 +36,11 @@ const proofText = (
   pull: { number: number; headSha: string },
   proof: FrontEndProof,
   fence: Fence,
+  merge: MergeApproval,
 ): string => {
   const head = [
     `Front-end proof of pull request #${pull.number} at head ${pull.headSha}`,
+    mergeSettingLine(merge),
     verdictLine(proof),
   ];
   if (proof.kind !== 'judged') return head.join('\n');
@@ -86,7 +90,7 @@ export const proofOps = (ctx: GitContext): { prProof: (input: PullChoice) => Pro
           headSha: pull.headSha,
           prNumber: pull.number,
         });
-        return proofText(pull, proof, fence);
+        return proofText(pull, proof, fence, project.gitApprovals.merge);
       }),
   };
 };

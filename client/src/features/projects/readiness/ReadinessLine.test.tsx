@@ -17,7 +17,7 @@ const project = {
   id: 3,
   name: 'Orchard',
   githubUrl: 'https://github.com/chief/thrively',
-  gitApprovals: { ...DEFAULT_GIT_APPROVALS },
+  gitApprovals: { ...DEFAULT_GIT_APPROVALS, merge: 'gated' },
 } as Project;
 
 const covered = (id: string, group: KindReadiness['group'] = 'core'): KindReadiness => ({
