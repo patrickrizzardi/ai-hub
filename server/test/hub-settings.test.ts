@@ -233,6 +233,18 @@ describe('reading and changing the settings', () => {
     });
     expect(twice.status).toBe(400);
     expect(twice.json.issues[0].message).toBe('300,000 is listed twice');
+    for (const refused of [
+      [-1],
+      [999],
+      [1_000_001],
+      [1.5],
+      Array.from({ length: 21 }, (_, position) => (position + 1) * 10_000),
+    ]) {
+      const response = await h.api(user, 'PATCH', '/api/v1/settings', {
+        contextNudgeLevels: refused,
+      });
+      expect([refused, response.status]).toEqual([refused, 400]);
+    }
     const small = await h.api(user, 'PATCH', '/api/v1/settings', { contextNudgeEveryTokens: 9999 });
     expect(small.status).toBe(400);
     expect(small.json.issues[0].message).toContain('10000');
