@@ -17,7 +17,8 @@ import type { ApiError } from '../../library/api/http';
 import type { ArtifactRow } from '../api/types';
 import type { ListRow } from '../logic/list';
 import { sortKinds, updatedText } from '../logic/list';
-import { AgentRing, KindChip } from './Atoms';
+import { nameOf } from '../logic/nameLookup';
+import { AgentRing, KindChip, LookedUpName } from './Atoms';
 
 /*
  * The Artifacts list: a sortable table (cards on a phone), one row each, a click anywhere on a row
@@ -187,13 +188,17 @@ export const ArtifactList = ({
                         project === null ? 'text-dim' : 'text-prose',
                       )}
                     >
-                      {project ?? 'No project'}
+                      {project === null ? (
+                        'No project'
+                      ) : (
+                        <LookedUpName lookup={project} thing="project" />
+                      )}
                     </td>
                   )}
                   <td className="border-b border-line px-3.5 whitespace-nowrap text-prose">
                     <span className="inline-flex items-center gap-[7px]">
-                      <AgentRing name={agent} />
-                      {agent}
+                      <AgentRing name={nameOf(agent)} />
+                      <LookedUpName lookup={agent} thing="agent" />
                     </span>
                   </td>
                   <td className="border-b border-line px-3.5 text-right font-mono whitespace-nowrap text-prose">
@@ -223,8 +228,18 @@ export const ArtifactList = ({
                   <span className="font-mono">
                     {artifact.frameCount} {artifact.frameCount === 1 ? 'frame' : 'frames'}
                   </span>
-                  {hideProject ? null : <span>{project ?? 'No project'}</span>}
-                  <span>{agent}</span>
+                  {hideProject ? null : (
+                    <span>
+                      {project === null ? (
+                        'No project'
+                      ) : (
+                        <LookedUpName lookup={project} thing="project" />
+                      )}
+                    </span>
+                  )}
+                  <span>
+                    <LookedUpName lookup={agent} thing="agent" />
+                  </span>
                   <span className="font-mono">v{artifact.latestVersion}</span>
                   <span>{updatedText(artifact.updatedAt, now)}</span>
                 </span>

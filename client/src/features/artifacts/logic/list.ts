@@ -4,14 +4,16 @@ import { compareCells } from '@/lib/sort';
 
 import { matchesSearch } from '../../library/logic/libraryLists';
 import type { ArtifactRow } from '../api/types';
+import type { NameLookup } from './nameLookup';
+import { nameOf } from './nameLookup';
 
 /** A project filter: every artifact, those with no project, or one project's. */
 export type ProjectFilter = 'all' | 'none' | number;
 
 export interface ListRow {
   readonly artifact: ArtifactRow;
-  readonly agent: string;
-  readonly project: string | null;
+  readonly agent: NameLookup;
+  readonly project: NameLookup | null;
 }
 
 export const defaultSort: SortState = { key: 'updated', direction: 'desc' };
@@ -27,9 +29,9 @@ const cellOf = (row: ListRow, key: string): number | string => {
     case 'frames':
       return row.artifact.frameCount;
     case 'project':
-      return row.project ?? '';
+      return row.project === null ? '' : (nameOf(row.project) ?? '');
     case 'agent':
-      return row.agent;
+      return nameOf(row.agent) ?? '';
     case 'version':
       return row.artifact.latestVersion;
     default:
@@ -64,7 +66,9 @@ export const visibleRows = (
 ): Array<ListRow> =>
   rows
     .filter((row) => matchesProject(row, filter))
-    .filter((row) => matchesSearch(query, { id: row.artifact.id }, row.artifact.title, row.agent))
+    .filter((row) =>
+      matchesSearch(query, { id: row.artifact.id }, row.artifact.title, nameOf(row.agent) ?? ''),
+    )
     .sort((a, b) =>
       compareCells(
         cellOf(a, sort.key),
