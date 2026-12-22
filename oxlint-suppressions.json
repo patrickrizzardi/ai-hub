@@ -3816,7 +3816,7 @@
   },
   "client/src/features/sessions/components/AgentSessionPane.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/sessions/components/AttachmentChips.tsx": {
