@@ -153,7 +153,7 @@ test('a recovering start opens its log, pauses and resumes with the new lines co
 
   const row = await screen.findByRole('row', { name: 'Storefront' });
   expect(within(row).getByText('Recovering')).toBeDefined();
-  expect(within(row).getByText('of 10 min')).toBeDefined();
+  expect(within(row).getByText('of up to 1 hour')).toBeDefined();
   expect(screen.getByRole('link', { name: '1 recovering' })).toBeDefined();
   expect(
     screen.getByText(
@@ -199,7 +199,7 @@ test('a recovering start opens its log, pauses and resumes with the new lines co
   expect(within(failed).getByText(/^Still recovering at the 10 min limit · /)).toBeDefined();
   const lines = screen.getByRole('region', { name: 'Storefront last lines' });
   expect(lines.textContent).toContain('elapsed time: 590.00 s');
-  expect(lines.textContent).toContain('10 minutes were up: the hub stopped it here');
+  expect(lines.textContent).toContain('The 10-minute limit ran out: the hub stopped it here');
   const start = within(failed).getByRole('button', { name: 'Start Storefront' });
   expect(start.getAttribute('aria-disabled')).toBeNull();
 });

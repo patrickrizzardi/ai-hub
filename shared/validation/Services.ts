@@ -15,7 +15,7 @@ import * as v from 'valibot';
  *
  * An instance is one container (serviceInstances, migration 75). Its state:
  *   starting  the hub is starting it and waits for its health check; past the normal window (60 s)
- *             for a container whose check is still starting, it keeps waiting up to 10 minutes and
+ *             for a container whose check is still starting, it keeps waiting while its log moves (up to 1 hour) and
  *             the instance carries a `recovery` (see ServiceRecoverySchema); a stop then ends the
  *             wait at once and stops the container, where any other action waits for the start
  *   running   healthy
@@ -192,11 +192,15 @@ export const ServicesViewSchema = v.object({
 export type ServicesView = v.InferOutput<typeof ServicesViewSchema>;
 
 /*
- * The longest the hub waits for a container whose health check is still `starting`, from the moment
- * its start began (server/modules/services/definition.ts, start.ts); the Services page shows a
- * recovering instance's clock against it.
+ * The longest the hub waits for a container whose health check is still `starting` while its log
+ * shows nothing new, from the start's beginning and again from each new log line (the cap), and the
+ * longest it waits in all however recently the log moved (the ceiling), which is also every
+ * definition's health check start period, so the daemon keeps the check `starting`, not
+ * `unhealthy`, for as long as the hub waits (server/modules/services/definition.ts, start.ts).
  */
 export const STARTING_CAP_MS = 10 * 60_000;
+
+export const STARTING_CEILING_MS = 60 * 60_000;
 
 /*
  * The first line of a failed instance's `failure` for the two ways a start ends that the Services
@@ -208,18 +212,32 @@ export const startFailureReasons = {
   stillStarting: (capMs: number): string =>
     `It was still starting after ${capMs / 1000} s, the longest the hub waits`,
   exited: 'Its container exited',
+  stalled: (capMs: number): string =>
+    `It was still starting, and its log showed nothing new for ${capMs / 1000} s`,
 } as const;
 
-const STILL_STARTING = /^It was still starting after [\d.]+ s, the longest the hub waits$/;
+const STILL_STARTING = /^It was still starting after ([\d.]+) s, the longest the hub waits$/;
+const STALLED = /^It was still starting, and its log showed nothing new for ([\d.]+) s$/;
 
-export type StartFailureCause = 'cap' | 'exited' | 'other';
+export type StartFailureCause = 'cap' | 'stalled' | 'exited' | 'other';
 
-// Why a failed start failed, read from its failure's first line.
-export const startFailureCause = (failure: string): StartFailureCause => {
+export type StartFailureReading =
+  | { readonly cause: 'cap' | 'stalled'; readonly waitMs: number }
+  | { readonly cause: 'exited' | 'other' };
+
+export const readStartFailure = (failure: string): StartFailureReading => {
   const reason = failure.split('\n', 1)[0] ?? '';
-  if (STILL_STARTING.test(reason)) return 'cap';
-  return reason === startFailureReasons.exited ? 'exited' : 'other';
+  const capSeconds = STILL_STARTING.exec(reason)?.[1];
+  if (capSeconds !== undefined) return { cause: 'cap', waitMs: Number(capSeconds) * 1000 };
+  const stalledSeconds = STALLED.exec(reason)?.[1];
+  if (stalledSeconds !== undefined) {
+    return { cause: 'stalled', waitMs: Number(stalledSeconds) * 1000 };
+  }
+  return { cause: reason === startFailureReasons.exited ? 'exited' : 'other' };
 };
+
+export const startFailureCause = (failure: string): StartFailureCause =>
+  readStartFailure(failure).cause;
 
 /*
  * What a starting instance shows once its start has waited past the normal window for a service

@@ -1,5 +1,9 @@
 import type { StartFailureCause } from '@shared/validation/Services';
-import { STARTING_CAP_MS, startFailureCause } from '@shared/validation/Services';
+import {
+  readStartFailure,
+  STARTING_CAP_MS,
+  STARTING_CEILING_MS,
+} from '@shared/validation/Services';
 
 import { plural } from '../../secrets/logic/format';
 
@@ -10,9 +14,16 @@ import { plural } from '../../secrets/logic/format';
  * (docs/services.md), so the page keeps the lines it has seen and adds the new ones (mergeLog).
  */
 
-/** "14 s", "3 min 12 s", "10 min": a span of time to the whole second. */
+/** "14 s", "3 min 12 s", "10 min", "1 hour": a span of time to the whole second, to the minute from an hour. */
 export const durationWords = (ms: number): string => {
   const total = Math.max(0, Math.floor(ms / 1_000));
+  const hours = Math.floor(total / 3_600);
+  if (hours > 0) {
+    const minutesPastHour = Math.floor((total % 3_600) / 60);
+    return minutesPastHour === 0
+      ? plural(hours, 'hour')
+      : `${plural(hours, 'hour')} ${minutesPastHour} min`;
+  }
   const minutes = Math.floor(total / 60);
   const rest = total % 60;
   if (minutes === 0) {
@@ -21,7 +32,11 @@ export const durationWords = (ms: number): string => {
   return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
 };
 
-const capMinutes = Math.round(STARTING_CAP_MS / 60_000);
+const capWords = durationWords(STARTING_CAP_MS);
+const ceilingWords = durationWords(STARTING_CEILING_MS);
+
+const limitName = (ms: number): string =>
+  durationWords(ms).replace(' ', '-').replace('min', 'minute');
 
 /**
  * The hub's last report of how long a start has gone on (`elapsedMs`, measured on the hub's clock)
@@ -34,7 +49,7 @@ export interface RecoveryReport {
 
 /**
  * A recovering start's clock at `now` (this browser's clock): the hub's report counted on by the
- * time since it arrived, never past the limit, and the limit. The two clocks are never compared, so
+ * time since it arrived, never past the most the hub waits (the ceiling), and that most. The two clocks are never compared, so
  * a browser whose clock is set wrong still shows the right time.
  */
 export const recoveryClock = (
@@ -42,9 +57,9 @@ export const recoveryClock = (
   now: number,
 ): { readonly elapsed: string; readonly limit: string } => ({
   elapsed: durationWords(
-    Math.min(STARTING_CAP_MS, report.elapsedMs + Math.max(0, now - report.reportedAt)),
+    Math.min(STARTING_CEILING_MS, report.elapsedMs + Math.max(0, now - report.reportedAt)),
   ),
-  limit: `of ${durationWords(STARTING_CAP_MS)}`,
+  limit: `of up to ${ceilingWords}`,
 });
 
 /** The most lines the page keeps of one start; older ones fall off the top. */
@@ -140,7 +155,7 @@ const waiting = (project: string | undefined, leases: number): string => {
 
 /** The dim line under it: how long the hub waits, and who waits with it. */
 export const recoveringNext = (project: string | undefined, leases: number): string =>
-  `The hub waits up to ${capMinutes} minutes for it, then stops it and marks it failed.${waiting(project, leases)}`;
+  `The hub keeps waiting while its log shows new lines, up to ${ceilingWords}. If nothing new comes for ${capWords}, it stops it and marks it failed.${waiting(project, leases)}`;
 
 /** The row's line while a normal start runs, before any log arrives. */
 export const startingLine = (
@@ -163,7 +178,7 @@ export const quietReason = (label: string, cause: RecoveryCause): string => {
     loading: `${label} can stay silent for minutes while it loads a large snapshot.`,
     unknown: `${label} has written nothing new for a while.`,
   };
-  return `${why[cause]} Its container is still starting, so the hub keeps waiting.`;
+  return `${why[cause]} Its container is still starting, so the hub keeps waiting, until ${capWords} pass with no new line.`;
 };
 
 /** What Stop costs while a start recovers. */
@@ -191,47 +206,67 @@ export interface FailureWords {
   readonly next: string;
   /** The container's last lines, oldest first. */
   readonly lines: ReadonlyArray<string>;
-  /** The mark after the last line where the hub stopped it at the limit; null for any other end. */
+  /** The mark after the last line where the hub stopped it at a limit or a stalled log; null for any other end. */
   readonly mark: string | null;
 }
 
 const RETRY =
   'Start tries again; Wipe data starts it empty if the saved data itself is the problem.';
 
-/** A failed row's line, before "· 2 min ago": the limit, an exit, or any other failure. */
+/** A failed row's line, before "· 2 min ago": the limit, a stalled log, an exit, or any other failure. */
 export const failedLine = (service: string, failure: string): string => {
-  const cause = startFailureCause(failure);
-  if (cause === 'cap') {
+  const reading = readStartFailure(failure);
+  if (reading.cause === 'cap' || reading.cause === 'stalled') {
     const slow = recoveryCause(service, failure.split('\n').slice(1));
-    return `Still ${slow === 'unknown' ? 'starting' : 'recovering'} at the ${capMinutes} min limit`;
+    const doing = slow === 'unknown' ? 'starting' : 'recovering';
+    return reading.cause === 'cap'
+      ? `Still ${doing} at the ${durationWords(reading.waitMs)} limit`
+      : `Its log went quiet while ${doing}`;
   }
-  return cause === 'exited' ? 'Stopped on its own while starting' : 'Failed to start';
+  return reading.cause === 'exited' ? 'Stopped on its own while starting' : 'Failed to start';
+};
+
+const verbsOf: Record<RecoveryCause, string> = {
+  crash: 'replaying its log',
+  loading: 'loading its saved data',
+  unknown: 'starting',
 };
 
 /** `failure` is the instance's: its reason, then the container's last lines. */
 export const failureWords = (label: string, service: string, failure: string): FailureWords => {
   const [reason = '', ...lines] = failure.split('\n');
-  const cause = startFailureCause(failure);
+  const reading = readStartFailure(failure);
+  const { cause } = reading;
   const line = failedLine(service, failure);
-  if (cause === 'cap') {
+  if (reading.cause === 'cap') {
     const slow = recoveryCause(service, lines);
-    const verbs: Record<RecoveryCause, string> = {
-      crash: 'replaying its log',
-      loading: 'loading its saved data',
-      unknown: 'starting',
-    };
+    const beyondCeiling =
+      reading.waitMs >= STARTING_CEILING_MS
+        ? ` Its log was still moving, so it needs longer than ${durationWords(reading.waitMs)}.`
+        : '';
     const again: Record<RecoveryCause, string> = {
-      crash: `Start begins the recovery again from the beginning. If the log was still moving, the recovery may need longer than ${capMinutes} minutes.`,
-      loading: `Start begins loading again from the beginning. If the log was still moving, loading may need longer than ${capMinutes} minutes.`,
+      crash: 'Start begins the recovery again from the beginning.',
+      loading: 'Start begins loading again from the beginning.',
       unknown: 'Start tries again from the beginning.',
     };
     return {
       cause,
       line,
-      lead: `${label} was still ${verbs[slow]} when the ${capMinutes}-minute limit ran out, so the hub stopped it. Its data is untouched.`,
-      next: again[slow],
+      lead: `${label} was still ${verbsOf[slow]} when the ${limitName(reading.waitMs)} limit ran out, so the hub stopped it. Its data is untouched.`,
+      next: `${again[slow]}${beyondCeiling}`,
       lines,
-      mark: `${capMinutes} minutes were up: the hub stopped it here`,
+      mark: `The ${limitName(reading.waitMs)} limit ran out: the hub stopped it here`,
+    };
+  }
+  if (reading.cause === 'stalled') {
+    const slow = recoveryCause(service, lines);
+    return {
+      cause,
+      line,
+      lead: `${label} was still ${verbsOf[slow]}, but nothing new came in its log for ${durationWords(reading.waitMs)}, so the hub stopped it. Its data is untouched.`,
+      next: RETRY,
+      lines,
+      mark: `No new line for ${durationWords(reading.waitMs)}: the hub stopped it here`,
     };
   }
   if (cause === 'exited') {

@@ -8,7 +8,7 @@ import {
   databasesToDrop,
   isOrExtends,
   passwordLiteral,
-  STARTING_CAP_MS,
+  STARTING_CEILING_MS,
 } from '../definition';
 import type { AdminTarget, DropGrant, ServiceDefinition } from '../definition';
 import { projectOfUser } from '../names';
@@ -217,7 +217,7 @@ export const mysql: ServiceDefinition = {
     ],
     intervalMs: 1000,
     startIntervalMs: 200,
-    startPeriodMs: STARTING_CAP_MS,
+    startPeriodMs: STARTING_CEILING_MS,
     retries: 3,
   },
   namePattern: NAME,
