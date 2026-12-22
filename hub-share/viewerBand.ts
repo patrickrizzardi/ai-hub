@@ -42,7 +42,8 @@ export const BAND_STYLE = `
 export const shareBand = (snapshot: ShareSnapshot): string => {
   const version = versionWording(snapshot);
   if (snapshot.access === 'public') {
-    return `<div class="band public">${ICON_GLOBE}<b>Public</b><span class="terms long">Anyone with the link can open ${version}, no sign-in · ${expiryWording(snapshot, false)}</span><span class="terms short">Anyone with the link · ${version} · ${expiryWording(snapshot, true)}</span></div>`;
+    const adds = snapshot.marks.setting === 'write';
+    return `<div class="band public">${ICON_GLOBE}<b>Public</b><span class="terms long">Anyone with the link can open ${version}${adds ? ' and add marks' : ''}, no sign-in · ${expiryWording(snapshot, false)}</span><span class="terms short">Anyone with the link · ${version}${adds ? ' · adds marks' : ''} · ${expiryWording(snapshot, true)}</span></div>`;
   }
   return `<div class="band private">${ICON_PEOPLE}<b>Private</b><span class="terms long">Shared privately: only the people it was sent to can open ${version}, after signing in with their email · ${expiryWording(snapshot, false)}</span><span class="terms short">Invited emails only · ${version} · ${expiryWording(snapshot, true)}</span></div>`;
 };

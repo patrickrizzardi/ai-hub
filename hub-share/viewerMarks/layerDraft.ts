@@ -1,5 +1,7 @@
 import { buildCommentBox } from './comment';
+import type { CommentIdentity } from './comment';
 import { reportFailure } from './dom';
+import { guestHeaders } from './guestRequest';
 import { anchorOf, thinPoints } from './geometry';
 import type { PagePoint, PageShape } from './geometry';
 import { SHAPE_NAMES } from './shapeNames';
@@ -61,17 +63,18 @@ const failureText = async (response: Response): Promise<string> => {
 const postMark = async (
   context: LayerContext,
   draft: LayerDraft,
-  comment: string,
+  entry: { comment: string; guestName: string | null },
 ): Promise<Response> =>
   fetch(context.marksAddress, {
     method: 'POST',
     credentials: 'same-origin',
     redirect: 'manual',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...guestHeaders(context) },
     body: JSON.stringify({
       frame: draft.frame,
       shape: draft.element?.anchor ? { ...draft.shape, anchor: draft.element.anchor } : draft.shape,
-      comment,
+      comment: entry.comment,
+      ...(entry.guestName === null ? {} : { guestName: entry.guestName }),
       elementSelector: draft.element?.selector ?? null,
       elementSnippet: draft.element?.snippet ?? null,
     }),
@@ -95,9 +98,13 @@ const settleSave = async (
   context: LayerContext,
   draft: LayerDraft,
   response: Response,
-  removeLayer: () => void,
+  saved: { guestName: string | null; removeLayer: () => void },
 ): Promise<void> => {
+  const { removeLayer } = saved;
   if (response.status === 201) {
+    if (saved.guestName !== null) {
+      context.guest.rememberName(saved.guestName);
+    }
     closeDraft(context);
     await loadMarks(context, removeLayer);
     rememberSaved(context);
@@ -119,7 +126,7 @@ const settleSave = async (
 
 const saveDraft = async (
   context: LayerContext,
-  comment: string,
+  entry: { comment: string; guestName: string | null },
   removeLayer: () => void,
 ): Promise<void> => {
   const { draft } = context.state;
@@ -130,7 +137,10 @@ const saveDraft = async (
   draft.box.setBusy(true);
   draft.box.setProblem(null, false);
   try {
-    await settleSave(context, draft, await postMark(context, draft, comment), removeLayer);
+    await settleSave(context, draft, await postMark(context, draft, entry), {
+      guestName: entry.guestName,
+      removeLayer,
+    });
   } catch (error) {
     reportFailure(error);
     draft.saving = false;
@@ -158,6 +168,19 @@ export const thinned = (context: LayerContext, rawShape: PageShape): PageShape =
     ? { type: 'freehand', points: thinPoints(rawShape.points, context.limits.pointsMax) }
     : rawShape;
 
+const commentIdentityOf = (context: LayerContext): CommentIdentity | null => {
+  if (!context.publicLink) {
+    return null;
+  }
+  return context.identity === 'guest'
+    ? {
+        kind: 'guest',
+        name: context.guest.name(),
+        keepsAcrossPages: context.guest.keepsAcrossPages(),
+      }
+    : { kind: 'verified', email: context.myEmail };
+};
+
 export const openDraft = (
   context: LayerContext,
   frame: number,
@@ -170,8 +193,9 @@ export const openDraft = (
     badge,
     shapeName: SHAPE_NAMES[shape.type] ?? shape.type,
     version: context.version,
-    onSave: (comment) => {
-      saveDraft(context, comment, removeLayer).catch(reportFailure);
+    identity: commentIdentityOf(context),
+    onSave: (comment, guestName) => {
+      saveDraft(context, { comment, guestName }, removeLayer).catch(reportFailure);
     },
     onDiscard: () => {
       closeDraft(context);

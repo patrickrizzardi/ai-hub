@@ -1,4 +1,5 @@
 import { makeElement } from './dom';
+import { browserStorage, openGuestKeeper } from './guestStorage';
 import type { PagePoint } from './geometry';
 import type { LayerContext, LayerFrames, MarksSetting } from './types';
 
@@ -92,6 +93,9 @@ export const createLayerContext = (): LayerContext => {
     },
     marksAddress: `/${address[1]}/${address[2]}/marks`,
     myEmail: body.dataset['email'] ?? '',
+    identity: body.dataset['identity'] === 'guest' ? 'guest' : 'verified',
+    guest: openGuestKeeper(browserStorage(), (bytes) => crypto.getRandomValues(bytes)),
+    publicLink: address[1] === 's',
     startedWrite: setting === 'write',
     version: Number(body.dataset['version'] ?? '1'),
     viewOnlyNodes: [...who.childNodes].map((node) => node.cloneNode(true)),

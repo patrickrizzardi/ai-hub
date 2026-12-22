@@ -6,6 +6,26 @@ export const MARKS_STYLE = `
 .mk-toggle:focus-visible,.btn:focus-visible,.s:focus-visible,.link:focus-visible,.pop textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .ro.signed{color:var(--prose);white-space:normal;overflow-wrap:anywhere}
 .ro.signed b{color:var(--fg);font-weight:500}
+.ro.signed .lnk{min-height:24px}
+.bar{position:relative}
+.fld{display:grid;gap:5px;min-width:0}
+.fld label,.pop .cl{font-size:12.5px;font-weight:500;color:var(--fg)}
+.fld .in{height:32px;width:100%;max-width:240px;border:0;border-radius:3px;background:var(--rail);padding:0 10px;color:var(--fg);font:inherit;font-size:13px;box-shadow:inset 0 0 0 1px #6b7178;outline:0}
+.fld .in:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.fld .in.bad{box-shadow:inset 0 0 0 1px #f2555a}
+.fld .help{font-size:12px;color:var(--dim);line-height:1.45}
+.fld .help b{color:var(--prose);font-weight:500}
+.fld .err{display:flex;gap:6px;align-items:flex-start;font-size:12px;color:#f2555a;line-height:1.45}
+.identity-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.identity-line b{color:var(--fg);font-weight:500}
+.gtag{display:inline-flex;align-items:center;gap:4px;padding:0 5px;height:18px;border:1px dashed #6b7178;border-radius:2px;font-size:11px;color:var(--prose);white-space:nowrap}
+.gtag .ico,.verified-mark .ico{width:12px;height:12px}
+.verified-mark{display:inline-flex;color:var(--dim)}
+.who-name{display:inline-flex;align-items:center;gap:4px}
+.legend .verified-key{display:inline-flex;align-items:center;gap:6px}
+.notice.info{background:var(--rail);box-shadow:inset 0 0 0 1px #2a3037}
+.namepop{top:calc(100% + 6px);right:12px;width:300px}
+.pop .who-slot:empty{display:none}
 .tabs .t i{font-style:normal;margin-left:6px;padding:0 6px;background:#1d2126;color:var(--dim);border-radius:9px;font-size:11px;line-height:18px}
 .tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-height:44px;padding:6px 12px;background:var(--region);border-bottom:1px solid var(--line-solid);flex:none}
 .seg{display:inline-flex;border:1px solid var(--line-solid);border-radius:3px;overflow:hidden}
@@ -91,6 +111,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .pop textarea{width:100%;min-height:72px;resize:none;padding:10px;border:0;border-radius:3px;background:var(--rail);color:var(--fg);font:inherit;line-height:1.45;outline:1px solid var(--acc)}
 .pop .problem{padding:0;color:#ff8a80;font-size:12px;margin:0;display:block}
 .pop .ft{display:flex;align-items:center;gap:8px}
+.namepop .ft{justify-content:flex-end}
 .pop .k{margin-right:auto;color:var(--dim);font-size:12px}
 @media (max-width:1023px){
 body.marks-on .view{flex-direction:column;overflow-y:auto}
@@ -99,6 +120,10 @@ body.marks-on .panel{width:auto;flex:none;border-left:0;border-top:1px solid var
 }
 @media (max-width:700px){
 .mk-toggle,.btn,.btn.sm{height:44px}
+.fld .in{height:44px;max-width:none}
+.ro.signed .lnk{min-height:44px;display:inline-flex;align-items:center}
+.namepop{position:static;width:auto;margin:8px 12px;flex-basis:100%}
+.pop .ft .btn{flex:1}
 .row .acts .btn,.edit .ft .btn{flex:1;white-space:nowrap}
 .edit .ft .k{display:none}
 .row{padding:12px}

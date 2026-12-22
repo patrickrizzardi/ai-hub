@@ -15,6 +15,13 @@ import {
   secondsLeftOf,
   withAnchor,
 } from './viewerMarks/editLogic';
+import {
+  GUEST_ID_KEY,
+  GUEST_NAME_KEY,
+  cleanName,
+  openGuestKeeper,
+} from './viewerMarks/guestStorage';
+import type { StorageLike } from './viewerMarks/guestStorage';
 import { parseListed } from './viewerMarks/listParse';
 import { badgeText, badgeWord, nextNumber } from './viewerMarks/badgeNumbers';
 
@@ -27,6 +34,9 @@ const circle = {
 };
 const listed = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   source: 'external',
+  author: 'verified',
+  authorName: 'dana.kowalski',
+  mine: false,
   email: 'dana.kowalski@northwind-legal.com',
   number: null,
   frame: 1,
@@ -266,5 +276,68 @@ describe('High: a mark badge shows the hub’s number, and never a guessed one',
     expect(nextNumber([])).toBe(1);
     expect(nextNumber([4, null, 9])).toBe(10);
     expect(nextNumber([null, null])).toBe(1);
+  });
+});
+
+describe('High: the guest id and name a visitor keeps in the browser', () => {
+  const fillWithOnes = (bytes: Uint8Array<ArrayBuffer>): void => bytes.fill(1);
+  const memoryStorage = (
+    start: Record<string, string> = {},
+  ): StorageLike & { held: Map<string, string> } => {
+    const held = new Map(Object.entries(start));
+    return {
+      held,
+      getItem: (key) => held.get(key) ?? null,
+      setItem: (key, value) => void held.set(key, value),
+    };
+  };
+  const blockedStorage: StorageLike = {
+    getItem: () => {
+      throw new Error('blocked');
+    },
+    setItem: () => {
+      throw new Error('blocked');
+    },
+  };
+
+  test('a new browser makes a valid id and keeps it with the name, a later page reads both back', () => {
+    const storage = memoryStorage();
+    const first = openGuestKeeper(storage, fillWithOnes);
+    expect(first.id).toMatch(/^[A-Za-z0-9_-]{22,64}$/u);
+    expect(first.name()).toBeNull();
+    first.rememberName('  Ross   Mackay ');
+    const later = openGuestKeeper(storage, () => {
+      throw new Error('a stored id is never remade');
+    });
+    expect([later.id, later.name(), later.keepsAcrossPages()]).toEqual([
+      first.id,
+      'Ross Mackay',
+      true,
+    ]);
+  });
+
+  test('a stored id that the server would refuse is replaced, and a blank stored name is no name', () => {
+    const storage = memoryStorage({ [GUEST_ID_KEY]: 'short', [GUEST_NAME_KEY]: '   ' });
+    const keeper = openGuestKeeper(storage, fillWithOnes);
+    expect(keeper.id).not.toBe('short');
+    expect(storage.held.get(GUEST_ID_KEY)).toBe(keeper.id);
+    expect(keeper.name()).toBeNull();
+  });
+
+  test('blocked or missing storage keeps the id and name for the open page only', () => {
+    for (const storage of [blockedStorage, null]) {
+      const keeper = openGuestKeeper(storage, fillWithOnes);
+      keeper.rememberName('Ross');
+      expect([keeper.name(), keeper.keepsAcrossPages(), keeper.id.length]).toEqual([
+        'Ross',
+        false,
+        32,
+      ]);
+    }
+  });
+
+  test('a name is trimmed, collapsed and cut at 40 characters', () => {
+    expect(cleanName(`  ${'é'.repeat(45)}  `)).toBe('é'.repeat(40));
+    expect(cleanName('a \n\t b')).toBe('a b');
   });
 });

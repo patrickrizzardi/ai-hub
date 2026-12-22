@@ -2,8 +2,13 @@ import type { PagePoint, PageShape } from './geometry';
 
 export type MarksSetting = 'hidden' | 'read' | 'write';
 
+export type MarkAuthor = 'owner' | 'verified' | 'guest';
+
 export interface ListedMark {
   source: 'owner' | 'external';
+  author: MarkAuthor;
+  authorName: string | null;
+  mine: boolean;
   email: string | null;
   id: string | null;
   number: number | null;
@@ -51,24 +56,35 @@ const parseShape = (value: unknown): PageShape | null => {
     : null;
 };
 
+const originOf = (
+  source: unknown,
+  author: unknown,
+): Pick<ListedMark, 'source' | 'author'> | null => {
+  if (source !== 'owner' && source !== 'external') {
+    return null;
+  }
+  if (author !== 'owner' && author !== 'verified' && author !== 'guest') {
+    return null;
+  }
+  return (source === 'owner') === (author === 'owner') ? { source, author } : null;
+};
+
 const parseListedMark = (item: unknown, frameCount: number): ListedMark | null => {
   if (!isRecord(item)) {
     return null;
   }
-  const { source, email, number, frame, comment } = item;
+  const { email, number, frame, comment } = item;
+  const origin = originOf(item['source'], item['author']);
   const shape = parseShape(item['shape']);
   const validFrame =
     typeof frame === 'number' && Number.isInteger(frame) && frame >= 1 && frame <= frameCount;
-  if (
-    (source !== 'owner' && source !== 'external') ||
-    typeof comment !== 'string' ||
-    !validFrame ||
-    shape === null
-  ) {
+  if (origin === null || typeof comment !== 'string' || !validFrame || shape === null) {
     return null;
   }
   return {
-    source,
+    ...origin,
+    authorName: typeof item['authorName'] === 'string' ? item['authorName'] : null,
+    mine: item['mine'] === true,
     email: typeof email === 'string' ? email : null,
     id: typeof item['id'] === 'string' ? item['id'] : null,
     number: typeof number === 'number' ? number : null,
