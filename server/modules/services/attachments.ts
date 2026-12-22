@@ -23,10 +23,12 @@ import {
   ownAttachment,
   ownProject,
   reasonOf,
+  requireRunning,
   reserveDatabaseIds,
   scrubberOf,
   throwRefusals,
   WORK_HOLDER,
+  withProjectRunning,
   writeRows,
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded, NewDatabase } from './attachmentRows';
@@ -166,7 +168,7 @@ const provisionAndWrite = async (
   }: { userId: number; project: Project; p: Plan; instanceId: number },
 ): Promise<number> => {
   const { definition, version } = p;
-  await ctx.instances.ensureRunning(instanceId);
+  await requireRunning(ctx, instanceId);
   const password = generatePassword();
   const ids = await reserveDatabaseIds(p.databases.length);
   const databases: Array<NewDatabase> = p.databases.map((name, index) => {
@@ -266,15 +268,18 @@ const attachWith = async (
     holderOf(projectId, WORK_HOLDER),
   );
   try {
-    await ctx.instances.ensureRunning(instance.id);
-    const id = await ctx.withProject(projectId, async () => {
-      const p = await planAttach(ctx.registry, await ownProject(userId, projectId), body);
-      if (p.whole !== null) throw fail(p.whole);
-      throwRefusals(p.refusals);
-      return ctx.withInstance(instance.id, async () =>
-        provisionAndWrite(ctx, { userId, project, p, instanceId: instance.id }),
-      );
-    });
+    const id = await withProjectRunning(
+      ctx,
+      { projectId, instanceId: instance.id, startFirst: true },
+      async () => {
+        const p = await planAttach(ctx.registry, await ownProject(userId, projectId), body);
+        if (p.whole !== null) throw fail(p.whole);
+        throwRefusals(p.refusals);
+        return ctx.withInstance(instance.id, async () =>
+          provisionAndWrite(ctx, { userId, project, p, instanceId: instance.id }),
+        );
+      },
+    );
     lease.release();
     const view = await oneView(ctx, id);
     // the instance reaches this account's other clients too, now that it sees it
