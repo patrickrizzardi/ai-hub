@@ -306,7 +306,7 @@ export const RemoveDialog = ({
           <Button
             variant="danger-solid"
             size="sm"
-            className={`${stacked} text-on-crit-dark max-[520px]:order-2`}
+            className={`${stacked} text-on-crit max-[520px]:order-2`}
             aria-disabled={remove.isPending}
             onClick={send}
           >

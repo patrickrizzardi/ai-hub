@@ -41,8 +41,8 @@
   --color-line-tree: rgb(255 255 255 / 0.1); /* the Plan tab's tree guides */
   --color-fg: #eceef0;
   --color-prose: #c3c8ce; /* an agent's thinking, a step below full strength */
-  --color-dim: #8b9199;
-  --color-faint: #5d636b;
+  --color-dim: #9aa0a8;
+  --color-faint: #828890;
   /* a form control's edge, 3:1 or more on the well, the panel and a hovered row (3.99 / 3.77 / 3.32) */
   --color-control-edge: #6b7178;
   /* a placeholder, or a select's unchosen text, 4.5:1 or more in the well and the panel (5.20 / 4.92) */
@@ -104,8 +104,7 @@
   --color-read-soft: rgb(74 144 200 / 0.14);
   --color-read-edge: rgb(74 144 200 / 0.45);
   --color-vc-modified: #e2c08d; /* a file changed and not committed, the colour VS Code marks it */
-  --color-on-crit: #fff; /* text on a solid crit fill */
-  --color-on-crit-dark: #1f0607; /* dark text on a solid crit fill: 5.4:1, where white is 3.7:1 */
+  --color-on-crit: #1f0607; /* dark text on a solid crit fill: 5.72:1, where white is 3.37:1 */
   /* the markup pen (docs/mockups/artifacts.html): the one hue the hub never uses, so a mark on an
      artifact never reads as part of it or as a hub status */
   --color-mark: #ff5cc8;
