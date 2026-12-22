@@ -42,6 +42,7 @@ let accountId: number;
 let userId: number;
 let settings: typeof import('../modules/settings/hubSettings');
 let hubMessages: typeof import('../modules/sessions/hubMessage');
+let laterNudge: typeof import('../modules/sessions/nudgeContent');
 
 type Message = Record<string, unknown>;
 
@@ -186,6 +187,7 @@ beforeAll(async () => {
   ({ startTurn: run } = await import('../modules/claude/execute'));
   settings = await import('../modules/settings/hubSettings');
   hubMessages = await import('../modules/sessions/hubMessage');
+  laterNudge = await import('../modules/sessions/nudgeContent');
 });
 
 afterAll(async () => {
@@ -374,7 +376,7 @@ describe('the context size nudge', () => {
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const nudge = hubMessages.CONTEXT_NUDGE_MESSAGE;
-      const later = hubMessages.LATER_CONTEXT_NUDGE_MESSAGE;
+      const later = laterNudge.LATER_CONTEXT_NUDGE_MESSAGE;
       // it asks for the hand_off fields in this order: state, remaining, traps
       const headings = ['1. state:', '2. remaining:', '3. traps:'];
       const headingPositions = headings.map((heading) => nudge.indexOf(heading));

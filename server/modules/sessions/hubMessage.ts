@@ -47,7 +47,7 @@ const inert = (text: string): string => {
  * report, a card's title or reason, a check's output, a note) changes: none of it can close the
  * block early or open one of its own, so nothing inside reads as the hub's words but the hub's.
  */
-const hubBlock = (...lines: ReadonlyArray<string>): string =>
+export const hubBlock = (...lines: ReadonlyArray<string>): string =>
   [OPEN, ...lines.map(inert), CLOSE].join('\n');
 
 export const WAKE_UP_INTRO =
@@ -505,14 +505,8 @@ export const HAND_OFF_NOW_TEXT = hubBlock(
   'Hand your work off now: first move each board card you hold whose work is finished to its finishing status (move_task), then call the hand_off tool with your state (branch, head SHA, pushed or not, uncommitted work, verified and unverified, each job you ran with its result and where its output is, every id in full and never a shortened prefix, and anything waiting on someone else with its id and what it waits for), what remains (including what the task is for and what proves it done; point to card ids for work that is on a card and write out only the work that is on none; the successor gets your original brief and the newest part of the conversation word for word, so quote deciding words only where it helps to point at them) and the traps you know of, then stop. A job still running is lost when this run ends, so name it in remaining for the next session to rerun. A fresh session takes over your worktree, the agents you dispatched, your open questions and your board cards, and carries on from your handoff. This message is from the hub, not from the user.',
 );
 
-export const LATER_CONTEXT_NUDGE_TEXT = [
-  'Your context is still growing, and the larger it gets the more each step costs and the less reliable your recall becomes. You were already asked to hand off: do it at the first safe point now.',
-  'A safe point is when the step you are on is finished, no edit is half-made, no command or job of yours is still running, and every job’s result is recorded where a fresh session can find it. Move each board card you hold whose work is finished to its finishing status (move_task), then call the hand_off tool with state, remaining and traps, as the earlier context message described, instead of replying with a checklist. Start no new work. This message is from the hub, not from the user.',
-].join('\n');
-
 export const RUN_NUDGE_MESSAGE = hubBlock(RUN_NUDGE_TEXT);
 export const CONTEXT_NUDGE_MESSAGE = hubBlock(CONTEXT_NUDGE_TEXT);
-export const LATER_CONTEXT_NUDGE_MESSAGE = hubBlock(LATER_CONTEXT_NUDGE_TEXT);
 
 /*
  * The sender's own text of a message built as a hub block followed by what the sender wrote
