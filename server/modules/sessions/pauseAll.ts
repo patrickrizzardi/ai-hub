@@ -13,10 +13,10 @@ import {
   heldByPauseAll,
   heldCountOf,
   onCountsChange,
-  resumeAllDeliveries,
   runningCount,
   runningSessionIds,
 } from './turns';
+import { resumeAllDeliveries } from './heldHandOver';
 import { ensureHeldStarters } from './heldRestore';
 import { endQueuedVerifiersOf } from './verifierQueue';
 

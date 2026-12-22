@@ -36,6 +36,37 @@ describe('parseFrameMessage', () => {
     );
   });
 
+  it('takes where the watched elements are and the anchor of a named element, and drops bad entries', () => {
+    expect(
+      parseFrameMessage({
+        type: 'anchors',
+        found: [{ id: 4, x: 192, y: 24 }, { id: 5, x: 'a', y: 1 }, { x: 1, y: 1 }, 'x'],
+      }),
+    ).toEqual({ type: 'anchors', found: [{ id: 4, x: 192, y: 24 }] });
+    expect(parseFrameMessage({ type: 'anchors', found: 'nope' })).toEqual({
+      type: 'anchors',
+      found: [],
+    });
+    expect(
+      parseFrameMessage({
+        type: 'element',
+        id: 1,
+        selector: 'p',
+        snippet: 'a',
+        anchor: { x: 3, y: 4 },
+      }),
+    ).toMatchObject({ anchor: { x: 3, y: 4 } });
+    expect(
+      parseFrameMessage({
+        type: 'element',
+        id: 1,
+        selector: 'p',
+        snippet: 'a',
+        anchor: { x: NaN, y: 4 },
+      }),
+    ).toMatchObject({ anchor: null });
+  });
+
   it('ignores an unknown type, including the size and wheel messages the canvas read', () => {
     expect(parseFrameMessage({ type: 'navigate', to: 'x' })).toBeNull();
     expect(

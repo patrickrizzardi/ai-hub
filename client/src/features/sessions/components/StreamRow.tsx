@@ -48,8 +48,11 @@ import { MessageAttachments } from './MessageAttachments';
 import { ShareRefusal } from './ShareRefusal';
 import { TurnRow } from './TurnRow';
 import { AgentFiles } from './FileList';
-import { AgentImages } from './ImageSet';
+import { AgentImages, baseName } from './ImageSet';
 import { SuggestionBlock, useObserverSuggestions } from './SuggestionBlock';
+import { FooterReactions, ReactableItems, ReactableText } from '../reactions/ReactableText';
+import { ReactionBubble } from '../reactions/ReactionBubble';
+import { ReactionStatus } from '../reactions/ReactionFooter';
 
 /** The stream's record of which rows are open; see `OpenRows`. */
 export const OpenRowsContext = createContext<OpenRows | null>(null);
@@ -370,6 +373,75 @@ const ToolWithRefusal = ({
   );
 };
 
+const InterimPart = ({
+  part,
+  row,
+  compact,
+}: {
+  readonly part: Extract<Part, { kind: 'interim' }>;
+  readonly row: Row;
+  readonly compact: boolean;
+}): ReactElement => {
+  const line = (
+    <ReactableText
+      target={
+        part.id === undefined || part.writing === true ? null : { kind: 'message', id: part.id }
+      }
+    >
+      <Narration source={part.text} writing={part.writing === true} />
+      <ArtifactLinkCards text={part.text} />
+    </ReactableText>
+  );
+  return compact ? (
+    <Folded rowKey={row.key} icon={<span aria-hidden="true">↳</span>} name="Said" text={part.text}>
+      {line}
+    </Folded>
+  ) : (
+    line
+  );
+};
+
+const FinalPart = ({
+  part,
+  row,
+  compact,
+}: {
+  readonly part: Extract<Part, { kind: 'final' }>;
+  readonly row: Row;
+  readonly compact: boolean;
+}): ReactElement => {
+  const answer = (
+    <>
+      <FinalAnswer
+        source={part.text}
+        {...(part.stats === undefined
+          ? {}
+          : { duration: formatCallTime(part.stats.durationMs), tokens: part.stats.tokens })}
+        {...(part.id === undefined
+          ? {}
+          : {
+              reactions: <FooterReactions target={{ kind: 'message', id: part.id }} />,
+              reactionStatus: <ReactionStatus target={{ kind: 'message', id: part.id }} />,
+            })}
+      />
+      <ArtifactLinkCards text={part.text} />
+    </>
+  );
+  return compact ? (
+    <Folded
+      rowKey={row.key}
+      icon={<Icon name="check" size={14} className="text-ok" />}
+      name="Answer"
+      text={part.text}
+      {...(part.stats === undefined ? {} : { trailing: formatCallTime(part.stats.durationMs) })}
+    >
+      {answer}
+    </Folded>
+  ) : (
+    answer
+  );
+};
+
 const partBody = (
   part: Part,
   {
@@ -386,52 +458,10 @@ const partBody = (
   }: StreamRowProps,
 ): ReactElement => {
   switch (part.kind) {
-    case 'interim': {
-      const line = (
-        <>
-          <Narration source={part.text} writing={part.writing === true} />
-          <ArtifactLinkCards text={part.text} />
-        </>
-      );
-      return compact ? (
-        <Folded
-          rowKey={row.key}
-          icon={<span aria-hidden="true">↳</span>}
-          name="Said"
-          text={part.text}
-        >
-          {line}
-        </Folded>
-      ) : (
-        line
-      );
-    }
-    case 'final': {
-      const answer = (
-        <>
-          <FinalAnswer
-            source={part.text}
-            {...(part.stats === undefined
-              ? {}
-              : { duration: formatCallTime(part.stats.durationMs), tokens: part.stats.tokens })}
-          />
-          <ArtifactLinkCards text={part.text} />
-        </>
-      );
-      return compact ? (
-        <Folded
-          rowKey={row.key}
-          icon={<Icon name="check" size={14} className="text-ok" />}
-          name="Answer"
-          text={part.text}
-          {...(part.stats === undefined ? {} : { trailing: formatCallTime(part.stats.durationMs) })}
-        >
-          {answer}
-        </Folded>
-      ) : (
-        answer
-      );
-    }
+    case 'interim':
+      return <InterimPart part={part} row={row} compact={compact} />;
+    case 'final':
+      return <FinalPart part={part} row={row} compact={compact} />;
     case 'tool':
       return (
         <ToolWithRefusal
@@ -461,9 +491,25 @@ const partBody = (
     case 'thinking':
       return <ThinkingPart rowKey={row.key} part={part} />;
     case 'images':
-      return <AgentImages images={part.images} />;
+      return (
+        <>
+          <AgentImages images={part.images} />
+          <ReactableItems
+            kind="image"
+            items={part.images.map((image) => ({ id: image.id, name: baseName(image.name) }))}
+          />
+        </>
+      );
     case 'files':
-      return <AgentFiles files={part.files} />;
+      return (
+        <>
+          <AgentFiles files={part.files} />
+          <ReactableItems
+            kind="file"
+            items={part.files.map((file) => ({ id: file.id, name: file.name }))}
+          />
+        </>
+      );
     case 'question':
       return <QuestionPart part={part} />;
     case 'notice':
@@ -519,6 +565,9 @@ const bodyOf = (props: StreamRowProps): ReactElement => {
     return partBody(row.part, props);
   }
   const { entry } = row;
+  if (entry.reaction !== undefined) {
+    return <ReactionBubble note={entry.reaction} sentAt={entry.sentAt} fill={compact} />;
+  }
   const who = entry.undelivered ? `${entry.who} · not delivered` : entry.who;
   const { typed, blocks } = isFromOwner(entry)
     ? splitHubBlocks(entry.text)

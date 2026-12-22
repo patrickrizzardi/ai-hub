@@ -508,6 +508,55 @@ describe('live dialog socket', () => {
   });
 });
 
+describe('live dialog socket, several watches on one connection', () => {
+  // Bug: the page shares one socket, so the Pause all bar's watch and a Stop dialog's would replace each other; an open tab running the old client, which names no scopeKey, must still get its single replaceable watch. Tier: Medium (the live Stop and Kill dialogs).
+  test('a keyed watch of each scope runs side by side, ends alone, and a keyless one still replaces the keyless one', async () => {
+    const w = await setUp();
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const run = await ownerStart(w, w.worker, 'TOOL multi1');
+    const id = run.sessionId;
+    const previewOf = (kind: 'all' | 'agent') => (m: any) =>
+      m.type === 'controlsPreview' && m.preview.scope.kind === kind;
+
+    socket.send({ type: 'controlsWatch', scope: { kind: 'all' }, scopeKey: 'all' });
+    socket.send({
+      type: 'controlsWatch',
+      scope: { kind: 'agent', sessionId: id },
+      scopeKey: `agent:${id}`,
+    });
+    await socket.next(previewOf('all'));
+    await socket.next(previewOf('agent'));
+    release('multi1');
+    finish('multi1');
+    await socket.next(previewOf('all'));
+    await socket.next(previewOf('agent'));
+
+    socket.send({ type: 'controlsUnwatch', scopeKey: `agent:${id}` });
+    await Bun.sleep(100);
+    const before = socket.received.length;
+    await control(w, id, 'stop');
+    await socket.next(previewOf('all'));
+    await Bun.sleep(300);
+    expect(socket.received.slice(before).some((m: any) => previewOf('agent')(m))).toBe(false);
+
+    const beforeKeyless = socket.received.length;
+    socket.send({ type: 'controlsWatch', scope: { kind: 'agent', sessionId: id } });
+    await Bun.sleep(500);
+    expect(socket.received.slice(beforeKeyless).some((m: any) => previewOf('agent')(m))).toBe(true);
+    socket.send({ type: 'controlsWatch', scope: { kind: 'all' } });
+    await Bun.sleep(500);
+    const afterReplace = socket.received.length;
+    await control(w, id, 'resume');
+    await socket.next(previewOf('all'));
+    await Bun.sleep(300);
+    expect(
+      socket.received.slice(afterReplace).filter((m: any) => previewOf('agent')(m)).length,
+    ).toBe(0);
+    await socket.close();
+  });
+});
+
 describe('preview of reports owed', () => {
   const previewEntryOf = async (w: World, sessionId: string) => {
     const { controlsPreview } = await import('../modules/sessions/controlsPreview');

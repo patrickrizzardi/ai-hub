@@ -13,16 +13,55 @@ import { describeElement } from './describeElement';
  *   hub -> page: {type:'elementAt', x, y, id}      point in the frame's own viewport
  *                {type:'scrollBy', x, y}           the wheel, forwarded while a pen tool holds the pointer
  *                {type:'scrollTo', x, y}           show a mark
- *   page -> hub: {type:'element', id, selector, snippet}   (selector and snippet null when nothing is there)
+ *                {type:'watch', marks:[{id, selector, snippet}]}   the elements marks were drawn on
+ *   page -> hub: {type:'element', id, selector, snippet, anchor}   (all null when nothing is there; anchor
+ *                is the element's top-left in page px)
  *                {type:'scroll', scrollX, scrollY}   on load, on scroll and resize, and again after the
  *                page rewrites itself with document.open()
+ *                {type:'anchors', found:[{id, x, y}]}   where each watched element's top-left now is,
+ *                whenever that changes (load, resize, the page growing); an element not found is left out
  */
+
+const locateElement = (selector: string, snippet: string): Element | null => {
+  let candidates: Array<Element> = [];
+  try {
+    candidates = [...document.querySelectorAll(selector)];
+  } catch {
+    return null;
+  }
+  return (
+    candidates.find(
+      (candidate) => candidate.textContent.replace(/\s+/g, ' ').trim().slice(0, 200) === snippet,
+    ) ?? null
+  );
+};
 
 /** Runs inside the frame. Self-contained: its source text is what the frame executes. */
 const installReporter = (
   describe: (element: Element) => { selector: string; snippet: string },
+  locate: (selector: string, snippet: string) => Element | null,
 ): void => {
   const hub = window.parent;
+  let watched: Array<{ id: number; selector: string; snippet: string }> = [];
+  let lastAnchors = '';
+  const topLeftOf = (element: Element): { x: number; y: number } => {
+    const box = element.getBoundingClientRect();
+    return { x: box.left + window.scrollX, y: box.top + window.scrollY };
+  };
+  const reportAnchors = (): void => {
+    if (document.documentElement.clientWidth === 0) {
+      return;
+    }
+    const found = watched.flatMap((mark) => {
+      const element = locate(mark.selector, mark.snippet);
+      return element === null ? [] : [{ id: mark.id, ...topLeftOf(element) }];
+    });
+    const text = JSON.stringify(found);
+    if (text !== lastAnchors) {
+      lastAnchors = text;
+      hub.postMessage({ type: 'anchors', found }, '*');
+    }
+  };
   const report = (): void => {
     hub.postMessage({ type: 'scroll', scrollX: window.scrollX, scrollY: window.scrollY }, '*');
   };
@@ -33,6 +72,7 @@ const installReporter = (
       requestAnimationFrame(() => {
         queued = false;
         report();
+        reportAnchors();
       });
     }
   };
@@ -41,6 +81,19 @@ const installReporter = (
       return;
     }
     const message = event.data as Record<string, unknown>;
+    const { marks } = message;
+    if (message['type'] === 'watch' && Array.isArray(marks)) {
+      watched = (marks as Array<Record<string, unknown>>).flatMap((mark) =>
+        typeof mark['id'] === 'number' &&
+        typeof mark['selector'] === 'string' &&
+        typeof mark['snippet'] === 'string'
+          ? [{ id: mark['id'], selector: mark['selector'], snippet: mark['snippet'] }]
+          : [],
+      );
+      lastAnchors = '';
+      reportAnchors();
+      return;
+    }
     const { x, y } = message;
     if (typeof x !== 'number' || typeof y !== 'number') {
       return;
@@ -54,6 +107,7 @@ const installReporter = (
           id: message['id'],
           selector: described === null ? null : described.selector,
           snippet: described === null ? null : described.snippet,
+          anchor: found === null ? null : topLeftOf(found),
         },
         '*',
       );
@@ -64,6 +118,7 @@ const installReporter = (
     }
   };
   let listeners: AbortController | null = null;
+  let layoutWatch: ResizeObserver | null = null;
   // Safe to run again: it takes the earlier listeners off before it adds its own.
   const attach = (): void => {
     listeners?.abort();
@@ -72,7 +127,10 @@ const installReporter = (
     window.addEventListener('message', answerHub, { signal });
     window.addEventListener('scroll', reportSoon, { passive: true, signal });
     window.addEventListener('resize', reportSoon, { signal });
-    window.addEventListener('load', report, { signal });
+    window.addEventListener('load', reportSoon, { signal });
+    layoutWatch?.disconnect();
+    layoutWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(reportSoon) : null;
+    layoutWatch?.observe(document.documentElement);
     report();
   };
   attach();
@@ -88,7 +146,7 @@ const installReporter = (
 };
 
 /** The reporter as the `<script>` the frame runs. */
-const reporterScript = `(${installReporter.toString()})(${describeElement.toString()});`;
+const reporterScript = `(${installReporter.toString()})(${describeElement.toString()}, ${locateElement.toString()});`;
 
 const headStart = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><script>${reporterScript}</script>`;
 

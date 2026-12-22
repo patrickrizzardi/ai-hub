@@ -40,6 +40,7 @@ import {
   ScheduledJobViewSchema,
   ScheduledRunDetailSchema,
 } from './Scheduler';
+import { ReactionViewSchema } from './Reaction';
 import { SessionQuestionViewSchema } from './SessionQuestion';
 import { ProjectToolchainsViewSchema, ToolchainViewSchema } from './Toolchains';
 import { WorktreeViewSchema } from './Worktree';
@@ -257,6 +258,11 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     type: v.literal('rowUpdated'),
     kind: v.literal('question'),
     row: SessionQuestionViewSchema,
+  }),
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('reaction'),
+    row: ReactionViewSchema,
   }),
   // an artifact an agent created or updated, or whose frame the owner moved or resized (Artifact.ts
   // ArtifactView, the list row, with its latestVersion and frameCount), to its owner: an open

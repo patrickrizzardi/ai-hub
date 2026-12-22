@@ -26,6 +26,7 @@ const savedShare = (fields: Partial<ArtifactShare> = {}): ArtifactShare => ({
   publishedVersion: 5,
   lastPublishError: null,
   lastIntakeError: null,
+  link: { predatesMarks: false, missingMarks: [], marksUpTo: null, publishedAt: null },
   expiresAt: new Date(NOW + 3 * DAY_MS).toISOString(),
   revokedAt: null,
   status: 'active',

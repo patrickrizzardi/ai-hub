@@ -6,7 +6,8 @@ import { cx } from '@/lib/cx';
 import type { ElementSize } from '@/lib/useElementSize';
 
 import type { ArtifactDetail, ArtifactFrame, ArtifactMark } from '../api/types';
-import type { PageScroll } from '../logic/frameMessage';
+import { shiftShape, watchedOf } from '../logic/anchors';
+import type { FoundAnchor, PageScroll } from '../logic/frameMessage';
 import { pageKindOf } from '../logic/proofFrames';
 import { markShapes } from '../logic/markShapes';
 import type { MarkTool, Point } from '../logic/marks';
@@ -108,6 +109,7 @@ export const FramePane = ({
   const scrollBox = useRef<HTMLDivElement>(null);
   const documentRef = useRef<HTMLDivElement>(null);
   const [htmlScroll, setHtmlScroll] = useState<PageScroll>({ scrollX: 0, scrollY: 0 });
+  const [anchors, setAnchors] = useState<ReadonlyMap<number, Point>>(new Map());
   const [geometry, setGeometry] = useState<MarkdownGeometry>(NO_GEOMETRY);
   const marking = useMarkDraft({
     artifact,
@@ -188,7 +190,7 @@ export const FramePane = ({
     if (mark === undefined) {
       return;
     }
-    const at = badgeOf(mark.shape);
+    const at = badgeOf(shiftShape(mark.shape, anchors.get(mark.id)));
     if (isHtml) {
       bridge.current?.scrollTo(
         Math.max(0, at.x - REVEAL_MARGIN.x),
@@ -212,6 +214,8 @@ export const FramePane = ({
     }
     showMarkRef.current(reveal);
   }, [reveal, isHtml]);
+  const anchorsFound = (found: ReadonlyArray<FoundAnchor>): void =>
+    setAnchors(new Map(found.map((entry) => [entry.id, { x: entry.x, y: entry.y }])));
   const pageScrolled = (reported: PageScroll): void => {
     setHtmlScroll(reported);
     if (!loaded.current) {
@@ -224,7 +228,7 @@ export const FramePane = ({
   };
 
   const drawn = markShapes(
-    { marks, version: artifact.version, earlier, selectedId: selectedMarkId },
+    { marks, version: artifact.version, earlier, selectedId: selectedMarkId, anchors },
     marking,
   );
   const { draft } = marking;
@@ -263,6 +267,8 @@ export const FramePane = ({
               title={frame.label}
               bridgeRef={bridge}
               onScroll={pageScrolled}
+              onAnchors={anchorsFound}
+              watching={watchedOf(marks)}
             />
           ) : (
             <div

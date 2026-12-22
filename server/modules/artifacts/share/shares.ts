@@ -25,6 +25,7 @@ import type { ArtifactResult } from '../errors';
 import { framesAt } from '../frames';
 import { freezeFrames, freezeMarks } from './freeze';
 import { takeInOutsideMarks } from './intake';
+import { linkStateOf } from './linkState';
 import {
   newLinkId,
   readSnapshot,
@@ -56,7 +57,23 @@ const statusOf = (share: ArtifactShare, now: Date): ArtifactShareView['status'] 
   return 'active';
 };
 
-const viewOfShare = (share: ArtifactShare): ArtifactShareView => ({
+const viewOfShare = async (share: ArtifactShare): Promise<ArtifactShareView> => {
+  const status = statusOf(share, new Date());
+  return {
+    ...plainViewOf(share, status),
+    link: await linkStateOf({
+      linkId: share.linkId,
+      artifactId: share.artifactId,
+      marks: share.marks,
+      status,
+    }),
+  };
+};
+
+const plainViewOf = (
+  share: ArtifactShare,
+  status: ArtifactShareView['status'],
+): Omit<ArtifactShareView, 'link'> => ({
   id: share.id,
   artifactId: share.artifactId,
   linkId: share.linkId,
@@ -70,7 +87,7 @@ const viewOfShare = (share: ArtifactShare): ArtifactShareView => ({
   lastIntakeError: share.lastIntakeError,
   expiresAt: share.expiresAt,
   revokedAt: share.revokedAt,
-  status: statusOf(share, new Date()),
+  status,
   createdAt: share.createdAt,
   updatedAt: share.updatedAt,
 });
@@ -155,6 +172,7 @@ const publish = async (input: PublishInput, transaction: Transaction): Promise<v
     versionMode: pinned ? 'pinned' : 'latest',
     frames,
     marks: await freezeMarks(artifact.id, version, marks, frames),
+    publishedAt: new Date().toISOString(),
   };
   await writeSnapshot(snapshot);
 };
@@ -209,7 +227,7 @@ export const createShare = async (
     });
     return result;
   }
-  return { ok: true, value: viewOfShare(result.value) };
+  return { ok: true, value: await viewOfShare(result.value) };
 };
 
 export const listShares = async (
@@ -228,7 +246,7 @@ export const listShares = async (
         ['id', 'ASC'],
       ],
     });
-    return rows.map(viewOfShare);
+    return Promise.all(rows.map(viewOfShare));
   });
 
 type SharePatch = ArtifactSharePatch;
@@ -345,7 +363,7 @@ export const updateShare = async (
       );
     });
   });
-  return result.ok ? { ok: true, value: viewOfShare(result.value) } : result;
+  return result.ok ? { ok: true, value: await viewOfShare(result.value) } : result;
 };
 
 export const revokeShare = async (
@@ -363,7 +381,36 @@ export const revokeShare = async (
       return share.update({ revokedAt: new Date() }, { transaction });
     }),
   );
-  return result.ok ? { ok: true, value: viewOfShare(result.value) } : result;
+  return result.ok ? { ok: true, value: await viewOfShare(result.value) } : result;
+};
+
+const refreezeMarksOfPinned = async (
+  artifact: Artifact,
+  share: ArtifactShare,
+  transaction: Transaction,
+): Promise<void> => {
+  const published = await readSnapshot(share.linkId);
+  if (published === null || published.frames.some((frame) => frame.frameId === null)) {
+    await publish(
+      {
+        artifact,
+        linkId: share.linkId,
+        version: share.pinnedVersion ?? artifact.latestVersion,
+        access: share.access,
+        emails: share.emails,
+        marks: share.marks,
+        expiresAt: share.expiresAt,
+        pinned: true,
+      },
+      transaction,
+    );
+    return;
+  }
+  await writeSnapshot({
+    ...published,
+    marks: await freezeMarks(artifact.id, published.artifactVersion, share.marks, published.frames),
+    publishedAt: new Date().toISOString(),
+  });
 };
 
 const republishOne = async (
@@ -378,10 +425,8 @@ const republishOne = async (
       throw new ArtifactError('This share was revoked; make a new one', 'conflict');
     }
     if (share.pinnedVersion !== null) {
-      throw new ArtifactError(
-        `This share is pinned to version ${share.pinnedVersion} and stays frozen; unpin it to follow the artifact`,
-        'conflict',
-      );
+      await refreezeMarksOfPinned(artifact, share, transaction);
+      return share.update({ lastPublishError: null }, { transaction });
     }
     await publish(
       {
@@ -424,7 +469,7 @@ export const republishShare = async (
     }
     return result;
   }
-  return { ok: true, value: viewOfShare(result.value) };
+  return { ok: true, value: await viewOfShare(result.value) };
 };
 
 export interface ShareNote {

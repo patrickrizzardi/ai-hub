@@ -215,7 +215,7 @@ describe('publish, follow, pin, revoke, expire', () => {
     ).toEqual([]);
   });
 
-  test('Medium: a pinned share cannot be republished, and keeps its pages when its emails change', async () => {
+  test('Medium: a pinned share keeps its pages when its emails change', async () => {
     const id = await makeArtifact([
       {
         label: 'Repo note',
@@ -231,9 +231,6 @@ describe('publish, follow, pin, revoke, expire', () => {
     expect(created.status).toBe(201);
     expect(created.json.emails).toEqual(['ann@example.co']);
     expect(pathOf(created.json.url)).toMatch(/^\/e\//u);
-    expect(
-      (await h.api(owner(), 'POST', `${shares(id)}/${created.json.id}/republish`)).status,
-    ).toBe(409);
 
     const before = await (
       await fetchShare(`${created.json.url}/3/frame`, accessAs('ann@example.co'))

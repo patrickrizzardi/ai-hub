@@ -33,6 +33,7 @@ import type { Recorded } from '../library/testServer';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import type { SecretsSeed } from '../secrets/testServer';
 import { secretsHub } from '../secrets/testServer';
+import { fireRetriesAfter } from '../library/api/fireRetries';
 import { ArtifactsPage } from '../artifacts/ArtifactsPage';
 import { fakeEditor, json } from './fakeEditor';
 import { ProjectsPage } from './ProjectsPage';
@@ -522,9 +523,11 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     sentFrames,
     closeSockets: async () =>
       act(async () => {
-        for (const socket of sockets) {
-          socket.onclose?.({ code: 1006 } as CloseEvent);
-        }
+        fireRetriesAfter(() => {
+          for (const socket of [...sockets]) {
+            socket.onclose?.({ code: 1006 } as CloseEvent);
+          }
+        });
         await settle();
       }),
     openSockets: async () =>

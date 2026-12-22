@@ -2116,7 +2116,7 @@
   },
   "client/src/features/library/api/useReconnectingSocket.ts": {
     "local/no-prose-comments": {
-      "count": 21
+      "count": 6
     }
   },
   "client/src/features/library/bulk/BulkEditor.tsx": {
@@ -4096,7 +4096,7 @@
   },
   "client/src/features/sessions/logic/transcript.ts": {
     "local/no-prose-comments": {
-      "count": 54
+      "count": 44
     }
   },
   "client/src/features/sessions/logic/upload.ts": {
@@ -10467,11 +10467,6 @@
       "count": 8
     }
   },
-  "server/modules/sessions/cancelTurn.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "server/modules/sessions/changeDecisions.ts": {
     "boundaries/module-boundaries": {
       "count": 4
@@ -11288,7 +11283,7 @@
       "count": 6
     },
     "local/no-prose-comments": {
-      "count": 73
+      "count": 40
     }
   },
   "server/modules/sessions/verifierQueue.ts": {

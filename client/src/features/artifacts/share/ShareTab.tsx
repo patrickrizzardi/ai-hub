@@ -7,8 +7,9 @@ import { Spinner } from '@/components/ui/Spinner';
 
 import type { ApiError } from '../../library/api/http';
 import type { ArtifactShare } from './api';
-import { currentShareOf, useRepublishShare } from './api';
+import { currentShareOf } from './api';
 import { clockTime, longStamp } from './logic/expiry';
+import { OnTheLink } from './OnTheLink';
 import { RevokeDialog } from './RevokeDialog';
 import { SharePass } from './SharePass';
 import type { ShareArtifact } from './ShareForm';
@@ -17,6 +18,7 @@ import { ShareNotice } from './ShareNotice';
 
 interface ShareTabProps {
   readonly artifact: ShareArtifact;
+  readonly onShowMark: (frameId: string, markId: number) => void;
   readonly shares: UseQueryResult<Array<ArtifactShare>, ApiError>;
 }
 
@@ -34,35 +36,7 @@ const NotShared = (): ReactElement => (
   </div>
 );
 
-const Stale = ({
-  artifactId,
-  share,
-}: {
-  readonly artifactId: string;
-  readonly share: ArtifactShare;
-}): ReactElement | null => {
-  const republish = useRepublishShare(artifactId, share.id);
-  if (share.pinnedVersion !== null || share.lastPublishError === null) return null;
-  return (
-    <ShareNotice tone="warn" lead={`The link still shows v${share.publishedVersion ?? '?'}.`}>
-      The newest version could not be published: {share.lastPublishError}{' '}
-      <Button
-        variant="secondary"
-        size="sm"
-        aria-disabled={republish.isPending}
-        onClick={() => {
-          if (!republish.isPending) republish.mutate();
-        }}
-        className="ml-1"
-      >
-        Publish again
-      </Button>
-      {republish.isError ? <span className="ml-2 text-crit">{republish.error.message}</span> : null}
-    </ShareNotice>
-  );
-};
-
-export const ShareTab = ({ artifact, shares }: ShareTabProps): ReactElement => {
+export const ShareTab = ({ artifact, shares, onShowMark }: ShareTabProps): ReactElement => {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revokedAt, setRevokedAt] = useState<Date | null>(null);
@@ -116,7 +90,15 @@ export const ShareTab = ({ artifact, shares }: ShareTabProps): ReactElement => {
       ) : (
         <>
           <SharePass share={share} />
-          <Stale artifactId={artifact.id} share={share} />
+          {share.status === 'active' ? (
+            <OnTheLink
+              artifactId={artifact.id}
+              share={share}
+              latestVersion={artifact.latestVersion}
+              marks={artifact.marks}
+              onShowMark={onShowMark}
+            />
+          ) : null}
         </>
       )}
       {expired && share.expiresAt !== null ? (

@@ -14,7 +14,7 @@ import { pageKindOf } from './logic/proofFrames';
 /** The Markdown overlay reaches this far past the reading column on each side, so marks can hang off it. */
 export const MARKDOWN_BLEED = 24;
 
-const NOTHING: ElementReport = { selector: null, snippet: null };
+const NOTHING: ElementReport = { selector: null, snippet: null, anchor: null };
 
 /** A mark just drawn, waiting for its comment. */
 export interface Draft {
@@ -87,7 +87,7 @@ export const useMarkDraft = ({
         (element) => documentRef.current?.contains(element) && !(element instanceof SVGElement),
       );
     const root = found?.closest('[data-artifact-root]') ?? undefined;
-    return found === undefined ? NOTHING : describeElement(found, root);
+    return found === undefined ? NOTHING : { ...describeElement(found, root), anchor: null };
   };
 
   const draw = async (shape: MarkShape): Promise<void> => {
@@ -105,7 +105,9 @@ export const useMarkDraft = ({
       {
         version: draft.version,
         frameId: frame.id,
-        shape: draft.shape,
+        shape: draft.element?.anchor
+          ? { ...draft.shape, anchor: draft.element.anchor }
+          : draft.shape,
         comment,
         elementSelector: draft.element?.selector ?? null,
         elementSnippet: draft.element?.snippet ?? null,

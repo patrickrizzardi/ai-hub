@@ -15,6 +15,7 @@ export interface MarkPoint {
 export interface MarkShape {
   type: MarkShapeType;
   points: Array<MarkPoint>;
+  anchor?: MarkPoint | undefined;
 }
 
 interface SnapshotMark {
@@ -22,6 +23,8 @@ interface SnapshotMark {
   number: number;
   shape: MarkShape;
   comment: string;
+  elementSelector?: string | null | undefined;
+  elementSnippet?: string | null | undefined;
 }
 
 export interface SnapshotMarks {
@@ -47,6 +50,7 @@ export interface ShareSnapshot {
   versionMode: ShareVersionMode | null;
   frames: Array<SnapshotFrame>;
   marks: SnapshotMarks;
+  publishedAt?: string | null;
 }
 
 export const LINK_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
@@ -70,14 +74,20 @@ export const isMarkShape = (value: unknown): value is MarkShape =>
   MARK_SHAPE_TYPES.some((type) => type === value['type']) &&
   Array.isArray(value['points']) &&
   value['points'].length >= 1 &&
-  value['points'].every(isPoint);
+  value['points'].every(isPoint) &&
+  (value['anchor'] === undefined || isPoint(value['anchor']));
+
+const isOptionalText = (value: unknown): boolean =>
+  value === undefined || value === null || typeof value === 'string';
 
 const isSnapshotMark = (value: unknown): value is SnapshotMark =>
   isRecord(value) &&
   typeof value['frameId'] === 'string' &&
   typeof value['number'] === 'number' &&
   isMarkShape(value['shape']) &&
-  typeof value['comment'] === 'string';
+  typeof value['comment'] === 'string' &&
+  isOptionalText(value['elementSelector']) &&
+  isOptionalText(value['elementSnippet']);
 
 const frameOf = (value: unknown): SnapshotFrame | null => {
   if (!isRecord(value) || !isFrameText(value)) return null;
@@ -148,6 +158,7 @@ export const parseSnapshot = (text: string): ShareSnapshot | null => {
     versionMode,
     frames: frames as Array<SnapshotFrame>,
     marks,
+    publishedAt: typeof value['publishedAt'] === 'string' ? value['publishedAt'] : null,
   };
 };
 
