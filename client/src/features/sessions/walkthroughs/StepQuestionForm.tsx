@@ -5,6 +5,7 @@ import type { Step, StepAnswer } from '@shared/validation/Walkthrough';
 
 import { OptionRow, OtherOption } from '@/components/ui/ChoiceRows';
 import { Markdown } from '@/components/ui/Markdown';
+import { cx } from '@/lib/cx';
 
 export interface QuestionFormState {
   readonly picked: number | null;
@@ -56,7 +57,13 @@ export const StepQuestionForm = ({
       aria-labelledby={`${id}-text`}
       className="m-0 mt-1 mb-0 ml-[34px] grid max-w-[calc(34em+2px)] min-w-0 gap-1.5 border-0 p-0 @max-[479px]/wt:ml-0"
     >
-      <div id={`${id}-text`} className="text-fg [&:not(:empty)]:mb-1">
+      <div
+        id={`${id}-text`}
+        className={cx(
+          'text-fg [&:not(:empty)]:mb-1',
+          step.question.text.trim() === step.body.trim() && 'sr-only',
+        )}
+      >
         <Markdown source={step.question.text} size="bubble" />
       </div>
       {step.question.options.map((option, index) => (
