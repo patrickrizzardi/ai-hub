@@ -38,6 +38,7 @@ let m: {
   store: typeof import('../modules/secrets/store');
   rowUpdated: typeof import('../modules/library/rowUpdated');
   Attachment: typeof import('../database/models/ServiceAttachment').default;
+  Database: typeof import('../database/models/ServiceDatabase').default;
   Instance: typeof import('../database/models/ServiceInstance').default;
   Secret: typeof import('../database/models/Secret').default;
   Setting: typeof import('../database/models/ServiceSetting').default;
@@ -149,6 +150,7 @@ beforeAll(async () => {
     store: await import('../modules/secrets/store'),
     rowUpdated: await import('../modules/library/rowUpdated'),
     Attachment: (await import('../database/models/ServiceAttachment')).default,
+    Database: (await import('../database/models/ServiceDatabase')).default,
     Instance: (await import('../database/models/ServiceInstance')).default,
     Secret: (await import('../database/models/Secret')).default,
     Setting: (await import('../database/models/ServiceSetting')).default,
@@ -232,30 +234,22 @@ describe('attaching', () => {
     ]).toEqual([0, 1, 0, []]);
   });
 
-  // High tier (all or nothing). Bug caught: an attach whose rows fail after the provision succeeded
-  // (a typed secret took one of its variable names meanwhile) leaving its instance, its container or
-  // a row behind.
-  test('a failed attach whose rows fail leaves no instance behind', async () => {
+  // High tier (all or nothing). Bug caught: an attach whose provision fails after it made its user
+  // and databases leaving its instance, its container, its rows or a user on the server behind.
+  test('a failed attach whose provision fails leaves no instance, rows or user behind', async () => {
     const w = world();
-    // a typed secret takes one of the variable names between the provision and the rows
-    w.servers.afterProvision.run = async () => {
-      await m.store.createSecret(user, {
-        kind: 'project',
-        projectId: shop,
-        envName: 'DB_HOST',
-        name: 'Taken meanwhile',
-        value: 'typed-value-123',
-      });
-    };
+    w.servers.failNext.message = 'ERROR: GRANT was refused';
+    w.servers.failNext.after = true;
     const code = await codeOf(
       w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] }),
     );
     expect([
       code,
       await m.Attachment.count(),
+      await m.Database.count(),
       await m.Instance.count(),
       [...fake.containers.keys()],
-    ]).toEqual(['envNameSecret', 0, 0, []]);
+    ]).toEqual(['provisionFailed', 0, 0, 0, []]);
   });
 
   // What the refusal cases attach against: shop on MySQL, a typed secret DB_PASSWORD on blog, and
@@ -558,21 +552,14 @@ describe("a crash's orphan on the project's own instance", () => {
   };
 
   // High tier (data loss). Bug caught: an attach that takes back the project's own orphan and then
-  // fails to write its rows dropping that orphan's databases (the project's data an earlier crash
+  // fails to provision dropping that orphan's databases (the project's data an earlier crash
   // left) with what it made itself, or the user granted them, so the data is gone or no longer the
   // project's to use.
   test('a failed re-attach keeps the orphan it took back, and drops only what it made', async () => {
     const w = world();
     const server = await crashedShop(w);
-    w.servers.afterProvision.run = async () => {
-      await m.store.createSecret(user, {
-        kind: 'project',
-        projectId: shop,
-        envName: 'DB_HOST',
-        name: 'Typed',
-        value: 'typed-value-123',
-      });
-    };
+    w.servers.failNext.message = 'ERROR: GRANT was refused';
+    w.servers.failNext.after = true;
     const refused = await codeOf(
       w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop', 'store'] }),
     );
@@ -581,26 +568,19 @@ describe("a crash's orphan on the project's own instance", () => {
       ['shop', 'shop_t1', 'store'].map((name) => server.databases.has(name)),
       granteesOn(server, 'shop_t1'),
       server.users.has(`hub_p${shop}`),
-    ]).toEqual(['envNameSecret', [true, true, false], [`hub_p${shop}`], true]);
+    ]).toEqual(['provisionFailed', [true, true, false], [`hub_p${shop}`], true]);
   });
 
-  // A typed secret takes DB_HOST between the provision and the rows, so the attach's rows fail.
-  const rowsFailNext = (w: World): void => {
-    w.servers.afterProvision.run = async () => {
-      await m.store.createSecret(user, {
-        kind: 'project',
-        projectId: shop,
-        envName: 'DB_HOST',
-        name: 'Typed',
-        value: 'typed-value-123',
-      });
-    };
+  // The next provision makes its user and databases, then the server refuses a later grant.
+  const provisionFailsAfterMaking = (w: World): void => {
+    w.servers.failNext.message = 'ERROR: GRANT was refused';
+    w.servers.failNext.after = true;
   };
 
   /*
    * High tier (data loss through an undo). The orphan holds `shop_test_x` (attached under that name,
    * then crashed) and the re-attach asks for `shop_test`, which takes it back as one of its scratch
-   * databases; then the rows fail. Bug caught: the undo dropping `shop_test_x` with the `shop_test`
+   * databases; then the provision fails. Bug caught: the undo dropping `shop_test_x` with the `shop_test`
    * it made (the scratch rule), or leaving it with no grant (an undo that revokes more than it
    * added strands it).
    */
@@ -613,7 +593,7 @@ describe("a crash's orphan on the project's own instance", () => {
     const server = w.servers.at(view.instance.port);
     const { sequelize } = await import('../database/models');
     await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets"`);
-    rowsFailNext(w);
+    provisionFailsAfterMaking(w);
     const refused = await codeOf(
       w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop_test'] }),
     );
@@ -622,7 +602,6 @@ describe("a crash's orphan on the project's own instance", () => {
       server.databases.has('shop_test_x'),
       server.databases.has('shop_test'),
       granteesOn(server, 'shop_test_x'),
-      // DB_HOST is the typed secret's now
       await codeOf(
         w.attachments.attach(user, shop, {
           service: 'mysql',
@@ -630,7 +609,7 @@ describe("a crash's orphan on the project's own instance", () => {
           env: { host: 'SHOP_HOST' },
         }),
       ),
-    ]).toEqual(['envNameSecret', true, false, [`hub_p${shop}`], null]);
+    ]).toEqual(['provisionFailed', true, false, [`hub_p${shop}`], null]);
   });
 
   /*
@@ -649,12 +628,12 @@ describe("a crash's orphan on the project's own instance", () => {
     ownedBy(server, view.user, 'before_t1');
     const { sequelize } = await import('../database/models');
     await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets"`);
-    rowsFailNext(w);
+    provisionFailsAfterMaking(w);
     const refused = await codeOf(
       w.attachments.attach(user, shop, { service: 'postgres', databases: ['fresh'] }),
     );
     expect([refused, projectDatabases(server), server.users.has(view.user)]).toEqual([
-      'envNameSecret',
+      'provisionFailed',
       ['before', 'before_t1'],
       true,
     ]);
