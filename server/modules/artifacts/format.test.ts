@@ -42,6 +42,7 @@ const markOf = (fields: Partial<ArtifactMarkView>): ArtifactMarkView => ({
   source: 'owner',
   authorEmail: null,
   authorName: null,
+  browserCode: null,
   change: null,
   sent: null,
   editedAt: null,

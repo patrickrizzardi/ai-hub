@@ -9,7 +9,6 @@ import { ChoiceRow } from './ChoiceRow';
 import type { ShareDraft } from './logic/draft';
 import { marksChoice } from './logic/draft';
 import { Legend } from './ShareFormLegend';
-import { ShareNotice } from './ShareNotice';
 
 interface MarksSectionProps {
   readonly draft: ShareDraft;
@@ -20,15 +19,6 @@ interface MarksSectionProps {
 
 const outsideWords = (count: number, verb: 'stay' | 'stays'): string =>
   `${count} outside ${count === 1 ? 'mark' : 'marks'} ${verb}`;
-
-const SteppedDownNotice = ({ outsideMarks }: { readonly outsideMarks: number }): ReactElement => (
-  <ShareNotice tone="warn" lead="Marks change to Viewers see them.">
-    Adding marks needs a verified email, and anyone with the link isn’t signed in.
-    {outsideMarks === 0
-      ? ''
-      : ` The ${outsideMarks} ${outsideMarks === 1 ? 'mark' : 'marks'} already added ${outsideMarks === 1 ? 'stays' : 'stay'}.`}
-  </ShareNotice>
-);
 
 const helperOf = (
   draft: ShareDraft,
@@ -41,7 +31,14 @@ const helperOf = (
     return `Viewers stop seeing and adding marks when you save.${stays}`;
   }
   if (draft.access === 'public' && draft.marks === 'read') {
-    return 'Anyone with the link reads your comments.';
+    if (savedMarks === 'write') {
+      const stays =
+        outsideMarks === 0
+          ? ''
+          : ` The ${outsideWords(outsideMarks, 'stay')} in your Marks tab, guests’ included.`;
+      return `Nobody on the link can add, edit or delete marks once you save.${stays}`;
+    }
+    return 'Anyone with the link reads your comments. Signed-in viewers’ addresses show shortened (d…@northwind-legal.com).';
   }
   if (savedMarks === null) {
     return 'Marks people add will show in your Marks tab, tagged Outside.';
@@ -59,7 +56,6 @@ export const MarksSection = ({
   const publicLink = draft.access === 'public';
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
-      {draft.marksSteppedDown ? <SteppedDownNotice outsideMarks={outsideMarks} /> : null}
       <Legend>Marks on the page</Legend>
       <ChoiceRow
         name={group}
@@ -95,8 +91,6 @@ export const MarksSection = ({
         value="write"
         checked={draft.marks === 'write'}
         onChoose={() => change(marksChoice('write'))}
-        disabled={publicLink}
-        unavailable={publicLink}
         title={
           <>
             <Icon
@@ -107,13 +101,20 @@ export const MarksSection = ({
             Viewers add them
           </>
         }
-        description="People on the list can also draw and comment. Their marks show in your Marks tab, tagged Outside with their email."
+        description={
+          publicLink
+            ? 'Anyone with the link can also draw and comment, no sign-in. People signed in with their email are named by it; everyone else types a name. Their marks show in your Marks tab, tagged Outside.'
+            : 'People on the list can also draw and comment. Their marks show in your Marks tab, tagged Outside with their email.'
+        }
       >
-        {publicLink ? (
+        {publicLink && draft.marks === 'write' ? (
           <span className="flex items-start gap-1.5 text-small leading-normal text-prose">
-            <Icon name="lock" size={13} className="mt-px flex-none" />
-            Needs a verified email, so it works only on links set to “Only these emails”. People
-            opening an “Anyone with the link” share aren't signed in.
+            <Icon name="globe" size={13} className="mt-px flex-none text-warn" />
+            <span>
+              <b className="font-semibold text-warn">Anyone can add marks.</b> Typed names aren’t
+              checked, so a guest can call themselves anything. Their marks show as guest in your
+              Marks tab.
+            </span>
           </span>
         ) : undefined}
       </ChoiceRow>

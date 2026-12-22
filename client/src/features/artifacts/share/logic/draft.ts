@@ -10,7 +10,6 @@ export interface ShareDraft {
   readonly access: ShareAccess | null;
   readonly emails: ReadonlyArray<string>;
   readonly marks: ShareMarksSetting;
-  readonly marksSteppedDown: boolean;
   readonly pinned: boolean;
   readonly pinnedVersion: number;
   readonly expiry: ExpiryChoice;
@@ -57,23 +56,15 @@ export const startDraft = (share: ArtifactShare | null, latestVersion: number): 
   access: share?.access ?? null,
   emails: share?.emails ?? [],
   marks: share?.marks ?? 'hidden',
-  marksSteppedDown: false,
   pinned: share !== null && share.pinnedVersion !== null,
   pinnedVersion: share?.pinnedVersion ?? latestVersion,
   ...startOf(share),
 });
 
-export const accessChoice = (draft: ShareDraft, access: ShareAccess): Partial<ShareDraft> => {
-  if (access === 'public' && draft.marks === 'write') {
-    return { access, marks: 'read', marksSteppedDown: true };
-  }
-  return { access, marksSteppedDown: access === 'public' && draft.marksSteppedDown };
-};
+export const marksChoice = (marks: ShareMarksSetting): Partial<ShareDraft> => ({ marks });
 
-export const marksChoice = (marks: ShareMarksSetting): Partial<ShareDraft> => ({
-  marks,
-  marksSteppedDown: false,
-});
+export const emailsGivenUpOnPublic = (draft: ShareDraft): number =>
+  draft.access === 'public' && draft.marks === 'write' ? cleanEmails(draft.emails).length : 0;
 
 export const draftIssues = (draft: ShareDraft, now: number): Array<ShareIssue> => {
   const issues: Array<ShareIssue> = [];

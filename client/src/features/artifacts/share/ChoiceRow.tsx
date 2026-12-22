@@ -12,12 +12,10 @@ interface ChoiceRowProps {
   readonly warn?: boolean;
   readonly disabled?: boolean;
   readonly compact?: boolean;
-  readonly unavailable?: boolean;
   readonly children?: ReactNode;
 }
 
-const rowLook = (checked: boolean, warn: boolean, unavailable: boolean): string => {
-  if (unavailable) return 'border-dashed border-line-strong bg-transparent';
+const rowLook = (checked: boolean, warn: boolean): string => {
   if (!checked) return 'border-line-strong bg-surface';
   return warn ? 'border-warn-edge bg-warn-wash' : 'border-acc-edge bg-acc-soft';
 };
@@ -32,13 +30,12 @@ export const ChoiceRow = ({
   warn = false,
   disabled = false,
   compact = false,
-  unavailable = false,
   children,
 }: ChoiceRowProps): ReactElement => (
   <div
     className={cx(
       'rounded-control border has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-acc',
-      rowLook(checked, warn, unavailable),
+      rowLook(checked, warn),
     )}
   >
     <label
@@ -61,7 +58,7 @@ export const ChoiceRow = ({
         aria-hidden="true"
         className={cx(
           'mt-px grid size-4 flex-none place-items-center rounded-round border-[1.5px] after:size-2 after:rounded-round after:content-[""]',
-          unavailable ? 'border-faint' : 'border-control-edge',
+          'border-control-edge',
           warn
             ? 'peer-checked:border-warn peer-checked:after:bg-warn'
             : 'peer-checked:border-acc peer-checked:after:bg-acc',
@@ -69,11 +66,7 @@ export const ChoiceRow = ({
         )}
       />
       <span className="min-w-0 flex-1">
-        <span
-          className={cx('flex items-center gap-1.5 text-ui font-medium', unavailable && 'text-dim')}
-        >
-          {title}
-        </span>
+        <span className="flex items-center gap-1.5 text-ui font-medium">{title}</span>
         {description === undefined ? null : (
           <span className="mt-0.5 block text-small leading-snug font-normal text-dim">
             {description}

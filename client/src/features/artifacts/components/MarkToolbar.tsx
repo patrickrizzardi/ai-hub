@@ -16,6 +16,7 @@ interface MarkToolbarProps {
   readonly earlierCount: number;
   readonly total: number;
   readonly outside: number;
+  readonly guests: number;
   readonly unsent: number;
   /** An artifact with no version has nothing to mark: the tools are off. */
   readonly disabled?: boolean;
@@ -45,6 +46,7 @@ export const MarkToolbar = ({
   earlierCount,
   total,
   outside,
+  guests,
   unsent,
   disabled = false,
   offReason = null,
@@ -114,7 +116,10 @@ export const MarkToolbar = ({
       <b className="font-mono font-medium text-fg">{total}</b> {total === 1 ? 'mark' : 'marks'} ·{' '}
       {outside === 0 ? null : (
         <>
-          <span className="text-mark-ext">{outside} outside</span> ·{' '}
+          <span className="text-mark-ext">
+            {outside} outside{guests === 0 ? '' : ` (${guests} guest)`}
+          </span>{' '}
+          ·{' '}
         </>
       )}
       {unsent === 0 ? (

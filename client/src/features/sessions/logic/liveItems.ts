@@ -98,4 +98,5 @@ export interface QueuedItem {
   readonly id?: string;
   /** Force send was pressed for it: the interrupt that delivers it is on its way. */
   readonly interrupting: boolean;
+  readonly forceClientId?: string | undefined;
 }

@@ -27,11 +27,13 @@ import {
   ownAttachment,
   ownProject,
   reasonOf,
+  requireRunning,
   reserveDatabaseIds,
   scrubberOf,
   takenNames,
   throwRefusals,
   WORK_HOLDER,
+  withProjectRunning,
   writeDatabases,
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded, NewDatabase } from './attachmentRows';
@@ -354,7 +356,7 @@ const editOnServer = async (
   );
   try {
     return await ctx.withInstance(attachment.instanceId, async () => {
-      await ctx.instances.ensureRunning(attachment.instanceId);
+      await requireRunning(ctx, attachment.instanceId);
       const passwords = await passwordsOf(ctx, loaded);
       const admin = await ctx.instances.adminTarget(attachment.instanceId);
       const scrub = scrubberOf(admin, [
@@ -633,7 +635,7 @@ export const updateAttachment = async (
   const patch = v.parse(AttachmentPatchSchema, input);
   const found = await ownAttachment(userId, id);
   const project = await ownProject(userId, found.projectId);
-  return ctx.withProject(found.projectId, async () => {
+  const edit = async (): Promise<Array<string>> => {
     const [loaded] = await loadAll({ id, userId });
     if (loaded === undefined) throw new ServicesError('No such service attachment', 'notFound');
     const judged = await judge(ctx, { loaded, project, patch });
@@ -660,5 +662,13 @@ export const updateAttachment = async (
       return [];
     }
     return editOnServer(ctx, loaded, { adding, removed }, write);
-  });
+  };
+  if ((patch.addDatabases ?? []).length === 0 && (patch.removeDatabases ?? []).length === 0) {
+    return ctx.withProject(found.projectId, edit);
+  }
+  return withProjectRunning(
+    ctx,
+    { projectId: found.projectId, instanceId: found.instanceId, startFirst: false },
+    edit,
+  );
 };

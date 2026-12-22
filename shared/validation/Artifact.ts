@@ -275,6 +275,7 @@ export const ArtifactMarkSchema = v.object({
   source: v.picklist(markSources),
   authorEmail: v.nullable(v.string()),
   authorName: v.nullable(v.string()),
+  browserCode: v.nullable(v.string()),
   change: v.nullable(v.picklist(markChanges)),
   sent: v.nullable(v.object({ comment: v.string(), shape: MarkShapeSchema })),
   editedAt: v.nullable(v.date()),

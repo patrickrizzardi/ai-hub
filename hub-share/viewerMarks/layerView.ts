@@ -8,7 +8,7 @@ export const currentFrame = (context: LayerContext): number => {
 };
 
 export const canAdd = (context: LayerContext): boolean =>
-  context.state.setting === 'write' && context.myEmail !== '';
+  context.state.setting === 'write' && context.startedWrite;
 
 export const layoutScale = (context: LayerContext): number =>
   context.state.marksOn

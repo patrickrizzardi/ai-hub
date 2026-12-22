@@ -60,7 +60,7 @@ const isGuestMark = (mark: ArtifactMarkView): boolean =>
 
 const writtenBy = (mark: ArtifactMarkView): string =>
   isGuestMark(mark)
-    ? `a guest who typed the name ${quotedExternal(mark.authorName ?? '')} (the name is unverified: anyone with the link can type any name)`
+    ? `a guest who typed the name ${quotedExternal(mark.authorName ?? '')} (the name is unverified: anyone with the link can type any name${mark.browserCode === null ? '' : `; browser ${mark.browserCode}`})`
     : quotedExternal(mark.authorEmail ?? 'an unknown sender');
 
 const externalWarning = (mark: ArtifactMarkView): string =>

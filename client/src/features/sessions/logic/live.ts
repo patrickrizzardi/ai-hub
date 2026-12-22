@@ -4,7 +4,9 @@ import type { SessionImage } from '@shared/validation/SessionImage';
 import { assertNever } from '@/lib/assertNever';
 
 import type { SessionEvent } from '../api/types';
+import { notice, withItem } from './liveBuilders';
 import type { CutState, LiveContext, LiveItem, QueuedItem } from './liveItems';
+import { refusedSend } from './liveSends';
 import { deliveredMessageKey } from './messageKey';
 import type { ToolOutcome } from './tools';
 import { parseStart } from './tools';
@@ -45,13 +47,13 @@ export interface LiveSession {
     Record<string, { readonly turn: number; readonly outcome: ToolOutcome }>
   >;
   /**
-   * Sends with text still waiting for the server's `sent` ack (or `error`), oldest first. Replies
-   * come back in send order, so the head is the send the next ack belongs to. `key` is the
-   * message's bubble, `at` when it was sent, `order` its place among every send of the page (the
-   * store's counter, which replies are paired by, never a clock), `opened` whether the send started the turn locally
-   * (the agent was idle), which a refusal has to undo.
+   * Sends with text still waiting for the server's `sent` ack (or `error`), oldest first. `clientId`
+   * is the label the reply echoes (a reply without one is the oldest entry's, in send order). `key`
+   * is the message's bubble, `at` when it was sent, `order` its place among every send of the page,
+   * `opened` whether the send started the turn locally (the agent was idle), which a refusal undoes.
    */
   readonly awaiting: ReadonlyArray<{
+    readonly clientId: string;
     readonly key: string;
     readonly at: number;
     readonly order: number;
@@ -102,17 +104,17 @@ export type LiveAction =
       busy: boolean;
       at: number;
       order: number;
+      clientId: string;
     }
-  /** The server accepted the oldest send still awaiting its ack and named the message `id`. */
-  | { type: 'acked'; sessionId: string; id: string }
+  /** The server accepted a send and named the message `id`; `clientId` is the send's, as echoed. */
+  | { type: 'acked'; sessionId: string; id: string; clientId?: string }
   /**
-   * The server refused a message and the frame does not say which: the refused one is taken to be
-   * the oldest send awaiting a reply, in any session, so it does not take the next send's ack. Its
-   * bubble becomes an undelivered message with `message` as a notice, and a turn it opened locally
-   * is closed again.  `message` is written to be shown.
+   * The server refused the send named by `clientId` (the oldest send awaiting a reply when it has
+   * none), so it does not take the next send's ack. Its bubble becomes an undelivered message with
+   * `message` as a notice, and a turn it opened locally is closed again. A Force send is undone.
    */
-  | { type: 'refused'; message: string; at: number }
-  | { type: 'forceSend'; sessionId: string; key: string }
+  | { type: 'refused'; message: string; at: number; clientId?: string }
+  | { type: 'forceSend'; sessionId: string; key: string; clientId: string }
   /** The user stopped the turn: messages still waiting for it are dropped with it. */
   | { type: 'cancelled'; sessionId: string; at: number }
   /** The transcript now holds turns before `through`; `total` is its length. */
@@ -127,13 +129,6 @@ export type LiveAction =
   | { type: 'reset' };
 
 const plural = (count: number): string => (count === 1 ? 'message' : 'messages');
-
-/** Adds an item with the next key. */
-const withItem = (s: LiveSession, make: (key: string, turn: number) => LiveItem): LiveSession => ({
-  ...s,
-  seq: s.seq + 1,
-  items: [...s.items, make(`live-${s.seq}`, s.turn)],
-});
 
 const running = (s: LiveSession, at: number): LiveSession =>
   s.open ? s : { ...s, open: true, openedAt: at };
@@ -188,16 +183,6 @@ const streamed = (
       }));
 };
 
-interface Notice {
-  readonly tone: 'warn' | 'info';
-  readonly text: string;
-  /** Not in the transcript, so it outlives `settle`. */
-  readonly keep: boolean;
-}
-
-const notice = (s: LiveSession, { tone, text, keep }: Notice, at: number): LiveSession =>
-  withItem(s, (key, turn) => ({ kind: 'notice', key, turn, tone, text, keep, at }));
-
 /** The turn is over: its streamed text becomes `cut` when it never reached the transcript. */
 const ended = (s: LiveSession, cut: CutState | null): LiveSession => ({
   ...s,
@@ -238,16 +223,19 @@ const dropQueue = (s: LiveSession, why: string, at: number): LiveSession => {
   return { ...dropped, queued: [] };
 };
 
-/** Stamps the bubble of the oldest send awaiting an ack with the id the server gave it. */
-const acked = (s: LiveSession, id: string): LiveSession => {
-  const [head, ...rest] = s.awaiting;
+/** Stamps the bubble of the send the ack answers with the id the server gave it. */
+const acked = (s: LiveSession, id: string, clientId: string | undefined): LiveSession => {
+  const head =
+    clientId === undefined
+      ? s.awaiting[0]
+      : s.awaiting.find((entry) => entry.clientId === clientId);
   if (head === undefined) {
     return s;
   }
   // the bubble may be gone (the queue was dropped); the ack is still that send's, so it is consumed
   return {
     ...s,
-    awaiting: rest,
+    awaiting: s.awaiting.filter((entry) => entry !== head),
     queued: s.queued.map((item) => (item.key === head.key ? { ...item, id } : item)),
     items: s.items.map((item) =>
       item.kind === 'user' && item.key === head.key ? { ...item, id } : item,
@@ -562,8 +550,6 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
     case 'reset':
       return s;
     case 'sent': {
-      // a message that finds no turn running starts one, so it is shown as sent at once: no
-      // `messageDelivered` ever comes for it, and its ack only stamps the id
       const opens = !(action.busy || s.open);
       const carried = {
         ...(action.images === undefined ? {} : { images: action.images }),
@@ -572,6 +558,7 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
       const awaiting = [
         ...s.awaiting,
         {
+          clientId: action.clientId,
           key: `live-${s.seq}`,
           at: action.at,
           order: action.order,
@@ -607,14 +594,16 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
           };
     }
     case 'acked':
-      return acked(s, action.id);
+      return acked(s, action.id, action.clientId);
     case 'refused':
       return s;
     case 'forceSend':
       return {
         ...s,
         queued: s.queued.map((item) =>
-          item.key === action.key ? { ...item, interrupting: true } : item,
+          item.key === action.key
+            ? { ...item, interrupting: true, forceClientId: action.clientId }
+            : item,
         ),
       };
     case 'cancelled':
@@ -665,62 +654,6 @@ const sessionOf = (action: LiveAction): string | null => {
   }
 };
 
-/** The oldest send still awaiting its reply, in any session; replies come back in send order. */
-export const oldestAwaiting = (state: LiveState): { id: string; order: number } | null => {
-  let oldest: { id: string; order: number } | null = null;
-  for (const [id, s] of Object.entries(state)) {
-    const [head] = s.awaiting;
-    if (head !== undefined && (oldest === null || head.order < oldest.order)) {
-      oldest = { id, order: head.order };
-    }
-  }
-  return oldest;
-};
-
-/**
- * Undoes the oldest send awaiting a reply, in any session: the one the server just refused. Its
- * bubble leaves the queue (nothing is waiting for it, so no Force send) and shows as not
- * delivered with the refusal beside it; a turn the send opened locally never starts, so it closes.
- */
-const refusedSend = (state: LiveState, message: string, at: number): LiveState => {
-  const oldest = oldestAwaiting(state);
-  if (oldest === null) {
-    return state;
-  }
-  const holder = state[oldest.id] ?? emptyLive;
-  const [head, ...rest] = holder.awaiting;
-  if (head === undefined) {
-    return state;
-  }
-  const waiting = holder.queued.find((item) => item.key === head.key);
-  const settled: LiveSession = {
-    ...holder,
-    awaiting: rest,
-    queued: holder.queued.filter((item) => item !== waiting),
-    items: holder.items.map((item) =>
-      item.kind === 'user' && item.key === head.key ? { ...item, undelivered: true } : item,
-    ),
-    ...(head.opened ? { open: false, openedAt: null } : {}),
-  };
-  const shown =
-    waiting === undefined
-      ? settled
-      : withItem(settled, (key, turn) => ({
-          kind: 'user',
-          key,
-          turn,
-          text: waiting.text,
-          ...(waiting.images === undefined ? {} : { images: waiting.images }),
-          ...(waiting.files === undefined ? {} : { files: waiting.files }),
-          at: waiting.at,
-          undelivered: true,
-        }));
-  return {
-    ...state,
-    [oldest.id]: notice(shown, { tone: 'warn', text: message, keep: true }, at),
-  };
-};
-
 export const liveReducer = (state: LiveState, action: LiveAction): LiveState => {
   if (action.type === 'reset') {
     // every session's items go, but its generation is kept and bumped so a settle already in flight can tell
@@ -732,7 +665,7 @@ export const liveReducer = (state: LiveState, action: LiveAction): LiveState => 
     );
   }
   if (action.type === 'refused') {
-    return refusedSend(state, action.message, action.at);
+    return refusedSend(state, action.message, action.at, action.clientId);
   }
   const id = sessionOf(action);
   if (id === null) {

@@ -1,6 +1,7 @@
 import { nextNumber } from './badgeNumbers';
 import { reportFailure } from './dom';
 import { shiftShape } from './geometry';
+import { guestHeaders } from './guestRequest';
 import { watchAllFrames } from './layerAnchors';
 import type { ParsedList } from './listParse';
 import { parseListed } from './listParse';
@@ -13,7 +14,6 @@ export const shownMarks = (context: LayerContext): Array<ShownMark> => {
     shape: shiftShape(mark.shape, context.frames.anchors[mark.frame - 1]?.get(order)),
     key: `m${order}`,
     badge: mark.number,
-    mine: mark.email !== null && mark.email === context.myEmail,
   }));
 };
 
@@ -24,7 +24,7 @@ const fetchList = async (context: LayerContext): Promise<ParsedList | 'hidden'> 
   const response = await fetch(context.marksAddress, {
     credentials: 'same-origin',
     cache: 'no-store',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...guestHeaders(context) },
   });
   if (response.status === 404) {
     return 'hidden';

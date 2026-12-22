@@ -32,10 +32,8 @@ import type { Refusal } from './settings';
  * What each part of the attachments is given: the instances, the catalog, and three locks, the
  * project's, the instance's and the attachment's, always taken in that order. The attachment's is
  * the one the start hook takes, and the only one it takes, so a provision of an attachment and its
- * detach never interleave. A start can run while the project's and the instance's are held (an edit
- * and an attach's second ensureRunning start the instance under them), and its hook
- * then waits only for attachment locks; nothing waits for an instance's start while holding the
- * attachment's, so the start always finishes.
+ * detach never interleave. No lock is held across a start (withProjectRunning): a start's hook
+ * waits only for attachment locks, and nothing waits for a start while holding any of the three.
  */
 export interface AttachmentCtx {
   instances: Instances;
@@ -44,6 +42,39 @@ export interface AttachmentCtx {
   withInstance: <T>(instanceId: number, work: () => Promise<T>) => Promise<T>;
   withAttachment: <T>(attachmentId: number, work: () => Promise<T>) => Promise<T>;
 }
+
+class InstanceNotRunning extends Error {}
+
+export const requireRunning = async (ctx: AttachmentCtx, instanceId: number): Promise<void> => {
+  if ((await ctx.instances.find(instanceId)).state !== 'running') throw new InstanceNotRunning();
+};
+
+const MOST_STARTS = 3;
+
+export const withProjectRunning = async <T>(
+  ctx: AttachmentCtx,
+  {
+    projectId,
+    instanceId,
+    startFirst,
+  }: { projectId: number; instanceId: number; startFirst: boolean },
+  work: () => Promise<T>,
+): Promise<T> => {
+  let needsStart = startFirst;
+  for (let attempt = 1; attempt <= MOST_STARTS; attempt += 1) {
+    if (needsStart) await ctx.instances.ensureRunning(instanceId);
+    try {
+      return await ctx.withProject(projectId, work);
+    } catch (error) {
+      if (!(error instanceof InstanceNotRunning)) throw error;
+      needsStart = true;
+    }
+  }
+  throw new ServicesError(
+    'The service instance stopped again while the change waited for it to start. Nothing was changed.',
+    'conflict',
+  );
+};
 
 /*
  * The holder name of the leases the hub's own work takes (an attach, an edit), so the idle timer

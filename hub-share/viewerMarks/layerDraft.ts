@@ -1,5 +1,8 @@
 import { buildCommentBox } from './comment';
+import type { CommentBox, CommentIdentity } from './comment';
+import type { NoticeSpec } from './noticeSpec';
 import { reportFailure } from './dom';
+import { guestHeaders } from './guestRequest';
 import { anchorOf, thinPoints } from './geometry';
 import type { PagePoint, PageShape } from './geometry';
 import { SHAPE_NAMES } from './shapeNames';
@@ -58,20 +61,29 @@ const failureText = async (response: Response): Promise<string> => {
   return fallback;
 };
 
+const notSavedNotice = (text: string, box: CommentBox): NoticeSpec => ({
+  tone: 'crit',
+  icon: 'warn',
+  lead: 'Not saved.',
+  text,
+  action: { label: 'Try again', run: box.save },
+});
+
 const postMark = async (
   context: LayerContext,
   draft: LayerDraft,
-  comment: string,
+  entry: { comment: string; guestName: string | null },
 ): Promise<Response> =>
   fetch(context.marksAddress, {
     method: 'POST',
     credentials: 'same-origin',
     redirect: 'manual',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...guestHeaders(context) },
     body: JSON.stringify({
       frame: draft.frame,
       shape: draft.element?.anchor ? { ...draft.shape, anchor: draft.element.anchor } : draft.shape,
-      comment,
+      comment: entry.comment,
+      ...(entry.guestName === null ? {} : { guestName: entry.guestName }),
       elementSelector: draft.element?.selector ?? null,
       elementSnippet: draft.element?.snippet ?? null,
     }),
@@ -95,9 +107,13 @@ const settleSave = async (
   context: LayerContext,
   draft: LayerDraft,
   response: Response,
-  removeLayer: () => void,
+  saved: { guestName: string | null; removeLayer: () => void },
 ): Promise<void> => {
+  const { removeLayer } = saved;
   if (response.status === 201) {
+    if (saved.guestName !== null) {
+      context.guest.rememberName(saved.guestName);
+    }
     closeDraft(context);
     await loadMarks(context, removeLayer);
     rememberSaved(context);
@@ -106,20 +122,33 @@ const settleSave = async (
   }
   draft.saving = false;
   draft.box.setBusy(false);
+  const { box } = draft;
   if (response.type === 'opaqueredirect' || response.status === 401) {
-    draft.box.setProblem('Your sign-in ended. Your comment is kept.', true);
+    box.setNotice({
+      tone: 'warn',
+      icon: 'warn',
+      lead: 'Your sign-in ended.',
+      text: 'Sign in again in a new tab, then save. Your mark is still here.',
+      action: { label: 'Sign in again', href: location.href },
+    });
   } else if (response.status === 404) {
     context.state.setting = 'read';
     context.actions.render();
-    draft.box.setProblem('The owner turned off adding marks. Your comment is kept below.', false);
+    box.setNotice({
+      tone: 'warn',
+      icon: 'warn',
+      lead: 'Adding marks is off.',
+      text: 'The owner turned it off just now. Copy your comment if you want to keep it.',
+      action: { label: 'Copy text', copyText: box.commentText() },
+    });
   } else {
-    draft.box.setProblem(`${await failureText(response)} Your comment is kept.`, false);
+    box.setNotice(notSavedNotice(`${await failureText(response)} Your mark is still here.`, box));
   }
 };
 
 const saveDraft = async (
   context: LayerContext,
-  comment: string,
+  entry: { comment: string; guestName: string | null },
   removeLayer: () => void,
 ): Promise<void> => {
   const { draft } = context.state;
@@ -128,14 +157,19 @@ const saveDraft = async (
   }
   draft.saving = true;
   draft.box.setBusy(true);
-  draft.box.setProblem(null, false);
+  draft.box.setNotice(null);
   try {
-    await settleSave(context, draft, await postMark(context, draft, comment), removeLayer);
+    await settleSave(context, draft, await postMark(context, draft, entry), {
+      guestName: entry.guestName,
+      removeLayer,
+    });
   } catch (error) {
     reportFailure(error);
     draft.saving = false;
     draft.box.setBusy(false);
-    draft.box.setProblem('The mark could not be sent. Your comment is kept: try again.', false);
+    draft.box.setNotice(
+      notSavedNotice('The hub didn’t answer. Your mark is still here.', draft.box),
+    );
   }
 };
 
@@ -153,10 +187,30 @@ const placeBox = (
   box.style.top = `${Math.max(8, (anchor.y - scroll.y) * scale - 40)}px`;
 };
 
+const keepBoxInStage = (context: LayerContext, box: HTMLElement): void => {
+  new ResizeObserver(() => {
+    const lowestTop = context.elements.stage.clientHeight - box.offsetHeight - 8;
+    box.style.top = `${Math.max(8, Math.min(box.offsetTop, lowestTop))}px`;
+  }).observe(box);
+};
+
 export const thinned = (context: LayerContext, rawShape: PageShape): PageShape =>
   rawShape.type === 'freehand'
     ? { type: 'freehand', points: thinPoints(rawShape.points, context.limits.pointsMax) }
     : rawShape;
+
+const commentIdentityOf = (context: LayerContext): CommentIdentity | null => {
+  if (!context.publicLink) {
+    return null;
+  }
+  return context.identity === 'guest'
+    ? {
+        kind: 'guest',
+        name: context.guest.name(),
+        keepsAcrossPages: context.guest.keepsAcrossPages(),
+      }
+    : { kind: 'verified', email: context.myEmail };
+};
 
 export const openDraft = (
   context: LayerContext,
@@ -170,8 +224,9 @@ export const openDraft = (
     badge,
     shapeName: SHAPE_NAMES[shape.type] ?? shape.type,
     version: context.version,
-    onSave: (comment) => {
-      saveDraft(context, comment, removeLayer).catch(reportFailure);
+    identity: commentIdentityOf(context),
+    onSave: (comment, guestName) => {
+      saveDraft(context, { comment, guestName }, removeLayer).catch(reportFailure);
     },
     onDiscard: () => {
       closeDraft(context);
@@ -182,6 +237,7 @@ export const openDraft = (
   });
   placeBox(context, box.element, shape, frame);
   context.elements.stage.append(box.element);
+  keepBoxInStage(context, box.element);
   context.state.draft = { frame, shape, badge, box, element: null, saving: false };
   context.actions.render();
   box.focus();
