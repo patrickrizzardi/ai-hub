@@ -4,15 +4,16 @@ import { join } from 'node:path';
 import {
   OUTSIDE_COMMENT_MAX,
   OUTSIDE_MARK_POINTS_MAX,
-  emailHash,
+  authorHash,
   isRecord,
   writeInboxFile,
 } from './inbox';
 import type { ParseResult } from './inbox';
+import { identityOfFile } from './author';
 import { LINK_ID_PATTERN, isMarkShape } from './snapshot';
 import type { MarkShape } from './snapshot';
 
-const EVENTS_PER_EMAIL_MAX = 400;
+const EVENTS_PER_AUTHOR_MAX = 400;
 const EVENTS_PER_LINK_MAX = 1000;
 const EVENTS_READ_MAX = 1500;
 
@@ -24,7 +25,8 @@ export interface MarkEvent {
   id: string;
   kind: MarkEventKind;
   linkId: string;
-  email: string;
+  email: string | null;
+  guestId: string | null;
   target: string;
   comment: string | null;
   shape: MarkShape | null;
@@ -77,13 +79,14 @@ export const parseMarkEvent = (text: string): ParseResult<MarkEvent> => {
     return { ok: false, reason: 'not JSON' };
   }
   if (!isRecord(value) || value['format'] !== 1) return { ok: false, reason: 'not an event' };
-  const { id, kind, linkId, email, target, createdAt } = value;
+  const { id, kind, linkId, target, createdAt } = value;
   if (typeof id !== 'string' || !MARK_ID_PATTERN.test(id)) return { ok: false, reason: 'bad id' };
   if (!markEventKinds.some((known) => known === kind)) return { ok: false, reason: 'bad kind' };
   if (typeof linkId !== 'string' || !LINK_ID_PATTERN.test(linkId)) {
     return { ok: false, reason: 'bad linkId' };
   }
-  if (typeof email !== 'string' || email === '') return { ok: false, reason: 'bad email' };
+  const author = identityOfFile(value, false);
+  if (author === null) return { ok: false, reason: 'bad author' };
   if (typeof target !== 'string' || !MARK_ID_PATTERN.test(target)) {
     return { ok: false, reason: 'bad target' };
   }
@@ -105,7 +108,8 @@ export const parseMarkEvent = (text: string): ParseResult<MarkEvent> => {
       id,
       kind: kind as MarkEventKind,
       linkId,
-      email,
+      email: author.email,
+      guestId: author.guestId,
       target,
       comment: edit.value.comment,
       shape: edit.value.shape,
@@ -123,7 +127,7 @@ const eventNames = async (folder: string): Promise<Array<string>> => {
   }
 };
 
-export type StoreEventResult = { ok: true; id: string } | { ok: false; full: 'email' | 'link' };
+export type StoreEventResult = { ok: true; id: string } | { ok: false; full: 'author' | 'link' };
 
 export const storeMarkEvent = async (
   inboxDirectory: string,
@@ -132,9 +136,9 @@ export const storeMarkEvent = async (
   const folder = join(inboxDirectory, event.linkId);
   const names = await eventNames(folder);
   if (names.length >= EVENTS_PER_LINK_MAX) return { ok: false, full: 'link' };
-  const prefix = emailHash(event.email);
-  if (names.filter((name) => name.startsWith(`${prefix}-`)).length >= EVENTS_PER_EMAIL_MAX) {
-    return { ok: false, full: 'email' };
+  const prefix = authorHash(event);
+  if (names.filter((name) => name.startsWith(`${prefix}-`)).length >= EVENTS_PER_AUTHOR_MAX) {
+    return { ok: false, full: 'author' };
   }
   const id = `${prefix}-${randomBytes(16).toString('base64url')}`;
   await writeInboxFile(folder, `${id}.event.json`, JSON.stringify({ ...event, id }));

@@ -138,11 +138,12 @@ const insertDrive = async (fields: {
   sha: string;
   routes: Array<string>;
   status?: string;
+  kind?: 'script' | 'manual';
 }): Promise<string> => {
   const finished = (fields.status ?? 'finished') !== 'open';
   const [row] = await sequelize.query<{ id: string }>(
-    `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "routes")
-     VALUES ($1, $2, $3, $4, $5, $6, ${finished ? 'now()' : 'NULL'}, $7::jsonb) RETURNING "id"`,
+    `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "routes", "kind")
+     VALUES ($1, $2, $3, $4, $5, $6, ${finished ? 'now()' : 'NULL'}, $7::jsonb, $8) RETURNING "id"`,
     {
       type: QueryTypes.SELECT,
       bind: [
@@ -153,6 +154,7 @@ const insertDrive = async (fields: {
         fields.sha,
         fields.status ?? 'finished',
         JSON.stringify(fields.routes.map((route) => ({ route, at: new Date().toISOString() }))),
+        fields.kind ?? 'script',
       ],
     },
   );
@@ -220,6 +222,25 @@ describe('the door verdict of a pull request', () => {
         [second, 'noProof'],
       ].toSorted(),
     );
+  });
+
+  test('High: a drive made with the per-action tools counted as proof; shows noProof with the drive listed as manual and covering nothing, while the scripted drive of the same route clears it', async () => {
+    const sha = await commit({
+      'feature-map.json': MAP,
+      ...readyRepositoryFiles(),
+      'client/src/cart/Cart.vue': 'v9',
+    });
+    routePull({ number: 61, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    const manualId = await insertDrive({ number: 61, sha, routes: ['/cart'], kind: 'manual' });
+    const held = await verdictOf(61);
+    expect(held.json.verdict).toBe('noProof');
+    expect(held.json.drives).toMatchObject([{ id: manualId, kind: 'manual', status: 'finished' }]);
+    expect(held.json.touchedEntries).toMatchObject([{ id: 'cart', drivenBy: [] }]);
+
+    const scriptId = await insertDrive({ number: 61, sha, routes: ['/cart'], kind: 'script' });
+    const cleared = await verdictOf(61);
+    expect(cleared.json.verdict).toBe('wouldAutoMerge');
+    expect(cleared.json.touchedEntries).toMatchObject([{ id: 'cart', drivenBy: [scriptId] }]);
   });
 
   test('High: an abandoned or failed drive counted as proof; touched entries missing from a needsChief verdict; lists abandoned and failed drives marked by status, and they cover nothing', async () => {
@@ -432,8 +453,8 @@ describe('the door verdict of a pull request', () => {
       expect(undriven.json.verdict).toBe('noProof');
       expect(undriven.json.reasons[0]).toMatchObject({ kind: 'undrivenEntry' });
       await sequelize.query(
-        `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "routes")
-         VALUES ($1, $2, $3, 48, $4, 'finished', now(), $5::jsonb)`,
+        `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "routes", "kind")
+         VALUES ($1, $2, $3, 48, $4, 'finished', now(), $5::jsonb, 'script')`,
         {
           bind: [
             world.user,
