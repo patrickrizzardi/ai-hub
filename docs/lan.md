@@ -147,9 +147,11 @@ filesystem, no capability and `no-new-privileges`. It joins `edge`, beside `cadd
 dials Cloudflare out through that network's route. Its token is `CLOUDFLARE_HUB_TUNNEL_TOKEN` in
 `.env`; compose refuses to start the profile without it.
 
-The origin is `https://caddy:8443` with the origin server name `hub.redact.digital`: Caddy answers
-that name on its Let's Encrypt certificate, verification stays on, and the Host header stays the
-public name, which the session cookie and the Origin check depend on. Websockets pass through
+The origin is `https://caddy:8443` with *Match SNI to host* on: cloudflared sends the public name
+`hub.redact.digital` as the server name, Caddy answers it on its Let's Encrypt certificate,
+verification stays on, and the Host header stays the public name, which the session cookie and the
+Origin check depend on. Without Match SNI to host, cloudflared sends the name `caddy`, Caddy fails
+the handshake with `tls: internal error`, and the visitor gets a 502. Websockets pass through
 unchanged.
 
 **Client addresses.** Behind the tunnel the hub's socket peer is `caddy`, and the last
@@ -169,15 +171,22 @@ network never loses it.
 
 1. **Local DNS first.** On the Ubiquiti gateway, a local record `hub.redact.digital` → `10.1.4.4`,
    and the laptop uses the gateway for DNS. Without it the home network would follow the public
-   name through Cloudflare and Access once step 5 is done.
+   name through Cloudflare and Access once step 5 is done. In UniFi Network 11.x: Settings › Policy
+   Table › Create New Policy › DNS, Type Host (A), Domain Name `hub.redact.digital`, IP Address
+   `10.1.4.4`.
 2. **Deploy the code**: the hub change that closes sign-up and reads the tunnel's client address,
    and this compose change.
 3. **Create the tunnel and start the connector.** In the Cloudflare dashboard, Zero Trust, then
    Networking › Tunnels (or Networks › Connectors) › Create a tunnel › Cloudflared, named `hub`.
-   Copy the token it shows. The wizard will not go on without a live connector, so start it first:
+   Copy the token it shows. The wizard will not go on without a live connector, so start it first.
+   Put the token in `.env` so that exactly one `CLOUDFLARE_HUB_TUNNEL_TOKEN` line is there: delete
+   any existing line, such as a `not-set-yet` placeholder, before adding it, so that no stale value
+   is left beside it:
 
    ```sh
+   sed -i '/^CLOUDFLARE_HUB_TUNNEL_TOKEN=/d' .env
    echo 'CLOUDFLARE_HUB_TUNNEL_TOKEN=<the token>' >> .env
+   grep -c '^CLOUDFLARE_HUB_TUNNEL_TOKEN=' .env   # must print 1
    docker compose --profile hub-tunnel up -d hub-tunnel
    docker compose logs hub-tunnel | grep -i 'registered tunnel connection'
    ```
@@ -193,9 +202,10 @@ network never loses it.
    route while it exists. In the zone's DNS page delete the A record `hub`; keep `*.edit`. Then on
    the tunnel's own page (Networking › Tunnels › `hub` › Published application routes, from the
    tunnel's page because the wizard won't go on without a connector) add: hostname
-   `hub.redact.digital`, service type `HTTPS`, URL `https://caddy:8443` (the scheme is required),
-   and under Additional application settings › TLS, Origin Server Name `hub.redact.digital`. Leave
-   No TLS Verify off and HTTP Host Header empty. Cloudflare creates the proxied CNAME `hub` itself.
+   `hub.redact.digital`, service type `HTTPS`, and the Service URL `https://caddy:8443` as one value
+   (the scheme is required). Under Additional application settings › TLS, turn Match SNI to host on.
+   Leave Disable TLS certificate verification off and HTTP Host Header empty. Cloudflare creates the
+   proxied CNAME `hub` itself.
 6. **Check from outside.** Between steps 5 and 6 the name can answer the old way for a few minutes:
    DNS caches hold the old A record, so a device may still reach `10.1.4.4` or fail. Test from a
    phone off Wi-Fi: `https://hub.redact.digital` must show the Cloudflare Access sign-in, then the
