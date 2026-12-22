@@ -7,6 +7,7 @@ import { LibraryError } from '../library/errors';
 import { unwrapNote } from '../notes/errors';
 import type { SessionLibrary } from './libraryDelivery';
 import type { Emit } from './noting';
+import { firstMessageToRevive } from './handOffRevival';
 import { sessionTitle } from './newSession';
 import { buildRunOptions } from './runOptions';
 import { ownedSession } from './sessions';
@@ -39,6 +40,16 @@ export interface ContinuedStarterInput {
   hubTools: () => Promise<HubToolSet | null>;
 }
 
+const startedWithFirstMessage = (start: StartTurn, firstMessage: string): StartTurn => {
+  let opened = false;
+  return (prompt, resume, carried, ids) => {
+    if (opened || !resume) return start(prompt, resume, carried, ids);
+    opened = true;
+    const blocks = [firstMessage, ...[prompt].flat()];
+    return start(blocks, false, carried, ids);
+  };
+};
+
 export const continuedStarter = async (
   {
     userId,
@@ -60,7 +71,8 @@ export const continuedStarter = async (
     current.projectId === session.projectId
       ? rows
       : unwrapNote(await loadContextRows(agent, current.projectId));
-  return turnStarter(
+  const revival = await firstMessageToRevive(userId, current);
+  const start = turnStarter(
     {
       sessionId,
       userId,
@@ -83,4 +95,5 @@ export const continuedStarter = async (
     },
     runner,
   );
+  return revival === null ? start : startedWithFirstMessage(start, revival);
 };

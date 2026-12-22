@@ -17,6 +17,7 @@ import { pushStamper } from '../modules/images/send';
 import { docxBytes, pdfBytes } from './fileFixtures';
 import { startHarness, TEST_ORIGIN } from './harness';
 import type { Harness } from './harness';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * A session's files (modules/files/, shared/validation/SessionFile.ts) through the real app, the
@@ -114,6 +115,7 @@ const setUp = async (): Promise<{ user: number; sessionId: string }> => {
     noProject: true,
     title: 'Papers',
   });
+  await storeConversationMarker(sessionId);
   return { user, sessionId };
 };
 

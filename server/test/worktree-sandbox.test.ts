@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { git } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * The seam a session's worktree, and a project's shared folder, run on: an agent confined to its
@@ -255,6 +256,7 @@ test("a session's turn launches in its worktree, its repository read-only beside
   const agentId = await h.newAgent(userId, { name: 'Coder', projectIds: [projectId] });
   const sessionId = crypto.randomUUID();
   await Session.create({ id: sessionId, accountId, userId, agentId, projectId });
+  await storeConversationMarker(sessionId);
   const ownRepo = repoPath(projectId);
   await repoGit.ensureRepo(ownRepo);
   await repoGit.fetch(ownRepo, 'o/r', 'unused');
@@ -342,6 +344,7 @@ const sharedRun = async (
   const agentId = await h.newAgent(userId, { name: 'Reader', projectIds: [project.id] });
   const sessionId = crypto.randomUUID();
   await Session.create({ id: sessionId, accountId, userId, agentId, projectId: project.id });
+  await storeConversationMarker(sessionId);
   await writeFile(
     cliStandIn,
     [

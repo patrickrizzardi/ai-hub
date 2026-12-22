@@ -10,6 +10,7 @@ import { deliverHubMessage, sendHubMessage, dispatch, hubAttachOf } from './disp
 import type { ChildPlace } from './childStart';
 import { carriedAttachmentsText } from './carriedAttachmentsText';
 import { conversationText } from './handOffConversation';
+import { afterNoteText } from './handOffFirstMessage';
 import { moveHandovers, receiverDispatcher } from './handover';
 import type { HoldFlags } from './holdRules';
 import { holdDeliveries } from './turns';
@@ -24,12 +25,7 @@ import {
 } from '../images/pass';
 import type { AttachmentIds } from '../images/pass';
 import { dispatcherOf, markHandedOff, reportTo } from './reports';
-import {
-  HandoffSchema,
-  PREDECESSOR_HANDOFF_HEADER,
-  handoffText,
-  originalBriefText,
-} from './replacementHandoff';
+import { HandoffSchema } from './replacementHandoff';
 import type { Handoff } from './replacementHandoff';
 import { isWaitingFor } from './runState';
 import {
@@ -205,13 +201,13 @@ const transfer = async (
       { where: { id: old.id, userId }, transaction, silent: true },
     );
     // after the worktree's note: the original brief, the conversation, then the handoff
-    const afterNote = [
-      originalBriefText(old.originalBrief),
-      texts.conversation,
-      handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
-      ...walkthroughs.notes,
-      ...(texts.carriedAttachments === null ? [] : [texts.carriedAttachments]),
-    ].join('\n\n');
+    const afterNote = afterNoteText({
+      originalBrief: old.originalBrief,
+      conversation: texts.conversation,
+      handoff,
+      movedNotes: walkthroughs.notes,
+      carriedAttachments: texts.carriedAttachments,
+    });
     return {
       successorId,
       holds: { owner: held.ownerHold, agent: held.agentHold },

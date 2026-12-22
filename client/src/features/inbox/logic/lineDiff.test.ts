@@ -5,7 +5,14 @@ import fc from 'fast-check';
 import { assertProperty } from '@shared/utils/assertProperty';
 
 import type { LineOp } from './lineDiff';
-import { countChanges, diffLines, inlineRows, MAX_TABLE_CELLS, sideRows } from './lineDiff';
+import {
+  countChanges,
+  diffLines,
+  foldUnchanged,
+  inlineRows,
+  MAX_TABLE_CELLS,
+  sideRows,
+} from './lineDiff';
 
 /** A diff as the reader sees it: a sign and the line, `=` for shared, `-` removed, `+` added. */
 const shape = (ops: ReadonlyArray<LineOp>): Array<string> =>
@@ -93,4 +100,61 @@ test('a changed middle past the table limit is still a correct diff, shown remov
   expect(shape(ops).at(-1)).toBe('= tail');
   expect(ops[1]?.type).toBe('del');
   expect(ops[side + 1]?.type).toBe('add');
+});
+
+const numberedLines = (count: number, replaced: ReadonlyArray<number> = []): string =>
+  Array.from({ length: count }, (_, index) =>
+    replaced.includes(index + 1) ? `changed ${index + 1}` : `line ${index + 1}`,
+  ).join('\n');
+
+const foldedShape = (before: string, after: string, openGaps: ReadonlySet<number> = new Set()) =>
+  foldUnchanged(diffLines(before, after), openGaps).map((piece) =>
+    piece.kind === 'gap'
+      ? `${piece.open ? 'open ' : ''}gap ${piece.gap.firstNo}-${piece.gap.lastNo} (${piece.gap.count})`
+      : `${piece.revealed ? 'revealed ' : ''}lines ${piece.ops.length}`,
+  );
+
+test.each<{
+  name: string;
+  changed: Array<number>;
+  total: number;
+  expected: Array<string>;
+}>([
+  {
+    name: 'one change in the middle folds the lines above and below it past 3 of context',
+    changed: [10],
+    total: 20,
+    expected: ['gap 1-6 (6)', 'lines 8', 'gap 14-20 (7)'],
+  },
+  {
+    name: 'a run of exactly 3 unchanged lines between two changes stays shown',
+    changed: [1, 11],
+    total: 11,
+    expected: ['lines 13'],
+  },
+  {
+    name: 'a run of 4 unchanged lines between two changes folds',
+    changed: [1, 12],
+    total: 12,
+    expected: ['lines 5', 'gap 5-8 (4)', 'lines 5'],
+  },
+  {
+    name: 'a change in the first line has no gap above it',
+    changed: [1],
+    total: 12,
+    expected: ['lines 5', 'gap 5-12 (8)'],
+  },
+])('High: $name', ({ changed, total, expected }) => {
+  expect(foldedShape(numberedLines(total), numberedLines(total, changed))).toEqual(expected);
+});
+
+test('High: a gap that is opened shows its lines again, and only that gap', () => {
+  const before = numberedLines(20);
+  const after = numberedLines(20, [10]);
+  expect(foldedShape(before, after, new Set([1]))).toEqual([
+    'open gap 1-6 (6)',
+    'revealed lines 6',
+    'lines 8',
+    'gap 14-20 (7)',
+  ]);
 });

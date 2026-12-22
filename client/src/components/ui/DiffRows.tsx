@@ -1,7 +1,8 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement, ReactNode, Ref } from 'react';
 
 import { cx } from '@/lib/cx';
 
+import { Icon } from './Icon';
 import type { MarkedSegment } from './WordMarks';
 import { WordMarks } from './WordMarks';
 
@@ -16,7 +17,7 @@ import { WordMarks } from './WordMarks';
 
 export type DiffLayout = 'side' | 'inline';
 
-const lineNumber = 'text-right pr-2.5 text-dim opacity-80 select-none';
+const lineNumber = 'text-right pr-2.5 text-dim select-none';
 const lineText = 'min-w-0 px-2 [overflow-wrap:anywhere] whitespace-pre-wrap';
 
 /** An empty line still needs a space to keep its height under `pre-wrap`. */
@@ -27,11 +28,13 @@ interface DiffFrameProps {
   readonly label: string;
   readonly layout: DiffLayout;
   readonly children: ReactNode;
+  readonly ref?: Ref<HTMLDivElement>;
 }
 
 /** The scrolling, focusable frame around a diff's rows. Side by side keeps a width it scrolls to. */
-export const DiffFrame = ({ label, layout, children }: DiffFrameProps): ReactElement => (
+export const DiffFrame = ({ label, layout, children, ref }: DiffFrameProps): ReactElement => (
   <div
+    ref={ref}
     role="region"
     aria-label={`${label} diff, scrollable`}
     tabIndex={0}
@@ -70,16 +73,33 @@ interface SideDiffRowProps {
   readonly next: SideLine | null;
   /** `same` is a line both sides share; `changed` tints the old side red and the new green. */
   readonly change: 'same' | 'changed';
+  readonly revealed?: boolean;
+  readonly anchor?: string | undefined;
 }
+
+const revealedTint = 'bg-white/[0.015] text-prose';
 
 const hatched =
   '[background:repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.02)_6px_12px)]';
 
 /** One row of the side by side layout. */
-export const SideDiffRow = ({ old, next, change }: SideDiffRowProps): ReactElement => {
+export const SideDiffRow = ({
+  old,
+  next,
+  change,
+  revealed = false,
+  anchor,
+}: SideDiffRowProps): ReactElement => {
   const changed = change === 'changed';
   return (
-    <div role="row" className="grid grid-cols-[44px_minmax(0,1fr)_44px_minmax(0,1fr)]">
+    <div
+      role="row"
+      data-anchor={anchor}
+      className={cx(
+        'grid grid-cols-[44px_minmax(0,1fr)_44px_minmax(0,1fr)]',
+        revealed && revealedTint,
+      )}
+    >
       <span aria-hidden="true" className={lineNumber}>
         {old?.no}
       </span>
@@ -117,6 +137,8 @@ interface InlineDiffRowProps {
   readonly text: string;
   /** A changed line split into changed and kept words; absent or null shows it whole. */
   readonly words?: ReadonlyArray<MarkedSegment> | null;
+  readonly revealed?: boolean;
+  readonly anchor?: string | undefined;
 }
 
 const inlineTints = {
@@ -132,10 +154,20 @@ export const InlineDiffRow = ({
   change,
   text,
   words,
+  revealed = false,
+  anchor,
 }: InlineDiffRowProps): ReactElement => {
   const tint = inlineTints[change];
   return (
-    <div role="row" className={cx('grid grid-cols-[44px_44px_18px_minmax(0,1fr)]', tint.row)}>
+    <div
+      role="row"
+      data-anchor={anchor}
+      className={cx(
+        'grid grid-cols-[44px_44px_18px_minmax(0,1fr)]',
+        tint.row,
+        revealed && revealedTint,
+      )}
+    >
       <span aria-hidden="true" className={lineNumber}>
         {oldNo}
       </span>
@@ -152,6 +184,61 @@ export const InlineDiffRow = ({
     </div>
   );
 };
+
+interface DiffGapRowProps {
+  readonly layout: DiffLayout;
+  readonly open: boolean;
+  readonly count: number;
+  readonly firstNo: number;
+  readonly lastNo: number;
+  readonly onToggle: () => void;
+}
+
+export const DiffGapRow = ({
+  layout,
+  open,
+  count,
+  firstNo,
+  lastNo,
+  onToggle,
+}: DiffGapRowProps): ReactElement => (
+  <div role="row">
+    <div role="cell">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={
+          open
+            ? `Hide unchanged lines ${firstNo} to ${lastNo}`
+            : `Show ${count} unchanged lines, ${firstNo} to ${lastNo}`
+        }
+        onClick={onToggle}
+        className={cx(
+          'grid w-full cursor-pointer items-center border-0 p-0 text-left font-sans text-label text-dim',
+          'transition-colors duration-[80ms] ease-out motion-reduce:transition-none',
+          'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-acc',
+          'min-h-7 @max-[520px]/diff:min-h-11',
+          layout === 'side' ? 'grid-cols-[44px_minmax(0,1fr)]' : 'grid-cols-[106px_minmax(0,1fr)]',
+          open
+            ? 'border-y [border-bottom-style:dashed] border-t-line border-b-line-strong bg-bg'
+            : 'border-y border-line bg-surface hover:bg-hover hover:[&_b]:text-fg',
+        )}
+      >
+        <span aria-hidden="true" className="flex justify-end pr-2.5">
+          <Icon name={open ? 'fold' : 'unfold'} size={14} strokeWidth={2.2} />
+        </span>
+        <span aria-hidden="true" className="flex flex-wrap items-baseline gap-x-2.5 px-2">
+          <b className={cx('font-medium', open ? 'text-dim' : 'text-acc')}>
+            {open ? `Hide lines ${firstNo}–${lastNo}` : `Show ${count} unchanged lines`}
+          </b>
+          <span className="font-mono text-meta">
+            {open ? `${count} unchanged` : `${firstNo}–${lastNo}`}
+          </span>
+        </span>
+      </button>
+    </div>
+  </div>
+);
 
 /*
  * A diff typed as text (a ```diff block in a message) has no line numbers to trust, so its rows
