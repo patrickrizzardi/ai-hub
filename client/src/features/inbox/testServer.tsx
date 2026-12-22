@@ -617,6 +617,7 @@ const buildInboxServer = ({
         sessions: [],
         runningIds: [],
         runningByProject: [],
+        runningLeadIds: [],
         pausedOwn: 0,
         ownPaused: [],
       });

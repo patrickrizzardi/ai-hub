@@ -46,6 +46,20 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Centre: the globe (sessions orbiting their projects), with spend and limits below it. Limits show the pace projection to reset.
 - Right: inbox, activity feed, projects.
 
+## Bottom status bar
+
+- Approved design: hub artifact `9eaa3d6f-c41a-41fa-a7ff-5b675b651a97`, version 1, frame "Mockup: bar, every state" (`3cc5b602-a3b4-4c7a-b1a1-68d60b3fcc0f`), Notes frame `9bac35ae-e8ab-4173-be80-dd6aa33e7dc6` for the tooltip copy word for word. Chief approved it on 2026-12-22.
+- The bar's left side reads one clear count: the total against the limit as its main number ("14 of 20 running"), then leads and agents (smaller, and they add up to the total), then paused, stopped (only when 1 or more) and waiting. Kill all, Stop all and Pause all on the right are unchanged.
+- "Running" means a session with an open run, counted once by the server (`runningIds` of the Pause all state) for the bar, every project's count and the width limit. A lead is a running session that has dispatched an agent of its own that is not retired (`runningLeadIds`, a subset of `runningIds`); every other running session is an agent, so leads plus agents always equal the total.
+- The limit is the "Running sessions at once" setting (`maxRunningSessions`, Settings › Capacity). The bar shows its counts once both the state and the setting have loaded.
+- A lead woken by a question from one of its own agents takes no slot (otherwise the lead and its agents would wait on each other forever), so the total can exceed the limit. That is shown as it is, never capped: an amber chip "N over" ("1 over", "2 over") after the meter, and a meter whose fill stops at the limit tick with an amber nub past it. Amber, never red: a full or over limit is normal work.
+- States: normal; at the limit (the amber word "full", no chip); over; nothing running (grey dot, "Nothing running · up to L at once", no meter, no leads or agents); stopped, loading, pausing, all paused and resuming are unchanged.
+- Each count is a button with no action on a desktop, there to show its tooltip on hover and on keyboard focus (the shared Tooltip). The tooltip copy is the Notes frame's, with N the live count and L the limit; the plural of one agent, one lead and one message follows the frame's own singular lines.
+- Meter: 56 × 4 px, leads in `--color-acc` and agents in `--color-acc-deep` as shares of the limit (of the total once past it), track `--color-surface-3`, limit tick 1 × 10 px `--color-dim`, nub 6 × 4 px `--color-warn` 3 px past the tick; hidden from a screen reader, the text carries the numbers.
+- Folding follows the bar's own width: 860 px and up everything; 700 to 859 paused, stopped and waiting fold away; 640 to 699 the meter goes too; below 640 the phone form.
+- Phone (below 640): the total only, "14/20", the running number amber at or over the limit, "0/20" with the grey dot when nothing runs. A tap on it opens a bottom sheet "Running now" with every count, its explanation, 44 px rows and a Close button; Escape and a tap outside also close it. The buttons wrap to a second row rather than overlap below about 360 px.
+- Counts change instantly and are not announced live.
+
 ## Workspace pages
 
 - Command Deck: list on the left, the work in the middle, a live telemetry column on the right.

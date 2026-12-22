@@ -14,6 +14,7 @@ const state = (overrides: Partial<PauseAllState> = {}): PauseAllState => ({
   sessions: [],
   runningIds: [],
   runningByProject: [],
+  runningLeadIds: [],
   pausedOwn: 0,
   ownPaused: [],
   ...overrides,

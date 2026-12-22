@@ -48,6 +48,7 @@ const restState: PauseAllState = {
   held: 0,
   runningIds: [],
   runningByProject: [],
+  runningLeadIds: [],
   pausedOwn: 0,
   ownPaused: [],
   sessions: [],
@@ -59,7 +60,17 @@ interface Rig {
   readonly watchFrames: Array<{ readonly type?: unknown }>;
 }
 
-const renderBar = (): Rig => {
+const settingsAt = (limit: number): unknown => ({
+  maxRunningSessions: { value: limit, source: 'stored', stored: limit, fallback: 8 },
+});
+
+const sessionIds = (count: number): Array<string> =>
+  Array.from(
+    { length: count },
+    (_, index) => `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+  );
+
+const renderBar = (shown: PauseAllState = restState, limit = 20): Rig => {
   const posts: Rig['posts'] = [];
   const watchFrames: Rig['watchFrames'] = [];
   const json = (body: unknown): Response =>
@@ -76,9 +87,10 @@ const renderBar = (): Rig => {
           path,
           body: init.body === undefined ? undefined : JSON.parse(init.body as string),
         });
-        return json(restState);
+        return json(shown);
       }
-      if (path === '/pause-all') return json(restState);
+      if (path === '/pause-all') return json(shown);
+      if (path === '/settings') return json(settingsAt(limit));
       if (path === '/agent-controls/preview') return json(preview);
       if (path === '/agents') {
         return json([
@@ -135,7 +147,7 @@ test('Stop all sends the ticked agent as letFinish, and Kill opens with focus on
   const { user, posts, watchFrames } = renderBar();
 
   // Stop all stays disabled until the bar has read that agents are running
-  await screen.findByText('running', { exact: false, selector: 'span' });
+  await screen.findByText('of', { exact: false, selector: 'span' });
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Stop all' }).getAttribute('aria-disabled'),
@@ -160,4 +172,41 @@ test('Stop all sends the ticked agent as letFinish, and Kill opens with focus on
     document.activeElement as HTMLElement,
   );
   expect(posts).toHaveLength(1);
+});
+
+test('the bar reads 21 of 20 with 1 over, leads and agents adding up, and the tooltips and sheet explain it', async () => {
+  const running = sessionIds(21);
+  const { user } = renderBar({
+    ...restState,
+    running: 21,
+    runningIds: running,
+    runningLeadIds: running.slice(0, 5),
+  });
+
+  const bar = await screen.findByRole('contentinfo', { name: 'Hub run state' });
+  expect(await within(bar).findByText('1 over')).toBeTruthy();
+  expect(within(bar).getByText('5', { selector: 'span' }).parentElement?.textContent).toBe(
+    '5 leads',
+  );
+  expect(within(bar).getByText('16', { selector: 'span' }).parentElement?.textContent).toBe(
+    '16 agents',
+  );
+
+  await user.hover(within(bar).getByText('leads'));
+  expect((await screen.findAllByText(/5 leads running\./))[0]).toBeTruthy();
+
+  await user.click(within(bar).getByRole('button', { name: 'Running now: 21 of 20' }));
+  const sheet = await screen.findByRole('dialog', { name: 'Running now' });
+  expect(within(sheet).getByText(/21 of 20/)).toBeTruthy();
+  expect(within(sheet).getByText('Doing the work themselves.')).toBeTruthy();
+  await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('with nothing running the bar says so and shows no leads or agents', async () => {
+  renderBar({ ...restState, running: 0, runningIds: [], runningLeadIds: [] });
+
+  const bar = await screen.findByRole('contentinfo', { name: 'Hub run state' });
+  expect(await within(bar).findByText(/Nothing running · up to/)).toBeTruthy();
+  expect(within(bar).queryByText('leads')).toBeNull();
 });
