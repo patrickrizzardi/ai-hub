@@ -3,14 +3,6 @@ import { sequelize } from '../../database/models';
 import { REACTION_COLUMNS, publishAll as publishReactions } from './reactions/store';
 import type { ReactionRow } from './reactions/store';
 
-/*
- * What happens to an owner action that was handed to the agent as a message: it is queued until the
- * agent reads the message, then delivered, or failed when the run errors, is stopped or dropped, or
- * the hub restarts first. Each kind of action keeps its rows in a table of its own with the same
- * delivery columns (sessionId, messageId, state, failure, deliveredAt), listed in TRACKED, and one
- * settle serves them all.
- */
-
 interface Tracked {
   table: string;
   settle: (setClause: string, condition: string, bind: Array<unknown>) => Promise<number>;
