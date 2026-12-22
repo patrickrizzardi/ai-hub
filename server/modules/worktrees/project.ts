@@ -173,13 +173,17 @@ export const defaultBranchOf = async (projectId: number): Promise<string | null>
 export const NO_GIT_TOKEN =
   'The owner has no GitHub token in Settings › Secrets, so the hub cannot reach GitHub for this. The owner has to add one.';
 
-export const gitTokenOf = async (userId: number): Promise<string> => {
+export const gitTokenOrNull = async (userId: number): Promise<string | null> => {
   try {
     return await readSecret(userId, { kind: 'git' });
   } catch (error) {
-    if (error instanceof SecretsError && error.kind === 'notFound') {
-      throw new WorktreeError(NO_GIT_TOKEN);
-    }
+    if (error instanceof SecretsError && error.kind === 'notFound') return null;
     throw error;
   }
+};
+
+export const gitTokenOf = async (userId: number): Promise<string> => {
+  const token = await gitTokenOrNull(userId);
+  if (token === null) throw new WorktreeError(NO_GIT_TOKEN);
+  return token;
 };

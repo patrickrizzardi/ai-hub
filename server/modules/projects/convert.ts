@@ -13,7 +13,7 @@ import { fetchRepo } from '../worktrees/fetch';
 import { HUB_IDENTITY } from '../worktrees/lifecycle';
 import { withProjectLock } from '../worktrees/lock';
 import { repoPath, reposRoot } from '../worktrees/paths';
-import { gitTokenOf, repoProjectOf } from '../worktrees/project';
+import { gitTokenOf, gitTokenOrNull, repoProjectOf } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
 import { refreshShared, syncShared } from '../worktrees/shared';
 import {
@@ -416,7 +416,7 @@ const removalState = (aside: string | null): string =>
 // An already converted project, brought up to date as the hub's start would.
 const refreshConverted = async (project: RepoProject, dryRun: boolean): Promise<string> => {
   if (dryRun) return '  already converted: its shared folder would be refreshed';
-  const token = project.github === null ? null : await gitTokenOf(project.userId).catch(() => null);
+  const token = project.github === null ? null : await gitTokenOrNull(project.userId);
   if (project.github !== null && token === null) await refreshShared(project);
   else await fetchRepo(project, token);
   return '  already converted: its shared folder was refreshed';
@@ -459,9 +459,13 @@ export const convertProject = async (
   const project = await repoProjectOf(row.userId, row.id);
   return withProjectLock(row.id, async () => {
     if (project.hubCheckout) {
-      return report(dryRun ? 'wouldRefresh' : 'refreshed', [
-        await refreshConverted(project, dryRun),
-      ]);
+      try {
+        return report(dryRun ? 'wouldRefresh' : 'refreshed', [
+          await refreshConverted(project, dryRun),
+        ]);
+      } catch (error) {
+        return report('failed', [`  already converted, but its refresh failed: ${whyOf(error)}`]);
+      }
     }
     if (await cutShort(project, workspace)) {
       const resumed =
