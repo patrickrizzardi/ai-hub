@@ -268,9 +268,6 @@ const checkPatchFits = (share: ArtifactShare, patch: SharePatch): void => {
   if (patch.emails?.length === 0) {
     throw invalidField('emails', 'An email share needs at least one email');
   }
-  if (patch.marks === 'write' && share.access === 'public') {
-    throw invalidField('marks', 'Only an email share can take marks and comments from viewers');
-  }
 };
 
 interface SettingsRewrite {

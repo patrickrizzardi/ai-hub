@@ -1,13 +1,19 @@
+import { authorKeyOf, displayNameOf } from './author';
+import type { Identity } from './author';
 import { parseSubmittedMark, readSubmissions, storeSubmission } from './inbox';
 import type { Submission } from './inbox';
 import { readMarkEvents } from './markEvents';
 import type { MarkEvent } from './markEvents';
 import { foldMarks } from './markFold';
 import type { ShareSnapshot } from './snapshot';
+import { authorOfWrite, ipOf } from './visitor';
+import type { Visitor } from './visitor';
 
 export const MARK_BODY_MAX_BYTES = 48 * 1024;
 export const WRITES_PER_WINDOW_MAX = 10;
+export const IP_WRITES_PER_WINDOW_MAX = 30;
 const WRITE_WINDOW_MS = 60_000;
+const WRITE_TIMES_PRUNE_AT = 5000;
 
 const jsonHeaders = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -23,11 +29,26 @@ export const jsonResponse = (status: number, body: unknown, head = false): Respo
 export const refused = (status: number, message: string): Response =>
   jsonResponse(status, { error: message });
 
+const viewerKeyOf = (visitor: Visitor): string | null => {
+  if (visitor.kind === 'verified') return authorKeyOf({ email: visitor.email, guestId: null });
+  return visitor.kind === 'guest' && visitor.guestId !== null
+    ? authorKeyOf({ email: null, guestId: visitor.guestId })
+    : null;
+};
+
+const takesOutsideMarks = (snapshot: ShareSnapshot): boolean =>
+  snapshot.access === 'email' || snapshot.marks.setting === 'write';
+
+const isShown = (snapshot: ShareSnapshot, submission: Submission): boolean =>
+  snapshot.access === 'public'
+    ? true
+    : submission.email !== null && snapshot.emails.includes(submission.email);
+
 export const marksOfSnapshot = async (
   snapshot: ShareSnapshot,
   inboxDirectory: string | null,
   head: boolean,
-  viewerEmail: string | null = null,
+  visitor: Visitor,
 ): Promise<Response> => {
   if (snapshot.marks.setting === 'hidden') return refused(404, 'This share shows no marks');
   const numberOfFrame = new Map(
@@ -40,7 +61,10 @@ export const marksOfSnapshot = async (
       : [
           {
             source: 'owner' as const,
+            author: 'owner' as const,
+            authorName: null,
             email: null,
+            mine: false,
             number: mark.number,
             frame,
             shape: mark.shape,
@@ -52,7 +76,7 @@ export const marksOfSnapshot = async (
   });
   let submissions: Array<Submission> = [];
   let events: Array<MarkEvent> = [];
-  if (snapshot.access === 'email' && inboxDirectory !== null) {
+  if (takesOutsideMarks(snapshot) && inboxDirectory !== null) {
     try {
       submissions = await readSubmissions(inboxDirectory, snapshot.linkId);
       events = await readMarkEvents(inboxDirectory, snapshot.linkId);
@@ -65,42 +89,64 @@ export const marksOfSnapshot = async (
     (submission) =>
       numberOfFrame.has(submission.frameId) &&
       submission.version === snapshot.artifactVersion &&
-      snapshot.emails.includes(submission.email),
+      isShown(snapshot, submission),
   );
+  const viewerKey = viewerKeyOf(visitor);
   const viewerMarks = foldMarks(shown, events, snapshot.marks.outside ?? []).flatMap(
     ({ submission, comment, shape, editedAt, editedByOwner }) => {
       const frame = numberOfFrame.get(submission.frameId);
-      return frame === undefined
-        ? []
-        : [
-            {
-              source: 'external' as const,
-              email: submission.email,
-              id: submission.email === viewerEmail ? submission.id : null,
-              number: snapshot.marks.outsideNumbers?.[submission.id] ?? null,
-              frame,
-              shape,
-              comment,
-              elementSelector: submission.elementSelector,
-              elementSnippet: submission.elementSnippet,
-              editedAt,
-              editedByOwner,
-            },
-          ];
+      if (frame === undefined) return [];
+      const mine = viewerKey !== null && authorKeyOf(submission) === viewerKey;
+      return [
+        {
+          source: 'external' as const,
+          author: submission.email === null ? ('guest' as const) : ('verified' as const),
+          authorName: displayNameOf(submission),
+          email: snapshot.access === 'email' || mine ? submission.email : null,
+          mine,
+          id: mine ? submission.id : null,
+          number: snapshot.marks.outsideNumbers?.[submission.id] ?? null,
+          frame,
+          shape,
+          comment,
+          elementSelector: submission.elementSelector,
+          elementSnippet: submission.elementSnippet,
+          editedAt,
+          editedByOwner,
+        },
+      ];
     },
   );
   return jsonResponse(
     200,
-    { setting: snapshot.marks.setting, marks: [...ownerMarks, ...viewerMarks] },
+    {
+      setting: snapshot.marks.setting,
+      viewer:
+        visitor.kind === 'verified'
+          ? { kind: 'verified' as const, email: visitor.email }
+          : { kind: 'guest' as const, email: null },
+      marks: [...ownerMarks, ...viewerMarks],
+    },
     head,
   );
 };
 
 const writeTimes = new Map<string, Array<number>>();
 
-export const underRateLimit = (key: string, nowMs: number): boolean => {
+const pruneWriteTimes = (nowMs: number): void => {
+  for (const [key, times] of writeTimes) {
+    if (times.every((at) => nowMs - at >= WRITE_WINDOW_MS)) writeTimes.delete(key);
+  }
+};
+
+const underRateLimit = (
+  key: string,
+  nowMs: number,
+  max: number = WRITES_PER_WINDOW_MAX,
+): boolean => {
+  if (writeTimes.size >= WRITE_TIMES_PRUNE_AT) pruneWriteTimes(nowMs);
   const recent = (writeTimes.get(key) ?? []).filter((at) => nowMs - at < WRITE_WINDOW_MS);
-  if (recent.length >= WRITES_PER_WINDOW_MAX) {
+  if (recent.length >= max) {
     writeTimes.set(key, recent);
     return false;
   }
@@ -146,13 +192,25 @@ export const fromThisHost = (request: Request): boolean => {
 export interface MarkWrite {
   request: Request;
   snapshot: ShareSnapshot;
-  verifiedEmail: string;
+  visitor: Visitor;
   inboxDirectory: string | null;
   nowMs: number;
 }
 
+export const underWriteLimits = (
+  write: MarkWrite,
+  author: Pick<Identity, 'email' | 'guestId'>,
+): boolean => {
+  const { request, snapshot, nowMs } = write;
+  return (
+    underRateLimit(`${snapshot.linkId}|${authorKeyOf(author)}`, nowMs) &&
+    (snapshot.access !== 'public' ||
+      underRateLimit(`${snapshot.linkId}|ip:${ipOf(request)}`, nowMs, IP_WRITES_PER_WINDOW_MAX))
+  );
+};
+
 export const writeMark = async (write: MarkWrite): Promise<Response> => {
-  const { request, snapshot, verifiedEmail, inboxDirectory, nowMs } = write;
+  const { request, snapshot, visitor, inboxDirectory, nowMs } = write;
   if (snapshot.marks.setting !== 'write') return refused(404, 'This share takes no marks');
   if (inboxDirectory === null) return refused(503, 'Marks are not set up');
   if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
@@ -169,18 +227,22 @@ export const writeMark = async (write: MarkWrite): Promise<Response> => {
   }
   const parsed = parseSubmittedMark(body);
   if (!parsed.ok) return refused(400, parsed.reason);
+  const author = authorOfWrite(visitor, parsed.value.guestName);
+  if (!author.ok) return refused(author.status, author.reason);
   const frame = snapshot.frames[parsed.value.frame - 1];
   if (frame === undefined) return refused(404, 'No such frame');
   if (frame.frameId === null) {
     return refused(409, 'This share must be republished before it takes marks');
   }
-  if (!underRateLimit(`${snapshot.linkId}|${verifiedEmail}`, nowMs)) {
+  if (!underWriteLimits(write, author.identity)) {
     return refused(429, 'Too many marks in a minute; wait and try again');
   }
   const stored = await storeSubmission(inboxDirectory, {
     format: 1,
     linkId: snapshot.linkId,
-    email: verifiedEmail,
+    email: author.identity.email,
+    guestId: author.identity.guestId,
+    guestName: author.identity.guestName,
     frameId: frame.frameId,
     version: snapshot.artifactVersion,
     shape: parsed.value.shape,
@@ -192,7 +254,7 @@ export const writeMark = async (write: MarkWrite): Promise<Response> => {
   if (!stored.ok) {
     return refused(
       429,
-      stored.full === 'email'
+      stored.full === 'author'
         ? 'You have sent as many marks as this share takes'
         : 'This share has reached the most marks it takes',
     );
