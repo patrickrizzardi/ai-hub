@@ -423,7 +423,7 @@ describe('ownership', () => {
     // A's project is untouched
     const mine = await h.api(userA, 'GET', path);
     expect(mine.json.name).toBe('Mine');
-    expect(mine.json.gitApprovals.merge).toBe('gated');
+    expect(mine.json.gitApprovals.merge).toBe('always');
     expect(await exists(project.workspacePath)).toBe(true);
   });
 });
@@ -440,7 +440,7 @@ describe('git approvals', () => {
       push: false,
       prCreate: false,
       issueCreate: false,
-      merge: 'gated',
+      merge: 'always',
       worktreeRemove: true,
       workflowDispatch: true,
     });

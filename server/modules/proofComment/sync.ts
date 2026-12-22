@@ -1,3 +1,4 @@
+import type { MergeApproval } from '../../../shared/validation/Project';
 import { GithubError } from '../github/client';
 import { storedVerdicts } from '../doorVerdict/store';
 import { createComment, editComment, listComments, ownLogin } from './githubComments';
@@ -14,6 +15,7 @@ export interface ProofCommentTarget {
   origin: string;
   prNumber: number;
   headSha: string;
+  merge: MergeApproval;
 }
 
 export type ProofCommentResult =
@@ -66,6 +68,7 @@ export const syncProofComment = async (target: ProofCommentTarget): Promise<Proo
   const body = renderProofComment(
     view,
     proofPageUrl(target.origin, target.projectId, target.prNumber),
+    target.merge,
   );
   const hash = bodyHash(body);
   const row = await storedProofComment(target.projectId, target.prNumber);

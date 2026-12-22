@@ -1351,6 +1351,40 @@ describe("a 'never ask' project's pr_merge still checks CI before it merges", ()
     expect(merges(w, 81)).toBe(1);
   });
 
+  test.each([
+    ['always', 84, 'Merge setting: Always ask me. Every merge of this pull request waits for'],
+    [
+      'gated',
+      85,
+      'Merge setting: Ask only for one-way doors. A merge the hub judges a two-way door',
+    ],
+    ['never', 86, 'Merge setting: Never ask me. The hub merges this pull request without asking'],
+  ] as const)(
+    "High: pr_read and pr_proof not stating a '%s' project's merge setting, or the wrong one",
+    async (merge, number, line) => {
+      const { w, session } = await neverPull(number, [checkRun('ci', 'completed', 'success')], []);
+      const { default: Project } = await import('../database/models/Project');
+      await Project.update(
+        { gitApprovals: { ...approvalsOfMode('auto'), merge } },
+        { where: { id: w.project } },
+      );
+      api.route('GET', `/repos/${w.slug}/pulls/${number}/reviews`, { body: [] });
+      api.route('GET', `/repos/${w.slug}/issues/${number}/comments`, { body: [] });
+      try {
+        const read = await session.call('mcp__hub__pr_read', {});
+        const proof = await session.call('mcp__hub__pr_proof', {});
+        expect(read.text).toContain(line);
+        expect(proof.text).toContain(line);
+        expect(read.text.match(/Merge setting: /gu)).toHaveLength(1);
+      } finally {
+        await Project.update(
+          { gitApprovals: approvalsOfMode('auto') },
+          { where: { id: w.project } },
+        );
+      }
+    },
+  );
+
   test('High: pr_proof capping its list of touched entries, or failing on a server-only pull request', async () => {
     const many = Array.from({ length: 14 }, (_, index) => ({
       id: `page-${index}`,
