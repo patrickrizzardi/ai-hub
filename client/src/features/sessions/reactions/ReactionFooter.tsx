@@ -102,6 +102,7 @@ export const ReactionStatus = ({
   const held = reactionsOf(reactions.byTarget, target);
   const queued = held.some((reaction) => chipStateOf(reaction) === 'queued');
   const failed = held.filter((reaction) => chipStateOf(reaction) === 'failed');
+  const failures = [...new Set(failed.map((reaction) => failureOf(reaction)))];
   const problem =
     reactions.problem?.targetKey === targetKeyOf(target.kind, target.id)
       ? reactions.problem.message
@@ -112,9 +113,9 @@ export const ReactionStatus = ({
   return (
     <div className="grid justify-items-start gap-1 text-small leading-[1.3] text-dim">
       {queued ? <QueueNote /> : null}
-      {failed.map((reaction) => (
-        <p key={reaction.id} className="m-0">
-          {failureOf(reaction)}
+      {failures.map((failure) => (
+        <p key={failure} className="m-0">
+          {failure}
         </p>
       ))}
       {problem === null ? null : (
