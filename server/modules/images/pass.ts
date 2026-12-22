@@ -46,8 +46,6 @@ export const NO_ATTACHMENTS: AttachmentIds = { imageIds: [], fileIds: [] };
 export const hasAttachments = ({ imageIds, fileIds }: AttachmentIds): boolean =>
   imageIds.length + fileIds.length > 0;
 
-const ATTACHABLE_KINDS_SQL = `(${ATTACHABLE_FILE_KINDS.map((kind) => `'${kind}'`).join(', ')})`;
-
 const NOT_PASSABLE =
   'is not an image or file in your own session that a message carried, or one you shared. Pass an attachment by the id shown in the message that brought it, or by the id share_image or share_file answered. A video or archive you shared cannot be passed on: no agent can read it.';
 
@@ -134,10 +132,18 @@ const copyIn = async (
            FROM unnest($2::uuid[], $3::uuid[]) AS "pair"("source", "target")
            JOIN "sessionFiles" AS "original" ON "original"."id" = "pair"."source"
            WHERE "original"."sessionId" = ANY($4::uuid[]) AND "original"."userId" = $5
-             AND "original"."kind" IN ${ATTACHABLE_KINDS_SQL}
+             AND "original"."kind"::text = ANY($7::text[])
              AND ("original"."messageId" IS NOT NULL OR "original"."source" = 'agent')
            RETURNING "id"`,
-          [toSessionId, sources, targets, chain, userId, senderAgentName],
+          [
+            toSessionId,
+            sources,
+            targets,
+            chain,
+            userId,
+            senderAgentName,
+            [...ATTACHABLE_FILE_KINDS],
+          ],
           transaction,
         );
   return { imageIds, fileIds };
