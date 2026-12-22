@@ -7,8 +7,11 @@ export interface ProofRoute {
   readonly at: string;
 }
 
+export type DriveKind = 'script' | 'manual';
+
 export interface ProofDrive {
   readonly id: string;
+  readonly kind: DriveKind;
   readonly status: DriveStatus;
   readonly sessionId: string | null;
   readonly artifactId: string | null;
@@ -57,7 +60,8 @@ export const stationsOf = (drive: ProofDrive): Array<RouteStation> =>
     offsetSeconds: Math.max(0, (Date.parse(entry.at) - Date.parse(drive.startedAt)) / 1000),
   }));
 
-export const provesPaths = (drive: ProofDrive): boolean => drive.status === 'finished';
+export const provesPaths = (drive: ProofDrive): boolean =>
+  drive.status === 'finished' && drive.kind === 'script';
 
 export interface CiSummary {
   readonly state: 'passed' | 'failed' | 'running' | 'none';

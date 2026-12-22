@@ -1,3 +1,4 @@
+import { authorKeyOf } from './author';
 import type { MarkEvent } from './markEvents';
 import type { Submission } from './inbox';
 import type { MarkShape, OutsideOverride } from './snapshot';
@@ -66,7 +67,7 @@ export const foldState = (
   const mine = events.filter(
     (event) =>
       event.target === submission.id &&
-      event.email === submission.email &&
+      authorKeyOf(event) === authorKeyOf(submission) &&
       (override === undefined || Date.parse(event.createdAt) > Date.parse(override.asOf)),
   );
   return mine.reduce(applyEvent, startOf(submission, override));
