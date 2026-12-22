@@ -27,6 +27,7 @@ import { sessionKeys, socketKeptSessionReads } from './keys';
 import { addFile } from './files';
 import { addImage } from './images';
 import { swapQuestion } from './questions';
+import { swapWalkthrough } from './walkthroughs';
 import { swapReaction } from './reactions';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
 
@@ -209,6 +210,8 @@ const applyPushedRow = (client: QueryClient, row: RowUpdated): void => {
     swapQuestion(client, row.row);
   } else if (row.kind === 'reaction') {
     swapReaction(client, row.row);
+  } else if (row.kind === 'walkthrough') {
+    swapWalkthrough(client, row.row);
   } else {
     inBackground(applyRowUpdated(client, row));
   }

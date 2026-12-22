@@ -16,6 +16,7 @@ interface IdentifiedAtom {
     | { readonly kind: 'say'; readonly text: string; readonly cut: string | null }
     | { readonly kind: 'tool'; readonly call: { readonly id: string } }
     | { readonly kind: 'question'; readonly question: { readonly id: string } }
+    | { readonly kind: 'walkthrough' }
     | { readonly kind: 'image'; readonly image: { readonly id: string } }
     | { readonly kind: 'file'; readonly file: { readonly id: string } };
 }
@@ -36,6 +37,8 @@ export const identityOf = ({ body, key, id }: IdentifiedAtom): RowIdentity => {
         : { role: 'named', key: toolCallKey(body.call.id) };
     case 'question':
       return { role: 'named', key: questionKey(body.question.id) };
+    case 'walkthrough':
+      return { role: 'named', key };
     case 'image':
       return { role: 'named', key: sharedImageKey(body.image.id) };
     case 'file':
