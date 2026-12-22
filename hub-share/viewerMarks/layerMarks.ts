@@ -1,4 +1,6 @@
 import { reportFailure } from './dom';
+import { shiftShape } from './geometry';
+import { watchAllFrames } from './layerAnchors';
 import type { ParsedList } from './listParse';
 import { parseListed } from './listParse';
 import type { LayerContext, ShownMark } from './types';
@@ -10,6 +12,7 @@ export const shownMarks = (context: LayerContext): Array<ShownMark> => {
     counted += mark.source === 'external' ? 1 : 0;
     return {
       ...mark,
+      shape: shiftShape(mark.shape, context.frames.anchors[mark.frame - 1]?.get(order)),
       key: `m${order}`,
       badge: mark.source === 'owner' ? (mark.number ?? 0) : counted,
       mine: mark.email !== null && mark.email === context.myEmail,
@@ -56,6 +59,7 @@ export const loadMarks = async (context: LayerContext, removeLayer: () => void):
     state.listed = answer.marks;
     state.setting = answer.setting;
     state.load = 'ready';
+    watchAllFrames(context);
   } catch (error) {
     reportFailure(error);
     state.load = 'failed';

@@ -70,7 +70,7 @@ const postMark = async (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       frame: draft.frame,
-      shape: draft.shape,
+      shape: draft.element?.anchor ? { ...draft.shape, anchor: draft.element.anchor } : draft.shape,
       comment,
       elementSelector: draft.element?.selector ?? null,
       elementSnippet: draft.element?.snippet ?? null,

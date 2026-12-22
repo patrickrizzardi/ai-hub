@@ -51,7 +51,7 @@
       "client/src/features/agentControls/logic/{dialogModel.ts,dialogText.ts,holds.ts,killNotice.ts,useControlsDialog.ts}",
       "client/src/features/artifacts/api/**",
       "client/src/features/artifacts/components/**",
-      "client/src/features/artifacts/logic/{describeElement.ts,exchanges.ts,frameMessage.ts,links.ts,list.ts,markShapes.ts,marks.ts,proofFrames.ts,proofPlaybackRate.ts,reporter.ts,versions.ts}",
+      "client/src/features/artifacts/logic/{anchors.ts,describeElement.ts,exchanges.ts,frameMessage.ts,links.ts,list.ts,markShapes.ts,marks.ts,proofFrames.ts,proofPlaybackRate.ts,reporter.ts,versions.ts}",
       "client/src/features/artifacts/share/logic/{draft.ts,expiry.ts,linkState.ts}",
       "client/src/features/artifacts/share/{ChoiceRow.tsx,MarkNumbers.tsx,OnTheLink.tsx,OutOfDateEdge.tsx,PublicBand.tsx,PublishNow.tsx,RevokeDialog.tsx,ShareForm.tsx,ShareFormLegend.tsx,ShareFormSections.tsx,ShareMarksSection.tsx,ShareNotice.tsx,SharePass.tsx,ShareScreen.tsx,ShareTab.tsx,ShareTag.tsx,api.ts,fieldIds.ts,useJustPublished.ts,useShareEntry.tsx,useShareForm.ts}",
       "client/src/features/artifacts/{ArtifactViewer.tsx,ArtifactViewerPage.tsx,ArtifactsPage.tsx,ProjectArtifacts.tsx,useLiveCue.ts,useMarkDraft.ts,useProofFacts.ts,useRememberedPlaybackRate.ts,useSessionChat.ts,useToolKeys.ts}",

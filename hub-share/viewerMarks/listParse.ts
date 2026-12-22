@@ -9,6 +9,8 @@ export interface ListedMark {
   frame: number;
   shape: PageShape;
   comment: string;
+  elementSelector: string | null;
+  elementSnippet: string | null;
 }
 
 export interface ParsedList {
@@ -34,7 +36,16 @@ const parseShape = (value: unknown): PageShape | null => {
     }
     points.push({ x: Number(point['x']), y: Number(point['y']) });
   }
-  return points.length === 0 ? null : { type, points };
+  if (points.length === 0) {
+    return null;
+  }
+  const { anchor } = value;
+  if (anchor === undefined) {
+    return { type, points };
+  }
+  return isRecord(anchor) && Number.isFinite(anchor['x']) && Number.isFinite(anchor['y'])
+    ? { type, points, anchor: { x: Number(anchor['x']), y: Number(anchor['y']) } }
+    : null;
 };
 
 const parseListedMark = (item: unknown, frameCount: number): ListedMark | null => {
@@ -60,6 +71,8 @@ const parseListedMark = (item: unknown, frameCount: number): ListedMark | null =
     frame,
     shape,
     comment,
+    elementSelector: typeof item['elementSelector'] === 'string' ? item['elementSelector'] : null,
+    elementSnippet: typeof item['elementSnippet'] === 'string' ? item['elementSnippet'] : null,
   };
 };
 

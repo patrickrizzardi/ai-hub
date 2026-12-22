@@ -253,6 +253,8 @@ describe("Medium: what a viewer reads of Chief's marks", () => {
           frame: 1,
           shape: PIN,
           comment: 'Chief says <b>fix</b>',
+          elementSelector: null,
+          elementSnippet: null,
         },
       ],
     });
@@ -317,6 +319,35 @@ describe('High: what a viewer sees of other viewers marks', () => {
     await storeSubmission(inboxDirectory, submission(PUBLIC_READ_ID, 'ann@example.co'));
     const publicResponse = await handler(new Request(`http://${HOST}/s/${PUBLIC_READ_ID}/marks`));
     expect(await commentsOf(publicResponse)).toEqual(['Chief says <b>fix</b>']);
+  });
+
+  // Bug: the viewer cannot find the element again (the list drops the selector and snippet) or
+  // trusts an anchor that is not a point, so a mark stays at the old page px or moves to NaN.
+  test('an anchored mark comes back with its anchor, selector and snippet; a malformed anchor is refused', async () => {
+    const ann = token('ann@example.co');
+    const anchored = { ...PIN, anchor: { x: 192, y: 24 } };
+    expect(
+      (
+        await post(
+          WRITE_ID,
+          { ...mark, shape: anchored, elementSelector: 'h2.ph', elementSnippet: 'Insights' },
+          ann,
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (await post(WRITE_ID, { ...mark, shape: { ...PIN, anchor: { x: 'left', y: 1 } } }, ann))
+        .status,
+    ).toBe(400);
+    const listedBody = (await (
+      await handler(new Request(`http://${HOST}/e/${WRITE_ID}/marks`, { headers: ann }))
+    ).json()) as { marks: Array<Record<string, unknown>> };
+    expect(listedBody.marks[1]).toMatchObject({
+      source: 'external',
+      shape: anchored,
+      elementSelector: 'h2.ph',
+      elementSnippet: 'Insights',
+    });
   });
 
   test('newest comes last, bad files are skipped, and an unreadable inbox answers 503', async () => {

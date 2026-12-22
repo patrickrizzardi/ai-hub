@@ -2,6 +2,8 @@ import type { ArtifactMark } from '../api/types';
 import type { DrawnMark } from '../components/MarkOverlay';
 import type { EarlierMarks } from '../components/MarkToolbar';
 import type { Draft } from '../useMarkDraft';
+import { shiftShape } from './anchors';
+import type { Point } from './marks';
 import { initialsOfEmail, isOutside } from './marks';
 
 /** One frame's marks to draw: all, or only the current version's when earlier ones are hidden. */
@@ -12,16 +14,17 @@ export const markShapes = (
     readonly version: number;
     readonly earlier: EarlierMarks;
     readonly selectedId: number | null;
+    readonly anchors: ReadonlyMap<number, Point>;
   },
   drawing: { readonly draft: Draft | null; readonly nextNumber: number },
 ): Array<DrawnMark> => {
-  const { marks, version, earlier, selectedId } = shown;
+  const { marks, version, earlier, selectedId, anchors } = shown;
   const drawn: Array<DrawnMark> = marks
     .filter((mark) => earlier === 'dim' || mark.version >= version)
     .map((mark) => ({
       key: String(mark.id),
       number: mark.number,
-      shape: mark.shape,
+      shape: shiftShape(mark.shape, anchors.get(mark.id)),
       earlierTag: mark.version < version ? `v${mark.version}` : null,
       outsideTag: isOutside(mark) ? initialsOfEmail(mark.authorEmail ?? '') : null,
       selected: mark.id === selectedId,
