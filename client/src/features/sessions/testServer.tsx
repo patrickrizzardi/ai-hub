@@ -9,6 +9,7 @@ import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import type { SessionChecklist } from '@shared/validation/SessionChecklist';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
+import type { WalkthroughView } from '@shared/validation/Walkthrough';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
@@ -27,7 +28,8 @@ import { SessionsPage } from './SessionsPage';
 import { sessionsReadFake } from './sessionsReadFake';
 import type { ReactionHub } from './reactionRoutes';
 import { reactionHub, reactionRoute } from './reactionRoutes';
-import { imageRoutes, questionRoute, rootId, stamp } from './testRoutes';
+import { imageRoutes, rootId, stamp } from './testRoutes';
+import { recordedRoute } from './walkthroughRoutes';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
 
@@ -345,6 +347,7 @@ export const fakeSessionsServer = (
     artifacts = {},
     checklists = {},
     questions = {},
+    walkthroughs = {},
     others = [],
     topLevelAnswersEvery = false,
     reactions = reactionHub(),
@@ -364,6 +367,7 @@ export const fakeSessionsServer = (
     readonly checklists?: Record<string, SessionChecklist>;
     /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
     readonly questions?: Record<string, Array<SessionQuestionView>>;
+    readonly walkthroughs?: Record<string, Array<WalkthroughView>>;
     /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
     readonly refuseHandover?: boolean;
     /** The most entries one page of a transcript holds; a test with a long one raises it. */
@@ -567,15 +571,11 @@ export const fakeSessionsServer = (
         sessions: [{ sessionId: control[1], outcome: 'applied' }],
       });
     }
-    const questionAnswer = questionRoute(questions, path, method, init?.body);
-    if (questionAnswer !== undefined) {
-      requests.push({
-        method,
-        path,
-        ...(method === 'POST' ? { body: JSON.parse(init?.body as string) as unknown } : {}),
-      });
-    }
-    return questionAnswer;
+    return recordedRoute({
+      held: { questions, walkthroughs },
+      exchange: { method, path, body: init?.body },
+      requests,
+    });
   };
 
   /** One of `others`: its row, or its tree, which is only itself. */
