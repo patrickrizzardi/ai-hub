@@ -27,6 +27,8 @@ import * as v from 'valibot';
  *  - running    how many of the user's sessions still have a run open; while allPaused, the runs the
  *               hold is still ending: it falls to 0 as they end and no run starts meanwhile; the
  *               state is also pushed as each run starts or ends
+ *  - runningIds the sessions `running` counts, so any other count of running sessions (the Agents
+ *               panel's, a session's agents running below it) is taken from this one list
  *  - runningByProject  those same running sessions split by project, the one definition of "running" the
  *               projects list reads: a session counts toward its own project, else its nearest
  *               ancestor's (dispatcher, or for an observer the session it watches); one no project
@@ -71,6 +73,7 @@ export const PauseAllStateSchema = v.object({
   pausedAt: v.nullable(v.string()),
   toStop: v.pipe(v.number(), v.integer(), v.minValue(0)),
   running: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  runningIds: v.array(v.pipe(v.string(), v.uuid())),
   runningByProject: v.array(RunningInProjectSchema),
   held: v.pipe(v.number(), v.integer(), v.minValue(0)),
   sessions: v.array(PauseAllSessionSchema),

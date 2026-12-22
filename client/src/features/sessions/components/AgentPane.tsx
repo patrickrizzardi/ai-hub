@@ -174,7 +174,6 @@ export const AgentPane = ({
   }
 
   const openObserver = observer.open;
-  const running = tree.filter((entry) => entry.state !== 'idle' && !entry.asking).length;
   const asking = tree.filter((entry) => entry.asking).length;
   const draft = drafts[selected.id] ?? '';
 
@@ -185,7 +184,7 @@ export const AgentPane = ({
         title="Agents"
         action={
           <span className="flex gap-1.5">
-            <PaneRunBadges running={running} state={pauseAll} />
+            <PaneRunBadges treeSessionIds={tree.map((entry) => entry.id)} state={pauseAll} />
             {asking > 0 ? <Badge tone="warn">{asking} waiting for an answer</Badge> : null}
             {observer.lookingText === null ? null : (
               <ObserverLookingBadge text={observer.lookingText} />

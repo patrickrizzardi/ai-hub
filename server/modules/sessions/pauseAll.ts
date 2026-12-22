@@ -157,6 +157,7 @@ export const findPauseAll = async (userId: number): Promise<PauseAllState> => {
     pausedAt,
     toStop,
     running: runningIds.length,
+    runningIds,
     runningByProject,
     held: held - waitingOfRetired,
     sessions: sessions.filter(({ sessionId }) => !retired.has(sessionId)),

@@ -13,6 +13,7 @@ export const pauseAllOf = (sessions: ReadonlyArray<SessionView>): PauseAllState 
     pausedAt: null,
     toStop: 0,
     running: running.length,
+    runningIds: running.map((session) => session.id),
     runningByProject: [...byProject].map(([projectId, count]) => ({ projectId, running: count })),
     held: 0,
     sessions: [],

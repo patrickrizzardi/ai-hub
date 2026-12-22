@@ -8,6 +8,8 @@ let db: ScratchDatabase;
 let turns: typeof import('../modules/sessions/turns');
 let runState: typeof import('../modules/sessions/runState');
 let pauseAllModule: typeof import('../modules/sessions/pauseAll');
+let sessionsModule: typeof import('../modules/sessions/sessions');
+let placesModule: typeof import('../modules/sessions/places');
 let Session: typeof import('../database/models/Session').default;
 let Project: typeof import('../database/models/Project').default;
 let userId: number;
@@ -24,6 +26,8 @@ beforeAll(async () => {
   turns = await import('../modules/sessions/turns');
   runState = await import('../modules/sessions/runState');
   pauseAllModule = await import('../modules/sessions/pauseAll');
+  sessionsModule = await import('../modules/sessions/sessions');
+  placesModule = await import('../modules/sessions/places');
 });
 
 afterAll(async () => {
@@ -90,7 +94,7 @@ const sessionOf = async ({
 // Bug: the projects list counted the sessions the server calls active, among them a session with no
 // run of its own that only had an agent running below it, so AI Hub read "13 running" while the
 // global bar read "12 running". High tier: the bar's running count gates Stop all and Kill all.
-test('High: the bar and each project count running from the same sessions, an idle lead counting in neither', async () => {
+test("High: the bar, each project, the width limit and a session's agents running count the same sessions, an idle lead in none", async () => {
   const [hub, deals] = await Promise.all(
     ['AI Hub', 'Talo Deals'].map((name) =>
       Project.create({ userId, name, workspacePath: `/${name}` }),
@@ -122,6 +126,18 @@ test('High: the bar and each project count running from the same sessions, an id
   );
   expect(byProject.get(hub.id)).toBe(4);
   expect(byProject.get(deals.id)).toBe(1);
+  expect(state.runningIds).toHaveLength(state.running);
+
+  const views = await sessionsModule.findTree(userId, hubLead);
+  const leadView = views.find((view) => view.id === hubLead);
+  expect(leadView).toMatchObject({ active: true, state: 'idle', agentsRunning: 4 });
+
+  const seat = { agentId: 1, name: 'seat', maxRunning: null };
+  const refusedAtTheBarsCount = placesModule.reservePlaces(userId, seat, state.running);
+  await expect(refusedAtTheBarsCount).rejects.toThrow(`${state.running} of your agents`);
+  const releaseUnderCap = await placesModule.reservePlaces(userId, seat, state.running + 1);
+  releaseUnderCap();
+
   const projectTotal = state.runningByProject.reduce((total, entry) => total + entry.running, 0);
   expect(projectTotal).toBeLessThanOrEqual(state.running);
 });
