@@ -837,3 +837,73 @@ describe('a late result whose usage is not recorded at first', () => {
     expect(await usageRows(lead.sessionId)).toBe(2);
   });
 });
+
+describe('a first result whose usage is not recorded at first', () => {
+  const firstResultTurn = (lead: Seat): void => {
+    scriptsOf(lead).push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('the good reply');
+      yield result();
+      for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+        // the hub ended the CLI's input
+      }
+    });
+  };
+
+  // Runs a one-result turn with the usage write failing on the writes `failsOnWrite` names.
+  const runWithFailingWrites = async (
+    lead: Seat,
+    failsOnWrite: (writes: number) => boolean,
+  ): Promise<TurnResult> => {
+    const { deliver } = await import('../modules/sessions/turns');
+    const { default: Usage } = await import('../database/models/Usage');
+    const { ConnectionError } = await import('sequelize');
+    const hookName = `first-usage-${lead.sessionId}`;
+    let writes = 0;
+    Usage.addHook('beforeBulkCreate', hookName, (rows) => {
+      if (rows[0]?.get('sessionId') !== lead.sessionId) return;
+      writes += 1;
+      if (failsOnWrite(writes)) throw new ConnectionError(new Error('the database blipped'));
+    });
+    try {
+      deliver(owned(lead.sessionId), 'hello', lead.start, false);
+      await until(() => lead.turns.length === 1);
+      return await (lead.turns[0] as Turn).done;
+    } finally {
+      Usage.removeHook('beforeBulkCreate', hookName);
+    }
+  };
+
+  const usageRows = async (sessionId: string): Promise<number> => {
+    const { default: Usage } = await import('../database/models/Usage');
+    return Usage.count({ where: { sessionId } });
+  };
+
+  // Bug (Medium tier: a database blip lost a good reply): the turn's first result was recorded with
+  // no retry, so one failed usage write threw out of readStream and failed the whole turn.
+  test('a failed write of the first result is retried and lands once, with no notice', async () => {
+    const lead = await seat();
+    firstResultTurn(lead);
+    const ended = await runWithFailingWrites(lead, (writes) => writes === 1);
+    expect(ended.isError).toBe(false);
+    expect(answers(lead.events)).toEqual(['the good reply']);
+    expect(lead.events.at(-1)).toMatchObject({ type: 'turnEnd', isError: false });
+    expect(lead.events.some((event) => event.type === 'turnNotice')).toBe(false);
+    expect(await usageRows(lead.sessionId)).toBe(1);
+  });
+
+  test('a first result no retry can record ends the turn normally, with a notice naming it', async () => {
+    const lead = await seat();
+    firstResultTurn(lead);
+    const ended = await runWithFailingWrites(lead, () => true);
+    expect(ended.isError).toBe(false);
+    expect(answers(lead.events)).toEqual(['the good reply']);
+    expect(lead.events.at(-1)).toMatchObject({ type: 'turnEnd', isError: false });
+    expect(lead.events.filter((event) => event.type === 'turnNotice')).toMatchObject([
+      { kind: 'usageUnrecorded', message: expect.stringContaining(ended.resultUuid) },
+    ]);
+    expect(await usageRows(lead.sessionId)).toBe(0);
+  });
+});
