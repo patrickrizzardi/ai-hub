@@ -18,9 +18,13 @@ import { MessageTextSchema } from './Socket';
  * owner, only the agent the lesson was sent to marks it applied (mark_lesson_applied): the session
  * it was sent to, or a hand_off successor of that session, moving an approved lesson to applied by
  * the owner's move. The marking agent is recorded in `appliedByAgentId`; reviewedByKind and
- * reviewedByAgentId keep the approver. A lesson never sent, or sent to another session, is refused,
- * and an applied one answers as applied already. The tool takes no plan: nothing, the owner's
- * PATCH included, fills a lesson's `applied` plan links today.
+ * reviewedByAgentId keep the approver: moving a lesson to applied, by anyone, never writes them. A
+ * lesson never sent, or sent to another session, is refused, and an applied one answers as applied
+ * already. mark_lesson_applied takes the plan the change was made in (`planId`, one of the user's
+ * plans) and links it as an `applied` plan in the same write; the owner's PATCH to applied links
+ * one when it carries `planId`, and a PATCH with `planId` and any other status is refused. A move
+ * that gives no reason keeps the reason an earlier review gave; a parked lesson's stored-as-parked
+ * reason ends with the move.
  *
  * Sending: the owner may send a lesson to an agent once (modules/board/lessonSend.ts): to one of
  * their sessions as their next message there, or as the first message of a new session of one of
@@ -118,16 +122,21 @@ export const LessonReviewSchema = v.pipe(
 
 export type LessonReview = v.InferOutput<typeof LessonReviewSchema>;
 
-// The owner's PATCH: a status, and the reason an archive needs (kept as the lesson's statusReason).
+// The owner's PATCH: a status, the reason an archive needs (kept as the lesson's statusReason), and the applied plan.
 export const LessonUpdateSchema = v.pipe(
   v.strictObject({
     version: IdSchema,
     status: v.picklist(['approved', 'archived', 'applied']),
     reason: v.optional(ReasonSchema),
+    planId: v.optional(IdSchema),
   }),
   v.check(
     (body) => body.status !== 'archived' || body.reason !== undefined,
     'Archiving a lesson needs a reason',
+  ),
+  v.check(
+    (body) => body.planId === undefined || body.status === 'applied',
+    'A plan goes only with moving a lesson to applied',
   ),
 );
 
@@ -176,7 +185,7 @@ export const LessonViewSchema = v.object({
   statusReason: v.nullable(v.string()),
   // null once the writing agent is deleted
   writtenByAgentId: v.nullable(v.number()),
-  // who reviewed it last; null while pending or parked
+  // who last approved or archived it; null while pending or parked
   reviewedByKind: v.nullable(v.picklist(lessonReviewerKinds)),
   reviewedByAgentId: v.nullable(v.number()),
   // the session the owner sent it to; null when never sent, and once that session is deleted

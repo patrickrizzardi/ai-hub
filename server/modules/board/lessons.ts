@@ -31,10 +31,12 @@ import { assertSees } from './visibility';
  * review: an agent approves or archives a pending or parked lesson written by an agent it leads
  * (its delegate lines reach the writer, org/reach.ts delegateReach); the owner moves a lesson by
  * the moves in Lesson.ts, against the version it read. Each write locks the lesson, bumps its
- * version and records who reviewed it.
+ * version and records who reviewed it: an approve or archive writes the reviewer, a move to applied
+ * never does, and a move with no reason keeps the reason an earlier review gave.
  *
  * applied: the agent a lesson was sent to marks it applied (markLessonApplied), by the owner's move;
- * it is recorded in appliedByAgentId and the approver is kept. A move the lesson's status cannot take is a 409 with the
+ * it is recorded in appliedByAgentId and the approver is kept, and the plan it was applied in is
+ * linked as an `applied` plan in the same transaction. A move the lesson's status cannot take is a 409 with the
  * current lesson, and so is a stale version.
  *
  * send (lessonSend.ts drives it): readyToSend approves the lesson by the owner's move unless it is
@@ -171,9 +173,10 @@ export const recordLesson = async (
   return view;
 };
 
-// What a move writes about who made it. An applier is recorded apart, so the approver stays.
-const reviewerColumns = (reviewer: Reviewer): Partial<LessonAttributes> => {
+// What a move writes about who made it: an applier is recorded apart and an applied move keeps the approver.
+const reviewerColumns = (reviewer: Reviewer, status: LessonStatus): Partial<LessonAttributes> => {
   if (reviewer.kind === 'applier') return { appliedByAgentId: reviewer.agentId };
+  if (status === 'applied') return {};
   return {
     reviewedByKind: reviewer.kind,
     reviewedByAgentId: reviewer.kind === 'agent' ? reviewer.agentId : null,
@@ -230,13 +233,23 @@ const assertSentTo = async (
   }
 };
 
+const keptReason = (lesson: Lesson): string | null =>
+  lesson.reviewedByKind === null ? null : lesson.statusReason;
+
 // Locks the lesson, checks the version when one is given and the move, and writes it. An applier
 // finding the lesson in the status asked for changes nothing (`changed` false).
+interface LessonChange {
+  status: LessonStatus;
+  reason?: string | undefined;
+  version?: number | undefined;
+  appliedPlanId?: number | undefined;
+}
+
 const moveLessonWithOutcome = async (
   userId: number,
   id: number,
   reviewer: Reviewer,
-  change: { status: LessonStatus; reason?: string | undefined; version?: number | undefined },
+  change: LessonChange,
 ): Promise<{ view: LessonView; changed: boolean }> => {
   const outcome = await sequelize.transaction(async (transaction) => {
     const lesson = await Lesson.findOne({
@@ -269,11 +282,22 @@ const moveLessonWithOutcome = async (
         await current(),
       );
     }
+    if (change.appliedPlanId !== undefined) {
+      const plans = await BoardPlan.count({
+        where: { id: change.appliedPlanId, userId },
+        transaction,
+      });
+      if (plans === 0) throw new BoardError(`Plan ${change.appliedPlanId} not found`, 'invalid');
+      await LessonPlan.create(
+        { lessonId: lesson.id, planId: change.appliedPlanId, userId, kind: 'applied' },
+        { transaction },
+      );
+    }
     await lesson.update(
       {
         status: change.status,
-        statusReason: change.reason ?? null,
-        ...reviewerColumns(reviewer),
+        statusReason: change.reason ?? keptReason(lesson),
+        ...reviewerColumns(reviewer, change.status),
         version: lesson.version + 1,
       },
       { transaction },
@@ -288,7 +312,7 @@ const moveLesson = async (
   userId: number,
   id: number,
   reviewer: Reviewer,
-  change: { status: LessonStatus; reason?: string | undefined; version?: number | undefined },
+  change: LessonChange,
 ): Promise<LessonView> => (await moveLessonWithOutcome(userId, id, reviewer, change)).view;
 
 // Whether the agent's delegate lines reach the lesson's writer. A lesson whose writer is gone has
@@ -313,15 +337,14 @@ export const reviewLessonAsAgent = async (
  */
 export const markLessonApplied = async (
   userId: number,
-  agentId: number,
-  sessionId: string,
-  id: number,
+  applier: { agentId: number; sessionId: string },
+  request: { id: number; planId: number },
 ): Promise<{ view: LessonView; alreadyApplied: boolean }> => {
   const { view, changed } = await moveLessonWithOutcome(
     userId,
-    id,
-    { kind: 'applier', agentId, sessionId },
-    { status: 'applied' },
+    request.id,
+    { kind: 'applier', ...applier },
+    { status: 'applied', appliedPlanId: request.planId },
   );
   return { view, alreadyApplied: !changed };
 };
@@ -330,7 +353,8 @@ export const updateLesson = async (
   userId: number,
   id: number,
   update: LessonUpdate,
-): Promise<LessonView> => moveLesson(userId, id, { kind: 'owner' }, update);
+): Promise<LessonView> =>
+  moveLesson(userId, id, { kind: 'owner' }, { ...update, appliedPlanId: update.planId });
 
 const sentAlready = (id: number): string => `Lesson ${id} was sent to an agent already`;
 
