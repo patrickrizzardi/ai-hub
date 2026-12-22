@@ -6,7 +6,9 @@ const isBehindOnMarks = (share: ArtifactShare): boolean =>
   share.status === 'active' &&
   share.marks !== 'hidden' &&
   share.link !== null &&
-  (share.link.predatesMarks || share.link.missingMarks.length > 0);
+  (share.link.predatesMarks ||
+    share.link.missingMarks.length > 0 ||
+    share.link.changedMarks.length > 0);
 
 export const publishFailed = (share: ArtifactShare): boolean =>
   share.status === 'active' && share.marks !== 'hidden' && share.lastPublishError !== null;

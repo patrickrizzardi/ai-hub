@@ -66,6 +66,7 @@ export type ArtifactSharePatch = v.InferOutput<typeof ArtifactSharePatchSchema>;
 export interface ShareLinkState {
   predatesMarks: boolean;
   missingMarks: Array<number>;
+  changedMarks: Array<number>;
   marksUpTo: Date | null;
   publishedAt: Date | null;
 }

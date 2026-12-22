@@ -1,5 +1,6 @@
 import { buildToolbar } from './toolbar';
 import type { ToolName } from './toolbar';
+import { isRedrawing } from './markEdit';
 import { canAdd } from './layerView';
 import type { LayerContext } from './types';
 
@@ -38,6 +39,7 @@ export const attachTools = (context: LayerContext): void => {
       !modified &&
       !typingTarget(event.target) &&
       context.state.draft === null &&
+      !isRedrawing(context) &&
       canAdd(context)
     ) {
       pickTool(context, picked);

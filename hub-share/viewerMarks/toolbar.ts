@@ -5,6 +5,7 @@ export type ToolName = 'interact' | 'circle' | 'arrow' | 'freehand' | 'pin';
 export interface Toolbar {
   setTool: (tool: ToolName) => void;
   setUsable: (usable: boolean, reason: string) => void;
+  restrictTo: (only: ToolName, saying: string) => void;
 }
 
 interface ToolEntry {
@@ -101,6 +102,12 @@ export const buildToolbar = (
         button.disabled = !usable;
       }
       saying.textContent = usable ? say : reason;
+    },
+    restrictTo: (only, sayingNow) => {
+      for (const [tool, button] of buttons) {
+        button.disabled = tool !== only;
+      }
+      saying.textContent = sayingNow;
     },
   };
 };

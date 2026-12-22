@@ -45,6 +45,7 @@ import { chatOf } from './chat';
 import { proofOf } from './proof/read';
 import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './frames';
 import type { FrameState, FrameSummary, StoredFrame } from './frames';
+import { isShownToOwner, markChange } from './markChange';
 import { viewOfMark } from './markView';
 import { readRepoLink } from './repoFrames';
 import type { RepoLink } from './repoFrames';
@@ -688,10 +689,7 @@ const detailOf = async (
       ...inTransaction,
     }),
     ArtifactMark.findAll({
-      where: {
-        artifactId: artifact.id,
-        ...(options.unsentMarksOnly === true ? { sentAt: { [Op.is]: null } } : {}),
-      },
+      where: { artifactId: artifact.id },
       order: [['number', 'ASC']],
       ...inTransaction,
     }),
@@ -710,7 +708,11 @@ const detailOf = async (
       sessionId: row.sessionId,
       agentId: row.agentId,
     })),
-    marks: marks.map(viewOfMark),
+    marks: marks
+      .filter((row) =>
+        options.unsentMarksOnly === true ? markChange(row) !== null : isShownToOwner(row),
+      )
+      .map(viewOfMark),
     proof,
   };
 };

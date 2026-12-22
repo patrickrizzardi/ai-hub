@@ -20,6 +20,13 @@ export interface ArtifactMarkRow {
   authorEmail: string | null;
   shareId: string | null;
   submissionId: string | null;
+  deletedAt: Date | null;
+  deletedBy: string | null;
+  deletionSentAt: Date | null;
+  editedAt: Date | null;
+  editedByOwner: boolean;
+  sentComment: string | null;
+  sentShape: MarkShape | null;
 }
 
 export default class ArtifactMark
@@ -43,6 +50,13 @@ export default class ArtifactMark
   declare readonly authorEmail: string | null;
   declare readonly shareId: string | null;
   declare readonly submissionId: string | null;
+  declare readonly deletedAt: Date | null;
+  declare readonly deletedBy: string | null;
+  declare readonly deletionSentAt: Date | null;
+  declare readonly editedAt: Date | null;
+  declare readonly editedByOwner: boolean;
+  declare readonly sentComment: string | null;
+  declare readonly sentShape: MarkShape | null;
 }
 
 ArtifactMark.init(
@@ -64,7 +78,13 @@ ArtifactMark.init(
     authorEmail: { type: DataTypes.TEXT, allowNull: true },
     shareId: { type: DataTypes.UUID, allowNull: true },
     submissionId: { type: DataTypes.TEXT, allowNull: true },
+    deletedAt: { type: DataTypes.DATE, allowNull: true },
+    deletedBy: { type: DataTypes.TEXT, allowNull: true },
+    deletionSentAt: { type: DataTypes.DATE, allowNull: true },
+    editedAt: { type: DataTypes.DATE, allowNull: true },
+    editedByOwner: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    sentComment: { type: DataTypes.TEXT, allowNull: true },
+    sentShape: { type: DataTypes.JSONB, allowNull: true },
   },
-  // a mark is written once and only ever marked sent, so no updatedAt
   { modelName: 'ArtifactMark', tableName: 'artifactMarks', timestamps: false, sequelize },
 );

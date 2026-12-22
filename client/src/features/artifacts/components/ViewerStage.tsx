@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { cx } from '@/lib/cx';
 import { useElementSize } from '@/lib/useElementSize';
 
-import type { ArtifactDetail, ArtifactFrame } from '../api/types';
+import type { ArtifactDetail, ArtifactFrame, MarkShape } from '../api/types';
 import { COLUMN_MIN_WIDTH, fitScale } from '../logic/versions';
 import type { HeadStanding } from '../logic/proofFrames';
 import { ApiExchangesPane } from './ApiExchangesPane';
@@ -28,6 +28,12 @@ export interface PaneProps {
   readonly onLockedPointer: () => void;
   readonly onMarkSaved: (frameId: string, markId: number) => void;
   readonly onMarkSelect: (frameId: string, markId: number) => void;
+  readonly redraw: {
+    readonly frameId: string;
+    readonly markId: number;
+    readonly shape: MarkShape | null;
+  } | null;
+  readonly onRedrawn: (shape: MarkShape) => void;
 }
 
 const olderVersionOf = (artifact: ArtifactDetail): number | null =>
@@ -79,6 +85,8 @@ const paneOf = (
       onLockedPointer={shared.onLockedPointer}
       onMarkSaved={shared.onMarkSaved}
       onMarkSelect={shared.onMarkSelect}
+      redraw={shared.redraw?.frameId === frame.id ? shared.redraw : null}
+      onRedrawn={shared.onRedrawn}
       {...(reading === undefined ? {} : { onImageSize: reading.onImageSize })}
     />
   );

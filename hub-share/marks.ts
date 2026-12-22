@@ -1,5 +1,8 @@
 import { parseSubmittedMark, readSubmissions, storeSubmission } from './inbox';
 import type { Submission } from './inbox';
+import { readMarkEvents } from './markEvents';
+import type { MarkEvent } from './markEvents';
+import { foldMarks } from './markFold';
 import type { ShareSnapshot } from './snapshot';
 
 export const MARK_BODY_MAX_BYTES = 48 * 1024;
@@ -14,16 +17,17 @@ const jsonHeaders = {
   'X-Robots-Tag': 'noindex, nofollow',
 };
 
-const jsonResponse = (status: number, body: unknown, head = false): Response =>
+export const jsonResponse = (status: number, body: unknown, head = false): Response =>
   new Response(head ? null : JSON.stringify(body), { status, headers: jsonHeaders });
 
-const refused = (status: number, message: string): Response =>
+export const refused = (status: number, message: string): Response =>
   jsonResponse(status, { error: message });
 
 export const marksOfSnapshot = async (
   snapshot: ShareSnapshot,
   inboxDirectory: string | null,
   head: boolean,
+  viewerEmail: string | null = null,
 ): Promise<Response> => {
   if (snapshot.marks.setting === 'hidden') return refused(404, 'This share shows no marks');
   const numberOfFrame = new Map(
@@ -47,33 +51,44 @@ export const marksOfSnapshot = async (
         ];
   });
   let submissions: Array<Submission> = [];
+  let events: Array<MarkEvent> = [];
   if (snapshot.access === 'email' && inboxDirectory !== null) {
     try {
       submissions = await readSubmissions(inboxDirectory, snapshot.linkId);
+      events = await readMarkEvents(inboxDirectory, snapshot.linkId);
     } catch (error) {
       console.error(`Reading the marks of share ${snapshot.linkId} failed`, error);
       return refused(503, 'The marks could not be read');
     }
   }
-  const viewerMarks = submissions.flatMap((submission) => {
-    const frame = numberOfFrame.get(submission.frameId);
-    return frame === undefined ||
-      submission.version !== snapshot.artifactVersion ||
-      !snapshot.emails.includes(submission.email)
-      ? []
-      : [
-          {
-            source: 'external' as const,
-            email: submission.email,
-            number: null,
-            frame,
-            shape: submission.shape,
-            comment: submission.comment,
-            elementSelector: submission.elementSelector,
-            elementSnippet: submission.elementSnippet,
-          },
-        ];
-  });
+  const shown = submissions.filter(
+    (submission) =>
+      numberOfFrame.has(submission.frameId) &&
+      submission.version === snapshot.artifactVersion &&
+      snapshot.emails.includes(submission.email),
+  );
+  const viewerMarks = foldMarks(shown, events, snapshot.marks.outside ?? []).flatMap(
+    ({ submission, comment, shape, editedAt, editedByOwner }) => {
+      const frame = numberOfFrame.get(submission.frameId);
+      return frame === undefined
+        ? []
+        : [
+            {
+              source: 'external' as const,
+              email: submission.email,
+              id: submission.email === viewerEmail ? submission.id : null,
+              number: null,
+              frame,
+              shape,
+              comment,
+              elementSelector: submission.elementSelector,
+              elementSnippet: submission.elementSnippet,
+              editedAt,
+              editedByOwner,
+            },
+          ];
+    },
+  );
   return jsonResponse(
     200,
     { setting: snapshot.marks.setting, marks: [...ownerMarks, ...viewerMarks] },
@@ -83,7 +98,7 @@ export const marksOfSnapshot = async (
 
 const writeTimes = new Map<string, Array<number>>();
 
-const underRateLimit = (key: string, nowMs: number): boolean => {
+export const underRateLimit = (key: string, nowMs: number): boolean => {
   const recent = (writeTimes.get(key) ?? []).filter((at) => nowMs - at < WRITE_WINDOW_MS);
   if (recent.length >= WRITES_PER_WINDOW_MAX) {
     writeTimes.set(key, recent);
@@ -97,7 +112,7 @@ export const forgetWriteTimes = (): void => {
   writeTimes.clear();
 };
 
-const readBodyText = async (request: Request): Promise<string | 'too-large'> => {
+export const readBodyText = async (request: Request): Promise<string | 'too-large'> => {
   const declared = Number(request.headers.get('content-length') ?? '0');
   if (declared > MARK_BODY_MAX_BYTES) return 'too-large';
   if (request.body === null) return '';
@@ -118,7 +133,7 @@ const readBodyText = async (request: Request): Promise<string | 'too-large'> => 
   return Buffer.concat(chunks).toString('utf8');
 };
 
-const fromThisHost = (request: Request): boolean => {
+export const fromThisHost = (request: Request): boolean => {
   const origin = request.headers.get('origin');
   if (origin === null) return true;
   try {

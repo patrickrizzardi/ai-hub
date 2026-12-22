@@ -1,15 +1,20 @@
 import { Marked } from 'marked';
+import { Op } from 'sequelize';
 import { ARTIFACT_CSP, STATIC_PAGE_CSP } from '../../../../shared/validation/ArtifactCsp';
 import { repoRenderOf } from '../../../../shared/validation/RepoRender';
 import { isHubFrameKind } from '../../../../shared/validation/Artifact';
 import type {
+  OutsideOverride,
   ShareMarksSetting,
   SnapshotFrame,
   SnapshotMarks,
 } from '../../../../hub-share/snapshot';
 import ArtifactMark from '../../../database/models/ArtifactMark';
+import ArtifactMarkEdit from '../../../database/models/ArtifactMarkEdit';
+import ArtifactShare from '../../../database/models/ArtifactShare';
 import { ArtifactError } from '../errors';
 import type { StoredFrame } from '../frames';
+import { OWNER_ACTOR } from '../markEditing';
 import { readRepoLink } from '../repoFrames';
 
 const escapeHtml = (text: string): string =>
@@ -112,16 +117,51 @@ export const freezeFrames = async (
   return pages;
 };
 
-export const freezeMarks = async (
-  artifactId: string,
-  version: number,
-  setting: ShareMarksSetting,
-  frames: ReadonlyArray<SnapshotFrame>,
-): Promise<SnapshotMarks> => {
+const outsideOverrides = async (linkId: string): Promise<Array<OutsideOverride>> => {
+  const share = await ArtifactShare.findOne({ attributes: ['id'], where: { linkId } });
+  if (share === null) return [];
+  const marks = await ArtifactMark.findAll({ where: { shareId: share.id, source: 'external' } });
+  const edits = await ArtifactMarkEdit.findAll({
+    where: { markId: { [Op.in]: marks.map((mark) => mark.id) }, applied: true },
+  });
+  return marks.flatMap((mark) => {
+    const history = edits.filter((edit) => edit.markId === mark.id);
+    if (mark.submissionId === null || !history.some((edit) => edit.actor === OWNER_ACTOR)) {
+      return [];
+    }
+    return [
+      {
+        submissionId: mark.submissionId,
+        deleted: mark.deletedAt !== null,
+        comment: mark.comment,
+        shape: mark.shape,
+        editedAt: mark.editedAt === null ? null : mark.editedAt.toISOString(),
+        editedByOwner: mark.editedByOwner,
+        asOf: new Date(Math.max(...history.map((edit) => edit.at.getTime()))).toISOString(),
+      },
+    ];
+  });
+};
+
+export interface MarksToFreeze {
+  artifactId: string;
+  version: number;
+  setting: ShareMarksSetting;
+  frames: ReadonlyArray<SnapshotFrame>;
+  linkId: string;
+}
+
+export const freezeMarks = async ({
+  artifactId,
+  version,
+  setting,
+  frames,
+  linkId,
+}: MarksToFreeze): Promise<SnapshotMarks> => {
   if (setting === 'hidden') return { setting, items: [] };
   const inShare = new Set(frames.map((frame) => frame.frameId));
   const rows = await ArtifactMark.findAll({
-    where: { artifactId, version, source: 'owner' },
+    where: { artifactId, version, source: 'owner', deletedAt: { [Op.is]: null } },
     order: [['number', 'ASC']],
   });
   return {
@@ -136,5 +176,6 @@ export const freezeMarks = async (
         elementSelector: row.elementSelector,
         elementSnippet: row.elementSnippet,
       })),
+    outside: await outsideOverrides(linkId),
   };
 };

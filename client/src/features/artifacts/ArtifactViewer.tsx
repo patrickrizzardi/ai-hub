@@ -17,13 +17,14 @@ import { PhoneChat } from './components/PhoneChat';
 import { VersionRow } from './components/VersionRow';
 import type { ViewMode } from './components/VersionRow';
 import type { VersionMarks } from './components/VersionMarks';
-import { MarksList, UnsentStrip } from './components/VersionMarks';
+import { MarksList } from './components/VersionMarks';
 import { ViewerHeader } from './components/ViewerHeader';
 import { SideStage, TabsStage } from './components/ViewerStage';
 import type { MarkTool } from './logic/marks';
-import { outsideCountOf } from './logic/marks';
+import { markStandingOf, unsentOf } from './logic/marks';
 import { splitLabels } from './logic/versions';
 import { useLiveCue } from './useLiveCue';
+import { useMarkEditing } from './useMarkEditing';
 import { useProofFacts } from './useProofFacts';
 import { useSessionChat } from './useSessionChat';
 import { OutOfDateEdge } from './share/OutOfDateEdge';
@@ -105,7 +106,12 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
       discard();
     }
   }, []);
-  useToolKeys(setTool, discardDraft);
+  const editing = useMarkEditing(artifact.id, setTool);
+  const discardAll = useCallback((): void => {
+    discardDraft();
+    editing.cancelRedraw();
+  }, [discardDraft, editing.cancelRedraw]);
+  useToolKeys(setTool, discardAll);
 
   const labels = useMemo(() => splitLabels(frames.map((frame) => frame.label)), [frames]);
   const nameById = useMemo(
@@ -120,14 +126,9 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
     marks: marks.filter((mark) => mark.frameId === frame.id),
   }));
   const unsentByFrame = Object.fromEntries(
-    groups.map((group) => [
-      group.frame.id,
-      group.marks.filter((mark) => mark.sentAt === null).length,
-    ]),
+    groups.map((group) => [group.frame.id, unsentOf(group.marks).length]),
   );
-  const unsent = marks.filter((mark) => mark.sentAt === null).length;
-  const outsideMarks = outsideCountOf(marks);
-  const earlierCount = marks.filter((mark) => mark.version < artifact.version).length;
+  const standing = markStandingOf(marks, artifact.version);
 
   const markDrawn = (frameId: string, markId: number): void => {
     setSelectedMark({ frameId, markId });
@@ -140,27 +141,22 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const side = (
     <ChatSide
       source={{ artifactId: artifact.id }}
-      totalMarks={marks.length}
-      outsideMarks={outsideMarks}
-      unsentMarks={unsent}
+      totalMarks={standing.live.length}
+      outsideMarks={standing.outside}
+      unsentMarks={standing.unsent}
+      marks={marks}
+      onSelectMark={(frameId, markId) => {
+        showMark(frameId, markId);
+        setTab('marks');
+      }}
       marksPanel={
         <MarksList
           groups={groups}
           version={artifact.version}
           selected={selectedMark}
+          editing={editing}
           onSelectMark={showMark}
           onOpenVersion={setPickedId}
-        />
-      }
-      strip={
-        <UnsentStrip
-          groups={groups}
-          names={nameById}
-          version={artifact.version}
-          onSelectMark={(frameId, markId) => {
-            showMark(frameId, markId);
-            setTab('marks');
-          }}
         />
       }
       tab={tab}
@@ -197,6 +193,8 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
       setSelectedMark({ frameId, markId });
       setTab('marks');
     },
+    redraw: editing.redrawOnPage,
+    onRedrawn: editing.redrawn,
   };
 
   return (
@@ -217,10 +215,11 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
             onTool={setTool}
             earlier={earlier}
             onEarlier={setEarlier}
-            earlierCount={earlierCount}
-            total={marks.length}
-            outside={outsideMarks}
-            unsent={unsent}
+            earlierCount={standing.earlier}
+            total={standing.live.length}
+            outside={standing.outside}
+            unsent={standing.unsent}
+            redrawing={editing.redrawHint}
             disabled={activeFrame === undefined}
             offReason={
               activeFrame?.kind === 'video'
@@ -286,7 +285,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
           open={sheet}
           onOpenChange={setSheet}
           chatName={agentName ?? 'the agent'}
-          unsent={unsent}
+          unsent={standing.unsent}
         >
           {side}
         </PhoneChat>

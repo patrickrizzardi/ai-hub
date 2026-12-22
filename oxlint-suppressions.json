@@ -626,7 +626,7 @@
   },
   "client/src/features/artifacts/components/ChatSide.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/features/artifacts/components/CommentPopover.tsx": {
@@ -676,7 +676,7 @@
   },
   "client/src/features/artifacts/components/VersionMarks.tsx": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "client/src/features/artifacts/components/VersionRow.tsx": {
@@ -721,7 +721,7 @@
   },
   "client/src/features/artifacts/logic/marks.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 8
     }
   },
   "client/src/features/artifacts/logic/reporter.ts": {
@@ -5929,11 +5929,6 @@
       "count": 2
     }
   },
-  "server/database/models/ArtifactMark.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "server/database/models/ArtifactVersion.ts": {
     "local/no-prose-comments": {
       "count": 1
@@ -7097,7 +7092,7 @@
   },
   "server/modules/artifacts/marks.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "server/modules/artifacts/proof/cleanup.ts": {

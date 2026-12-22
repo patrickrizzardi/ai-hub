@@ -1,6 +1,7 @@
 import { shapeFromDrag } from './geometry';
 import type { PagePoint, PageShape } from './geometry';
 import { openDraft, sendToFrame } from './layerDraft';
+import { isRedrawing, takeRedrawShape } from './markEdit';
 import { renderInkNow } from './layerRender';
 import { currentFrame, isDrawing, layoutScale } from './layerView';
 import type { LayerContext } from './types';
@@ -68,6 +69,8 @@ export const attachDrawing = (context: LayerContext, removeLayer: () => void): v
     context.state.stroke = null;
     if (shape === null) {
       renderInkNow(context);
+    } else if (isRedrawing(context)) {
+      takeRedrawShape(context, currentFrame(context), shape);
     } else {
       openDraft(context, currentFrame(context), shape, removeLayer);
     }
