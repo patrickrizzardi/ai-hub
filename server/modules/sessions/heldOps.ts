@@ -1,6 +1,6 @@
 import { endAllHold, pausedAll } from './allHold';
 import { heldDropped } from './heldDropped';
-import { failQueuedAfterDrop } from './reactions/settle';
+import { failQueuedAfterDrop } from './queuedDelivery';
 import { isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
 import type { Holder, Release } from './holdRules';
 import { EMPTY_HOLD, holdOf, holding } from './holdState';

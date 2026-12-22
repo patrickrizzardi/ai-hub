@@ -12,7 +12,8 @@ import { dispatch } from '../dispatch';
 import { hubAttachOf } from '../hubAttach';
 import { ownedSession } from '../sessions';
 import { ReactionError } from './errors';
-import { messageRecorded, recordAddMessage, recordRemovalMessage } from './settle';
+import { messageRecorded } from '../queuedDelivery';
+import { recordAddMessage, recordRemovalMessage } from './messages';
 import {
   REACTION_COLUMNS,
   activeReaction,
