@@ -94,6 +94,7 @@ export interface FakeServers {
   wipe: (port: number) => void;
   failNext: { message: string | null; after?: boolean };
   failFor: Set<string>;
+  adminRefused: { on: boolean };
   afterProvision: { run: (() => Promise<void>) | null };
   beforeDrop: { run: (() => Promise<void>) | null };
   failDrop: Set<string>;
@@ -105,6 +106,7 @@ export const createFakeServers = (): FakeServers => {
   const servers = new Map<number, FakeServer>();
   const failNext: FakeServers['failNext'] = { message: null };
   const failFor = new Set<string>();
+  const adminRefused = { on: false };
   const afterProvision: FakeServers['afterProvision'] = { run: null };
   const beforeDrop: FakeServers['beforeDrop'] = { run: null };
   const failDrop = new Set<string>();
@@ -127,6 +129,9 @@ export const createFakeServers = (): FakeServers => {
     provision: async (admin: AdminTarget, grant) => {
       checkNames(definition, [grant.user, ...grant.databases]);
       const refuse = (): void => {
+        if (adminRefused.on) {
+          throw new Error(`Access denied for user '${admin.user}' (using password: YES)`);
+        }
         if (failFor.has(grant.user)) throw new Error(`${grant.user} is refused`);
         if (failNext.message === null) return;
         const message = failNext.message.replaceAll('$PASSWORD', grant.password);
@@ -225,6 +230,7 @@ export const createFakeServers = (): FakeServers => {
     wipe: (port) => servers.delete(port),
     failNext,
     failFor,
+    adminRefused,
     afterProvision,
     beforeDrop,
     failDrop,

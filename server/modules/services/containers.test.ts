@@ -100,7 +100,7 @@ describe('waitHealthy', () => {
 });
 
 describe('health check credentials', () => {
-  test('High: a changed admin password fails the health check and the instance goes failed', () => {
+  test('High: no health check holds the admin password, so a changed one cannot fail it', () => {
     for (const definition of registry.list()) {
       expect(definition.healthcheck.test.join(' ')).not.toContain(definition.adminPasswordEnv);
     }

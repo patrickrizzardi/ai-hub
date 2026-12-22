@@ -246,7 +246,12 @@ export const createProjectTools = (
             : {
                 cause: scrub(view.failure),
                 kind: view.failureKind,
-                cure: cureOf(ctx.registry.get(view.service), view.failureKind, 'agent'),
+                cure: cureOf(
+                  ctx.registry.get(view.service),
+                  view.failureKind,
+                  'agent',
+                  view.failure,
+                ),
               },
         sessionsHolding: view.sessionsUsing.length,
         heldByThisSession: view.sessionsUsing.some(({ id }) => id === sessionId),

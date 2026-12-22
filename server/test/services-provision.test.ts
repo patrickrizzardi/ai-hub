@@ -4,7 +4,7 @@ import type { Socket } from 'bun';
 import { createHash, createHmac } from 'node:crypto';
 import { serverConfig, withAdmin } from '../database/admin';
 import { generatePassword, passwordLiteral } from '../modules/services/definition';
-import { plainCause } from '../modules/services/errors';
+import { isAdminRefusedCause, plainCause } from '../modules/services/errors';
 import type { AdminTarget, ProjectGrant } from '../modules/services/definition';
 import { dragonfly } from '../modules/services/definitions/dragonfly';
 import {
@@ -215,6 +215,16 @@ describe('Postgres provisioning', () => {
     } finally {
       gate.stop();
     }
+  });
+
+  // High tier. Bug caught: a refused admin sign-in worded as a plain refusal, which the cure text
+  // then answers with a retry. Each server words it its own way.
+  test.each([
+    ["MySQL: Access denied for user 'root'@'10.0.0.2' (using password: YES)"],
+    ['Dragonfly: WRONGPASS invalid username-password pair or user is disabled.'],
+    ['Postgres: password authentication failed for user "postgres"'],
+  ])('%s is worded as the admin sign-in being refused', (text) => {
+    expect(isAdminRefusedCause(`${plainCause(new Error(text))}.`)).toBe(true);
   });
 
   // High tier. Bug caught: a provision on every start that keeps the old password (the attachment's

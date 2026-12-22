@@ -8,7 +8,7 @@ import { credentialsOf, loadAll, passwordEntries, reasonOf, scrubberOf } from '.
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import type { AdminTarget, ServiceDefinition } from './definition';
-import { plainCause, removalEffect, ServicesError } from './errors';
+import { isAdminRefusedCause, plainCause, removalEffect, ServicesError } from './errors';
 import { insertServiceSecret, openServiceSecrets } from '../secrets/serviceSecrets';
 import { generatePassword } from './definition';
 import type { StartedInstance } from './instances';
@@ -58,8 +58,14 @@ export const cureOf = (
   definition: Pick<ServiceDefinition, 'label' | 'hasDatabases'>,
   kind: AttachmentFailureKind,
   reader: 'launch' | 'agent',
+  cause: string,
 ): string => {
   const effect = removalEffect(definition);
+  if (kind === 'provision' && isAdminRefusedCause(cause)) {
+    return reader === 'agent'
+      ? `Trying again will not help: only the owner can cure it, by wiping the instance, which deletes all its data. Do not change the admin password.`
+      : `Trying again will not help: wipe the instance, which deletes all its data.`;
+  }
   if (kind === 'password') {
     return reader === 'agent'
       ? `Trying again will not help: only the owner can cure it, by removing the attachment and attaching it again; ${effect}.`
@@ -119,7 +125,7 @@ export const passwordsOf = async (
   const label = `${definition.label} ${attachment.version}`;
   const broken = (): ServicesError =>
     new ServicesError(
-      `A password of the ${label} attachment will not open with the hub's key, so the hub cannot sign in as the project's user. ${cureOf(definition, 'password', 'launch')}`,
+      `A password of the ${label} attachment will not open with the hub's key, so the hub cannot sign in as the project's user. ${cureOf(definition, 'password', 'launch', PASSWORD_CAUSE)}`,
       'conflict',
       'attachmentBroken',
     );
@@ -254,7 +260,7 @@ export const provisionAttachment = async (
 // A password passwordsOf did not answer for a user: the attachment cannot be served.
 export const missingPassword = (definition: ServiceDefinition, label: string): ServicesError =>
   new ServicesError(
-    `A password of the ${label} attachment is missing, so the hub cannot sign in as one of its users. ${cureOf(definition, 'password', 'launch')}`,
+    `A password of the ${label} attachment is missing, so the hub cannot sign in as one of its users. ${cureOf(definition, 'password', 'launch', PASSWORD_CAUSE)}`,
     'conflict',
     'attachmentBroken',
   );
@@ -323,7 +329,7 @@ export const ensureServed = async (
     });
     if (failure !== null) {
       throw new ServicesError(
-        `The ${definition.label} ${attachment.version} attachment is not usable, and making it again for this session failed: ${failure.cause} ${cureOf(definition, failure.kind, 'launch')}`,
+        `The ${definition.label} ${attachment.version} attachment is not usable, and making it again for this session failed: ${failure.cause} ${cureOf(definition, failure.kind, 'launch', failure.cause)}`,
         'conflict',
         'attachmentBroken',
       );
