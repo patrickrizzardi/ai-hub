@@ -1,3 +1,3 @@
-import { describeElement, installFrameReporter } from './frameReporter';
+import { describeElement, installFrameReporter, locateElement } from './frameReporter';
 
-installFrameReporter(describeElement);
+installFrameReporter(describeElement, locateElement);

@@ -83,15 +83,38 @@ export const useRevokeShare = (
   });
 };
 
-export const useRepublishShare = (
+export interface PublishedShares {
+  readonly published: Array<ArtifactShare>;
+  readonly failures: Array<string>;
+}
+
+export const usePublishShares = (
   artifactId: string,
-  shareId: string,
-): UseMutationResult<ArtifactShare, ApiError, void> => {
+): UseMutationResult<PublishedShares, ApiError, ReadonlyArray<string>> => {
   const request = useRequest();
+  const client = useQueryClient();
   const swap = useSwapShare(artifactId);
   return useMutation({
-    mutationFn: async () =>
-      request<ArtifactShare>('POST', `/artifacts/${artifactId}/shares/${shareId}/republish`),
-    onSuccess: swap,
+    mutationFn: async (shareIds) => {
+      const outcomes = await Promise.allSettled(
+        shareIds.map(async (shareId) =>
+          request<ArtifactShare>('POST', `/artifacts/${artifactId}/shares/${shareId}/republish`),
+        ),
+      );
+      const published: Array<ArtifactShare> = [];
+      const failures: Array<string> = [];
+      for (const outcome of outcomes) {
+        if (outcome.status === 'fulfilled') {
+          published.push(outcome.value);
+        } else {
+          failures.push(outcome.reason instanceof Error ? outcome.reason.message : 'Not published');
+        }
+      }
+      return { published, failures };
+    },
+    onSuccess: ({ published }) => {
+      for (const share of published) swap(share);
+    },
+    onSettled: async () => client.invalidateQueries({ queryKey: artifactKeys.shares(artifactId) }),
   });
 };

@@ -63,6 +63,13 @@ export const ArtifactSharePatchSchema = v.pipe(
 
 export type ArtifactSharePatch = v.InferOutput<typeof ArtifactSharePatchSchema>;
 
+export interface ShareLinkState {
+  predatesMarks: boolean;
+  missingMarks: Array<number>;
+  marksUpTo: Date | null;
+  publishedAt: Date | null;
+}
+
 export interface ArtifactShareView {
   id: string;
   artifactId: string;
@@ -78,6 +85,7 @@ export interface ArtifactShareView {
   expiresAt: Date | null;
   revokedAt: Date | null;
   status: 'active' | 'expired' | 'revoked';
+  link: ShareLinkState | null;
   createdAt: Date;
   updatedAt: Date;
 }

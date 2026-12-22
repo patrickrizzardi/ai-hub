@@ -77,6 +77,26 @@ describe('the artifact flow', () => {
     });
     expect(marked.status).toBe(201);
     expect(marked.json).toMatchObject({ artifactId: id, frameId: frameA, version: 1, number: 1 });
+    // a mark keeps the top-left of the element it was drawn on, so a viewer can follow the element
+    const anchoredMark = await h.api(owner, 'POST', `${api}/artifacts/${id}/marks`, {
+      version: 1,
+      frameId: frameA,
+      shape: { ...shape, anchor: { x: 192, y: 24 } },
+      comment: 'follows',
+      elementSelector: 'h2.ph',
+      elementSnippet: 'Insights',
+    });
+    expect(anchoredMark.status).toBe(201);
+    expect(anchoredMark.json.shape).toMatchObject({ anchor: { x: 192, y: 24 } });
+    expect(
+      (
+        await h.api(owner, 'POST', `${api}/artifacts/${id}/marks`, {
+          version: 1,
+          frameId: frameA,
+          shape: { ...shape, anchor: { x: 'left', y: 24 } },
+        })
+      ).status,
+    ).toBe(400);
     const badFrame = await h.api(owner, 'POST', `${api}/artifacts/${id}/marks`, {
       version: 1,
       frameId: crypto.randomUUID(),
@@ -129,7 +149,7 @@ describe('the artifact flow', () => {
       'B',
       'C',
     ]);
-    expect(atOne.json.marks).toHaveLength(2);
+    expect(atOne.json.marks).toHaveLength(3);
     const latest = await h.api(owner, 'GET', `${api}/artifacts/${id}`);
     expect(latest.json.frames.map((frame: { label: string }) => frame.label)).toEqual([
       'A',

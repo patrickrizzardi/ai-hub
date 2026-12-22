@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { anchorOf, fitScale, initialsOf, shapeFromDrag, thinPoints } from './viewerMarks/geometry';
+import {
+  anchorOf,
+  fitScale,
+  initialsOf,
+  shapeFromDrag,
+  shiftShape,
+  thinPoints,
+} from './viewerMarks/geometry';
 import { parseListed } from './viewerMarks/listParse';
 
 const circle = {
@@ -118,5 +125,56 @@ describe('High: what the viewer accepts from the marks list', () => {
     ).toBeNull();
     expect(parseListed({ setting: 'hidden', marks: [] }, 2)).toBeNull();
     expect(parseListed({ marks: [] }, 2)).toBeNull();
+  });
+});
+
+describe('High: a mark follows the element it was drawn on', () => {
+  const plain = { ...circle, type: 'circle' as const };
+  const anchored = { ...plain, anchor: { x: 100, y: 50 } };
+
+  // Bug: a centred page moves under a mark drawn at another window width, so the mark floats off
+  // its target.
+  test('moves every point by how far the element moved, and keeps the new place as its anchor', () => {
+    expect(shiftShape(anchored, { x: 40, y: 70 })).toEqual({
+      type: 'circle',
+      points: [
+        { x: -59, y: 22 },
+        { x: -30, y: 60 },
+      ],
+      anchor: { x: 40, y: 70 },
+    });
+  });
+
+  test('leaves a mark with no anchor, or whose element was not found, where it was drawn', () => {
+    expect(shiftShape(plain, { x: 40, y: 70 })).toBe(plain);
+    expect(shiftShape(anchored, undefined)).toBe(anchored);
+    expect(shiftShape(anchored, { x: 100, y: 50 })).toBe(anchored);
+  });
+
+  test('the list keeps an anchor and the element it names, and refuses one that is not a point', () => {
+    const parsed = parseListed(
+      {
+        setting: 'read',
+        marks: [listed({ shape: anchored, elementSelector: 'h2.ph', elementSnippet: 'Insights' })],
+      },
+      1,
+    );
+    expect(parsed?.marks[0]).toMatchObject({
+      shape: anchored,
+      elementSelector: 'h2.ph',
+      elementSnippet: 'Insights',
+    });
+    expect(
+      parsed?.marks[0] && parseListed({ setting: 'read', marks: [listed()] }, 1)?.marks[0],
+    ).toMatchObject({
+      elementSelector: null,
+      elementSnippet: null,
+    });
+    expect(
+      parseListed(
+        { setting: 'read', marks: [listed({ shape: { ...circle, anchor: { x: 'a', y: 1 } } })] },
+        1,
+      ),
+    ).toBeNull();
   });
 });

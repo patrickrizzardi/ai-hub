@@ -113,7 +113,6 @@ export const browserRunScriptTool = (ops: HubOps): ReturnType<typeof tool<typeof
         });
         if (answer.ok) return toolText(scriptSuccessText(answer));
         return {
-          isError: true,
           content: [
             { type: 'text', text: scriptFailureText(answer) },
             ...(answer.png === null
