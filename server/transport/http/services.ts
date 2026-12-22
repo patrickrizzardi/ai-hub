@@ -69,7 +69,9 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
   );
 
   api.patch('/services/:service', async (ctx: AuthedContext): Promise<ServiceSettingsUpdate> =>
-    updateServiceSettings(serviceParam(ctx), ctx.request.body),
+    updateServiceSettings(serviceParam(ctx), ctx.request.body, {
+      callerId: ctx.state.userId,
+    }),
   );
 
   api.post('/services/:service/check-version', async (ctx: AuthedContext): Promise<VersionCheck> =>

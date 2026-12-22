@@ -6,7 +6,7 @@ import type { ArtifactShareView } from '@shared/validation/ArtifactShare';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import type { Wire } from '../../library/api/types';
-import { artifactKeys } from '../api/cache';
+import { artifactKeys, refreshArtifactLists } from '../api/cache';
 import type { ShareCreateBody, SharePatchBody } from './logic/draft';
 
 export type ArtifactShare = Wire<ArtifactShareView>;
@@ -39,10 +39,12 @@ const laidShare = (
 
 const useSwapShare = (artifactId: string): ((share: ArtifactShare) => void) => {
   const client = useQueryClient();
-  return (share) =>
+  return (share) => {
     client.setQueryData<Array<ArtifactShare>>(artifactKeys.shares(artifactId), (held) =>
       laidShare(held, share),
     );
+    refreshArtifactLists(client);
+  };
 };
 
 export const useCreateShare = (

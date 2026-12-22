@@ -4,7 +4,14 @@ import type { ServiceInstanceView, ServiceState } from '@shared/validation/Servi
 
 import { instanceSummary } from './instances';
 import type { RecoveryCause } from './recovery';
-import { MAX_LOG_LINES, mergeLog, recoveryCause, recoveryClock } from './recovery';
+import {
+  failureWords,
+  MAX_LOG_LINES,
+  mergeLog,
+  recoveryCause,
+  recoveryClock,
+  recoveringNext,
+} from './recovery';
 import { tagProblem, withVersion } from './versions';
 
 const now = Date.parse('2026-11-04T12:00:00.000Z');
@@ -126,7 +133,7 @@ test.each<
     [],
     {
       label: 'Recovering',
-      line: '3 min 10 s of 10 min',
+      line: '3 min 10 s of up to 1 hour',
       action: 'stop',
       actionEnabled: true,
       wipeEnabled: false,
@@ -143,6 +150,38 @@ test.each<
     {
       label: 'Failed',
       line: 'Still recovering at the 10 min limit · 4 min ago',
+      action: 'start',
+      actionEnabled: true,
+      wipeEnabled: true,
+      wipeBlocked: null,
+    },
+  ],
+  [
+    'failed because its log went quiet for 10 minutes while replaying',
+    instance('failed', {
+      failure:
+        'It was still starting, and its log showed nothing new for 600 s\nLOG:  redo in progress, elapsed time: 590.00 s',
+    }),
+    [],
+    {
+      label: 'Failed',
+      line: 'Its log went quiet while recovering · 4 min ago',
+      action: 'start',
+      actionEnabled: true,
+      wipeEnabled: true,
+      wipeBlocked: null,
+    },
+  ],
+  [
+    'failed still replaying, its log moving, at the 1 hour limit',
+    instance('failed', {
+      failure:
+        'It was still starting after 3600 s, the longest the hub waits\nLOG:  redo in progress, elapsed time: 3590.00 s',
+    }),
+    [],
+    {
+      label: 'Failed',
+      line: 'Still recovering at the 1 hour limit · 4 min ago',
       action: 'start',
       actionEnabled: true,
       wipeEnabled: true,
@@ -324,19 +363,63 @@ test.each<[string, string, ReadonlyArray<string>, RecoveryCause]>([
   expect(recoveryCause(service, lines)).toBe(cause);
 });
 
-// Bug: the clock reads past the hub's limit (11 min of 10 min) or below zero, drops the seconds
+// Bug: the clock stops at 10 min while the hub keeps waiting (10 min of 10 min for an hour), reads
+// past the most the hub waits, or below zero, drops the seconds
 // the owner watches tick, or does not count on between the hub's reports (about every 5 s). Tier:
 // High (a formatter the recovering row shows every second).
 test.each<[string, number, number, string]>([
-  ['the start itself', 0, 0, '0 s of 10 min'],
-  ['under a minute', 59_900, 0, '59 s of 10 min'],
-  ['a whole minute, counted on from the report', 55_000, 5_000, '1 min of 10 min'],
-  ['minutes and seconds', 190_000, 2_000, '3 min 12 s of 10 min'],
-  ['past the limit', 590_000, 20_000, '10 min of 10 min'],
-  ['a report stamped after now on this browser', 30_000, -5_000, '30 s of 10 min'],
+  ['the start itself', 0, 0, '0 s of up to 1 hour'],
+  ['under a minute', 59_900, 0, '59 s of up to 1 hour'],
+  ['a whole minute, counted on from the report', 55_000, 5_000, '1 min of up to 1 hour'],
+  ['minutes and seconds', 190_000, 2_000, '3 min 12 s of up to 1 hour'],
+  ['past ten minutes, still counting', 590_000, 20_000, '10 min 10 s of up to 1 hour'],
+  ['at the most the hub waits', 3_590_000, 20_000, '1 hour of up to 1 hour'],
+  ['a report stamped after now on this browser', 30_000, -5_000, '30 s of up to 1 hour'],
 ])('recoveryClock: %s', (_name, elapsedMs, sinceReport, words) => {
   const clock = recoveryClock({ elapsedMs, reportedAt: now - sinceReport }, now);
   expect(`${clock.elapsed} ${clock.limit}`).toBe(words);
+});
+
+// Bug: a start the hub stopped after its log stalled, or after an hour of a moving log, reads as
+// "Failed to start" or as a 10 minute limit that was not what ran out, and the page tells the
+// owner a longer recovery may need more than 10 minutes when it was the hour that ran out. Tier:
+// High (the words that say why the hub stopped a database).
+test.each<[string, string, string, string, string, string]>([
+  [
+    'the log stood still for 10 minutes',
+    'It was still starting, and its log showed nothing new for 600 s\nLOG:  redo in progress',
+    'Postgres was still replaying its log, but nothing new came in its log for 10 min, so the hub stopped it. Its data is untouched.',
+    'Start tries again; Wipe data starts it empty if the saved data itself is the problem.',
+    'No new line for 10 min: the hub stopped it here',
+    'stalled',
+  ],
+  [
+    'the log was moving at the 1 hour ceiling',
+    'It was still starting after 3600 s, the longest the hub waits\nLOG:  redo in progress',
+    'Postgres was still replaying its log when the 1-hour limit ran out, so the hub stopped it. Its data is untouched.',
+    'Start begins the recovery again from the beginning. Its log was still moving, so it needs longer than 1 hour.',
+    'The 1-hour limit ran out: the hub stopped it here',
+    'cap',
+  ],
+  [
+    'a log that never moved, at 10 minutes',
+    'It was still starting after 600 s, the longest the hub waits\nLOG:  redo in progress',
+    'Postgres was still replaying its log when the 10-minute limit ran out, so the hub stopped it. Its data is untouched.',
+    'Start begins the recovery again from the beginning.',
+    'The 10-minute limit ran out: the hub stopped it here',
+    'cap',
+  ],
+])('failureWords: %s', (_name, failure, lead, next, mark, cause) => {
+  const words = failureWords('Postgres', 'postgres', failure);
+  expect([words.lead, words.next, words.mark, words.cause]).toEqual([lead, next, mark, cause]);
+});
+
+// Bug: the line under a Recovering row says the hub waits 10 minutes and stops it, while it keeps
+// waiting an hour for a log that moves. Tier: High (the promise the owner decides Stop by).
+test('recoveringNext says how long the hub waits and what makes it stop', () => {
+  expect(recoveringNext('Storefront', 1)).toBe(
+    'The hub keeps waiting while its log shows new lines, up to 1 hour. If nothing new comes for 10 min, it stops it and marks it failed. A Storefront session is waiting for it.',
+  );
 });
 
 // Bug: an added version lands at the end, so an older tag added after the newest becomes the

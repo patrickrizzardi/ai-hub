@@ -274,6 +274,7 @@ export const attachedHubTools = [
   'mcp__hub__issue_create',
   'mcp__hub__issue_list',
   'mcp__hub__issue_read',
+  'mcp__hub__list_library_changes',
   'mcp__hub__list_projects',
   'mcp__hub__list_scheduled_jobs',
   'mcp__hub__mark_lesson_applied',
@@ -300,6 +301,7 @@ export const attachedHubTools = [
   'mcp__hub__read_archived_notes',
   'mcp__hub__read_board',
   'mcp__hub__read_cancelled_plans',
+  'mcp__hub__read_library_change',
   'mcp__hub__read_plan',
   'mcp__hub__read_role',
   'mcp__hub__read_rule',
@@ -329,6 +331,7 @@ export const attachedHubTools = [
   'mcp__hub__watch',
   'mcp__hub__watch_run',
   'mcp__hub__workflow_dispatch',
+  'mcp__hub__withdraw_library_change',
   'mcp__hub__worktree_create',
   'mcp__hub__worktree_remove',
   'mcp__hub__worktree_status',
@@ -481,9 +484,9 @@ export const withAlwaysOnClaudeTools = (
 /*
  * The hub tools that file a Library change request for the owner's Inbox: the write and delete
  * tools. An agent holding any of them also has the three tools below, which list, read and
- * withdraw its own requests (server/modules/claude/tools/libraryChanges.ts). They are not
- * attachable: the tool list cannot grant them on its own, and an agent that holds no write or delete
- * tool has nothing of its own to list.
+ * withdraw its own requests (server/modules/claude/tools/libraryChanges.ts). They are attachable
+ * too (attachedHubTools): an agent that files no change, such as one that reads the pending
+ * changes of others, holds them by its tool list alone.
  */
 export const libraryWriteHubTools = [
   'mcp__hub__delete_agent',
@@ -570,9 +573,6 @@ export const isAlwaysOnHubTool = (name: string): boolean =>
 export const isCleanupSessionHubTool = (name: string): boolean =>
   (cleanupSessionHubTools as ReadonlyArray<string>).includes(name);
 
-export const isLibraryChangeHubTool = (name: string): boolean =>
-  (libraryChangeHubTools as ReadonlyArray<string>).includes(name);
-
 export const isSshAccessHubTool = (name: string): name is SshAccessHubToolName =>
   (sshAccessHubTools as ReadonlyArray<string>).includes(name);
 
@@ -597,13 +597,7 @@ export const sshToolInListMessage = (name: string): string =>
 
 /** How a hub tool reaches an agent; each hub tool has exactly one path. */
 export type HubToolGrantPath =
-  | 'attached'
-  | 'always-on'
-  | 'cleanup-session'
-  | 'library-changes'
-  | 'ssh-access'
-  | 'ssh-request'
-  | 'lines';
+  'attached' | 'always-on' | 'cleanup-session' | 'ssh-access' | 'ssh-request' | 'lines';
 
 /** The grant path of a hub tool; undefined for a name that is not a hub tool (a built-in tool). */
 export const hubToolGrantPath = (name: string): HubToolGrantPath | undefined => {
@@ -611,7 +605,6 @@ export const hubToolGrantPath = (name: string): HubToolGrantPath | undefined => 
   if (isAttachedHubTool(name)) return 'attached';
   if (isAlwaysOnHubTool(name)) return 'always-on';
   if (isCleanupSessionHubTool(name)) return 'cleanup-session';
-  if (isLibraryChangeHubTool(name)) return 'library-changes';
   if (isSshAccessHubTool(name)) return 'ssh-access';
   if (isSshRequestHubTool(name)) return 'ssh-request';
   return 'lines';

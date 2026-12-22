@@ -19,6 +19,8 @@ import { startDriveProxy } from './proxy';
 import type { DriveProxy } from './proxy';
 import { dialReach } from './reach';
 import type { DialApp } from './reach';
+import type { HostEntry } from './hostEntry';
+import { hubOutsideAccess } from './outsideConnect';
 
 // cspell:words bwrap webrtc
 
@@ -31,6 +33,7 @@ export interface KitBrowser {
 export interface LaunchRequest {
   folder: string;
   dial: DialApp;
+  allowedHosts: () => Promise<ReadonlyArray<HostEntry>>;
 }
 
 export interface LaunchedBrowser {
@@ -152,7 +155,7 @@ export const waitForExit = async (child: ChildProcess, graceMs: number): Promise
 
 export const launchConfinedBrowser =
   (kit: KitBrowser): LaunchBrowser =>
-  async ({ folder, dial }) => {
+  async ({ folder, dial, allowedHosts }) => {
     const socketsDirectory = join(folder, 'net');
     const emptyDirectory = join(folder, 'cwd');
     await mkdir(socketsDirectory, { recursive: true });
@@ -161,7 +164,11 @@ export const launchConfinedBrowser =
     const proxySocket = join(socketsDirectory, 'proxy.sock');
     let proxy: DriveProxy | null = null;
     try {
-      proxy = await startDriveProxy(dial, { kind: 'socket', path: proxySocket });
+      proxy = await startDriveProxy(
+        dial,
+        { kind: 'socket', path: proxySocket },
+        hubOutsideAccess(allowedHosts),
+      );
       const lowPriority = lowPriorityBwrap();
       const child = spawn(
         lowPriority.file,

@@ -15,7 +15,7 @@ import type { SessionView } from '../../sessions/api/types';
 import type { StuckComposer } from '../../sessions/walkthroughs/useStuckComposer';
 import { useStuckComposer } from '../../sessions/walkthroughs/useStuckComposer';
 import type { ArtifactMark } from '../api/types';
-import { changeCountsOf } from '../logic/marks';
+import { changeCountsOf, marksSentTextOf } from '../logic/marks';
 import type { NameLookup } from '../logic/nameLookup';
 import { nameOf, nameText } from '../logic/nameLookup';
 import { clockTime } from '../share/logic/expiry';
@@ -195,7 +195,13 @@ export const ChatSide = ({
   const waiting = changeCountsOf(marks);
   const markSend = useMarkSend(waiting, actions.problem);
   const sendMarks = (): void => {
-    if (session !== undefined && actions.send(session.id, '', undefined, source)) {
+    if (
+      session !== undefined &&
+      actions.send(session.id, '', undefined, {
+        ...source,
+        shownWithNoText: marksSentTextOf(waiting),
+      })
+    ) {
       markSend.start(waiting, actions.busy(session.id));
     }
   };

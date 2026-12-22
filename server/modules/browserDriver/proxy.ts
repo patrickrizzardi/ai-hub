@@ -5,6 +5,8 @@ import { answer } from '../sandbox/egress';
 import { joinSockets } from '../sandbox/relay';
 import type { DialApp } from './reach';
 import { PROXY_HEAD_TIMEOUT_MS } from './limits';
+import { serveOutside } from './outsideConnect';
+import type { OutsideAccess } from './outsideConnect';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
@@ -15,7 +17,11 @@ export interface DriveProxy {
   close: () => Promise<void>;
 }
 
-export const startDriveProxy = async (dial: DialApp, listen: ProxyListen): Promise<DriveProxy> => {
+export const startDriveProxy = async (
+  dial: DialApp,
+  listen: ProxyListen,
+  outside: OutsideAccess,
+): Promise<DriveProxy> => {
   const open = new Set<Socket>();
   const serve = (client: Socket): void => {
     open.add(client);
@@ -43,19 +49,26 @@ export const startDriveProxy = async (dial: DialApp, listen: ProxyListen): Promi
         answer(client, 400, request.reason);
         return;
       }
-      if (!LOCAL_HOSTS.has(request.host.toLowerCase())) {
-        answer(
-          client,
-          403,
-          `${request.host} is refused: the browser reaches only the sandbox's own app`,
-        );
-        return;
-      }
       const rest = head.subarray(end + 4);
       const first =
         request.kind === 'forward'
           ? Buffer.concat([Buffer.from(request.head, 'latin1'), rest])
           : rest;
+      if (!LOCAL_HOSTS.has(request.host.toLowerCase())) {
+        serveOutside({
+          client,
+          request,
+          first: rest,
+          access: outside,
+          track: (upstream) => {
+            open.add(upstream);
+            upstream.once('close', () => open.delete(upstream));
+          },
+        }).catch(() => {
+          answer(client, 502, `${request.host} could not be reached`);
+        });
+        return;
+      }
       dial(request.port).then(
         (upstream) => {
           open.add(upstream);

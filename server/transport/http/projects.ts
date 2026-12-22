@@ -1,4 +1,5 @@
 import { httpStatusCode } from 'yinzerflow';
+import { registerBrowserHostRoutes } from './browserHosts';
 import type { RouteGroup } from 'yinzerflow';
 import {
   deleteProject,
@@ -41,6 +42,7 @@ export const registerProjectRoutes = (api: RouteGroup): void => {
   registerDoorVerdictRoutes(api);
   registerPullListRoutes(api);
   registerAutoMergeReadinessRoutes(api);
+  registerBrowserHostRoutes(api);
 
   api.get('/projects', async (ctx: AuthedContext) =>
     (await findAllProjects(ctx.state.userId)).map((project) => project.get({ plain: true })),

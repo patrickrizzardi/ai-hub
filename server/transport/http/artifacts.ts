@@ -1,6 +1,7 @@
 import type { RouteGroup } from 'yinzerflow';
 import { httpStatusCode } from 'yinzerflow';
-import { getArtifact, listArtifacts, listArtifactsMadeBy } from '../../modules/artifacts/artifacts';
+import { getArtifact } from '../../modules/artifacts/artifacts';
+import { listArtifacts, listArtifactsMadeBy } from '../../modules/artifacts/lists';
 import { unwrapArtifact } from '../../modules/artifacts/errors';
 import { editMark, deleteMark, undeleteMark } from '../../modules/artifacts/markEdits';
 import { createMark } from '../../modules/artifacts/marks';

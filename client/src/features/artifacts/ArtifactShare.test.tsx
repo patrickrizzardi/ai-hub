@@ -33,6 +33,8 @@ const detail: Detail = {
   latestVersion: 3,
   frameCount: 1,
   kinds: ['html'],
+  sharing: 'none',
+  sharedWith: 0,
   archivedAt: null,
   createdAt: '2026-12-18T14:00:00.000Z',
   updatedAt: '2026-12-21T14:00:00.000Z',
@@ -57,6 +59,32 @@ const detail: Detail = {
     agentId: null,
   })),
   marks: [],
+};
+
+const ownMark: Detail['marks'][number] = {
+  id: 1,
+  artifactId: ARTIFACT_ID,
+  frameId: FRAME_ID,
+  number: 1,
+  version: 3,
+  shape: { type: 'pin', points: [{ x: 5, y: 6 }] },
+  comment: 'Bigger',
+  elementSelector: null,
+  elementSnippet: null,
+  createdAt: '2026-12-21T14:05:00.000Z',
+  sentAt: null,
+  sentSessionId: null,
+  source: 'owner',
+  authorEmail: null,
+  authorName: null,
+  browserCode: null,
+  change: 'new',
+  sent: null,
+  editedAt: null,
+  editedByOwner: false,
+  deletedAt: null,
+  deletedBy: null,
+  deletionSentAt: null,
 };
 
 interface Sent {
@@ -144,8 +172,12 @@ const shareAnswer = (
   return null;
 };
 
-const otherAnswer = (method: string, path: string): Response => {
-  if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) return json(detail);
+const otherAnswer = (
+  method: string,
+  path: string,
+  marks: Array<Detail['marks'][number]>,
+): Response => {
+  if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) return json({ ...detail, marks });
   if (method === 'GET' && ['/artifacts', '/agents', '/projects'].includes(path)) return json([]);
   if (method === 'GET' && path.startsWith('/sessions?')) {
     return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
@@ -155,6 +187,7 @@ const otherAnswer = (method: string, path: string): Response => {
 
 const fakeHub = (
   shares: Array<ArtifactShare> = [],
+  marks: Array<Detail['marks'][number]> = [],
 ): { readonly transport: Transport; readonly sent: Array<Sent> } => {
   const sent: Array<Sent> = [];
   const store: ShareStore = { shares };
@@ -170,7 +203,18 @@ const fakeHub = (
             ? (JSON.parse(init.body) as Record<string, unknown>)
             : null;
         if (path.startsWith(SHARE_BASE)) sent.push({ method, path, body });
-        return Promise.resolve(shareAnswer(store, method, path, body) ?? otherAnswer(method, path));
+        if (method === 'DELETE' && path === `/artifacts/${ARTIFACT_ID}/marks/${ownMark.id}`) {
+          store.shares = store.shares.map((share) => ({
+            ...share,
+            link: share.link === null ? null : { ...share.link, changedMarks: [ownMark.number] },
+          }));
+          return Promise.resolve(
+            json({ ...ownMark, change: null, deletedAt: '2026-12-21T15:20:00.000Z' }),
+          );
+        }
+        return Promise.resolve(
+          shareAnswer(store, method, path, body) ?? otherAnswer(method, path, marks),
+        );
       },
     },
   };
@@ -352,4 +396,34 @@ test('Medium: a link behind on marks shows the dashed edge, and Publish now clea
   expect(hub.sent.filter((request) => request.method === 'POST')).toEqual([
     { method: 'POST', path: `${SHARE_BASE}/${SHARE_ID}/republish`, body: null },
   ]);
+});
+
+test('Medium: deleting a mark that is on the link shows the dashed edge with no reload', async () => {
+  const published: ArtifactShare = {
+    ...createdShare({
+      access: 'email',
+      emails: ['ross@example.com'],
+      marks: 'read',
+      expiresAt: null,
+    }),
+    link: {
+      predatesMarks: false,
+      missingMarks: [],
+      changedMarks: [],
+      marksUpTo: '2026-12-21T14:31:00.000Z',
+      publishedAt: '2026-12-21T14:31:00.000Z',
+    },
+  };
+  const hub = fakeHub([published], [ownMark]);
+  const user = userEvent.setup();
+  render(<Harness transport={hub.transport} />);
+
+  await user.click(await screen.findByRole('tab', { name: /^Marks/ }));
+  await user.click(await screen.findByText('Bigger'));
+  expect(screen.queryByText('Not published')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Delete mark 1' }));
+
+  const tag = (await screen.findByText('Not published')).closest('[role=status]');
+  expect(tag?.textContent).toContain('1 of your marks was edited or deleted');
+  expect(within(tag as HTMLElement).getByRole('button', { name: /Publish now/ })).toBeDefined();
 });

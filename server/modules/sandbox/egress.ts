@@ -73,10 +73,10 @@ export interface Egress {
   close: () => void;
 }
 
-const defaultResolve: Resolve = async (host) =>
+export const defaultResolve: Resolve = async (host) =>
   (await lookup(host, { all: true })).map(({ address }) => address);
 
-const defaultDial: Dial = (host, port) => createConnection({ host, port });
+export const defaultDial: Dial = (host, port) => createConnection({ host, port });
 
 const isPort = (port: number, low: number): boolean =>
   Number.isInteger(port) && port >= low && port <= 65535;
@@ -114,7 +114,7 @@ const gateways = (): Array<string> => {
 };
 
 // The container's own addresses and its gateways, which the proxy refuses whatever their range.
-const localAddresses = (): ReadonlySet<string> =>
+export const localAddresses = (): ReadonlySet<string> =>
   new Set(
     [
       ...Object.values(networkInterfaces()).flatMap((list) =>
@@ -145,14 +145,14 @@ export const answer = (client: Socket, status: number, text: string): void => {
 };
 
 // gone: the client closed before the upstream connected, so there is no one to answer
-type Failure = 'refused' | 'unreachable' | 'timeout' | 'gone';
+export type Failure = 'refused' | 'unreachable' | 'timeout' | 'gone';
 
 /*
  * Opens the upstream for `client` (open may resolve a name first), then hands it on connected;
  * a refusal, a failure or CONNECT_TIMEOUT_MS first reports that instead. The deadline covers name
  * resolution too. A client that goes away first cancels it, so no upstream is left connecting for it.
  */
-const connectFor = (
+export const connectFor = (
   client: Socket,
   open: () => Promise<Socket | string> | Socket,
   onConnected: (upstream: Socket) => void,
@@ -205,14 +205,14 @@ const connectFor = (
 
 type CountInConnection = (socket: Socket) => void;
 
-interface ProxyDeps {
+export interface ProxyDeps {
   resolve: Resolve;
   dial: Dial;
   local: ReadonlySet<string>;
 }
 
 // Where an allowed request goes: the checked address dialled, or why it is refused.
-const openChecked =
+export const openChecked =
   (host: string, port: number, { resolve, dial, local }: ProxyDeps) =>
   async (): Promise<Socket | string> => {
     const verdict = chooseDestination(host, await resolve(host.replace(/\.$/, '')), local);

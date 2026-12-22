@@ -3,16 +3,19 @@ import type {
   AgentUsageRow,
   TaskUsageDetail,
   TaskUsageRow,
+  UsageAccounts,
   UsageRangeName,
   UsageRows,
   UsageSummary,
 } from '@shared/validation/UsageStats';
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import type { Transport } from '../library/api/http';
 import {
+  accounts,
   describedBy,
   Harness,
   json,
@@ -266,10 +269,14 @@ const rowsAnswer = (lens: string | null, read: ReadOf): UsageRows => {
 
 const fakeUsage = (
   week: UsageSummary['week'],
+  accountsNow?: UsageAccounts,
 ): { readonly transport: Transport; readonly reads: Array<string> } => {
   // the first read of a task's detail fails, so the open row's retry has something to answer
   let taskReads = 0;
   return usageTransport((path, url) => {
+    if (path === '/usage/accounts' && accountsNow !== undefined) {
+      return json(accountsNow);
+    }
     if (path === '/usage/summary') {
       return json(summaryAnswer(readOf(url), week));
     }
@@ -607,4 +614,19 @@ test('the account switch shows one account at a time, with its no-report and emp
   render(<Harness transport={reloaded.transport} at="/usage?account=2" />);
   expect(await screen.findByRole('row', { name: 'planner, open details' })).toBeTruthy();
   expect(reloaded.reads.filter((read) => read.includes('accountId=1'))).toEqual([]);
+});
+
+test('High: a 404 from reading the figures of an account deleted since the last visit', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['usage', 'accounts'], accounts);
+  const afterDelete: UsageAccounts = {
+    accounts: accounts.accounts
+      .filter((account) => account.id === 2)
+      .map((account) => ({ ...account, isDefault: true })),
+  };
+  const server = fakeUsage(calibrated, afterDelete);
+  render(<Harness transport={server.transport} client={client} />);
+
+  expect(await screen.findByRole('row', { name: 'planner, open details' })).toBeTruthy();
+  expect(server.reads.filter((read) => read.includes('accountId=1'))).toEqual([]);
 });

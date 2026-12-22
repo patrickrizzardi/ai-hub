@@ -1,3 +1,4 @@
+import { createAbandonedCalls } from './abandonedCalls';
 import { ServicesError } from './errors';
 
 /*
@@ -32,6 +33,7 @@ export const API_VERSION = '1.47';
 export const CALL_TIMEOUT_MS = 30_000;
 export const PING_TIMEOUT_MS = 5000;
 export const PULL_TIMEOUT_MS = 10 * 60_000;
+const ABANDONED_SETTLE_MS = 60_000;
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
 export class DaemonError extends ServicesError {
@@ -48,6 +50,7 @@ export interface DaemonOptions {
   callTimeoutMs?: number;
   pingTimeoutMs?: number;
   pullTimeoutMs?: number;
+  abandonedSettleMs?: number;
   maxBodyBytes?: number;
 }
 
@@ -142,6 +145,7 @@ export interface Daemon {
   logsTail: (name: string, lines: number) => Promise<Array<string>>;
   createVolume: (name: string, labels: Record<string, string>) => Promise<void>;
   removeVolume: (name: string) => Promise<void>;
+  settleAbandoned: (name: string) => Promise<void>;
 }
 
 // one call: what was asked and its limits, for the error when it goes unanswered
@@ -214,6 +218,31 @@ const dataMount = (data: ContainerData): Record<string, unknown> =>
     ? { Type: 'volume', Source: data.name, Target: data.path }
     : { Type: 'tmpfs', Target: data.path, TmpfsOptions: { SizeBytes: data.sizeBytes } };
 
+const createBodyOf = (spec: ContainerSpec): Record<string, unknown> => {
+  const port = `${spec.containerPort}/tcp`;
+  return {
+    Image: spec.image,
+    Env: Object.entries(spec.env).map(([key, value]) => `${key}=${value}`),
+    Cmd: spec.cmd,
+    Labels: spec.labels,
+    ExposedPorts: { [port]: {} },
+    StopTimeout: spec.stopTimeoutSeconds,
+    Healthcheck: {
+      Test: spec.healthcheck.test,
+      Interval: nanos(spec.healthcheck.intervalMs),
+      StartInterval: nanos(spec.healthcheck.startIntervalMs),
+      StartPeriod: nanos(spec.healthcheck.startPeriodMs),
+      Retries: spec.healthcheck.retries,
+    },
+    HostConfig: {
+      PortBindings: { [port]: [{ HostPort: String(spec.hostPort) }] },
+      Mounts: [dataMount(spec.data)],
+      RestartPolicy: { Name: 'unless-stopped' },
+      ...(spec.sharedMemoryBytes === undefined ? {} : { ShmSize: spec.sharedMemoryBytes }),
+    },
+  };
+};
+
 const imageParts = (image: string): { fromImage: string; tag: string } => {
   const at = image.lastIndexOf(':');
   if (at <= image.lastIndexOf('/')) throw new DaemonError(`Image ${image} has no tag`, 400);
@@ -235,6 +264,7 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
     callTimeoutMs = CALL_TIMEOUT_MS,
     pingTimeoutMs = PING_TIMEOUT_MS,
     pullTimeoutMs = PULL_TIMEOUT_MS,
+    abandonedSettleMs = ABANDONED_SETTLE_MS,
     maxBodyBytes = MAX_BODY_BYTES,
   } = options;
 
@@ -338,6 +368,23 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
     return answer;
   };
 
+  const abandoned = createAbandonedCalls();
+
+  const expectAbandonable = async (
+    container: string,
+    request: { ok: ReadonlyArray<number>; method: string; path: string },
+    init: CallOptions = {},
+  ): Promise<Answer> => {
+    const { ok, method, path } = request;
+    const { timeoutMs = callTimeoutMs } = init;
+    const work = expect(ok, method, path, { ...init, timeoutMs: timeoutMs + abandonedSettleMs });
+    const gaveUp = new DaemonError(
+      `The services daemon did not answer ${method} ${routeOf(path)} within ${timeoutMs / 1000} s`,
+      0,
+    );
+    return abandoned.untilDeadline(container, work, { ms: timeoutMs, gaveUp });
+  };
+
   /*
    * Pulls the image, reading the progress stream a line at a time. The daemon answers 200 and then
    * reports a failed pull as a line of the stream; a line that is not JSON (one cut short when the
@@ -435,36 +482,27 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
     },
 
     createContainer: async (spec) => {
-      const port = `${spec.containerPort}/tcp`;
-      const answer = await expect([201], 'POST', `/containers/create?name=${name(spec.name)}`, {
-        body: {
-          Image: spec.image,
-          Env: Object.entries(spec.env).map(([key, value]) => `${key}=${value}`),
-          Cmd: spec.cmd,
-          Labels: spec.labels,
-          ExposedPorts: { [port]: {} },
-          StopTimeout: spec.stopTimeoutSeconds,
-          Healthcheck: {
-            Test: spec.healthcheck.test,
-            Interval: nanos(spec.healthcheck.intervalMs),
-            StartInterval: nanos(spec.healthcheck.startIntervalMs),
-            StartPeriod: nanos(spec.healthcheck.startPeriodMs),
-            Retries: spec.healthcheck.retries,
-          },
-          HostConfig: {
-            PortBindings: { [port]: [{ HostPort: String(spec.hostPort) }] },
-            Mounts: [dataMount(spec.data)],
-            RestartPolicy: { Name: 'unless-stopped' },
-            ...(spec.sharedMemoryBytes === undefined ? {} : { ShmSize: spec.sharedMemoryBytes }),
-          },
+      const answer = await expectAbandonable(
+        spec.name,
+        { ok: [201], method: 'POST', path: `/containers/create?name=${name(spec.name)}` },
+        {
+          body: createBodyOf(spec),
         },
-      });
+      );
       return jsonOf<{ Id: string }>(answer.body).Id;
     },
 
     startContainer: async (container) => {
       // 304: already running
-      await expect([204, 304], 'POST', `/containers/${name(container)}/start`);
+      await expectAbandonable(container, {
+        ok: [204, 304],
+        method: 'POST',
+        path: `/containers/${name(container)}/start`,
+      });
+    },
+
+    settleAbandoned: async (container) => {
+      await abandoned.settle(container);
     },
 
     stopContainer: async (container, timeoutSeconds) => {

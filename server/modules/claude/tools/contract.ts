@@ -559,6 +559,7 @@ export interface HubOps
   // marks an approved lesson applied, as the agent the owner sent it to (or a hand_off successor)
   lessonMarkApplied: (request: {
     id: number;
+    planId: number;
   }) => Promise<{ view: LessonView; alreadyApplied: boolean }>;
   // files a suggestion about the hub as the caller's agent, open (refused past the open cap)
   suggestionFile: (input: {

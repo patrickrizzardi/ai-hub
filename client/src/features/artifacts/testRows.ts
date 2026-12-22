@@ -15,6 +15,8 @@ export const artifactRow = (
   latestVersion: 1,
   frameCount: 1,
   kinds: ['html'],
+  sharing: 'none',
+  sharedWith: 0,
   archivedAt: null,
   createdAt: '2026-11-30T10:00:00.000Z',
   updatedAt: '2026-11-30T10:00:00.000Z',

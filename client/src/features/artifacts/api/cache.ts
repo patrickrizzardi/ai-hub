@@ -43,6 +43,11 @@ export const layArtifact = (
     : [...list];
 };
 
+export const refreshArtifactLists = (client: QueryClient): void => {
+  inBackground(client.invalidateQueries({ queryKey: artifactKeys.list }));
+  inBackground(client.invalidateQueries({ queryKey: ['library', 'artifacts', 'project'] }));
+};
+
 /**
  * A session's tree's artifacts, the header button's list (GET /sessions/:id/artifacts). Under the
  * sessions prefix, so the session socket's re-read after a gap re-reads it too.
@@ -86,6 +91,7 @@ export const swapArtifact = (client: QueryClient, row: ArtifactRow): void => {
 /** A mark the hub saved, laid into the open artifact's marks (a mark already held is replaced). */
 export const swapMark = (client: QueryClient, mark: ArtifactMark): void => {
   const gone = mark.deletedAt !== null && mark.change !== 'deleted';
+  inBackground(client.invalidateQueries({ queryKey: artifactKeys.shares(mark.artifactId) }));
   client.setQueryData<ArtifactDetail>(artifactKeys.detail(mark.artifactId), (detail) =>
     detail === undefined
       ? undefined

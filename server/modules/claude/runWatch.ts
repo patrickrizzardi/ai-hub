@@ -1,16 +1,17 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 
-export const CONTEXT_NUDGE_START_MARGIN_RATIO = 0.1;
+import { contextNudgeLevelOf } from './contextNudgeLevels';
 
 export interface RunWatchSettings {
   runNudgeMs: number;
-  contextNudgeTokens: number;
-  contextNudged: boolean;
+  contextNudgeLevels: ReadonlyArray<number>;
+  contextNudgeEveryTokens: number;
+  contextNudgedLevel: number | null;
   stallMs: number;
 }
 
 export interface RunWatchActions {
-  nudge: (kind: 'run' | 'context') => void;
+  nudge: (nudge: { kind: 'run' } | { kind: 'context'; level: number; repeat: boolean }) => void;
   stall: () => void;
 }
 
@@ -83,7 +84,7 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
         runTimer = null;
         if (stopped || runNudged || waitingSince !== null) return;
         runNudged = true;
-        actions.nudge('run');
+        actions.nudge({ kind: 'run' });
       },
       Math.max(0, settings.runNudgeMs - activeMs()),
     );
@@ -145,17 +146,18 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
     touch();
   };
 
-  let { contextNudged } = settings;
-  let contextAtStart: number | null = null;
+  let nudgedLevel = settings.contextNudgedLevel;
   const context: RunWatch['context'] = (tokens) => {
     if (stopped) return;
-    contextAtStart ??= tokens;
-    if (contextNudged || settings.contextNudgeTokens === 0) return;
-    const marginTokens = settings.contextNudgeTokens * CONTEXT_NUDGE_START_MARGIN_RATIO;
-    const thresholdTokens = Math.max(settings.contextNudgeTokens, contextAtStart + marginTokens);
-    if (tokens < thresholdTokens) return;
-    contextNudged = true;
-    actions.nudge('context');
+    const level = contextNudgeLevelOf(
+      tokens,
+      settings.contextNudgeLevels,
+      settings.contextNudgeEveryTokens,
+    );
+    if (level === null || (nudgedLevel !== null && level <= nudgedLevel)) return;
+    const repeat = nudgedLevel !== null;
+    nudgedLevel = level;
+    actions.nudge({ kind: 'context', level, repeat });
   };
 
   const stop: RunWatch['stop'] = () => {

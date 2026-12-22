@@ -26,6 +26,10 @@ export interface MarkSource {
   readonly artifactId: string;
 }
 
+export interface MarksSend extends MarkSource {
+  readonly shownWithNoText?: string;
+}
+
 /** The start panel's one send in flight, and why the last one was refused. */
 export interface StartState {
   readonly pending: boolean;
@@ -47,7 +51,7 @@ export interface SessionActions {
     sessionId: string,
     text: string,
     attached: Sendable | undefined,
-    marksFrom?: MarkSource,
+    marksFrom?: MarksSend,
   ) => boolean;
   /**
    * Force send for a queued message: an interrupt with no text, which stops the step and carries
@@ -208,8 +212,16 @@ export const useSessionActions = ({
     },
     busy,
     starting,
-    send: (sessionId, text, attached, marksFrom) =>
-      deliver({ sessionId, text, shown: text, attached, extra: { ...marksFrom } }),
+    send: (sessionId, text, attached, marksFrom) => {
+      const { shownWithNoText = '', ...source } = marksFrom ?? {};
+      return deliver({
+        sessionId,
+        text,
+        shown: text === '' ? shownWithNoText : text,
+        attached,
+        extra: source,
+      });
+    },
     sendStuck: (sessionId, stuck, text, attached) =>
       deliver({
         sessionId,

@@ -57,6 +57,7 @@
     "read-excel-file": "^9.3.25",
     "redis": "5.12.1",
     "sequelize": "^6.37.8",
+    "tldts": "^7.6.10",
     "turndown": "^7.2.5",
     "unpdf": "^3.0.0",
     "valibot": "^1.5.0",

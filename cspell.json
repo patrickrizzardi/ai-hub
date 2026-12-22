@@ -45,6 +45,8 @@
     "talo", // a project name in the relevance picker eval (scripts/relevance-picker-eval.ts)
     "undriven", // a feature-map path no browser drive covered (docs/design/ui-standards.md, the proof view)
     "fflate", // the zip library the Office converters and the file kind check use (files/sniff.ts, convert.ts)
+    "tldts", // the public-suffix list library that refuses a wildcard allowed browser host on a public suffix (browserDriver/hostEntry.ts)
+    "talodeals", // the example wildcard host (*.talodeals.com) in the Browser drives section of a project's Toolchains tab
     "unpdf", // the PDF reader that counts a PDF's pages and finds a password (files/sniff.ts)
     "rels", // the relationship parts of an Office file (.rels; files/convert.ts)
     "wordprocessingml", // the Word, Excel and PowerPoint file types' own names (SessionFile.ts)

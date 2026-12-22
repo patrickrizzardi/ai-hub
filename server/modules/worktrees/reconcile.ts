@@ -19,7 +19,7 @@ import type { Loss } from './lifecycle';
 import { fetchProject, refreshAllShared } from './fetch';
 import { withProjectLock } from './lock';
 import { isWorktreePath, repoPath, reposRoot, worktreesRoot } from './paths';
-import { gitProjectOf, gitTokenOf, repoProjectOf } from './project';
+import { gitProjectOf, gitTokenOrNull, repoProjectOf } from './project';
 import type { GitProject } from './project';
 import type { PullSummary } from './github';
 import { pullOfWorktree, siblingOpenPull } from './pull';
@@ -337,7 +337,7 @@ const reconcileUser = async (
       : await Session.findAll({ where: { userId, id: { [Op.in]: sessionIds } } })
     ).map((session) => [session.id, session]),
   );
-  const token = await gitTokenOf(userId).catch(() => null);
+  const token = await gitTokenOrNull(userId);
   const pass = { idleDays, sessions, down: false, token, freshWithinMs };
   const byProject = new Map<number, Array<Worktree>>();
   for (const row of rows) {

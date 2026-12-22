@@ -282,9 +282,9 @@ export const boardOps = (
       ),
     lessonsReviewable: async () =>
       guarded(caller, 'mcp__hub__review_lesson', async () => reviewableLessons(userId, agentId)),
-    lessonMarkApplied: async ({ id }) =>
+    lessonMarkApplied: async ({ id, planId }) =>
       guarded(caller, 'mcp__hub__mark_lesson_applied', async () =>
-        markLessonApplied(userId, agentId, sessionId, id),
+        markLessonApplied(userId, { agentId, sessionId }, { id, planId }),
       ),
     suggestionFile: async (input) =>
       guarded(caller, 'mcp__hub__suggest_hub_change', async () =>

@@ -122,9 +122,10 @@ export const SessionSchema = v.object({
   // before the migration. Never sent to a client (SessionViewSchema below leaves it out).
   originalBrief: v.nullable(v.string()),
   // When the hub first nudged the session's agent because its context had grown large (migration
-  // 61, server/modules/claude/execute.ts); null until it has. The nudge goes at most once per
-  // session. Never sent to a client (SessionViewSchema below leaves it out).
+  // 61, server/modules/claude/execute.ts); null until it has. Never sent to a client
+  // (SessionViewSchema below leaves it out).
   contextNudgedAt: v.nullable(v.date()),
+  contextNudgedLevel: v.nullable(v.number()),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -159,6 +160,7 @@ export type SessionCreationAttributes = Optional<
   | 'replacesSessionId'
   | 'originalBrief'
   | 'contextNudgedAt'
+  | 'contextNudgedLevel'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -297,6 +299,7 @@ export const SessionViewSchema = v.object({
     'replacesSessionId',
     'originalBrief',
     'contextNudgedAt',
+    'contextNudgedLevel',
     'createdAt',
     'updatedAt',
   ]).entries,

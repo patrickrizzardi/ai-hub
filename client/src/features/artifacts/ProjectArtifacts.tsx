@@ -6,7 +6,10 @@ import type { SortState } from '@/lib/sort';
 import { useProjectArtifacts } from './api/queries';
 import { useArtifactRows } from './api/useArtifactRows';
 import { ArtifactList } from './components/ArtifactList';
+import type { SharingFilter } from './logic/list';
 import { defaultSort, visibleRows } from './logic/list';
+
+const noSharingFilter: SharingFilter = new Set();
 
 /**
  * A project's Artifacts tab: the Artifacts page's own list, holding only this project's artifacts
@@ -22,7 +25,7 @@ export const ProjectArtifacts = ({ projectId }: { readonly projectId: number }):
         query={artifacts}
         rows={rows}
         hideProject
-        shown={visibleRows(rows, 'all', '', sort)}
+        shown={visibleRows(rows, { project: 'all', sharing: noSharingFilter, query: '' }, sort)}
         sort={sort}
         onSortChange={setSort}
       />

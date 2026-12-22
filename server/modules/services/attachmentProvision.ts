@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceDatabase from '../../database/models/ServiceDatabase';
@@ -16,7 +17,10 @@ import type { StartedInstance } from './instances';
 /*
  * Making each attachment's user and databases on its instance (definition.ts provision), one
  * attachment at a time and each on its own: on every start of the instance (the start hook), and
- * again at every launch of the project and every services_start (ensureServed). One attachment that
+ * at a launch of the project or a services_start (ensureServed) only for an attachment whose rows
+ * are not marked `provisioned`: one a crash left between writing its rows and making their users,
+ * or whose last provisioning failed. Rows are always written before their users are made (an
+ * attach, an edit that adds databases), so a user on a server always has a row that names it. One attachment that
  * cannot be made (its password will not open with the hub's key, the service refuses its user) is
  * recorded on its row as `failure`, scrubbed of its password and the admin password, logged, and
  * pushed, and the start goes on: the instance runs, and its owner can still read it, start, stop
@@ -147,6 +151,21 @@ export const passwordsOf = async (
   }
 };
 
+export const markProvisioned = async (
+  attachmentId: number,
+  provisioned: boolean,
+  transaction?: Transaction,
+): Promise<void> => {
+  await ServiceAttachment.update(
+    { provisioned },
+    {
+      where: { id: attachmentId },
+      silent: true,
+      ...(transaction === undefined ? {} : { transaction }),
+    },
+  );
+};
+
 // The row's columns for a failure (null: none).
 export const failureColumns = (
   failure: AttachmentFailure | null,
@@ -238,6 +257,7 @@ export const provisionAttachment = async (
       passwords = await passwordsOf(ctx, loaded);
       redact(passwordEntries([loaded], passwords, ctx.registry));
       await provisionUsers(definition, admin, loaded, passwords);
+      await markProvisioned(attachment.id, true);
       await recordFailure(ctx, loaded, null);
       return null;
     } catch (error) {
@@ -255,6 +275,19 @@ export const provisionAttachment = async (
       await recordFailure(ctx, loaded, failure);
       return failure;
     }
+  });
+
+export const provisionRows = async (
+  ctx: AttachmentCtx,
+  attachmentId: number,
+  admin: AdminTarget,
+): Promise<void> =>
+  ctx.withAttachment(attachmentId, async () => {
+    const [loaded] = await loadAll({ id: attachmentId });
+    if (loaded === undefined) throw new Error(`Service attachment ${attachmentId} has no row`);
+    const definition = ctx.registry.get(loaded.attachment.service);
+    await provisionUsers(definition, admin, loaded, await passwordsOf(ctx, loaded));
+    await markProvisioned(attachmentId, true);
   });
 
 // A password passwordsOf did not answer for a user: the attachment cannot be served.
@@ -312,15 +345,31 @@ export const provisionOnStart = async (
 };
 
 /*
- * For a launch and services_start, once the instances run: every one of these attachments is
- * provisioned (provisionUsers, under its lock), so no launch hands out a user the server lacks or a
- * database another user still holds, and one that cannot be made fails the launch with its reason.
+ * For a launch and services_start, once the instances run: each of these attachments that is not
+ * marked provisioned, or holds a failure, is provisioned (provisionUsers, under its lock), so no
+ * launch hands out a user the server lacks, and one that cannot be made fails the launch with its
+ * reason. A marked one is not touched: the instance's start hook makes its users again whenever the
+ * server was made again, and every change to its rows makes its own users before it marks them. The
+ * mark is read now, not from `rows`, which a start's hook may have marked since they were read.
  */
 export const ensureServed = async (
   ctx: AttachmentCtx,
   rows: ReadonlyArray<Loaded>,
 ): Promise<void> => {
+  if (rows.length === 0) return;
+  const due = new Set(
+    (
+      await ServiceAttachment.findAll({
+        where: {
+          id: rows.map(({ attachment }) => attachment.id),
+          [Op.or]: [{ provisioned: false }, { failure: { [Op.not]: null } }],
+        },
+        attributes: ['id'],
+      })
+    ).map(({ id }) => id),
+  );
   for (const { attachment } of rows) {
+    if (!due.has(attachment.id)) continue;
     const definition = ctx.registry.get(attachment.service);
     const admin = await ctx.instances.adminTarget(attachment.instanceId);
     const failure = await provisionAttachment(ctx, attachment.id, {

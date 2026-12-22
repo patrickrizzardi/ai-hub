@@ -119,6 +119,8 @@ export const hasPath = async (path: string): Promise<boolean> =>
     () => false,
   );
 
+export const hasRepo = async (repoDir: string): Promise<boolean> => hasPath(join(repoDir, 'HEAD'));
+
 // The metadata folder of a worktree: named by git after the worktree's folder, a hub uuid.
 export const worktreeGitDir = (repoDir: string, path: string): string =>
   join(repoDir, 'worktrees', basename(path));
