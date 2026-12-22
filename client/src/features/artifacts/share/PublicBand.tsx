@@ -14,6 +14,7 @@ interface PublicBandProps {
 export const PublicBand = ({ share, latestVersion, onManage }: PublicBandProps): ReactElement => {
   const version =
     share.pinnedVersion === null ? `latest (v${latestVersion})` : `v${share.pinnedVersion}`;
+  const adds = share.marks === 'write';
   const expiresAt = share.expiresAt === null ? null : new Date(share.expiresAt);
   return (
     <div
@@ -23,11 +24,13 @@ export const PublicBand = ({ share, latestVersion, onManage }: PublicBandProps):
       <Icon name="globe" size={14} className="flex-none text-warn" />
       <b className="font-semibold text-warn">Public</b>
       <span className="text-prose max-sm:hidden">
-        Anyone with the link can open {version}, no sign-in ·{' '}
+        Anyone with the link can open {version}
+        {adds ? ' and add marks' : ''}, no sign-in ·{' '}
         {expiresAt === null ? 'never expires' : `expires ${longStamp(expiresAt)}`}
       </span>
       <span className="text-prose sm:hidden">
-        Anyone with the link · {version} ·{' '}
+        Anyone with the link · {version}
+        {adds ? ' · adds marks' : ''} ·{' '}
         {expiresAt === null ? 'no expiry' : `until ${dayStamp(expiresAt)}`}
       </span>
       <button

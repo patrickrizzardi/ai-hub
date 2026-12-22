@@ -10,7 +10,7 @@ import { cx } from '@/lib/cx';
 import { ChoiceRow } from './ChoiceRow';
 import { FIELD_IDS } from './fieldIds';
 import type { ShareDraft, ShareIssue } from './logic/draft';
-import { accessChoice, isEmail } from './logic/draft';
+import { isEmail } from './logic/draft';
 import type { ExpiryChoice } from './logic/expiry';
 import { clockTime, dayStamp, expiresAtOf, expiryOptions, longStamp } from './logic/expiry';
 import { FieldProblem, Legend } from './ShareFormLegend';
@@ -40,7 +40,7 @@ export const AccessSection = ({
           name={group}
           value="public"
           checked={draft.access === 'public'}
-          onChoose={() => change(accessChoice(draft, 'public'))}
+          onChoose={() => change({ access: 'public' })}
           disabled={locked}
           warn
           title={
@@ -59,7 +59,7 @@ export const AccessSection = ({
           name={group}
           value="email"
           checked={draft.access === 'email'}
-          onChoose={() => change(accessChoice(draft, 'email'))}
+          onChoose={() => change({ access: 'email' })}
           disabled={locked}
           title={
             <>

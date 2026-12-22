@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import type { ArtifactShare } from './api';
 import { FIELD_IDS } from './fieldIds';
 import type { ShareIssue } from './logic/draft';
+import { emailsGivenUpOnPublic } from './logic/draft';
 import { clockTime } from './logic/expiry';
 import { AccessSection, ExpirySection, VersionSection } from './ShareFormSections';
 import { MarksSection } from './ShareMarksSection';
@@ -109,6 +110,7 @@ const FormFooter = ({
 export const ShareForm = ({ artifact, share, savedAt, onSaved }: ShareFormProps): ReactElement => {
   const form = useShareForm(artifact.id, artifact.latestVersion, share, onSaved);
   const creating = share === null;
+  const givenUp = emailsGivenUpOnPublic(form.draft);
   const sectionProps = { draft: form.draft, change: form.change, issueOf: form.issueOf };
   return (
     <form
@@ -130,6 +132,13 @@ export const ShareForm = ({ artifact, share, savedAt, onSaved }: ShareFormProps)
           >
             Try again
           </button>
+        </ShareNotice>
+      )}
+      {givenUp === 0 ? null : (
+        <ShareNotice tone="warn" lead="Anyone can open it and add marks.">
+          The {givenUp} {givenUp === 1 ? 'person' : 'people'} on the list no longer{' '}
+          {givenUp === 1 ? 'needs' : 'need'} to sign in. People who aren’t signed in type a name,
+          and it isn’t checked.
         </ShareNotice>
       )}
       <h3 className="m-0 mt-1 text-ui font-semibold">

@@ -444,6 +444,9 @@ describe('Medium: a signed-in viewer draws and comments on an email share that a
   }
   const outsideMark = {
     source: 'external',
+    author: 'verified',
+    authorName: 'dana.kowalski',
+    mine: false,
     email: 'dana.kowalski@northwind-legal.com',
     number: null,
     frame: 1,
@@ -526,5 +529,159 @@ describe('Medium: a signed-in viewer draws and comments on an email share that a
       comment: 'Move this up',
     });
     expect(sent.filter((request) => request.method === 'GET').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('Medium: a visitor with no sign-in types a name once on a public share that allows adding', () => {
+  const GUEST_PAGE_ID = 'FFFFFFFFFFFFFFFFFFFFFF';
+  const SCRIPTED = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${POLICY}"><p>page</p>`;
+  interface Request {
+    readonly method: string;
+    readonly headers: Record<string, string>;
+    readonly body: Record<string, unknown> | null;
+  }
+  interface Node {
+    textContent: string;
+    value: string;
+    id: string;
+    dispatchEvent: (event: unknown) => boolean;
+    click: () => void;
+  }
+  interface Page {
+    document: {
+      body: { innerHTML: string; setAttribute: (name: string, value: string) => void };
+      querySelector: (selector: string) => Node | null;
+      querySelectorAll: (selector: string) => ArrayLike<Node>;
+      dispatchEvent: (event: unknown) => boolean;
+    };
+    history: { pushState: (...args: Array<unknown>) => void };
+    localStorage: { getItem: (key: string) => string | null; clear: () => void };
+    KeyboardEvent: new (type: string, init: object) => unknown;
+    PointerEvent: new (type: string, init: object) => unknown;
+    fetch: unknown;
+    eval: (code: string) => unknown;
+    happyDOM: { waitUntilComplete: () => Promise<void> };
+  }
+  const otherVisitorsMark = {
+    source: 'external',
+    author: 'verified',
+    authorName: 'd…@northwind-legal.com',
+    mine: false,
+    email: null,
+    number: null,
+    frame: 1,
+    shape: {
+      type: 'circle',
+      points: [
+        { x: 10, y: 10 },
+        { x: 90, y: 60 },
+      ],
+    },
+    comment: 'Too tight',
+  };
+
+  beforeAll(async () => {
+    await save(
+      snapshot({
+        linkId: GUEST_PAGE_ID,
+        marks: { setting: 'write', items: [] },
+        frames: [
+          { frameId: 'frame-1', label: 'Page', contentSecurityPolicy: POLICY, html: SCRIPTED },
+        ],
+      }),
+    );
+  });
+
+  const settle = async (page: Page): Promise<void> => {
+    await page.happyDOM.waitUntilComplete();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+
+  const openPage = async (): Promise<{ page: Page; requests: Array<Request> }> => {
+    const html = await (await get(`/s/${GUEST_PAGE_ID}`)).text();
+    const page = (globalThis as unknown as { window: Page }).window;
+    const requests: Array<Request> = [];
+    page.fetch = async (
+      _address: string,
+      init?: { method?: string; headers?: object; body?: string },
+    ) => {
+      const method = init?.method ?? 'GET';
+      requests.push({
+        method,
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: init?.body === undefined ? null : JSON.parse(init.body),
+      });
+      return method === 'POST'
+        ? new Response('{}', { status: 201 })
+        : new Response(JSON.stringify({ setting: 'write', marks: [otherVisitorsMark] }), {
+            status: 200,
+          });
+    };
+    page.history.pushState(null, '', `/s/${GUEST_PAGE_ID}`);
+    page.document.body.innerHTML = html.slice(html.indexOf('<body'), html.indexOf('</body>'));
+    const bodyTag = /<body([^>]*)>/u.exec(html)?.[1] ?? '';
+    for (const [, name, value] of bodyTag.matchAll(/([\w-]+)="([^"]*)"/gu)) {
+      page.document.body.setAttribute(name ?? '', value ?? '');
+    }
+    page.eval(/<script>(.*?)<\/script>/su.exec(html)?.[1] ?? '');
+    await settle(page);
+    return { page, requests };
+  };
+
+  const drawPin = async (page: Page): Promise<void> => {
+    page.document.dispatchEvent(new page.KeyboardEvent('keydown', { bubbles: true, key: 'c' }));
+    for (const type of ['pointerdown', 'pointerup']) {
+      page.document
+        .querySelector('svg.ink')
+        ?.dispatchEvent(
+          new page.PointerEvent(type, { bubbles: true, button: 0, clientX: 30, clientY: 40 }),
+        );
+    }
+    await settle(page);
+  };
+
+  const saveMark = async (page: Page, comment: string, name: string | null): Promise<void> => {
+    const nameField = page.document.querySelector('input[id^="guest-name"]');
+    if (nameField !== null && name !== null) nameField.value = name;
+    const field = page.document.querySelector('textarea');
+    if (field !== null) field.value = comment;
+    Array.from(page.document.querySelectorAll('button'))
+      .find((button) => button.textContent === 'Save mark')
+      ?.click();
+    await settle(page);
+  };
+
+  test('High: the name is asked once, the guest id travels on every request, and another visitor shows as a short address', async () => {
+    const { page, requests } = await openPage();
+    page.localStorage.clear();
+    const shown = page.document.body.innerHTML;
+    expect(shown).toContain('Not signed in');
+    expect(shown).toContain('d…@northwind-legal.com');
+    expect(shown).not.toContain('dana');
+
+    await drawPin(page);
+    await saveMark(page, 'Move this up', '   ');
+    expect(requests.some((request) => request.method === 'POST')).toBe(false);
+    expect(page.document.querySelector('.fld .err')).not.toBeNull();
+
+    await saveMark(page, 'Move this up', 'Ross  Mackay');
+    const first = requests.find((request) => request.method === 'POST');
+    expect(first?.body).toMatchObject({
+      frame: 1,
+      comment: 'Move this up',
+      guestName: 'Ross Mackay',
+    });
+    const guestId = first?.headers['X-Guest-Id'] ?? '';
+    expect(guestId).toMatch(/^[A-Za-z0-9_-]{22,64}$/u);
+    expect(requests.every((request) => request.headers['X-Guest-Id'] === guestId)).toBe(true);
+    expect(page.localStorage.getItem('hubShareGuestName')).toBe('Ross Mackay');
+    expect(page.document.body.innerHTML).toContain('Marking as');
+
+    await drawPin(page);
+    expect(page.document.querySelector('input[id^="guest-name"]')).toBeNull();
+    await saveMark(page, 'And this', null);
+    const second = requests.filter((request) => request.method === 'POST')[1];
+    expect(second?.body).toMatchObject({ comment: 'And this', guestName: 'Ross Mackay' });
+    expect(second?.headers['X-Guest-Id']).toBe(guestId);
   });
 });

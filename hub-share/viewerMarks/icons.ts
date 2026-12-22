@@ -11,7 +11,11 @@ export type IconName =
   | 'circle'
   | 'arrow'
   | 'freehand'
-  | 'pin';
+  | 'pin'
+  | 'info'
+  | 'user'
+  | 'guest'
+  | 'shield';
 
 type Part = [string, Record<string, string | number>];
 
@@ -67,6 +71,47 @@ const PARTS: Record<IconName, Array<Part>> = {
   arrow: [['path', { ...STROKE, d: 'M3 13 13 3M7 3h6v6', 'stroke-linecap': 'round' }]],
   freehand: [['path', { ...STROKE, d: 'M2 11c2-5 4-5 5-2s3 3 7-4', 'stroke-linecap': 'round' }]],
   pin: [['path', { d: 'M8 14 3.5 6.5h9z', fill: 'currentColor' }]],
+  info: [
+    ['circle', { ...STROKE, cx: 8, cy: 8, r: 6 }],
+    ['path', { ...STROKE, d: 'M8 7.2v4M8 4.9v.1', 'stroke-width': 1.6, 'stroke-linecap': 'round' }],
+  ],
+  user: [
+    ['circle', { ...STROKE, cx: 8, cy: 5.5, r: 2.6, 'stroke-linecap': 'round' }],
+    [
+      'path',
+      { ...STROKE, d: 'M2.8 14c.6-2.8 2.6-4.3 5.2-4.3s4.6 1.5 5.2 4.3', 'stroke-linecap': 'round' },
+    ],
+  ],
+  guest: [
+    ['circle', { ...STROKE, cx: 6, cy: 5.5, r: 2.5, 'stroke-linecap': 'round' }],
+    [
+      'path',
+      {
+        ...STROKE,
+        d: 'M1.8 13.8c.6-2.7 2.2-4.1 4.2-4.1 1 0 1.9.3 2.6.9',
+        'stroke-linecap': 'round',
+      },
+    ],
+    [
+      'path',
+      {
+        ...STROKE,
+        d: 'M11 9.4a1.6 1.6 0 1 1 2.2 1.5c-.5.2-.7.6-.7 1.1M12.5 14v.1',
+        'stroke-linecap': 'round',
+      },
+    ],
+  ],
+  shield: [
+    [
+      'path',
+      {
+        ...STROKE,
+        d: 'M8 1.8 13 3.6v4c0 3.2-2.2 5.4-5 6.6-2.8-1.2-5-3.4-5-6.6v-4z',
+        'stroke-linejoin': 'round',
+      },
+    ],
+    ['path', { ...STROKE, d: 'm5.7 8 1.6 1.6 3-3.2', 'stroke-linejoin': 'round' }],
+  ],
 };
 
 export const makeIcon = (name: IconName, parent: Element): SVGElement => {
