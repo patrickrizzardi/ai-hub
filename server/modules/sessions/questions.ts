@@ -34,6 +34,8 @@ export interface Question {
   answer: Promise<string>;
   // aborted when the question is withdrawn, so an asker withdrawn by someone else stops waiting
   withdrawn: AbortSignal;
+  // set before `withdrawn` aborts when the owner took the asker back from the answerer
+  takenBack: boolean;
 }
 
 interface Entry {
@@ -91,6 +93,7 @@ export const openQuestion = (input: {
     state: 'open',
     answer: promise,
     withdrawn: withdraw.signal,
+    takenBack: false,
   };
   questions.set(question.id, { question, resolve, withdraw });
   const waiting = [...(listeners.get(input.answererId) ?? [])];
@@ -177,9 +180,10 @@ export const setAttachmentIds = (id: string, attachmentIds: Array<string>): void
 // The asker stopped waiting (its cap ran out, or its run ended), or the owner took the asker back
 // from the session asked (handover.ts): the question is gone. false when it was not open, because it
 // had been answered.
-export const withdrawQuestion = (id: string): boolean => {
+export const withdrawQuestion = (id: string, takenBack = false): boolean => {
   const entry = questions.get(id);
   if (entry === undefined) return false;
+  entry.question.takenBack = takenBack;
   close(id);
   entry.withdraw.abort();
   return true;

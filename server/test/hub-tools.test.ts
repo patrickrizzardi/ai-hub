@@ -5997,7 +5997,8 @@ describe('handing a session over', () => {
   // reachable by the receiver or listed under it; one that stops the session's own run; the
   // receiver's wait on it left hanging or ended without the take-back's report; no failure flow
   // to the receiver, or a flow sent for the hand-over's note; a question the session asked the
-  // receiver left open, so its ask_agent blocks until the hub tool cap.
+  // receiver left open, so its ask_agent blocks until the hub tool cap, or one whose withdrawal is
+  // told as the generic "did not answer" / "had not reached", so the asker retries a dead line.
   test("taking it back ends the receiver's wait and its reach", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
@@ -6032,7 +6033,7 @@ describe('handing a session over', () => {
     await until(() => manager.sent.find((message) => message.includes('Which wall?')));
     await h.api(w.user, 'DELETE', `/api/v1/sessions/${own.sessionId}/handover`);
     expect(textOf(await asking)).toStartWith(
-      'No answer: your question had not reached the agent that dispatched you',
+      'No answer: your owner took you back from the agent that dispatched you',
     );
     await socket.close();
     release('back-w');
