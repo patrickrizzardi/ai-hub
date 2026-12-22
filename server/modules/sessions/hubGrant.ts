@@ -86,6 +86,7 @@ const refusedBy = (tool: AttachedTool): string => {
     return 'drives nothing';
   }
   if (tool === 'mcp__hub__ask_user_question') return 'asks nothing';
+  if (tool === 'mcp__hub__stepper') return 'shows nothing';
   if (tool === 'mcp__hub__suggest_hub_change') return 'files nothing';
   if (tool === 'mcp__hub__hand_off') return 'hands nothing off';
   if (tool === 'mcp__hub__artifact_create' || tool === 'mcp__hub__artifact_update') {

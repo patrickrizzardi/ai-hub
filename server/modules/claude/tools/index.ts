@@ -21,6 +21,7 @@ import {
 import { browserRunScriptTool } from './browserScript';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { askUserQuestionTool } from './askUserQuestion';
+import { stepperTool } from './stepper';
 import { changeProjectTool } from './changeProject';
 import { handOffTool } from './handOff';
 import { forwardFileTool } from './forwardFile';
@@ -211,6 +212,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__browser_type: (ops) => asMember(browserTypeTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
   mcp__hub__ask_user_question: (ops, limits) => asMember(askUserQuestionTool(ops, limits.waitMs)),
+  mcp__hub__stepper: (ops) => asMember(stepperTool(ops)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__hand_off: (ops) => asMember(handOffTool(ops)),
   mcp__hub__share_file: (ops) => asMember(shareFileTool(ops)),
@@ -401,6 +403,7 @@ const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits)
       answer: notForUse,
       questions: notForUse,
       askOwner: notForUse,
+      stepper: notForUse,
       orgChart: notForUse,
       orgAgent: notForUse,
       libraryAgents: notForUse,

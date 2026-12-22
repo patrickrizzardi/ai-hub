@@ -845,6 +845,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__record_lesson',
       'mcp__hub__report_understanding',
       'mcp__hub__review_lesson',
+      'mcp__hub__stepper',
       'mcp__hub__submit_aar',
       'mcp__hub__suggest_hub_change',
       'mcp__hub__unwatch',

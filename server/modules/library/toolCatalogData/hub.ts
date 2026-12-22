@@ -105,9 +105,17 @@ export const HUB_TOOLS = {
       'Asks you a question in its own session and waits for your answer; only for an agent you talk to directly',
     useFor: "use for a choice needing the owner's answer now",
     lookAlikes: [
-      { notFor: 'telling', insteadText: 'a plain reply' },
       { notFor: 'your dispatcher', instead: ['ask_agent'] },
+      { notFor: 'steps', instead: ['stepper'] },
     ],
+  },
+  mcp__hub__stepper: {
+    category: 'hub',
+    label: 'Hub Stepper',
+    description:
+      'Leads you through a setup or a fix one step at a time in its own chat, with Done, Skip, Back and Stuck presses; only for an agent you talk to directly',
+    useFor: 'use for leading the owner through steps one at a time',
+    lookAlikes: [{ notFor: 'one question', instead: ['ask_user_question'] }],
   },
   mcp__hub__consult_agent: {
     category: 'hub',

@@ -14,6 +14,7 @@ import { libraryWriteOps } from './hubLibraryWrite';
 import { noteCleanupOps } from './hubNoteCleanup';
 import { noteToolOps } from './hubNotes';
 import { ownerQuestionOps } from './ownerQuestions';
+import { stepperOps } from './walkthroughs/ops';
 import { orgOps } from './hubOrg';
 import { planOps } from './hubPlan';
 import { schedulerOps } from './hubScheduler';
@@ -55,6 +56,7 @@ export const opsMadeElsewhere = (
       ...artifactOps(caller),
       ...handOffOps(caller),
       ...ownerQuestionOps(caller, limits),
+      ...stepperOps(caller),
       ...gitOps(caller, limits, move),
       ...servicesOps(caller, limits),
       ...browserOps(caller),
