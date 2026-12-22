@@ -17,10 +17,10 @@ export const triggerBy = {
 /*
  * When a rule reaches the agent. ALWAYS: the full content is in the prompt from the start. GLOB:
  * nothing up front, the full content once the agent touches a file matching one of `globs`: GLOB
- * fires when the agent reads, edits or writes a file with the Read, Edit and Write tools, not when
- * a file is changed through a Bash command, so a rule that must apply however the file is changed
- * is an ALWAYS rule. RELEVANCE: nothing up front; on each user message, before the message is sent, the hub has a
- * model read the rule's name and description (never its content) next to the message, and sends
+ * fires when the agent reads, edits or writes a file with the Read, Edit and Write tools, or names
+ * an existing file in a Bash command. Bash is matched on the words of the command, so a file
+ * reached through a wildcard, a variable or a `cd` does not fire it. RELEVANCE: nothing up front;
+ * on each user message, before the message is sent, the hub has a model read the rule's name and description (never its content) next to the message, and sends
  * the full content, once per session, with a message the model judges it applies to. The agent
  * does nothing to get it. The description is all the model has to go on besides the name, so it
  * has to say WHEN the rule applies, not what it says. The pick is a judgement and can miss: a rule

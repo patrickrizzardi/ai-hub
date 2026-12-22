@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { renderPromptRule } from '../../library/promptText';
@@ -5,19 +6,23 @@ import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunOptions } from '../execute';
 import { hubPathOf } from '../../sandbox/worktreeMount';
+import { wordsOfBashCommand } from './bashPaths';
 
 // A '/*' comment cannot hold the glob examples below, so this header is line comments.
 // The glob-triggered rules: each rule of the agent whose trigger is GLOB is sent once per session,
-// the first time the agent reads, edits or writes a file whose path matches one of its globs. The
-// agent does nothing to get it and has no tool for it, and none of these rules is in the system
-// prompt.
+// the first time the agent reads, edits or writes a file, or names one in a Bash command, whose path
+// matches one of its globs. The agent does nothing to get it and has no tool for it, and none of
+// these rules is in the system prompt.
 //
-// Delivery is a PostToolUse hook on Read, Edit and Write, which the SDK calls in the hub process
-// after each successful call (over its control channel, so the agent's sandbox does not change it).
+// Delivery is a PostToolUse hook on Read, Edit, Write and Bash, which the SDK calls in the hub
+// process after each successful call (over its control channel, so the agent's sandbox does not
+// change it).
 // The text it returns reaches the model in the same turn, as its own message right after the tool
 // result, and stays in the conversation from then on, so the cached prefix is never touched. Glob
 // and Grep are not watched: they report a search directory and a list of names, not a file the
-// agent touched.
+// agent touched. A Bash command names its files in free text, so each word of the command that is
+// an existing file of the project counts as touched (a rule can fire for a file the command only
+// reads); wildcards, variables, a `cd` and a deleted file are not followed.
 //
 // Matching: the touched path is taken relative to the project folder (`cwd`), and a path outside
 // it matches nothing. Globs are relative to the project folder too, in Bun.Glob's syntax: `*` is
@@ -59,20 +64,33 @@ export const isGlobRule = <T extends { trigger: RuleAttributes['trigger'] }>(
   rule: T,
 ): rule is T & { trigger: GlobTrigger } => rule.trigger.by === triggerBy.GLOB;
 
-// The tools whose input names one file, by `file_path`.
-const MATCHER = 'Read|Edit|Write';
+const MATCHER = 'Read|Edit|Write|Bash';
 
-// The touched file relative to the project folder, or null when the call names no file or one
-// outside the folder (the folder itself included).
-const projectPath = (toolInput: unknown, cwd: string): string | null => {
-  if (typeof toolInput !== 'object' || toolInput === null || !('file_path' in toolInput)) {
-    return null;
-  }
-  const filePath = toolInput.file_path;
-  if (typeof filePath !== 'string') return null;
+const projectPathOf = (filePath: string, cwd: string): string | null => {
   const path = relative(cwd, resolve(cwd, hubPathOf(cwd, filePath)));
   if (path === '' || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return null;
   return path;
+};
+
+const isExistingFile = (path: string, cwd: string): boolean => {
+  try {
+    return statSync(resolve(cwd, path)).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const touchedPaths = (toolName: string, toolInput: unknown, cwd: string): Array<string> => {
+  if (typeof toolInput !== 'object' || toolInput === null) return [];
+  if (toolName === 'Bash') {
+    if (!('command' in toolInput) || typeof toolInput.command !== 'string') return [];
+    return wordsOfBashCommand(toolInput.command)
+      .map((word) => projectPathOf(word, cwd))
+      .filter((path): path is string => path !== null && isExistingFile(path, cwd));
+  }
+  if (!('file_path' in toolInput) || typeof toolInput.file_path !== 'string') return [];
+  const path = projectPathOf(toolInput.file_path, cwd);
+  return path === null ? [] : [path];
 };
 
 /*
@@ -92,10 +110,9 @@ export const globRules = (
 
   const send: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PostToolUse') return {};
-    const path = projectPath(input.tool_input, cwd);
-    if (path === null) return {};
+    const paths = touchedPaths(input.tool_name, input.tool_input, cwd);
     const matched = compiled
-      .filter(({ globs }) => globs.some((glob) => glob.match(path)))
+      .filter(({ globs }) => paths.some((path) => globs.some((glob) => glob.match(path))))
       .map(({ rule }) => rule);
     if (matched.length === 0) return {};
 
