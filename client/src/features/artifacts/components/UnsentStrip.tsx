@@ -121,7 +121,7 @@ export const UnsentStrip = ({ marks, send, onSelectMark }: StripProps): ReactEle
           if (!blocked && !send.sending) send.onSend();
         }}
         className={cx(
-          'inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-control border-0 bg-surface-2 px-3.5 py-1.5 text-center text-label leading-tight font-medium text-fg ring-1 ring-mark ring-inset hover:bg-[#2a1a27] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acc max-sm:min-h-11',
+          'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-control border-0 bg-surface-2 px-3.5 py-1.5 text-center text-label leading-tight font-medium text-fg ring-1 ring-mark ring-inset hover:bg-[#2a1a27] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acc max-sm:min-h-11 max-sm:w-full',
           blocked && 'cursor-not-allowed opacity-40 hover:bg-surface-2',
           send.sending && 'cursor-progress',
         )}

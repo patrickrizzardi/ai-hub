@@ -53,7 +53,7 @@ const addHeader = (panel: Element, count: number, signedIn: boolean): void => {
   if (signedIn) {
     const others = makeElement('span', '', null, legend);
     addBadge(others, true, null);
-    others.append('People the link is shared with');
+    others.append('People the link is shared with, you included');
   }
 };
 
