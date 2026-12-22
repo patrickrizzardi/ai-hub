@@ -1,3 +1,4 @@
+import type { Badge } from './badgeNumbers';
 import type { CommentBox } from './comment';
 import type { EditBox } from './editBox';
 import type { PagePoint, PageShape, ShapeType } from './geometry';
@@ -9,7 +10,7 @@ export type { MarksSetting };
 
 export interface ShownMark extends ListedMark {
   key: string;
-  badge: number;
+  badge: Badge;
   mine: boolean;
 }
 
@@ -28,7 +29,7 @@ export interface Redraw {
 
 export interface EditSession {
   id: string;
-  badge: number;
+  badge: Badge;
   frame: number;
   tool: ToolName;
   comment: string;
@@ -39,7 +40,7 @@ export interface EditSession {
 
 interface UndoSession {
   id: string;
-  badge: number;
+  badge: Badge;
   frame: number;
   position: number;
   deadline: number;
@@ -61,7 +62,7 @@ interface Stroke {
 export interface LayerDraft {
   frame: number;
   shape: PageShape;
-  badge: number;
+  badge: Badge;
   box: CommentBox;
   element: ElementReport | null;
   saving: boolean;

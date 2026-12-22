@@ -1,3 +1,4 @@
+import { badgeWord } from './badgeNumbers';
 import { makeSvgElement, reportFailure } from './dom';
 import type { PageShape } from './geometry';
 import { renderInk } from './ink';
@@ -117,7 +118,7 @@ const renderTools = (context: LayerContext): void => {
     const name = (SHAPE_NAMES[editing.tool] ?? editing.tool).toLowerCase();
     toolbar?.restrictTo(
       editing.tool,
-      `Redrawing mark ${editing.badge}: draw a new ${name}. Esc keeps the old one.`,
+      `Redrawing mark ${badgeWord(editing.badge)}: draw a new ${name}. Esc keeps the old one.`,
     );
   }
   toolbar?.setTool(tool);

@@ -16,9 +16,7 @@ import {
   withAnchor,
 } from './viewerMarks/editLogic';
 import { parseListed } from './viewerMarks/listParse';
-import type { ListedMark } from './viewerMarks/listParse';
-import { shownMarks } from './viewerMarks/layerMarks';
-import type { LayerContext } from './viewerMarks/types';
+import { badgeText, badgeWord, nextNumber } from './viewerMarks/badgeNumbers';
 
 const circle = {
   type: 'circle',
@@ -257,24 +255,16 @@ describe('High: what a viewer may change about their own mark', () => {
   });
 });
 
-describe('High: the number a mark badge shows is the hub’s, never its place in the list', () => {
-  const badgesOf = (marks: Array<Record<string, unknown>>): Array<number> =>
-    shownMarks({
-      state: { listed: parseListed({ setting: 'write', marks }, 1)?.marks as Array<ListedMark> },
-      frames: { anchors: [] },
-      myEmail: 'dana.kowalski@northwind-legal.com',
-    } as unknown as LayerContext).map((mark) => mark.badge);
-
-  test('an outside mark keeps its hub number when marks before it go away', () => {
-    const owner = listed({ source: 'owner', email: null, number: 1 });
-    const dana = listed({ number: 4 });
-    const ross = listed({ number: 9 });
-    expect(badgesOf([owner, dana, ross])).toEqual([1, 4, 9]);
-    expect(badgesOf([owner, ross])).toEqual([1, 9]);
-    expect(badgesOf([ross])).toEqual([9]);
+describe('High: a mark badge shows the hub’s number, and never a guessed one', () => {
+  test('a mark the hub has not numbered yet shows a pending dot, not a number', () => {
+    expect(badgeText(4)).toBe('4');
+    expect(badgeText(null)).toBe('…');
+    expect(badgeWord(null)).toBe('not yet numbered');
   });
 
-  test('a mark the hub has not numbered yet follows the highest known number', () => {
-    expect(badgesOf([listed({ number: 4 }), listed(), listed()])).toEqual([4, 5, 6]);
+  test('a new mark is drawn after the highest hub number, and numbers pending marks do not count', () => {
+    expect(nextNumber([])).toBe(1);
+    expect(nextNumber([4, null, 9])).toBe(10);
+    expect(nextNumber([null, null])).toBe(1);
   });
 });

@@ -1,3 +1,4 @@
+import { nextNumber } from './badgeNumbers';
 import { reportFailure } from './dom';
 import { shiftShape } from './geometry';
 import { watchAllFrames } from './layerAnchors';
@@ -7,21 +8,17 @@ import type { LayerContext, ShownMark } from './types';
 
 export const shownMarks = (context: LayerContext): Array<ShownMark> => {
   const { listed } = context.state;
-  let counted = Math.max(0, ...listed.map((mark) => mark.number ?? 0));
-  return listed.map((mark, order) => {
-    counted += mark.number === null ? 1 : 0;
-    return {
-      ...mark,
-      shape: shiftShape(mark.shape, context.frames.anchors[mark.frame - 1]?.get(order)),
-      key: `m${order}`,
-      badge: mark.number ?? counted,
-      mine: mark.email !== null && mark.email === context.myEmail,
-    };
-  });
+  return listed.map((mark, order) => ({
+    ...mark,
+    shape: shiftShape(mark.shape, context.frames.anchors[mark.frame - 1]?.get(order)),
+    key: `m${order}`,
+    badge: mark.number,
+    mine: mark.email !== null && mark.email === context.myEmail,
+  }));
 };
 
 export const nextBadge = (context: LayerContext): number =>
-  Math.max(0, ...shownMarks(context).map((mark) => mark.badge)) + 1;
+  nextNumber(shownMarks(context).map((mark) => mark.badge));
 
 const fetchList = async (context: LayerContext): Promise<ParsedList | 'hidden'> => {
   const response = await fetch(context.marksAddress, {

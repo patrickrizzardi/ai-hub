@@ -1,3 +1,4 @@
+import { badgeText, badgeWord } from './badgeNumbers';
 import { makeElement } from './dom';
 import { editedLabel } from './editLogic';
 import { makeIcon } from './icons';
@@ -21,13 +22,13 @@ const addActions = (row: Element, mark: ShownMark, actions: PanelActions): void 
   const acts = makeElement('div', 'acts', null, row);
   const edit = makeElement('button', 'btn', null, acts) as HTMLButtonElement;
   edit.type = 'button';
-  edit.setAttribute('aria-label', `Edit mark ${mark.badge}`);
+  edit.setAttribute('aria-label', `Edit mark ${badgeWord(mark.badge)}`);
   makeIcon('pencil', edit);
   edit.append(' Edit');
   edit.addEventListener('click', () => actions.edit(mark.key));
   const remove = makeElement('button', 'btn del', null, acts) as HTMLButtonElement;
   remove.type = 'button';
-  remove.setAttribute('aria-label', `Delete mark ${mark.badge}`);
+  remove.setAttribute('aria-label', `Delete mark ${badgeWord(mark.badge)}`);
   makeIcon('trash', remove);
   remove.append(' Delete');
   remove.addEventListener('click', () => actions.remove(mark.key));
@@ -62,7 +63,7 @@ export const addRow = (
     panel,
   );
   row.dataset['id'] = mark.id ?? '';
-  addBadge(row, mark.email !== null, String(mark.badge));
+  addBadge(row, mark.email !== null, badgeText(mark.badge));
   const pick = makeElement(
     'button',
     'c pick',
@@ -87,7 +88,7 @@ export const addRow = (
 export const addEditRow = (panel: Element, editing: EditingView): void => {
   const row = makeElement('div', 'row sel x editing', null, panel);
   row.dataset['id'] = editing.id;
-  addBadge(row, true, String(editing.badge));
+  addBadge(row, true, badgeText(editing.badge));
   makeElement('span', 'c lbl', `Editing your ${editing.toolName.toLowerCase()}`, row);
   row.append(editing.element);
 };
@@ -100,7 +101,7 @@ export const addUndoLine = (
   const line = makeElement('div', 'undo', null, panel);
   line.setAttribute('role', 'status');
   makeIcon('trash', line);
-  makeElement('span', '', undo.note ?? `Mark ${undo.badge} deleted.`, line);
+  makeElement('span', '', undo.note ?? `Mark ${badgeWord(undo.badge)} deleted.`, line);
   if (!undo.over) {
     const button = makeElement('button', 'btn sm', null, line) as HTMLButtonElement;
     button.type = 'button';
