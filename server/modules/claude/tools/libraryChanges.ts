@@ -33,7 +33,10 @@ export const READ_LIBRARY_CHANGE_DESCRIPTION =
   "Read-only: reads a Library change request whole, by its changeId, or every change now waiting for one item, by kind and itemId. Shows the proposed fields word for word as the owner sees them, with the reason, status, owner's note and any apply error. A pending change can be read whoever wrote it; a decided one only by an agent that wrote to it. By item, an update and a delete of it are separate changes and both are shown; when none is waiting, the answer says so. A new item has no id yet: read its change by changeId. Refused for a changeId that does not exist or that is a decided change another agent wrote, and when you give both or neither of changeId and kind with itemId.";
 
 export const WITHDRAW_LIBRARY_CHANGE_DESCRIPTION =
-  "Withdraw one of your own pending Library change requests. The Inbox then shows it as withdrawn and it can no longer be approved; the item is untouched, no hub message follows, and you may propose again. A change that also holds another agent's work cannot be withdrawn (it would erase theirs): write the item again with onPending set to its number. Refused for a changeId that does not exist, that you did not write to, or that is no longer pending (the answer says how it was decided). Withdrawing is permanent.";
+  "Withdraw one of your own pending Library change requests. It can no longer be approved, and the owner never sees it if it is still held; the item is untouched, no hub message follows, and you may propose again. A change that also holds another agent's work cannot be withdrawn (it would erase theirs): write the item again with onPending set to its number. Refused for a changeId that does not exist, that you did not write to, or that is no longer pending (the answer says how it was decided). Withdrawing is permanent.";
+
+const RELEASE_LIBRARY_CHANGE_DESCRIPTION =
+  "Release a held Library change to the owner's Inbox. Every change a write or delete tool files is held: the owner does not see it and cannot approve or reject it until it is released, so a pass over it (reading it, writing the item again to revise it) comes first. After release the owner decides it as usual; nothing is applied by releasing, and a later write to the change holds it again until you release it once more. Any pending change can be released, whoever wrote it. Refused for a changeId that does not exist, that is not a Library change, that is no longer pending, or that is not held (it is already in the Inbox).";
 
 const changeIdInput = {
   changeId: z
@@ -41,6 +44,16 @@ const changeIdInput = {
     .int()
     .positive()
     .describe('The number of your pending change (list_library_changes shows them)'),
+};
+
+const releaseInput = {
+  changeId: z
+    .number()
+    .int()
+    .positive()
+    .describe(
+      "The number of the held change, as a write tool's answer or read_library_change gave it",
+    ),
 };
 
 const readInput = {
@@ -76,8 +89,10 @@ const listInput = {
 const whatOf = ({ kind, operation, targetName, targetId }: LibraryChangeEntry): string =>
   `${kind} ${operation} "${escapePromptText(targetName)}"${targetId === null ? '' : ` (id ${targetId})`}`;
 
-const statusOf = ({ status, replacedById, decidedAt }: LibraryChangeEntry): string => {
-  if (status === 'pending') return 'pending';
+const statusOf = ({ status, replacedById, decidedAt, held }: LibraryChangeEntry): string => {
+  if (status === 'pending') {
+    return held ? "pending, held (not in the owner's Inbox yet)" : 'pending';
+  }
   const when = decidedAt === null ? '' : ` at ${decidedAt}`;
   return status === 'replaced'
     ? `replaced by change ${replacedById ?? '?'}${when}`
@@ -201,6 +216,25 @@ export const readLibraryChangeTool = (ops: HubOps): ReturnType<typeof tool<typeo
         return toolText(changes.map(detailText).join('\n\n'));
       } catch (error) {
         return failure('Could not read the change', error);
+      }
+    },
+  );
+
+export const releaseLibraryChangeTool = (
+  ops: HubOps,
+): ReturnType<typeof tool<typeof releaseInput>> =>
+  tool(
+    'release_library_change',
+    RELEASE_LIBRARY_CHANGE_DESCRIPTION,
+    releaseInput,
+    async ({ changeId }): Promise<ToolText> => {
+      try {
+        const change = await ops.releaseLibraryChange(changeId);
+        return toolText(
+          `Released change ${change.id} (${whatOf(change)}). It is now in the owner's Inbox, waiting for their decision.`,
+        );
+      } catch (error) {
+        return failure('Could not release the change', error);
       }
     },
   );

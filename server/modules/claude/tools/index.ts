@@ -91,6 +91,7 @@ import { toolchainRequestTool } from './toolchainRequest';
 import {
   listLibraryChangesTool,
   readLibraryChangeTool,
+  releaseLibraryChangeTool,
   withdrawLibraryChangeTool,
 } from './libraryChanges';
 import { sshProbeTool } from './sshProbe';
@@ -284,6 +285,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__list_library_changes: (ops) => asMember(listLibraryChangesTool(ops)),
   mcp__hub__read_library_change: (ops) => asMember(readLibraryChangeTool(ops)),
   mcp__hub__withdraw_library_change: (ops) => asMember(withdrawLibraryChangeTool(ops)),
+  mcp__hub__release_library_change: (ops) => asMember(releaseLibraryChangeTool(ops)),
   mcp__hub__write_agent: (ops) => asMember(writeAgentTool(ops)),
   mcp__hub__write_org: (ops) => asMember(writeOrgTool(ops)),
   mcp__hub__write_project: (ops) => asMember(writeProjectTool(ops)),
@@ -428,6 +430,7 @@ const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits)
       listLibraryChanges: notForUse,
       readLibraryChange: notForUse,
       withdrawLibraryChange: notForUse,
+      releaseLibraryChange: notForUse,
       boardRead: notForUse,
       taskRead: notForUse,
       planRead: notForUse,

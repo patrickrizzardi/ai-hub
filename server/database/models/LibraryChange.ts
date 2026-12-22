@@ -28,6 +28,7 @@ export default class LibraryChange
       | 'inChat'
       | 'clash'
       | 'openedAt'
+      | 'held'
     >
   >
   implements LibraryChangeAttributes
@@ -52,6 +53,7 @@ export default class LibraryChange
   declare readonly inChat: boolean;
   declare readonly clash: LibraryChangeAttributes['clash'];
   declare readonly openedAt: Date | null;
+  declare readonly held: boolean;
 }
 
 LibraryChange.init(
@@ -93,6 +95,7 @@ LibraryChange.init(
     // set when an approval found the item changed under the card beyond a merge (migration 143)
     clash: { type: DataTypes.JSONB, allowNull: true },
     openedAt: { type: DataTypes.DATE, allowNull: true },
+    held: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   },
   {
     modelName: 'LibraryChange', // Explicit modelName prevents minification issues in bundled code

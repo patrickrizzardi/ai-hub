@@ -123,6 +123,7 @@ const WRITE_TOOLS = [
   'mcp__hub__delete_rule',
   'mcp__hub__withdraw_library_change',
   'mcp__hub__read_library_change',
+  'mcp__hub__release_library_change',
 ];
 
 interface Writer {
@@ -218,19 +219,30 @@ const ruleOf = async (user: number, id: number): Promise<Record<string, unknown>
   return read.json;
 };
 
+const releaseAll = async (user: number): Promise<void> => {
+  await sequelize.query(`UPDATE "libraryChanges" SET "held" = false WHERE "userId" = :user`, {
+    replacements: { user },
+  });
+};
+
 const detailOf = async (user: number, id: number) => {
+  await releaseAll(user);
   const read = await h.api(user, 'GET', `/api/v1/library-changes/${id}`);
   expect(read.status).toBe(200);
   return read.json;
 };
 
-const decide = async (user: number, id: number, how: 'approve' | 'reject') =>
-  h.api(user, 'POST', `/api/v1/library-changes/${id}/${how}`);
+const decide = async (user: number, id: number, how: 'approve' | 'reject') => {
+  await releaseAll(user);
+  return h.api(user, 'POST', `/api/v1/library-changes/${id}/${how}`);
+};
 
-const pendingIds = async (user: number): Promise<Array<number>> =>
-  (await h.api(user, 'GET', '/api/v1/library-changes')).json.map(
+const pendingIds = async (user: number): Promise<Array<number>> => {
+  await releaseAll(user);
+  return (await h.api(user, 'GET', '/api/v1/library-changes')).json.map(
     (change: { id: number }) => change.id,
   );
+};
 
 // The change number a submitted reply names, whether it says it was merged into a card, and the
 // change it says it replaced.
@@ -671,8 +683,12 @@ describe('one card per item, whoever writes to it', () => {
         content: withLine(FIVE_TEXT, 0, 'ONE'),
       }),
     ).id;
-    const listed = async (): Promise<Array<{ id: number; updated: boolean; revisedAt: string }>> =>
-      (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    const listed = async (): Promise<
+      Array<{ id: number; updated: boolean; revisedAt: string }>
+    > => {
+      await releaseAll(w.user);
+      return (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    };
     expect((await listed()).map(({ id, updated }) => [id, updated])).toEqual([
       [bCard, false],
       [aCard, false],
@@ -722,6 +738,7 @@ describe('one card per item, whoever writes to it', () => {
       ),
     ).toEqual({ id: card.id, merged: true });
 
+    await releaseAll(w.user);
     const stale = await h.api(w.user, 'POST', `/api/v1/library-changes/${card.id}/approve`, {
       revision: read.authors.length,
     });
@@ -1714,5 +1731,103 @@ describe('an agent’s second write while its own change waits keeps the first e
       `change ${first.id} held an edit of the content that is gone unless the new text includes it`,
     );
     expect((await detailOf(w.user, second.id)).proposed.content).toBe(whole);
+  });
+});
+
+describe('a Library change is held out of the owner’s Inbox until it is released', () => {
+  const runbook = (content: string) => ({ name: 'Ship', description: 'How to ship', content });
+
+  const listedIds = async (user: number): Promise<Array<number>> =>
+    (await h.api(user, 'GET', '/api/v1/library-changes')).json.map(
+      (change: { id: number }) => change.id,
+    );
+
+  const heldView = async (user: number, card: number) => ({
+    listed: await listedIds(user),
+    detail: (await h.api(user, 'GET', `/api/v1/library-changes/${card}`)).status,
+    approve: (await h.api(user, 'POST', `/api/v1/library-changes/${card}/approve`)).status,
+    reject: (await h.api(user, 'POST', `/api/v1/library-changes/${card}/reject`)).status,
+    opened: (await h.api(user, 'POST', `/api/v1/library-changes/${card}/opened`)).status,
+  });
+
+  test('High: bulk approval before the Fixer’s pass: a new change is invisible and undecidable for the owner, readable and releasable by agents', async () => {
+    const w = await world();
+    const card = submitted(
+      await w.alice.call('write_runbook', { reason: 'ship it', ...runbook('1. Build') }),
+    ).id;
+
+    expect(await heldView(w.user, card)).toEqual({
+      listed: [],
+      detail: 404,
+      approve: 409,
+      reject: 409,
+      opened: 404,
+    });
+    expect((await h.api(w.user, 'GET', '/api/v1/library-changes?status=all')).json).toEqual([]);
+    const read = textOf(await w.bob.call('read_library_change', { changeId: card }));
+    expect(read).toContain('pending, held');
+    expect(read).toContain('1. Build');
+
+    const released = await w.bob.call('release_library_change', { changeId: card });
+    expect(released.isError).not.toBe(true);
+    expect(await listedIds(w.user)).toEqual([card]);
+    const again = await w.bob.call('release_library_change', { changeId: card });
+    expect(again.isError).toBe(true);
+    expect(textOf(again)).toContain("is not held: it is already in the owner's Inbox");
+    const approved = await h.api(w.user, 'POST', `/api/v1/library-changes/${card}/approve`);
+    expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+  });
+
+  test('High: an unfixed revision reaching the Inbox: a revision keeps the hold, and a write to a released card holds it again', async () => {
+    const w = await world();
+    await dispatchedBy(w.bob, w.alice);
+    const runbookId = await createdId(w.user, 'runbooks', {
+      name: 'Ship',
+      description: 'How to ship',
+      content: FIVE_TEXT,
+      roleIds: [],
+    });
+    const first = submitted(
+      await w.alice.call('write_runbook', {
+        runbookId,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'ONE'),
+      }),
+    ).id;
+    const revision = submitted(
+      await w.bob.call('write_runbook', {
+        runbookId,
+        reason: 'fix',
+        content: withLine(FIVE_TEXT, 0, 'one!'),
+      }),
+    );
+    expect(revision.replaced).toBe(first);
+    expect(await heldView(w.user, revision.id)).toMatchObject({
+      listed: [],
+      detail: 404,
+      approve: 409,
+    });
+    expect((await h.api(w.user, 'GET', '/api/v1/library-changes?status=decided')).json).toEqual([]);
+
+    await w.bob.call('release_library_change', { changeId: revision.id });
+    expect(await listedIds(w.user)).toEqual([revision.id]);
+
+    const stranger = await writerOf(w.user, w.project, 'Dana');
+    const folded = submitted(
+      await stranger.call('write_runbook', {
+        runbookId,
+        reason: 'dana',
+        content: withLine(FIVE_TEXT, 4, 'FIVE'),
+      }),
+    );
+    expect(folded).toEqual({ id: revision.id, merged: true });
+    expect(await heldView(w.user, revision.id)).toMatchObject({
+      listed: [],
+      detail: 404,
+      approve: 409,
+    });
+
+    await w.bob.call('release_library_change', { changeId: revision.id });
+    expect(await listedIds(w.user)).toEqual([revision.id]);
   });
 });
