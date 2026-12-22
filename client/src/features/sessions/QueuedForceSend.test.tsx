@@ -25,5 +25,10 @@ test('a message sent while the agent waits on its agents can be forced through',
   expect(screen.getByText(/^waiting on its agents, /)).toBeDefined();
 
   await user.click(await screen.findByRole('button', { name: 'Force send' }));
-  expect(server.socket.sent.at(-1)).toEqual({ type: 'send', sessionId: rootId, interrupt: true });
+  expect(server.socket.sent.at(-1)).toEqual({
+    type: 'send',
+    sessionId: rootId,
+    interrupt: true,
+    clientId: expect.any(String),
+  });
 });

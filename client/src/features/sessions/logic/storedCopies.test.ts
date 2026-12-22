@@ -221,6 +221,7 @@ test("a turn you sent keeps its words even when they repeat the previous turn's 
     busy: false,
     at: 0,
     order: 1,
+    clientId: 'send-1',
   };
   const live =
     [sent, streamed({ type: 'answer', block: 0, text: 'Done.' })].reduce(liveReducer, {})['s1'] ??
