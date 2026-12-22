@@ -54,6 +54,7 @@ export const deleteMark = async (context: LayerContext, mark: ShownMark): Promis
     return;
   }
   context.state.rowProblem = null;
+  context.state.savedKey = null;
   const position = rowPosition(context, mark);
   const result = await requestChange(context, id, 'delete', null);
   if (!result.ok) {
