@@ -252,8 +252,16 @@ const keptWorktree = {
 // setting, a flip that sends more than the one switch (overwriting another flipped meanwhile) or is
 // not swapped in from the hub's answer, a kept worktree of the project missing from the list or
 // without what holds it and its pull request, and one the hub removes since still listed.
+const withMergeGated = (library: { projects: Array<Project> }): void => {
+  library.projects = library.projects.map((project) =>
+    project.id === 1
+      ? { ...project, gitApprovals: { ...project.gitApprovals, merge: 'gated' } }
+      : project,
+  );
+};
+
 test('the Git section flips one approval switch and lists the worktrees the hub kept', async () => {
-  const server = fakeProjectsServer({ keptWorktrees: [keptWorktree] });
+  const server = fakeProjectsServer({ keptWorktrees: [keptWorktree], library: withMergeGated });
   const user = userEvent.setup();
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/git" />);
 
@@ -302,7 +310,7 @@ test('the Git section flips one approval switch and lists the worktrees the hub 
 });
 
 test('Medium: Never ask me saving without a confirm, or Cancel changing the setting, or the dialog dropping its checks-pass promise', async () => {
-  const server = fakeProjectsServer();
+  const server = fakeProjectsServer({ library: withMergeGated });
   const user = userEvent.setup();
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/git" />);
 
