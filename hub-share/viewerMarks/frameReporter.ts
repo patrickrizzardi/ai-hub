@@ -37,7 +37,7 @@ export const describeElement = (element: Element): ElementDescription => {
   return { selector: parts.join(' > ').slice(0, selectorMax) || ':root', snippet };
 };
 
-export interface WatchedMark {
+interface WatchedMark {
   id: number;
   selector: string;
   snippet: string;
@@ -146,7 +146,8 @@ export const installFrameReporter = (
     window.addEventListener('resize', reportScrollSoon, { signal });
     window.addEventListener('load', reportScrollSoon, { signal });
     layoutWatch?.disconnect();
-    layoutWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(reportScrollSoon) : null;
+    layoutWatch =
+      typeof ResizeObserver === 'function' ? new ResizeObserver(reportScrollSoon) : null;
     layoutWatch?.observe(document.documentElement);
     reportScroll();
   };

@@ -203,8 +203,6 @@ const PointSchema = v.object({
 export const MarkShapeSchema = v.object({
   type: v.picklist(markShapeTypes),
   points: v.pipe(v.array(PointSchema), v.minLength(1), v.maxLength(MARK_POINTS_MAX)),
-  // the top-left of the element under the mark when it was drawn, in the points' pixels; absent on
-  // marks drawn before anchors, and on a Markdown frame's marks
   anchor: v.optional(PointSchema),
 });
 

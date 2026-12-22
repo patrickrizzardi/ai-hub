@@ -12,7 +12,6 @@ import { guardArtifactHtml } from '../logic/reporter';
 export interface ElementReport {
   readonly selector: string | null;
   readonly snippet: string | null;
-  /** The element's top-left in page px, kept with the mark so it can follow the element. */
   readonly anchor: { readonly x: number; readonly y: number } | null;
 }
 
@@ -22,7 +21,6 @@ export interface FrameBridge {
   readonly elementAt: (x: number, y: number) => Promise<ElementReport | null>;
   readonly scrollBy: (x: number, y: number) => void;
   readonly scrollTo: (x: number, y: number) => void;
-  /** The elements marks were drawn on; the page answers with where each now sits. */
   readonly watch: (marks: ReadonlyArray<WatchedMark>) => void;
 }
 
@@ -35,9 +33,7 @@ interface ArtifactFrameProps {
   readonly bridgeRef: RefObject<FrameBridge | null>;
   /** Where the page is scrolled, on load and whenever it changes. */
   readonly onScroll: (scroll: PageScroll) => void;
-  /** Where the watched elements are now, on load and whenever the page's layout changes. */
   readonly onAnchors: (found: ReadonlyArray<FoundAnchor>) => void;
-  /** The marks to follow: asked of the page again whenever the list or the page changes. */
   readonly watching: ReadonlyArray<WatchedMark>;
   /** The frame's box: the viewer's area in Tabs, the page-sized box a Side by side column scales. */
   readonly className?: string;

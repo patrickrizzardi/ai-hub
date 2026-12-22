@@ -13,7 +13,6 @@ export interface PageScroll {
   readonly scrollY: number;
 }
 
-/** Where a mark's element now sits in the page: its top-left, in page px. */
 export interface FoundAnchor {
   readonly id: number;
   readonly x: number;
@@ -27,7 +26,6 @@ export type FrameMessage =
       readonly id: number;
       readonly selector: string | null;
       readonly snippet: string | null;
-      /** The element's top-left in page px; null when the page named no element. */
       readonly anchor: { readonly x: number; readonly y: number } | null;
     }
   | { readonly type: 'anchors'; readonly found: ReadonlyArray<FoundAnchor> };
@@ -51,7 +49,10 @@ const foundOf = (value: unknown): ReadonlyArray<FoundAnchor> => {
   }
   return (value as ReadonlyArray<unknown>).flatMap((entry) => {
     const point = pointOrNull(entry);
-    const id = typeof entry === 'object' && entry !== null ? finite((entry as Record<string, unknown>)['id']) : null;
+    const id =
+      typeof entry === 'object' && entry !== null
+        ? finite((entry as Record<string, unknown>)['id'])
+        : null;
     return point === null || id === null ? [] : [{ id, ...point }];
   });
 };

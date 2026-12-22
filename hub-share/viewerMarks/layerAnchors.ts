@@ -1,22 +1,5 @@
-import type { PagePoint, PageShape } from './geometry';
+import type { PagePoint } from './geometry';
 import type { LayerContext } from './types';
-
-export const shiftShape = (shape: PageShape, current: PagePoint | undefined): PageShape => {
-  const { anchor } = shape;
-  if (anchor === undefined || current === undefined) {
-    return shape;
-  }
-  const moveX = current.x - anchor.x;
-  const moveY = current.y - anchor.y;
-  if (moveX === 0 && moveY === 0) {
-    return shape;
-  }
-  return {
-    type: shape.type,
-    points: shape.points.map((point) => ({ x: point.x + moveX, y: point.y + moveY })),
-    anchor: current,
-  };
-};
 
 export const watchFrame = (context: LayerContext, frame: number): void => {
   const marks = context.state.listed.flatMap((mark, order) =>

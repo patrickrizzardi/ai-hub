@@ -93,6 +93,23 @@ export const badgeOf = (shape: PageShape): PagePoint => {
   return { x: first.x, y: first.y - 22 };
 };
 
+export const shiftShape = (shape: PageShape, current: PagePoint | undefined): PageShape => {
+  const { anchor } = shape;
+  if (anchor === undefined || current === undefined) {
+    return shape;
+  }
+  const moveX = current.x - anchor.x;
+  const moveY = current.y - anchor.y;
+  if (moveX === 0 && moveY === 0) {
+    return shape;
+  }
+  return {
+    type: shape.type,
+    points: shape.points.map((point) => ({ x: point.x + moveX, y: point.y + moveY })),
+    anchor: current,
+  };
+};
+
 export const fitScale = (boxWidth: number, pageWidth: number): number =>
   boxWidth > 0 ? Math.min(1, boxWidth / pageWidth) : 1;
 

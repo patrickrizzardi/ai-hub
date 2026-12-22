@@ -14,7 +14,6 @@ export const markShapes = (
     readonly version: number;
     readonly earlier: EarlierMarks;
     readonly selectedId: number | null;
-    /** Where each mark's element now sits (by mark id); a mark not in it stays at its own px. */
     readonly anchors: ReadonlyMap<number, Point>;
   },
   drawing: { readonly draft: Draft | null; readonly nextNumber: number },

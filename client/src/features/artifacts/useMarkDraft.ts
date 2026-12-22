@@ -105,7 +105,9 @@ export const useMarkDraft = ({
       {
         version: draft.version,
         frameId: frame.id,
-        shape: draft.element?.anchor ? { ...draft.shape, anchor: draft.element.anchor } : draft.shape,
+        shape: draft.element?.anchor
+          ? { ...draft.shape, anchor: draft.element.anchor }
+          : draft.shape,
         comment,
         elementSelector: draft.element?.selector ?? null,
         elementSnippet: draft.element?.snippet ?? null,

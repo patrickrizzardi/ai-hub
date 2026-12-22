@@ -22,7 +22,6 @@ import { describeElement } from './describeElement';
  *                whenever that changes (load, resize, the page growing); an element not found is left out
  */
 
-/** Runs inside the frame. Finds the element a mark was drawn on: the one the selector names whose text is the snippet. */
 const locateElement = (selector: string, snippet: string): Element | null => {
   let candidates: Array<Element> = [];
   try {
@@ -82,7 +81,7 @@ const installReporter = (
       return;
     }
     const message = event.data as Record<string, unknown>;
-    const marks = message['marks'];
+    const { marks } = message;
     if (message['type'] === 'watch' && Array.isArray(marks)) {
       watched = (marks as Array<Record<string, unknown>>).flatMap((mark) =>
         typeof mark['id'] === 'number' &&

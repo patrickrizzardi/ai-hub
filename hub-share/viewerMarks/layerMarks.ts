@@ -1,5 +1,6 @@
 import { reportFailure } from './dom';
-import { shiftShape, watchAllFrames } from './layerAnchors';
+import { shiftShape } from './geometry';
+import { watchAllFrames } from './layerAnchors';
 import type { ParsedList } from './listParse';
 import { parseListed } from './listParse';
 import type { LayerContext, ShownMark } from './types';
