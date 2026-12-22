@@ -7,6 +7,7 @@ import { promptOf, textOf, uuidOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
 import { endAllHold, pausedAll } from './allHold';
 import { heldDropped } from './heldDropped';
+import { failQueuedAfterDrop } from './reactions/settle';
 import { sessionIdle, sessionRunning } from './liveAgents';
 import { isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
 import type { Holder, Release } from './holdRules';
@@ -648,6 +649,7 @@ export const dropHeld = (sessionId: string, by: Release): number => {
     hold.held = [];
     hold.next = null;
     forgetAllHeld(sessionId);
+    failQueuedAfterDrop(sessionId);
   }
   if (!stillHeld) holding.delete(sessionId);
   countsChanged(hold.userId);

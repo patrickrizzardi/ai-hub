@@ -20,13 +20,14 @@ import { ServicesError } from '../modules/services/errors';
 import { ServiceStartError } from '../modules/services/startError';
 import { SchedulerError } from '../modules/scheduler/errors';
 import { QuestionError } from '../modules/sessions/questionError';
+import { ReactionError } from '../modules/sessions/reactions/errors';
 import { RuleSyncError } from '../modules/rulesSync/errors';
 import { ToolchainsError } from '../modules/toolchains/errors';
 
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, BackupError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, RuleSyncError, ServersError, EditorError, ImageError, DoorVerdictError, HostAccessError, ArtifactError, QuestionError, SchedulerError, McpConnectError) reach the client: anything else is logged by onError and
+ * issues, AuthError, BackupError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, RuleSyncError, ServersError, EditorError, ImageError, DoorVerdictError, HostAccessError, ArtifactError, QuestionError, ReactionError, SchedulerError, McpConnectError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -160,6 +161,12 @@ const questionStatus: Record<QuestionError['kind'], InternalHttpStatusCode> = {
   conflict: httpStatusCode.conflict,
 };
 
+const reactionStatus: Record<ReactionError['kind'], InternalHttpStatusCode> = {
+  invalid: httpStatusCode.badRequest,
+  notFound: httpStatusCode.notFound,
+  conflict: httpStatusCode.conflict,
+};
+
 // A services refusal's answer; a failed start answers with its scrubbed log lines too.
 const servicesResponse = (error: ServicesError): ErrorResponse => {
   const started = error instanceof ServiceStartError ? error : null;
@@ -183,6 +190,14 @@ const questionResponse = (error: QuestionError): ErrorResponse => ({
   body: {
     error: error.message,
     ...(error.current === undefined ? {} : { current: error.current }),
+  },
+});
+
+const reactionResponse = (error: ReactionError): ErrorResponse => ({
+  status: reactionStatus[error.kind],
+  body: {
+    error: error.message,
+    ...(error.code === undefined ? {} : { code: error.code }),
   },
 });
 
@@ -266,6 +281,7 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
   if (error instanceof HostAccessError) return hostAccessResponse(error);
   if (error instanceof ArtifactError) return artifactResponse(error);
   if (error instanceof QuestionError) return questionResponse(error);
+  if (error instanceof ReactionError) return reactionResponse(error);
   if (error instanceof SchedulerError) {
     return {
       status: schedulerStatus[error.kind],
@@ -365,4 +381,5 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof HostAccessError ||
   error instanceof ArtifactError ||
   error instanceof QuestionError ||
+  error instanceof ReactionError ||
   error instanceof SchedulerError;
