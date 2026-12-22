@@ -35,7 +35,8 @@ export type InstanceEvent =
   | 'stopped'
   | 'adopt'
   | 'lost'
-  | 'unreachable';
+  | 'unreachable'
+  | 'wipeFailed';
 
 // What a transition stores beside the state: the failure's lines, the container's start time, and
 // when the data was wiped (null once a start makes it in use again).
@@ -43,6 +44,7 @@ export interface TransitionFields {
   failure?: string;
   startedAt?: Date | null;
   wipedAt?: Date | null;
+  wipePending?: boolean;
 }
 
 const table: Record<InstanceEvent, Partial<Record<ServiceState, ServiceState>>> = {
@@ -67,6 +69,7 @@ const table: Record<InstanceEvent, Partial<Record<ServiceState, ServiceState>>> 
     failed: 'failed',
   },
   unreachable: { starting: 'failed', running: 'failed', stopping: 'failed' },
+  wipeFailed: { stopped: 'failed', stopping: 'failed', failed: 'failed' },
 };
 
 // Stopped or failed: an instance the hub counts as not up, with no start or stop of its under way.

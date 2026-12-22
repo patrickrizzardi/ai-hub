@@ -168,7 +168,12 @@ with its admin password, before it starts. That password is in no other place, a
 directory keeps the one it was made with, so the old container is renamed aside, the new one made,
 and only then the old one removed; a start cut short part-way leaves the password in one of the
 two, and the next start finishes the job (`containers.ts` `replaceContainer`, `settleReplacement`).
-A wipe or a removal takes a container left aside with the instance's own. The health check runs inside the container, so `healthy` does not prove that the published address
+A wipe or a removal takes a container left aside with the instance's own. A wipe removes the
+containers (which hold the admin password) before the volume, so it first sets `wipePending` on the
+row and clears it once the volume is gone. A wipe whose removal the daemon refuses or does not
+answer leaves the instance `failed` with "The wipe did not finish" and `wipePending` set; a start
+then makes no container (it would get a new password the old data does not accept) and fails with
+the same words until a wipe finishes. The health check runs inside the container, so `healthy` does not prove that the published address
 reaches the server: every Postgres admin connection (`definitions/postgres.ts` `openAdmin`) retries
 a refused or closed-before-established connection, and only that, every 0.5 s for up to 60 seconds
 (`ADMIN_CONNECT_WAIT_MS`), and then fails naming the last refusal and the time waited; a server that

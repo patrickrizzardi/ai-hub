@@ -164,6 +164,11 @@ export const removeInstanceContainers = async (
   await daemon.removeContainer(replacedName(row));
 };
 
+export const removeInstanceData = async (daemon: Daemon, row: ServiceInstance): Promise<void> => {
+  await removeInstanceContainers(daemon, row);
+  await daemon.removeVolume(volumeName(row));
+};
+
 // Waits ms on the clock; rejects with the signal's reason once it aborts.
 export const sleep = async (clock: Clock, ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {

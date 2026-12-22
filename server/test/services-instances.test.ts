@@ -876,6 +876,42 @@ describe('the one door', () => {
     expect([wiped.state, fake.containers.size, fake.volumes.size]).toEqual(['stopped', 0, 0]);
   });
 
+  // High tier (data a wipe must delete). Bug caught: a wipe whose volume removal fails, after its
+  // containers (which hold the admin password) are gone, left the old data with no marker, so the
+  // next start made a container with a new password over it and failed with an authentication
+  // error, or looked like a fresh instance.
+  test('a wipe whose volume removal fails shows failed, and no start puts a new password over the old data', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(volumeBacked());
+    await instances.ensureRunning(instance.id);
+    fake.behaviour.fail = { path: /^\/volumes\//, status: 500, message: 'volume is in use' };
+    expect(((await errorOf(instances.wipe(instance.id).done)) as Error).message).toContain(
+      'volume is in use',
+    );
+    const failed = await instances.find(instance.id);
+    expect([failed.state, failed.failure, failed.wipedAt]).toEqual([
+      'failed',
+      expect.stringContaining('The wipe did not finish'),
+      null,
+    ]);
+    const refused = (await errorOf(instances.ensureRunning(instance.id))) as Error;
+    expect([refused.message, fake.containers.size, fake.volumes.size]).toEqual([
+      expect.stringContaining('The wipe did not finish'),
+      0,
+      1,
+    ]);
+    fake.behaviour.fail = null;
+    const wiped = await instances.wipe(instance.id).done;
+    expect([wiped.state, wiped.failure, wiped.wipedAt !== null, fake.volumes.size]).toEqual([
+      'stopped',
+      null,
+      true,
+      0,
+    ]);
+    const started = await instances.ensureRunning(instance.id);
+    expect([started.state, fake.containers.size, fake.volumes.size]).toEqual(['running', 1, 1]);
+  });
+
   // High tier (the daemon's health check against the hub's wait). Bug caught: a definition whose
   // start period is shorter than the hub's cap, so the daemon reports the container unhealthy
   // three probes later and the start fails while the service is still legitimately starting
