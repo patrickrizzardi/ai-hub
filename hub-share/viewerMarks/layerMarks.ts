@@ -9,12 +9,12 @@ export const shownMarks = (context: LayerContext): Array<ShownMark> => {
   const { listed } = context.state;
   let counted = Math.max(0, ...listed.map((mark) => mark.number ?? 0));
   return listed.map((mark, order) => {
-    counted += mark.source === 'external' ? 1 : 0;
+    counted += mark.number === null ? 1 : 0;
     return {
       ...mark,
       shape: shiftShape(mark.shape, context.frames.anchors[mark.frame - 1]?.get(order)),
       key: `m${order}`,
-      badge: mark.source === 'owner' ? (mark.number ?? 0) : counted,
+      badge: mark.number ?? counted,
       mine: mark.email !== null && mark.email === context.myEmail,
     };
   });

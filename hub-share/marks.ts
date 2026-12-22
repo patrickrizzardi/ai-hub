@@ -77,7 +77,7 @@ export const marksOfSnapshot = async (
               source: 'external' as const,
               email: submission.email,
               id: submission.email === viewerEmail ? submission.id : null,
-              number: null,
+              number: snapshot.marks.outsideNumbers?.[submission.id] ?? null,
               frame,
               shape,
               comment,
