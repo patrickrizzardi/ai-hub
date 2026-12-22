@@ -8,31 +8,29 @@ export const STEP_OPTION_MAX = 200;
 export const STEP_REASON_MAX = 500;
 export const STEP_OPTIONS_MIN = 2;
 export const STEP_OPTIONS_MAX = 4;
-export const PRESS_ANSWER_MAX = 4000;
+const PRESS_ANSWER_MAX = 4000;
 
-export const stepStates = ['ahead', 'current', 'stuck', 'done', 'skipped', 'removed'] as const;
-export const StepStateSchema = v.picklist(stepStates);
-export type StepState = v.InferOutput<typeof StepStateSchema>;
+const stepStates = ['ahead', 'current', 'stuck', 'done', 'skipped', 'removed'] as const;
+const StepStateSchema = v.picklist(stepStates);
 
-export const walkthroughStates = ['live', 'finished', 'ended'] as const;
-export const WalkthroughStateSchema = v.picklist(walkthroughStates);
+const walkthroughStates = ['live', 'finished', 'ended'] as const;
+const WalkthroughStateSchema = v.picklist(walkthroughStates);
 export type WalkthroughState = v.InferOutput<typeof WalkthroughStateSchema>;
 
-export const pressKinds = ['done', 'skip', 'back', 'answer'] as const;
-export const PressKindSchema = v.picklist(pressKinds);
+const pressKinds = ['done', 'skip', 'back', 'answer'] as const;
+const PressKindSchema = v.picklist(pressKinds);
 export type PressKind = v.InferOutput<typeof PressKindSchema>;
 
-export const pressStates = ['queued', 'delivered', 'failed'] as const;
-export const PressStateSchema = v.picklist(pressStates);
+const pressStates = ['queued', 'delivered', 'failed'] as const;
+const PressStateSchema = v.picklist(pressStates);
 export type PressState = v.InferOutput<typeof PressStateSchema>;
 
-export const StepOptionSchema = v.object({
+const StepOptionSchema = v.object({
   label: v.pipe(v.string(), v.minLength(1), v.maxLength(STEP_OPTION_MAX)),
   goTo: v.nullable(v.string()),
 });
-export type StepOption = v.InferOutput<typeof StepOptionSchema>;
 
-export const StepQuestionSchema = v.object({
+const StepQuestionSchema = v.object({
   text: v.pipe(v.string(), v.minLength(1), v.maxLength(STEP_QUESTION_MAX)),
   options: v.pipe(
     v.array(StepOptionSchema),
@@ -41,20 +39,20 @@ export const StepQuestionSchema = v.object({
   ),
 });
 export type StepQuestion = v.InferOutput<typeof StepQuestionSchema>;
-export const StepAnswerSchema = v.object({
+const StepAnswerSchema = v.object({
   picked: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
   text: v.nullable(v.string()),
 });
 export type StepAnswer = v.InferOutput<typeof StepAnswerSchema>;
 
-export const StepChangeSchema = v.object({
+const StepChangeSchema = v.object({
   field: v.picklist(['title', 'body', 'question', 'nextOpen']),
   from: v.string(),
   to: v.string(),
 });
 export type StepChange = v.InferOutput<typeof StepChangeSchema>;
 
-export const StepSchema = v.object({
+const StepSchema = v.object({
   key: v.string(),
   title: v.string(),
   body: v.string(),
@@ -74,7 +72,7 @@ export const StepSchema = v.object({
 });
 export type Step = v.InferOutput<typeof StepSchema>;
 
-export const PressViewSchema = v.object({
+const PressViewSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   stepKey: v.string(),
   kind: PressKindSchema,
@@ -103,7 +101,7 @@ export const WalkthroughViewSchema = v.object({
 });
 export type WalkthroughView = v.InferOutput<typeof WalkthroughViewSchema>;
 
-export const WalkthroughListSchema = v.object({ walkthroughs: v.array(WalkthroughViewSchema) });
+const WalkthroughListSchema = v.object({ walkthroughs: v.array(WalkthroughViewSchema) });
 export type WalkthroughList = v.InferOutput<typeof WalkthroughListSchema>;
 
 export const PressBodySchema = v.strictObject({

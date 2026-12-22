@@ -32,7 +32,7 @@ export interface Walkthrough {
   endedAt: string | null;
 }
 
-export interface Rejected {
+interface Rejected {
   ok: false;
   reason: string;
 }

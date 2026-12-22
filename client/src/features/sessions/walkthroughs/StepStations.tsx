@@ -7,10 +7,9 @@ import { cx } from '@/lib/cx';
 
 import { clockOf, finishedStepWords } from '../logic/walkthroughModel';
 
-export type StationKind =
-  'done' | 'skipped' | 'current' | 'stuck' | 'ahead' | 'removed' | 'waiting';
+type StationKind = 'done' | 'skipped' | 'current' | 'stuck' | 'ahead' | 'removed' | 'waiting';
 
-export const stationKindOf = (
+const stationKindOf = (
   step: Step,
   stuckKey: string | null,
   waitingKey: string | null,

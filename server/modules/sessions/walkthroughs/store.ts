@@ -140,7 +140,7 @@ export const pressesOf = async (
     runner,
   );
 
-export const viewOfId = async (userId: number, id: string): Promise<WalkthroughView | null> => {
+const viewOfId = async (userId: number, id: string): Promise<WalkthroughView | null> => {
   const row = await readWalkthrough(userId, id);
   return row === null ? null : walkthroughViewOf(row, await pressesOf(id));
 };
@@ -151,7 +151,7 @@ export const publishWalkthrough = async (userId: number, id: string): Promise<vo
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'walkthrough', row: view });
 };
 
-export const publishWalkthroughInBackground = (userId: number, id: string): void => {
+const publishWalkthroughInBackground = (userId: number, id: string): void => {
   publishWalkthrough(userId, id).catch((error: unknown) => {
     console.error(`Pushing walkthrough ${id} failed`, error);
   });

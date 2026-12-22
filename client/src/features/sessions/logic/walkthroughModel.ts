@@ -14,7 +14,7 @@ export const currentStepOf = (view: WalkthroughView): Step | undefined =>
 export const waitingStepOf = (view: WalkthroughView): Step | undefined =>
   view.steps.find((step) => step.state === 'ahead');
 
-export const stepLabelOf = (step: Step): string => step.key.toUpperCase();
+const stepLabelOf = (step: Step): string => step.key.toUpperCase();
 
 export interface StepCounter {
   readonly number: string;
@@ -70,7 +70,7 @@ export interface Outcomes {
   readonly removed: number;
 }
 
-export const outcomesOf = (view: WalkthroughView): Outcomes => ({
+const outcomesOf = (view: WalkthroughView): Outcomes => ({
   done: view.steps.filter((step) => step.state === 'done').length,
   skipped: view.steps.filter((step) => step.state === 'skipped').length,
   added: view.steps.filter((step) => step.added !== null).length,

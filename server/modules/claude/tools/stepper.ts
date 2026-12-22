@@ -15,7 +15,7 @@ import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { stepperActions } from './stepperOps';
 
-export const STEPPER_DESCRIPTION = [
+const STEPPER_DESCRIPTION = [
   `Leads the owner through a walkthrough in this session's chat, one step at a time; it changes only that walkthrough. The owner sees one step with Done, Skip, Back and Stuck. Each press reaches you as the owner's message, starting "The owner pressed", "The owner skipped", "The owner answered" or "The owner is stuck", and wakes you when you are idle. The call answers at once and never waits for the owner. Refused in any session the owner did not start.`,
   `Actions:
 - start: title and steps (1 to ${WALKTHROUGH_STEPS_MAX}); step 1 shows. A second start ends your live walkthrough, with "replaced" as its reason.

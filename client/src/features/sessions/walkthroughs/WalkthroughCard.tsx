@@ -29,10 +29,6 @@ import { StepStations } from './StepStations';
 export type CardLock =
   { readonly kind: 'retired' } | { readonly kind: 'handedOff'; readonly successorId: string };
 
-export interface CardPress {
-  readonly kind: 'done' | 'skip' | 'back';
-}
-
 interface WalkthroughCardProps {
   readonly view: WalkthroughView;
   readonly current: Step | undefined;

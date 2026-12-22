@@ -19,7 +19,7 @@ export interface StepperChangesInput {
 }
 
 export const stepperActions = ['start', 'add', 'edit', 'remove', 'show', 'end', 'read'] as const;
-export type StepperAction = (typeof stepperActions)[number];
+type StepperAction = (typeof stepperActions)[number];
 
 export interface StepperInput {
   action: StepperAction;
