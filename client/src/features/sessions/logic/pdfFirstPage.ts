@@ -1,6 +1,11 @@
 export const PREVIEW_WIDTH = 96;
 export const PREVIEW_HEIGHT = 124;
 
+const nextFrame = async (): Promise<void> =>
+  new Promise((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+
 export const drawFirstPage = async (
   url: string,
   canvas: HTMLCanvasElement,
@@ -28,6 +33,7 @@ export const drawFirstPage = async (
     canvas.style.width = `${Math.floor(viewport.width / density)}px`;
     canvas.style.height = `${Math.floor(viewport.height / density)}px`;
     await page.render({ canvas, viewport }).promise;
+    await nextFrame();
   } finally {
     cancel.removeEventListener('abort', stop);
     stop();
