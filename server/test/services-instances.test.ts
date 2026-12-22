@@ -24,7 +24,7 @@ import type { DaemonOptions } from '../modules/services/daemon';
 import { MYSQL_DATA_MEMORY_MB } from '../modules/services/definitions/mysql';
 import { POSTGRES_DATA_MEMORY_MB } from '../modules/services/definitions/postgres';
 import { generatePassword } from '../modules/services/definition';
-import { STARTING_CAP_MS } from '../modules/services/definition';
+import { STARTING_CEILING_MS } from '../modules/services/definition';
 import type { AdminTarget, ServiceDefinition } from '../modules/services/definition';
 import type { Clock, Instances, StartHook } from '../modules/services/instances';
 import type { InstanceEvent } from '../modules/services/state';
@@ -64,6 +64,7 @@ const make = (
     clock?: Clock;
     startTimeoutMs?: number;
     startingCapMs?: number;
+    startingCeilingMs?: number;
     recoveryReportMs?: number;
     socket?: string;
     extra?: ServiceDefinition;
@@ -82,6 +83,9 @@ const make = (
     pollMs: 5,
     startTimeoutMs: options.startTimeoutMs ?? 500,
     ...(options.startingCapMs === undefined ? {} : { startingCapMs: options.startingCapMs }),
+    ...(options.startingCeilingMs === undefined
+      ? {}
+      : { startingCeilingMs: options.startingCeilingMs }),
     ...(options.recoveryReportMs === undefined
       ? {}
       : { recoveryReportMs: options.recoveryReportMs }),
@@ -594,6 +598,97 @@ describe('the one door', () => {
     }
   });
 
+  // Runs a start on a container that never turns healthy, with a log that moves every 20 ms of the
+  // fake clock until `logMovesUntilMs` after the start, and goes healthy at `healthyAtMs` (never
+  // when null). Answers how the start ended and whether the daemon was asked to stop the container.
+  const recoveryRun = async (options: {
+    startingCapMs: number;
+    startingCeilingMs: number;
+    logMovesUntilMs: number;
+    healthyAtMs: number | null;
+  }): Promise<{ ended: unknown; stopped: boolean; state: string; failure: string | null }> => {
+    const clock = fakeClock();
+    const instances = make({
+      clock,
+      startTimeoutMs: 20,
+      startingCapMs: options.startingCapMs,
+      startingCeilingMs: options.startingCeilingMs,
+      recoveryReportMs: 5,
+    });
+    fake.behaviour.health = 'never';
+    const instance = await instances.findOrCreate(postgres18());
+    const began = clock.now();
+    const attempt = errorOf(instances.ensureRunning(instance.id));
+    await driveClock(clock, attempt, async () => {
+      const elapsed = clock.now() - began;
+      fake.behaviour.logs = [
+        `LOG:  redo in progress, step ${Math.floor(Math.min(elapsed, options.logMovesUntilMs) / 20)}`,
+      ];
+      if (options.healthyAtMs !== null && elapsed >= options.healthyAtMs) {
+        const [container] = [...fake.containers.values()];
+        if (container !== undefined) container.health = 'healthy';
+      }
+      return Promise.resolve(false);
+    });
+    const ended = await attempt;
+    const view = await instances.find(instance.id);
+    return {
+      ended,
+      stopped: fake.calls.some((call) => call.endsWith('/stop')),
+      state: view.state,
+      failure: view.failure,
+    };
+  };
+
+  // High tier (a database must not be killed while it does legitimate start-up work). Bug caught: a
+  // start that stopped a database at the 10 minute cap while its log still showed the replay moving,
+  // so a replay needing longer began again from zero on every start and could never finish through
+  // the hub.
+  test('a recovery whose log keeps moving is waited for past the cap and ends healthy', async () => {
+    const run = await recoveryRun({
+      startingCapMs: 150,
+      startingCeilingMs: 100_000,
+      logMovesUntilMs: 1000,
+      healthyAtMs: 800,
+    });
+    expect([run.ended, run.state, run.stopped, onlyContainer().status]).toEqual([
+      null,
+      'running',
+      false,
+      'running',
+    ]);
+  });
+
+  // High tier. Bug caught: the wait made endless by the log moving: a log that moved and then stood
+  // still for the cap, and one that never stops moving, must each fail the start visibly with its
+  // own reason and stop the container, so neither waits forever.
+  test('a recovery whose log stands still for the cap fails the start and is stopped', async () => {
+    const stalled = await recoveryRun({
+      startingCapMs: 150,
+      startingCeilingMs: 100_000,
+      logMovesUntilMs: 300,
+      healthyAtMs: null,
+    });
+    expect((stalled.ended as Error).message).toBe(
+      'Postgres 18 did not start: It was still starting, and its log showed nothing new for 0.15 s',
+    );
+    expect([stalled.stopped, onlyContainer().status]).toEqual([true, 'exited']);
+    expect(stalled.failure).toContain('still starting, and its log showed nothing new');
+  });
+
+  test('a recovery whose log never stops moving fails the start at the ceiling and is stopped', async () => {
+    const ceiling = await recoveryRun({
+      startingCapMs: 150,
+      startingCeilingMs: 600,
+      logMovesUntilMs: 100_000,
+      healthyAtMs: null,
+    });
+    expect((ceiling.ended as Error).message).toBe(
+      'Postgres 18 did not start: It was still starting after 0.6 s, the longest the hub waits',
+    );
+    expect([ceiling.stopped, onlyContainer().status]).toEqual([true, 'exited']);
+  });
+
   // High tier (the lifecycle's lock, and a database's data). Bug caught: the owner's Stop on a
   // recovering instance queued behind the start's lock until the 10 minute cap, so it did nothing
   // visible for minutes; or the stop that cut the start short marked the instance failed, wiped
@@ -717,7 +812,7 @@ describe('the one door', () => {
       ['POST /containers/create', 'POST /containers/create'],
       true,
       true,
-      STARTING_CAP_MS * 1e6,
+      STARTING_CEILING_MS * 1e6,
       'running',
     ]);
   });
@@ -860,7 +955,7 @@ describe('the one door', () => {
         after.env.includes(password),
         [after.volume === volume, fake.volumes.size],
         (after.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod,
-      ]).toEqual([true, true, 'running', [name], true, [true, 1], STARTING_CAP_MS * 1e6]);
+      ]).toEqual([true, true, 'running', [name], true, [true, 1], STARTING_CEILING_MS * 1e6]);
     },
   );
 
@@ -883,7 +978,7 @@ describe('the one door', () => {
   test("every definition gives its health check the hub's cap as its start period", async () => {
     const { registry } = modules.registry;
     expect(registry.list().map((each) => [each.name, each.healthcheck.startPeriodMs])).toEqual(
-      registry.list().map((each) => [each.name, STARTING_CAP_MS]),
+      registry.list().map((each) => [each.name, STARTING_CEILING_MS]),
     );
   });
 

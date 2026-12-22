@@ -51,7 +51,7 @@ volume is not mounted into any agent sandbox.
 
 The catalog is code: a registry of service definitions. A definition declares the official image
 repository, the default port, how a version maps to an image tag, the health check (whose start
-period is always the hub's 10 minute cap, and which log lines are only its own probes), the
+period is always the hub's 1 hour ceiling, and which log lines are only its own probes), the
 configuration flags that size it, the values it exposes (host, port, user, password, database,
 URL, and the admin), and how it provisions and removes a project's user and database.
 
@@ -142,27 +142,32 @@ word to the daemon and nothing it began is left running.
 The one exception is a container that is running with its health check still `starting` when the
 60 seconds are over: a database replaying its log after a crash (Postgres 18, 4.6 GB of log: 126 s)
 is doing legitimate work, and stopping it only begins the replay again. The start keeps waiting for
-it up to 10 minutes from its beginning (`STARTING_CAP_MS`), and the instance, still `starting`,
-carries a `recovery`: when the start began, how long it has gone on, and the container's last ten
+it while its log shows something new: up to 10 minutes from its beginning, and again 10 minutes
+(`STARTING_CAP_MS`) from each report whose log tail differs from the one before, so a replay that
+keeps logging (Postgres writes a `redo in progress` line every 10 s) is allowed to finish, up to 1
+hour in all (`STARTING_CEILING_MS`). The instance, still `starting`, carries a `recovery`: when the start began, how long it has gone on, and the container's last ten
 log lines with the service's own health-check noise left out (Postgres logs two FATAL lines a
 second for the check's probes, which would fill any short tail) and the admin password scrubbed.
 It is held in the hub's memory and arrives like any change: in the answer of a GET, and as a "row
 updated" message about every five seconds while the wait lasts; it is gone with the start, which a
-restart of the hub also ends. A container the daemon reports unhealthy, exited or restarting, or one
-still `starting` at the 10 minutes, fails the start as before (a running container the daemon reports
+restart of the hub also ends. A container the daemon reports unhealthy, exited or restarting, one whose log moved and then
+showed nothing new for 10 minutes, one still `starting` at the 1 hour, or one still `starting` at
+the 10 minutes with a log that never moved (a service that logs nothing while it recovers), fails
+the start and is stopped, and the next start begins its recovery again, so a replay that needs more
+than the hour cannot finish through the hub (a running container the daemon reports
 with no health state, though it was made with a check, is waited for like one still `starting`; a
 container that has no check, or is not running, fails at the 60 seconds with its status and health in
-the reason); the last two say so in the failure's
-first line in words the Services page reads (`startFailureReasons` in
-`shared/validation/Services.ts`). A stop of an instance that shows a recovery does not wait for the
+the reason); the failure's first line says which in words
+(`startFailureReasons` in `shared/validation/Services.ts`; the Services page reads the still-starting and
+exited ones). A stop of an instance that shows a recovery does not wait for the
 start's lock: it ends the start at once (its callers get "It was stopped while it was starting",
 error code `startStopped`, which is not a failure: the tool's cooldown does not apply), then stops
 the container with its full grace and marks the instance stopped, its data kept. A wipe or a removal
 does the same once its lease check passes (a wipe a session's lease refuses leaves the start alone),
 so neither waits out the 10 minutes; the Services page still offers Stop, not Wipe data, while an
 instance recovers. The daemon only keeps the check
-`starting` that long because every definition's health check has a start period of the same 10
-minutes (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
+`starting` that long because every definition's health check has a start period of the same hour
+(measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
 at 136 s); a stopped container made with another start period is made again, over its volume and
 with its admin password, before it starts. That password is in no other place, and the data
 directory keeps the one it was made with, so the old container is renamed aside, the new one made,
