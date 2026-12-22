@@ -2,10 +2,11 @@ import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
+import type { MergeApproval } from '@shared/validation/Project';
 
 import type { CiSummary, CoverageSummary, VerdictKind } from '../logic/proofModel';
 import { ciLook } from './ciLook';
-import { verdictLooks } from './verdictLook';
+import { verdictLookOf } from './verdictLook';
 
 const ciWords = (ci: CiSummary): { readonly text: string; readonly count: string | null } => {
   if (ci.state === 'passed') {
@@ -26,6 +27,7 @@ const Divider = (): ReactElement => (
 
 interface VerdictStripProps {
   readonly verdict: VerdictKind;
+  readonly merge: MergeApproval | null;
   readonly reasons: ReadonlyArray<string>;
   readonly ci: CiSummary;
   readonly coverage: CoverageSummary;
@@ -35,13 +37,14 @@ interface VerdictStripProps {
 
 export const VerdictStrip = ({
   verdict,
+  merge,
   reasons,
   ci,
   coverage,
   touchesNoScreen,
   olderHeadSha,
 }: VerdictStripProps): ReactElement => {
-  const look = verdictLooks[verdict];
+  const look = verdictLookOf(verdict, merge);
   const ciAppearance = ciLook[ci.state];
   const covered = touchesNoScreen || (coverage.touched > 0 && coverage.undriven.length === 0);
   const verdictBox = olderHeadSha === null ? look.box : 'bg-transparent border-line-strong';
@@ -58,6 +61,7 @@ export const VerdictStrip = ({
           'flex items-center gap-2 text-title font-semibold whitespace-nowrap',
           look.text,
         )}
+        title={look.title ?? undefined}
       >
         <Icon name={look.icon} size={18} />
         {look.word}

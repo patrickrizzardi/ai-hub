@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { findFreePort } from './freePort.mjs';
 
 const HUB_READY_TIMEOUT_MILLISECONDS = 90_000;
 const READY_POLL_MILLISECONDS = 200;
@@ -21,16 +22,6 @@ const readRequired = (name) => {
 };
 
 const clientOrigin = (port) => `http://127.0.0.1:${port}`;
-
-const findFreePort = async () =>
-  new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
-    });
-  });
 
 const sleep = async (milliseconds) =>
   new Promise((resolve) => {
@@ -87,9 +78,9 @@ const stopAll = () => {
 };
 
 const main = async () => {
-  const clientPort = readRequired('BOMBADIL_PORT');
-  const apiPort = await findFreePort();
-  const mediaPort = await findFreePort();
+  const clientPort = Number(readRequired('BOMBADIL_PORT'));
+  const apiPort = await findFreePort([clientPort]);
+  const mediaPort = await findFreePort([clientPort, apiPort]);
   const scratchRoot = mkdtempSync(join(tmpdir(), 'bombadil-hub-'));
   const apiOrigin = `http://127.0.0.1:${apiPort}`;
   const hubEnvironment = {
@@ -121,7 +112,7 @@ const main = async () => {
   await waitForHealth(apiOrigin, hub);
   const clientServer = spawn(
     'bun',
-    ['run', 'vite', 'preview', '--host', '127.0.0.1', '--port', clientPort, '--strictPort'],
+    ['run', 'vite', 'preview', '--host', '127.0.0.1', '--port', String(clientPort), '--strictPort'],
     {
       cwd: 'client',
       detached: true,
