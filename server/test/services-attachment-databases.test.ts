@@ -130,7 +130,7 @@ const reset = async (): Promise<void> => {
   await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets";
     DELETE FROM "serviceInstances"; DELETE FROM "serviceSettings"`);
   for (const service of ['postgres', 'mysql', 'dragonfly']) {
-    await m.settings.updateServiceSettings(service, { enabled: true });
+    await m.settings.updateServiceSettings(service, { enabled: true }, { callerId: user });
   }
   fake.containers.clear();
   fake.volumes.clear();

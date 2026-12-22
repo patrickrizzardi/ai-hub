@@ -1403,7 +1403,7 @@ describe("a turn's services", () => {
     services.useServiceCatalog(createFakeServers().registry, { clock, pollMs: POLL_MS });
     const { updateServiceSettings } = await import('../modules/services/settings');
     const { default: Project } = await import('../database/models/Project');
-    await updateServiceSettings('postgres', { enabled: true });
+    await updateServiceSettings('postgres', { enabled: true }, { callerId: userId });
     shop = (
       await Project.create({
         userId,
