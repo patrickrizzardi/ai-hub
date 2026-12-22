@@ -176,7 +176,6 @@ exports server/modules/artifacts/format.ts shapePlace
 exports server/modules/artifacts/proof/cleanup.ts readPullStateFromGithub
 exports server/modules/artifacts/proof/files.ts TEMP_FILE_GRACE_MS
 exports server/modules/artifacts/proof/paths.ts proofDataRoot
-exports server/modules/artifacts/proof/serve.ts parseByteRange
 exports server/modules/artifacts/proof/view.ts PROOF_IMAGES_TOTAL_MAX_BYTES
 exports server/modules/auth/sessions.ts SESSION_MAX_SECONDS
 exports server/modules/auth/sessions.ts SESSION_RENEW_BELOW_SECONDS
@@ -319,8 +318,6 @@ exports server/modules/claude/tools/services.ts SERVICES_STATUS_DESCRIPTION
 exports server/modules/claude/tools/services.ts startText
 exports server/modules/claude/tools/services.ts statusText
 exports server/modules/claude/tools/settings.ts WAIT_MARGIN_MS
-exports server/modules/claude/tools/shareFile.ts SHARE_FILE_DESCRIPTION
-exports server/modules/claude/tools/shareImage.ts SHARE_IMAGE_DESCRIPTION
 exports server/modules/claude/tools/sshFetch.ts sshFetchAnswerText
 exports server/modules/claude/tools/stopAgent.ts STOP_AGENT_DESCRIPTION
 exports server/modules/claude/tools/suggest.ts SUGGEST_DESCRIPTION

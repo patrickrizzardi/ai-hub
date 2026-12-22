@@ -8,7 +8,7 @@ import {
   TEXT_MAX_BYTES,
   kindOfFileName,
 } from '../../../shared/validation/SessionFile';
-import type { FileKind } from '../../../shared/validation/SessionFile';
+import type { AttachableFileKind, FileKind } from '../../../shared/validation/SessionFile';
 import { ImageError } from '../images/errors';
 import { docxToText, pptxToText, xlsxToText } from './convert';
 
@@ -37,9 +37,10 @@ export interface InspectedFile {
   pages: number | null;
   // what the model reads for every kind but pdf
   text: string | null;
+  codec: string | null;
 }
 
-const KIND_WORDS: Readonly<Record<FileKind, string>> = {
+const KIND_WORDS: Readonly<Record<AttachableFileKind, string>> = {
   pdf: 'a PDF',
   text: 'a text file',
   docx: 'a Word (.docx) document',
@@ -56,7 +57,7 @@ const refuse = (message: string): ImageError => new ImageError(message, 'invalid
 const megabytes = (bytes: number): string => `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`;
 
 // The most a kind can be, as a sentence; used at announce time and when the bytes are in.
-export const sizeRefusal = (kind: FileKind): string => {
+export const sizeRefusal = (kind: AttachableFileKind): string => {
   const cap = FILE_MAX_BYTES_OF_KIND[kind];
   return kind === 'text'
     ? `A text file can be at most ${cap / 1024} KB.`
@@ -64,7 +65,7 @@ export const sizeRefusal = (kind: FileKind): string => {
 };
 
 // The kind the name asks for, or the refusal that says what can be attached.
-export const requestedKind = (name: string): FileKind => {
+export const requestedKind = (name: string): AttachableFileKind => {
   const kind = kindOfFileName(name);
   if (kind === null) throw refuse(UNSUPPORTED_NAME);
   return kind;
@@ -92,11 +93,11 @@ const inspectPdf = async (bytes: Uint8Array): Promise<InspectedFile> => {
   if (pages > PDF_MAX_PAGES) {
     throw refuse(`${pages} pages. The limit is ${PDF_MAX_PAGES}.`);
   }
-  return { kind: 'pdf', mime: FILE_MIMES.pdf, pages, text: null };
+  return { kind: 'pdf', mime: FILE_MIMES.pdf, pages, text: null, codec: null };
 };
 
 // The Office kind a zip's parts make, or null when they make none or more than one.
-const officeKindOf = (bytes: Uint8Array): FileKind | null => {
+const officeKindOf = (bytes: Uint8Array): AttachableFileKind | null => {
   const names = new Set<string>();
   unzipSync(bytes, {
     filter: ({ name }) => {
@@ -117,7 +118,10 @@ const officeKindOf = (bytes: Uint8Array): FileKind | null => {
 };
 
 // The kind of a zip, a refusal when it cannot be opened as a zip.
-const zipKindOrRefusal = (bytes: Uint8Array, requested: FileKind): FileKind | null => {
+const zipKindOrRefusal = (
+  bytes: Uint8Array,
+  requested: AttachableFileKind,
+): AttachableFileKind | null => {
   try {
     return officeKindOf(bytes);
   } catch {
@@ -161,7 +165,7 @@ const inspectOffice = async (
   if (size > TEXT_MAX_BYTES) {
     throw refuse(`Too much text. The limit is ${TEXT_MAX_BYTES / 1024} KB.`);
   }
-  return { kind: requested, mime: FILE_MIMES[requested], pages: null, text };
+  return { kind: requested, mime: FILE_MIMES[requested], pages: null, text, codec: null };
 };
 
 const decodeUtf8 = (bytes: Uint8Array): string => {
@@ -174,7 +178,13 @@ const decodeUtf8 = (bytes: Uint8Array): string => {
 
 const inspectText = (bytes: Uint8Array): InspectedFile => {
   if (bytes.includes(0)) throw refuse('This file is not text: it holds binary data.');
-  return { kind: 'text', mime: FILE_MIMES.text, pages: null, text: decodeUtf8(bytes) };
+  return {
+    kind: 'text',
+    mime: FILE_MIMES.text,
+    pages: null,
+    text: decodeUtf8(bytes),
+    codec: null,
+  };
 };
 
 /*

@@ -32,6 +32,7 @@ const FILE_COLUMN_NAMES = [
   'mime',
   'bytes',
   'pages',
+  'codec',
   'source',
   'path',
   'messageId',
@@ -57,6 +58,7 @@ export interface FileRow {
   mime: string;
   bytes: number;
   pages: number | null;
+  codec: string | null;
   source: SessionFile['source'];
   path: string | null;
   messageId: string | null;
@@ -74,6 +76,7 @@ export const toFile = (row: FileRow): SessionFile => ({
   mime: row.mime,
   bytes: row.bytes,
   pages: row.pages,
+  codec: row.codec,
   source: row.source,
   path: row.path,
   messageId: row.messageId,
@@ -113,8 +116,8 @@ const insertFile = async (
   const [row] = await sequelize.query<FileRow>(
     `INSERT INTO "sessionFiles"
        ("id", "sessionId", "userId", "source", "path", "name", "kind", "mime", "bytes", "pages",
-        "text", "data")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        "text", "codec", "data")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING ${FILE_COLUMNS}`,
     {
       bind: [
@@ -129,6 +132,7 @@ const insertFile = async (
         data.length,
         inspected.pages,
         inspected.text,
+        inspected.codec,
         data,
       ],
       type: QueryTypes.SELECT,
@@ -194,16 +198,29 @@ export interface FileDownload {
   name: string;
   kind: FileKind;
   mime: string;
-  data: Buffer;
+  bytes: number;
 }
 
-// The caller's file's bytes and what a response needs of it; null for one that is not the caller's
-// or not there.
-export const readFile = async (userId: number, fileId: string): Promise<FileDownload | null> => {
+export const readFileInfo = async (
+  userId: number,
+  fileId: string,
+): Promise<FileDownload | null> => {
   if (!UUID.test(fileId)) return null;
   const [row] = await sequelize.query<FileDownload>(
-    `SELECT "name", "kind", "mime", "data" FROM "sessionFiles" WHERE "id" = $1 AND "userId" = $2`,
+    `SELECT "name", "kind", "mime", "bytes" FROM "sessionFiles" WHERE "id" = $1 AND "userId" = $2`,
     { bind: [fileId, userId], type: QueryTypes.SELECT },
   );
   return row ?? null;
+};
+
+export const readFileBytes = async (
+  fileId: string,
+  offset: number,
+  length: number,
+): Promise<Buffer> => {
+  const [row] = await sequelize.query<{ chunk: Buffer }>(
+    `SELECT substring("data" FROM $2::int FOR $3::int) AS "chunk" FROM "sessionFiles" WHERE "id" = $1`,
+    { bind: [fileId, offset + 1, length], type: QueryTypes.SELECT },
+  );
+  return row?.chunk ?? Buffer.alloc(0);
 };

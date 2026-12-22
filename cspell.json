@@ -87,6 +87,19 @@
     "sysfs",
     "tmpfs",
     "bytea", // Postgres's binary column type (migration 22)
+    "ebml", // WebM's container syntax, whose header the share check reads (files/sharedMedia.ts)
+    "ftyp", // an MP4's file type box, first in the file (files/sharedMedia.ts)
+    "moov", // an MP4's movie header box, without which no player starts it (files/sharedMedia.ts)
+    "mdat", // an MP4's media data box (test/mediaFixtures.ts)
+    "trak", // an MP4's track box (files/sharedMedia.ts)
+    "mdia", // an MP4's media box inside a track (files/sharedMedia.ts)
+    "minf", // an MP4's media information box (files/sharedMedia.ts)
+    "stbl", // an MP4's sample table box (files/sharedMedia.ts)
+    "stsd", // an MP4's sample description box, which names the codec (files/sharedMedia.ts)
+    "hdlr", // an MP4's handler box, which says a track is video (files/sharedMedia.ts)
+    "mvhd", // an MP4's movie header box (test/mediaFixtures.ts)
+    "isom", // the MP4 brand the fixtures use (test/mediaFixtures.ts)
+    "mpegh", // a WebM codec id prefix, V_MPEGH/ISO/HEVC (files/sharedMedia.ts)
     "btrim", // Postgres's trim of both ends (migration 69)
     "conrelid", // Postgres catalog columns the migration chain test and the rehearsal read (pg_constraint, pg_index, pg_trigger, pg_enum)
     "enumtypid",
