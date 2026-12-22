@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+
+import { findFreePort } from './freePort.mjs';
 
 const SPECIFICATION_PATH = 'tests/bombadil/spec.ts';
 const CONFIG_PATH = 'tests/bombadil/config.json';
@@ -90,16 +91,6 @@ const redacted = (bombadilArguments) =>
   bombadilArguments.map((argument, position) =>
     ['--cookie', '--header'].includes(bombadilArguments[position - 1]) ? '[redacted]' : argument,
   );
-
-const findFreePort = async () =>
-  new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
-    });
-  });
 
 const bombadilBinaryPath = () => {
   const binaryName = BINARY_NAMES[`${process.platform}-${process.arch}`];
