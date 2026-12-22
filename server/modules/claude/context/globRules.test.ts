@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { HookInput } from '@anthropic-ai/claude-agent-sdk';
 import { globRules } from './globRules';
 
@@ -22,7 +25,7 @@ const marketingRule = {
   trigger: { by: 'GLOB' as const, globs: ['marketing/**'] },
 };
 
-const sentFor = async (cwd: string, filePath: string): Promise<boolean> => {
+const sentForCall = async (cwd: string, toolName: string, toolInput: object): Promise<boolean> => {
   const hooks = globRules([marketingRule], cwd, async () => new Set([marketingRule.id]));
   const hook = hooks?.PostToolUse?.[0]?.hooks[0];
   if (hook === undefined) throw new Error('no hook');
@@ -30,14 +33,17 @@ const sentFor = async (cwd: string, filePath: string): Promise<boolean> => {
     {
       hook_event_name: 'PostToolUse',
       session_id: 's',
-      tool_name: 'Edit',
-      tool_input: { file_path: filePath },
+      tool_name: toolName,
+      tool_input: toolInput,
     } as unknown as HookInput,
     undefined,
     { signal: new AbortController().signal },
   );
   return 'hookSpecificOutput' in result;
 };
+
+const sentFor = (cwd: string, filePath: string): Promise<boolean> =>
+  sentForCall(cwd, 'Edit', { file_path: filePath });
 
 test('a path the agent sees under /work/repo fires the rule of that worktree file', async () => {
   expect(await sentFor(worktree, '/work/repo/marketing/copy.md')).toBe(true);
@@ -55,4 +61,18 @@ test('a file outside the folder named by /work/repo fires nothing', async () => 
 
 test('a shared folder is not remapped', async () => {
   expect(await sentFor('/tmp/glob-rules-projects/3', '/work/repo/marketing/copy.md')).toBe(false);
+});
+
+test.each([
+  ['sed on a file of the rule', 'sed -i s/a/b/ marketing/copy.md', true],
+  ['a redirect with no space before the file', 'printf hi >marketing/copy.md', true],
+  ['a file no glob matches', 'sed -i s/a/b/ server/a.ts', false],
+  ['a file of the rule that does not exist', 'cat marketing/missing.md', false],
+])('Medium: GLOB rule not sent for a Bash-made edit: %s', async (_case, command, sent) => {
+  const projectFolder = mkdtempSync(join(tmpdir(), 'glob-rules-bash-'));
+  mkdirSync(join(projectFolder, 'marketing'));
+  mkdirSync(join(projectFolder, 'server'));
+  writeFileSync(join(projectFolder, 'marketing', 'copy.md'), 'copy');
+  writeFileSync(join(projectFolder, 'server', 'a.ts'), 'a');
+  expect(await sentForCall(projectFolder, 'Bash', { command })).toBe(sent);
 });
