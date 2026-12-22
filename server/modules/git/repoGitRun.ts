@@ -255,8 +255,11 @@ export const fail = (
   const text = explainFailure(result);
   const said = ownWords(result.stderr);
   // git's own words, when explainFailure quoted them, are marked for the agent's fence
-  const quoted = said !== null && text.endsWith(`git says: ${said}`) ? said : '';
-  throw new GitError(text, 'worktreeFailed', quoted);
+  const quote =
+    said !== null && text.endsWith(`git says: ${said}`)
+      ? { text: said, at: text.length - said.length }
+      : null;
+  throw new GitError(text, 'worktreeFailed', quote);
 };
 
 // Every key in `config`, read by git from its stdin with includes off, so git lists exactly the

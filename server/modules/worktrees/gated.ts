@@ -30,6 +30,7 @@ import {
   mergeOfRemoved,
   pullOfRequest,
 } from './pullMergeSteps';
+import { messageQuoting } from '../quotedText';
 import { refreshShared } from './shared';
 import { runningTurn } from '../sessions/turns';
 import { publishWorktree } from './store';
@@ -172,10 +173,12 @@ const publishDefault = async (
   }
   const result = await repoGit.push(repoDir, { slug: project.slug, token, sha: local, branch });
   if (result.state === 'rejected') {
-    throw new WorktreeError(
-      `GitHub refused to publish ${branch} (${result.reason}); nothing more was pushed.`,
+    const { message, quote } = messageQuoting(
+      `GitHub refused to publish ${branch} (`,
       result.reason,
+      '); nothing more was pushed.',
     );
+    throw new WorktreeError(message, quote);
   }
   await repoGit.clearUnpublished(repoDir);
   // GitHub's default branch learned and the shared folder on it, as after any fetch
@@ -198,12 +201,14 @@ const push = async (userId: number, fields: GitChangeFields): Promise<GitActionD
       branch: row.branch,
     });
     if (result.state === 'rejected') {
-      throw new WorktreeError(
-        result.diverged
-          ? `GitHub refused the push of ${row.branch}: the branch on GitHub has commits yours lacks (${result.reason}). Run git_sync to bring them in, then push again; the hub never force-pushes.`
-          : `GitHub refused the push of ${row.branch} (${result.reason}).`,
-        result.reason,
-      );
+      const { message, quote } = result.diverged
+        ? messageQuoting(
+            `GitHub refused the push of ${row.branch}: the branch on GitHub has commits yours lacks (`,
+            result.reason,
+            '). Run git_sync to bring them in, then push again; the hub never force-pushes.',
+          )
+        : messageQuoting(`GitHub refused the push of ${row.branch} (`, result.reason, ').');
+      throw new WorktreeError(message, quote);
     }
     await row.update({ pushedSha: head });
     publishWorktree(row);
@@ -480,10 +485,12 @@ const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitA
     });
     if (result.state === 'conflicts') {
       const paths = result.paths.join(', ');
-      throw new WorktreeError(
-        `${row.branch} conflicts with ${target} in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'} (${paths}); nothing was merged. Run git_sync to bring ${target} into your branch, resolve the conflicts there and git_commit them, then ask again.`,
+      const { message, quote } = messageQuoting(
+        `${row.branch} conflicts with ${target} in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'} (`,
         paths,
+        `); nothing was merged. Run git_sync to bring ${target} into your branch, resolve the conflicts there and git_commit them, then ask again.`,
       );
+      throw new WorktreeError(message, quote);
     }
     await row.update({ mergedAt: row.mergedAt ?? new Date() });
     await refreshShared(project);
@@ -531,10 +538,12 @@ export const mergeBranchHeld = async (
     message: `Merge ${branch} into ${target}`,
   });
   if (result.state === 'conflicts') {
-    throw new WorktreeError(
-      `${branch} conflicts with ${target} in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'} (${result.paths.join(', ')}); nothing was merged.`,
+    const { message, quote } = messageQuoting(
+      `${branch} conflicts with ${target} in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'} (`,
       result.paths.join(', '),
+      '); nothing was merged.',
     );
+    throw new WorktreeError(message, quote);
   }
   await repoGit.deleteBranchAt(repoDir, branch, tip);
   await refreshShared(project);

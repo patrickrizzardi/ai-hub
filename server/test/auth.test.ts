@@ -4,7 +4,14 @@ import type { Sequelize } from 'sequelize';
 import { YinzerFlow } from 'yinzerflow';
 import type { SignInSession } from '../modules/auth/sessions';
 import { afterSessionRead, msUntilCheck } from '../transport/ws/register';
-import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
+import {
+  CONSTRUCTION_ONLY_PORT,
+  listenOnFreePort,
+  openSocket,
+  startHarness,
+  TEST_ORIGIN,
+  upgradeStatus,
+} from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -392,12 +399,8 @@ describe('sessions', () => {
   test('an app built with no options hashes passwords at cost 12 and refuses sign-up', async () => {
     const { createApp } = await import('../transport/app');
     const { signUp: signUpDirect } = await import('../modules/auth/users');
-    const port = await freePort();
-    const harnessPort = Bun.env['PORT'];
-    Bun.env['PORT'] = String(port);
     const app = await createApp();
-    Bun.env['PORT'] = harnessPort;
-    await app.listen();
+    const port = await listenOnFreePort(app);
     try {
       const refusedEmail = newEmail();
       const refused = await fetch(`http://127.0.0.1:${port}/api/v1/auth/signup`, {
@@ -649,9 +652,8 @@ describe('what needs a session', () => {
     const { closeSessionSockets, registerWsRoute } = await import('../transport/ws/register');
     const { deleteSession, findSession } = await import('../modules/auth/sessions');
     const { cookie } = await signUp();
-    const port = await freePort();
     const app = new YinzerFlow({
-      port,
+      port: CONSTRUCTION_ONLY_PORT,
       host: '127.0.0.1',
       websocket: { allowedOrigins: [TEST_ORIGIN] },
     });
@@ -668,7 +670,7 @@ describe('what needs a session', () => {
       },
     ]);
     registerWsRoute(app, { path: '/probe', allowedOrigins: [TEST_ORIGIN], handlers: {} });
-    await app.listen();
+    const port = await listenOnFreePort(app);
     try {
       const client = openSocket(`ws://127.0.0.1:${port}/probe`, { origin: TEST_ORIGIN, cookie });
       const closedWith = await new Promise<number>((resolve) => {

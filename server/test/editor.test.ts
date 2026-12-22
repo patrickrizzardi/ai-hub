@@ -286,7 +286,7 @@ const settingsFileWith = async (name: string): Promise<string> => {
 // High tier (the read-back crosses from the sandbox into the user's other projects). Bug caught:
 // a launch that does not write the user's settings where the server reads them, a stop that removes
 // the scratch before the last read-back (the owner's last change lost), and a planted setting or a
-// removed one handled wrongly on the way to the row.
+// removed one handled wrongly on the way to the row (a removal is never saved).
 test("an editor starts with the user's settings and saves its changes when it stops", async () => {
   const { default: EditorSettings } = await import('../database/models/EditorSettings');
   const { HUB_DEFAULTS, HUB_ENFORCED } = await import('../modules/editor/settings');
@@ -306,7 +306,7 @@ test("an editor starts with the user's settings and saves its changes when it st
     `{
       // as VS Code leaves it after the owner picks a theme and drops the tab size
       "workbench.colorTheme": "Default Light Modern",
-      "chat.disableAIFeatures": true,
+      "chat.disableAIFeatures": false,
       "editor.fontSize": 16,
       "terminal.integrated.profiles.linux": { "x": { "path": "/bin/sh" } },
       "terminal.integrated.defaultProfile.linux": "x",
@@ -316,6 +316,7 @@ test("an editor starts with the user's settings and saves its changes when it st
   expect((await h.api(userId, 'DELETE', route())).json.state).toBe('stopped');
   expect((await EditorSettings.findByPk(userId))?.settings).toEqual({
     'editor.fontSize': 16,
+    'editor.tabSize': 2,
     'workbench.colorTheme': 'Default Light Modern',
   });
 });
@@ -334,8 +335,8 @@ test("two editors' saves at once both reach the row", async () => {
   await sequelize.transaction(async (holder) => {
     await EditorSettings.findByPk(other, { transaction: holder, lock: holder.LOCK.UPDATE });
     saves = Promise.all([
-      saveDelta(other, { set: { 'editor.fontSize': 18 }, removed: [] }),
-      saveDelta(other, { set: { 'editor.tabSize': 4 }, removed: [] }),
+      saveDelta(other, { set: { 'editor.fontSize': 18 } }),
+      saveDelta(other, { set: { 'editor.tabSize': 4 } }),
     ]);
     // pg_stat_activity is read once per transaction unless its snapshot is cleared
     const waiting = async (): Promise<number> => {

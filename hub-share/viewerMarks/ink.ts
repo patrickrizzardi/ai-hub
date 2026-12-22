@@ -2,12 +2,14 @@ import { badgeText, badgeWord } from './badgeNumbers';
 import type { Badge } from './badgeNumbers';
 import { makeSvgElement } from './dom';
 import type { PagePoint, PageShape } from './geometry';
-import { arrowPath, badgeOf, boxOf, initialsOf, polylinePath } from './geometry';
+import { arrowPath, badgeOf, boxOf, polylinePath } from './geometry';
 
 export interface InkMark {
   key: string;
   badge: Badge;
-  email: string | null;
+  outside: boolean;
+  unchecked: boolean;
+  initials: string;
   shape: PageShape;
   selected: boolean;
   draft: boolean;
@@ -66,7 +68,7 @@ const drawBadge = (
   at: PagePoint,
   onSelect: (key: string) => void,
 ): void => {
-  const outside = mark.email !== null;
+  const { outside } = mark;
   const colour = outside ? OUTSIDE_COLOUR : OWNER_COLOUR;
   const badge = makeSvgElement(
     'g',
@@ -123,13 +125,21 @@ const drawBadge = (
     },
     badge,
   ).textContent = badgeText(mark.badge);
-  if (mark.email !== null) {
+  if (mark.outside) {
     makeSvgElement(
       'rect',
-      { x: at.x + 13, y: at.y - 8, width: 22, height: 16, rx: 2, fill: HALO },
+      {
+        x: at.x + 13,
+        y: at.y - 8,
+        width: mark.unchecked ? 34 : 22,
+        height: 16,
+        rx: 2,
+        fill: HALO,
+        ...(mark.unchecked ? { stroke: colour, 'stroke-width': 1, 'stroke-dasharray': '2 2' } : {}),
+      },
       badge,
     );
-    makeSvgElement(
+    const initialsText = makeSvgElement(
       'text',
       {
         ...textLook,
@@ -140,7 +150,12 @@ const drawBadge = (
         fill: colour,
       },
       badge,
-    ).textContent = initialsOf(mark.email);
+    );
+    initialsText.textContent = mark.initials;
+    if (mark.unchecked) {
+      makeSvgElement('tspan', { fill: '#c3c8ce', 'font-weight': 500 }, initialsText).textContent =
+        '?';
+    }
   }
 };
 
@@ -148,7 +163,7 @@ const markColour = (mark: InkMark): string => {
   if (mark.old) {
     return OLD_COLOUR;
   }
-  return mark.email === null ? OWNER_COLOUR : OUTSIDE_COLOUR;
+  return mark.outside ? OUTSIDE_COLOUR : OWNER_COLOUR;
 };
 
 const drawMark = (svg: SVGSVGElement, mark: InkMark, view: InkView): void => {

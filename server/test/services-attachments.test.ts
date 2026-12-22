@@ -54,14 +54,14 @@ interface World {
 }
 const made: Array<Instances> = [];
 
-const world = (): World => {
+const world = (startTimeoutMs = 500): World => {
   const servers = createFakeServers();
   const instances = m.instances.createInstances({
     daemon: createDaemon(fake.socket),
     registry: servers.registry,
     host: 'services-host',
     pollMs: 1,
-    startTimeoutMs: 500,
+    startTimeoutMs,
     reconcileRetryMs: [],
   });
   made.push(instances);
@@ -761,6 +761,114 @@ describe('editing an attachment', () => {
     const before = await w.attachments.list(user, shop);
     expect(await codeOf(w.attachments.update(user, view.id, patch))).toBe(code);
     expect(await w.attachments.list(user, shop)).toEqual(before);
+  });
+});
+
+// Holds the daemon's answer to the first request whose path matches, until `release`; `reached`
+// resolves once the request is in. Ordering by the daemon's own state, never by a clock.
+const holdDaemon = (path: RegExp): { reached: Promise<void>; release: () => void } => {
+  const gate = Promise.withResolvers<void>();
+  const reached = Promise.withResolvers<void>();
+  fake.behaviour.hold = { path, until: gate.promise, reached: reached.resolve };
+  return { reached: reached.promise, release: gate.resolve };
+};
+
+const CONTAINER_START = /^\/containers\/[^/]+\/start$/;
+const CONTAINER_REMOVAL = /^\/containers\/(?!create$)[^/]+$/;
+
+// Resolves the first time an instance is looked up for an allocation (instances.ts allocate), which
+// is what an attach does the moment it reaches findOrCreate.
+const allocationSeen = (): Promise<void> => {
+  const seen = Promise.withResolvers<void>();
+  const original = m.Instance.findOne.bind(m.Instance);
+  spyOn(m.Instance, 'findOne').mockImplementation((async (options?: { transaction?: unknown }) => {
+    const found = await original(options as never);
+    if (options?.transaction !== undefined) seen.resolve();
+    return found;
+  }) as never);
+  return seen.promise;
+};
+
+const untilTrue = async (check: () => Promise<boolean>): Promise<void> => {
+  while (!(await check())) await Bun.sleep(2);
+};
+
+// What another operation on the project does while a start is held: it runs, or it stalls.
+const otherProjectOperation = async (
+  w: World,
+  projectId: number,
+  release: () => void,
+): Promise<string> => {
+  const ran = w.attachments.ctx.withProject(projectId, async () => 'ran');
+  const stalled = Bun.sleep(300).then(() => 'stalled');
+  const outcome = await Promise.race([ran, stalled]);
+  release();
+  await ran;
+  return outcome;
+};
+
+describe('an instance that is found, started or removed while attaches and edits run', () => {
+  afterEach(() => {
+    fake.behaviour.hold = null;
+    spyOn(m.Instance, 'findOne').mockRestore();
+  });
+
+  // High tier (data integrity: a user's attach). Bug caught: a failed attach removing its instance
+  // (remove checked the leases once, before it stopped the container) after another attach of the
+  // same project and version had found that instance and before it held its lease, so the second
+  // attach failed on an instance that was gone, or ran on one with no container.
+  test('a failed attach cannot remove an instance a concurrent attach of the same version just found', async () => {
+    const w = world(20_000);
+    const removal = holdDaemon(CONTAINER_REMOVAL);
+    w.servers.failNext.message = 'ERROR: CREATE USER ... was refused';
+    const failing = errorOf(w.attachments.attach(user, shop, { service: 'postgres' }));
+    await removal.reached;
+    const found = allocationSeen();
+    const concurrent = w.attachments.attach(user, shop, { service: 'postgres' });
+    await found;
+    removal.release();
+    expect(((await failing) as { code?: string }).code).toBe('provisionFailed');
+    const view = await concurrent;
+    expect([
+      await m.Attachment.count(),
+      await m.Instance.count(),
+      (await w.instances.find(view.instance.id)).state,
+    ]).toEqual([1, 1, 'running']);
+  });
+
+  // High tier (the project's lock is every launch's door). Bug caught: an edit that adds a database
+  // to an attachment whose instance is stopped starting it under the project's lock, so every other
+  // operation on the project (a turn's launch) waits out a cold start of up to a minute and a pull.
+  test('an edit starts a stopped instance without holding the project lock', async () => {
+    const w = world(20_000);
+    const view = await w.attachments.attach(user, shop, { service: 'postgres' });
+    await w.instances.stop(view.instance.id).done;
+    const start = holdDaemon(CONTAINER_START);
+    const editing = w.attachments.update(user, view.id, { addDatabases: ['shop_two'] });
+    await start.reached;
+    const outcome = await otherProjectOperation(w, shop, start.release);
+    const edited = await editing;
+    expect([outcome, edited.databases]).toEqual(['ran', ['shop', 'shop_two']]);
+  });
+
+  // High tier (same bug, the attach's path). Bug caught: an attach whose instance stopped between
+  // its first start and its turn at the project's lock starting it again under that lock.
+  test('an attach whose instance stopped while it waited for the lock starts it outside the lock', async () => {
+    const w = world(20_000);
+    const unlock = Promise.withResolvers<void>();
+    const holding = w.attachments.ctx.withProject(blog, async () => unlock.promise);
+    const attaching = w.attachments.attach(user, blog, { service: 'postgres' });
+    const instanceRow = async (): Promise<{ id: number; state: string } | null> =>
+      m.Instance.findOne({ where: { projectId: blog } });
+    await untilTrue(async () => (await instanceRow())?.state === 'running');
+    await w.instances.stop((await instanceRow())?.id ?? 0).done;
+    const start = holdDaemon(CONTAINER_START);
+    unlock.resolve();
+    await holding;
+    await start.reached;
+    const outcome = await otherProjectOperation(w, blog, start.release);
+    const view = await attaching;
+    expect([outcome, (await w.instances.find(view.instance.id)).state]).toEqual(['ran', 'running']);
   });
 });
 

@@ -1,4 +1,4 @@
-import { authorKeyOf, displayNameOf } from './author';
+import { authorKeyOf, displayNameOf, shortAddressOf } from './author';
 import type { Identity } from './author';
 import { parseSubmittedMark, readSubmissions, storeSubmission } from './inbox';
 import type { Submission } from './inbox';
@@ -101,7 +101,10 @@ export const marksOfSnapshot = async (
         {
           source: 'external' as const,
           author: submission.email === null ? ('guest' as const) : ('verified' as const),
-          authorName: displayNameOf(submission),
+          authorName:
+            snapshot.access === 'public' && submission.email !== null
+              ? shortAddressOf(submission.email)
+              : displayNameOf(submission),
           email: snapshot.access === 'email' || mine ? submission.email : null,
           mine,
           id: mine ? submission.id : null,

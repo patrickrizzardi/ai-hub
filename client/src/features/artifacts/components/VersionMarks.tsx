@@ -3,7 +3,8 @@ import type { ReactElement } from 'react';
 import { Icon } from '@/components/ui/Icon';
 
 import type { ArtifactFrame, ArtifactMark } from '../api/types';
-import { isOutside } from '../logic/marks';
+import { isGuest, isOutside } from '../logic/marks';
+import { GuestTag } from './MarkRowAuthor';
 import type { MarkEditing } from '../useMarkEditing';
 import { Row } from './MarkRow';
 
@@ -20,7 +21,13 @@ const withHeld = (group: VersionMarks, editing: MarkEditing): ReadonlyArray<Arti
   return [...group.marks, ...held].sort((a, b) => a.number - b.number);
 };
 
-const MarksLegend = (): ReactElement => (
+const MarksLegend = ({
+  showSigned,
+  showGuest,
+}: {
+  readonly showSigned: boolean;
+  readonly showGuest: boolean;
+}): ReactElement => (
   <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-b border-line px-3.5 py-2.5 text-small text-dim">
     <span className="inline-flex items-center gap-1.5">
       <span aria-hidden="true" className="size-3 rounded-round bg-mark" />
@@ -28,8 +35,15 @@ const MarksLegend = (): ReactElement => (
     </span>
     <span className="inline-flex items-center gap-1.5">
       <span aria-hidden="true" className="size-3 rounded-[3px] bg-mark-ext" />
-      Outside: people you shared the link with
+      Outside: people on the link
     </span>
+    {showSigned ? (
+      <span className="inline-flex items-center gap-1.5">
+        <Icon name="shield" size={12} />
+        verified email
+      </span>
+    ) : null}
+    {showGuest ? <GuestTag /> : null}
   </div>
 );
 
@@ -53,10 +67,17 @@ export const MarksList = ({
   const shown = groups.map((group) => ({ ...group, marks: withHeld(group, editing) }));
   const marked = shown.filter((group) => group.marks.length > 0);
   const bare = shown.filter((group) => group.marks.length === 0);
-  const hasOutside = groups.some((group) => group.marks.some(isOutside));
+  const everyMark = groups.flatMap((group) => group.marks);
+  const hasOutside = everyMark.some(isOutside);
+  const hasGuest = everyMark.some(isGuest);
   return (
     <div className="min-h-0 flex-1 overflow-auto">
-      {hasOutside ? <MarksLegend /> : null}
+      {hasOutside ? (
+        <MarksLegend
+          showSigned={everyMark.some((mark) => isOutside(mark) && !isGuest(mark))}
+          showGuest={hasGuest}
+        />
+      ) : null}
       {marked.length === 0 ? (
         <div className="grid gap-1.5 px-4 py-6 text-ui text-dim">
           No marks on this artifact yet. Pick a tool above and draw on any version.

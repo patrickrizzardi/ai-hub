@@ -1,15 +1,23 @@
 import { badgeWord } from './badgeNumbers';
-import { makeSvgElement, reportFailure } from './dom';
+import { reportFailure } from './dom';
 import type { PageShape } from './geometry';
+import { initialsOf } from './geometry';
 import { renderInk } from './ink';
 import type { InkMark } from './ink';
+import { initialsOfGuestName, initialsOfMark, isGuest, isOutside } from './markIdentity';
 import { renderPanel } from './panel';
 import { SHAPE_NAMES } from './shapeNames';
 import { nextBadge, shownMarks } from './layerMarks';
 import { canAdd, currentFrame, frameDrawable, layoutScale } from './layerView';
 import { deleteMark, secondsLeft, undoDelete } from './markDelete';
 import { refreshEditBox, startEdit } from './markEdit';
+import { renderWho } from './whoBar';
 import type { LayerContext } from './types';
+
+const ownInk = (context: LayerContext): Pick<InkMark, 'outside' | 'unchecked' | 'initials'> =>
+  context.identity === 'guest'
+    ? { outside: true, unchecked: true, initials: initialsOfGuestName(context.guest.name() ?? '') }
+    : { outside: true, unchecked: false, initials: initialsOf(context.myEmail) };
 
 const previewShape = (context: LayerContext): PageShape | null => {
   const { stroke } = context.state;
@@ -38,7 +46,9 @@ export const renderInkNow = (context: LayerContext): void => {
     .map((mark) => ({
       key: mark.key,
       badge: mark.badge,
-      email: mark.email,
+      outside: isOutside(mark),
+      unchecked: isGuest(mark),
+      initials: initialsOfMark(mark),
       shape: mark.shape,
       selected: mark.key === context.state.selectedKey,
       draft: false,
@@ -49,7 +59,7 @@ export const renderInkNow = (context: LayerContext): void => {
     marks.push({
       key: 'redraw',
       badge: redrawing.badge,
-      email: context.myEmail,
+      ...ownInk(context),
       shape: redrawn,
       selected: false,
       draft: true,
@@ -61,7 +71,7 @@ export const renderInkNow = (context: LayerContext): void => {
     marks.push({
       key: 'draft',
       badge: draft === null ? nextBadge(context) : draft.badge,
-      email: context.myEmail,
+      ...ownInk(context),
       shape: live,
       selected: false,
       draft: true,
@@ -73,36 +83,6 @@ export const renderInkNow = (context: LayerContext): void => {
     scale: layoutScale(context),
     onSelect: context.actions.selectMark,
   });
-};
-
-const renderWho = (context: LayerContext): void => {
-  const { who } = context.elements;
-  if (!canAdd(context)) {
-    who.replaceChildren(...context.viewOnlyNodes.map((node) => node.cloneNode(true)));
-    who.classList.remove('signed');
-    return;
-  }
-  const shield = makeSvgElement(
-    'svg',
-    { class: 'ico', viewBox: '0 0 16 16', 'aria-hidden': 'true' },
-    who,
-  );
-  const strokeLook = {
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': 1.4,
-    'stroke-linejoin': 'round',
-  };
-  makeSvgElement(
-    'path',
-    { ...strokeLook, d: 'M8 1.8 13 3.6v4c0 3.2-2.2 5.4-5 6.6-2.8-1.2-5-3.4-5-6.6v-4z' },
-    shield,
-  );
-  makeSvgElement('path', { ...strokeLook, d: 'm5.7 8 1.6 1.6 3-3.2' }, shield);
-  const signedInAs = document.createElement('b');
-  signedInAs.textContent = context.myEmail;
-  who.replaceChildren(shield, ' Signed in as ', signedInAs);
-  who.classList.add('signed');
 };
 
 const toolReason = (context: LayerContext): string =>
@@ -180,7 +160,9 @@ export const renderChrome = (context: LayerContext): void => {
         marks: shownMarks(context),
         load: state.load,
         setting: state.setting,
-        signedIn: context.myEmail !== '',
+        participant: context.startedWrite,
+        publicLink: context.publicLink,
+        guest: context.identity === 'guest',
         selectedKey: state.selectedKey,
         savedKey: state.savedKey,
         pageDrawable: frameDrawable(context),

@@ -3,6 +3,7 @@ import { sequelize } from '../../database/models';
 import RuleSyncProject from '../../database/models/RuleSyncProject';
 import { waitsForOwner } from '../../../shared/validation/Project';
 import { GithubError, githubApi } from '../github/client';
+import { messageQuoting } from '../quotedText';
 import type { FileChange } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
 import { proposeChange } from '../library/changes';
@@ -191,7 +192,8 @@ export const publishToGithub = async (
   const branch = open?.branch ?? rulesSyncBranchName(Date.now());
   const pushed = await repoGit.push(repoDir, { slug, token, sha: commit, branch });
   if (pushed.state === 'rejected') {
-    throw new WorktreeError(`GitHub rejected ${branch}: ${pushed.reason}`, pushed.reason);
+    const { message, quote } = messageQuoting(`GitHub rejected ${branch}: `, pushed.reason);
+    throw new WorktreeError(message, quote);
   }
   await RuleSyncProject.upsert({
     projectId: project.id,

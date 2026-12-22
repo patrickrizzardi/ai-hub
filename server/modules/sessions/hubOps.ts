@@ -649,12 +649,13 @@ const createAsk =
       throw new HubToolError('you already have a question open; wait for its answer first.');
     }
     const { question, heard } = opened;
-    messageFlow(caller.userId, caller.sessionId, answererId, 'delegate');
     const started = Date.now();
-    // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
-    // for an ask this is also the push of the question just opened
-    const resume = markSessionWaiting(caller.userId, caller.sessionId, 'answer');
+    let resume = (): void => undefined;
     try {
+      messageFlow(caller.userId, caller.sessionId, answererId, 'delegate');
+      // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
+      // for an ask this is also the push of the question just opened
+      resume = markSessionWaiting(caller.userId, caller.sessionId, 'answer');
       // a wait that heard the question shows it as text only: the attachments need the message
       if (!heard || hasAttachments(copies)) {
         sendQuestion(ctx, question, copies).catch((error: unknown) => {
@@ -669,13 +670,21 @@ const createAsk =
         () => undefined,
       );
       await timeOrAbort(ctx.limits.waitMs, ended.signal, question.withdrawn, signal);
+    } catch (error) {
+      if (withdrawQuestion(question.id)) publishSessionUpdated(caller.userId, caller.sessionId);
+      throw error;
     } finally {
       resume();
     }
     const delivered = question.state === 'delivered';
     if (withdrawQuestion(question.id) || question.withdrawn.aborted) {
       publishSessionUpdated(caller.userId, caller.sessionId);
-      return { state: 'unanswered', delivered, waitedMs: Date.now() - started };
+      return {
+        state: 'unanswered',
+        delivered,
+        takenBack: question.takenBack,
+        waitedMs: Date.now() - started,
+      };
     }
     return { state: 'answered', answer: await question.answer };
   };

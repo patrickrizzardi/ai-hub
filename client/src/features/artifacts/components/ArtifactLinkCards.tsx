@@ -6,6 +6,7 @@ import { cx } from '@/lib/cx';
 import { useArtifacts } from '../api/queries';
 import type { ArtifactRow } from '../api/types';
 import { artifactIdsIn } from '../logic/links';
+import { nameText } from '../logic/nameLookup';
 import { useArtifactNames } from './Atoms';
 
 const cardBase =
@@ -87,7 +88,7 @@ const LinkCard = ({ id }: { readonly id: string }): ReactElement => {
           <span>·</span>
           <span className="font-mono">v{artifact.latestVersion}</span>
           <span>·</span>
-          <span>{project ?? 'No project'}</span>
+          <span>{project === null ? 'No project' : nameText(project, 'project')}</span>
         </small>
       </span>
       <span className="inline-flex items-center gap-1 text-label whitespace-nowrap text-acc">

@@ -7,6 +7,7 @@ import type { ArtifactMark } from '../api/types';
 import { isOutside, shapeNames } from '../logic/marks';
 import type { MarkEditing } from '../useMarkEditing';
 import { MarkBadge } from './Atoms';
+import { AuthorLine } from './MarkRowAuthor';
 import { MarkEditBox } from './MarkEditBox';
 import { RowActions, UndoLine } from './MarkRowActions';
 import { EditedNote, madeAt, OutsideTag, SentBlock, Status, VersionChip } from './MarkRowStatus';
@@ -52,7 +53,7 @@ const Meta = ({
       </span>
       {outside ? (
         <>
-          <span className="col-start-2 text-small break-all text-prose">{mark.authorEmail}</span>
+          <AuthorLine mark={mark} />
           <span className="col-start-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-dim">
             {tail}
           </span>

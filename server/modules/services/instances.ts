@@ -121,6 +121,10 @@ export interface Instances {
   // the instance for the request, made (with its port) when there is none; refused for a service
   // switched off or a version not allowed
   findOrCreate: (request: InstanceRequest) => Promise<ServiceInstanceView>;
+  findOrCreateLeased: (
+    request: InstanceRequest,
+    holder: string,
+  ) => Promise<{ instance: ServiceInstanceView; lease: HeldLeases }>;
   // the instances `userId` sees (instanceAccess.ts), oldest first
   listFor: (userId: number) => Promise<Array<ServiceInstanceView>>;
   find: (id: number) => Promise<ServiceInstanceView>;
@@ -449,6 +453,21 @@ export const createInstances = (options: InstancesOptions): Instances => {
     return viewOf(await allocate({ ...request, service: definition.name }, portRange));
   };
 
+  const removalsInFlight = new Map<number, Promise<void>>();
+
+  const findOrCreateLeased: Instances['findOrCreateLeased'] = async (request, holder) => {
+    const definition = registry.get(request.service);
+    await refuseStart(definition, request.version);
+    for (;;) {
+      const row = await allocate({ ...request, service: definition.name }, portRange);
+      const removalOfFound = removalsInFlight.get(row.id);
+      if (removalOfFound === undefined) {
+        return { instance: viewOf(row), lease: keeper.hold([row.id], holder) };
+      }
+      await removalOfFound;
+    }
+  };
+
   // The wipe's lease check runs again under the lock; this one only decides whether the wipe may
   // end a start waiting out a recovery: a wipe a lease refuses must leave the start alone.
   const wipe = (id: number): Action => {
@@ -464,6 +483,21 @@ export const createInstances = (options: InstancesOptions): Instances => {
     });
   };
 
+  const removeLocked = async (
+    id: number,
+    alongside: (transaction: Transaction) => Promise<void>,
+  ): Promise<void> => {
+    await stopLocked(id, () => undefined, true);
+    // read before the row that says whose it is goes
+    const owner = await ownerOf(id);
+    await sequelize.transaction(async (transaction) => {
+      await alongside(transaction);
+      await ServiceInstance.destroy({ where: { id }, transaction });
+    });
+    keeper.cancelIdle(id);
+    publishInstanceRemoved(id, owner);
+  };
+
   const remove: Instances['remove'] = async (id, alongside) => {
     if (keeper.count(id) === 0) endRecoveringStart(id);
     return withLock(id, async () => {
@@ -473,15 +507,15 @@ export const createInstances = (options: InstancesOptions): Instances => {
           'conflict',
         );
       }
-      await stopLocked(id, () => undefined, true);
-      // read before the row that says whose it is goes
-      const owner = await ownerOf(id);
-      await sequelize.transaction(async (transaction) => {
-        await alongside(transaction);
-        await ServiceInstance.destroy({ where: { id }, transaction });
+      const removal = removeLocked(id, alongside);
+      const settled = removal.then(
+        () => undefined,
+        () => undefined,
+      );
+      removalsInFlight.set(id, settled);
+      return removal.finally(() => {
+        if (removalsInFlight.get(id) === settled) removalsInFlight.delete(id);
       });
-      keeper.cancelIdle(id);
-      publishInstanceRemoved(id, owner);
     });
   };
 
@@ -511,6 +545,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
 
   return {
     findOrCreate,
+    findOrCreateLeased,
     listFor: async (userId) => {
       const ids = await visibleInstanceIds(userId);
       if (ids.length === 0) return [];

@@ -42,6 +42,12 @@ const hasOneIdentity = (identity: Identity): boolean => {
 export const displayNameOf = ({ email, guestName }: Identity): string =>
   guestName ?? (email ?? '').split('@')[0] ?? '';
 
+export const shortAddressOf = (email: string): string => {
+  const at = email.lastIndexOf('@');
+  const [firstLetter = ''] = email.slice(0, at);
+  return `${firstLetter}…${email.slice(at)}`;
+};
+
 const textOrNull = (value: unknown): string | null | undefined => {
   if (value === undefined || value === null) return null;
   return typeof value === 'string' ? value : undefined;
