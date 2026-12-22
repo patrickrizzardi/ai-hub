@@ -1,4 +1,5 @@
 import type { DoorVerdictKind, DoorVerdictView } from '../../../shared/validation/DoorVerdict';
+import type { MergeApproval } from '../../../shared/validation/Project';
 
 export const proofMarker = (projectId: number, prNumber: number): string =>
   `<!-- ai-hub:pr-proof project=${projectId} pr=${prNumber} -->`;
@@ -9,6 +10,14 @@ const VERDICT_TEXT: Record<DoorVerdictKind, string> = {
   noProof: 'No proof yet',
   notReady: 'Waiting: project not ready',
 };
+
+const NEVER_ASK_VERDICT_TEXT: Record<DoorVerdictKind, string> = {
+  ...VERDICT_TEXT,
+  needsChief: 'One-way door, merges itself: the merge switch is never ask',
+};
+
+const verdictTextOf = (verdict: DoorVerdictKind, merge: MergeApproval): string =>
+  (merge === 'never' ? NEVER_ASK_VERDICT_TEXT : VERDICT_TEXT)[verdict];
 
 const REASONS_SHOWN = 10;
 const REASON_CHARS = 300;
@@ -37,14 +46,18 @@ const ciLine = (ci: NonNullable<DoorVerdictView['ci']>): string => {
 };
 
 // What the comment says for one head; the same verdict at the same head renders the same text.
-export const renderProofComment = (view: DoorVerdictView, pageUrl: string): string => {
+export const renderProofComment = (
+  view: DoorVerdictView,
+  pageUrl: string,
+  merge: MergeApproval,
+): string => {
   const shown = view.reasons.slice(0, REASONS_SHOWN);
   const hidden = view.reasons.length - shown.length;
   return [
     proofMarker(view.projectId, view.prNumber),
     `**Proof page:** ${pageUrl}`,
     '',
-    `**Door verdict: ${VERDICT_TEXT[view.verdict]}** at head \`${view.headSha}\``,
+    `**Door verdict: ${verdictTextOf(view.verdict, merge)}** at head \`${view.headSha}\``,
     '',
     ...shown.map((reason) => `- ${quoteUntrusted(reason.text)}`),
     ...(hidden > 0 ? [`- …and ${hidden} more on the proof page`] : []),
