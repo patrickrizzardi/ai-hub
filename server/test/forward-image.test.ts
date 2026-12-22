@@ -94,6 +94,21 @@ const forwardsIn = async (user: number, sessionId: string) =>
       : [],
   );
 
+// The text of a turn-input message, whichever form its content takes.
+const wordsOf = (message: SDKUserMessage): string =>
+  typeof message.message.content === 'string'
+    ? message.message.content
+    : message.message.content.map((block) => ('text' in block ? block.text : '')).join('');
+
+const storedForward = async (sessionId: string, copyId: string): Promise<void> => {
+  await until(() =>
+    runs
+      .filter((run) => run.sessionId === sessionId)
+      .flatMap((run) => run.stored)
+      .find((stored) => wordsOf(stored).includes(`image ${copyId}`)),
+  );
+};
+
 const mediaBytes = async (
   user: number,
   imageId: string,
@@ -130,6 +145,8 @@ describe('forward_image from a sub-agent two levels down', () => {
     const shared = await shareFrom(asker, 'shot.png');
     const toLead = await forward(asker, shared.id, 'dispatcher');
     const toRoot = await forward(asker, shared.id, 'owner');
+    await storedForward(lead.sessionId, toLead.copyId);
+    await storedForward(root.sessionId, toRoot.copyId);
 
     for (const [target, copyId] of [
       [lead, toLead.copyId],
@@ -183,6 +200,7 @@ describe('forward_image from a sub-agent two levels down', () => {
     const { user, lead, asker } = await chainOf(h, 'fi2');
     const shared = await shareFrom(asker, 'shot.png');
     const sent = await forward(asker, shared.id, 'dispatcher');
+    await storedForward(lead.sessionId, sent.copyId);
     const [before] = await forwardsIn(user, lead.sessionId);
     expect(before?.images?.[0]?.id).toBe(sent.copyId);
 
@@ -209,12 +227,6 @@ describe('forward_image from a sub-agent two levels down', () => {
 describe('what the receiving agent and a watching client are given', () => {
   // The image block of the turn input, for a receiver in each state: running (the message goes into
   // its turn) and idle (the message starts the next turn).
-  // The text of a turn-input message, whichever form its content takes.
-  const wordsOf = (message: SDKUserMessage): string =>
-    typeof message.message.content === 'string'
-      ? message.message.content
-      : message.message.content.map((block) => ('text' in block ? block.text : '')).join('');
-
   // The receiver's state once the forward happens: a running run holds its gate, an idle one has
   // finished its turn.
   const states = [
@@ -297,6 +309,7 @@ describe('what the receiving agent and a watching client are given', () => {
       );
       expect(delivered.from).toEqual({ kind: 'session', sessionId: asker.sessionId });
       // and the reload agrees with the live id
+      await storedForward(lead.sessionId, sent.copyId);
       const [message] = await forwardsIn(user, lead.sessionId);
       expect(message?.images?.[0]?.messageId).toBe(image.messageId);
       // nothing of it reached the owner's chat or the sender's own session
