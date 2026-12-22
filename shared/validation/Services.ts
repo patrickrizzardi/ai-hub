@@ -216,16 +216,28 @@ export const startFailureReasons = {
     `It was still starting, and its log showed nothing new for ${capMs / 1000} s`,
 } as const;
 
-const STILL_STARTING = /^It was still starting after [\d.]+ s, the longest the hub waits$/;
+const STILL_STARTING = /^It was still starting after ([\d.]+) s, the longest the hub waits$/;
+const STALLED = /^It was still starting, and its log showed nothing new for ([\d.]+) s$/;
 
-export type StartFailureCause = 'cap' | 'exited' | 'other';
+export type StartFailureCause = 'cap' | 'stalled' | 'exited' | 'other';
 
-// Why a failed start failed, read from its failure's first line.
-export const startFailureCause = (failure: string): StartFailureCause => {
+export type StartFailureReading =
+  | { readonly cause: 'cap' | 'stalled'; readonly waitMs: number }
+  | { readonly cause: 'exited' | 'other' };
+
+export const readStartFailure = (failure: string): StartFailureReading => {
   const reason = failure.split('\n', 1)[0] ?? '';
-  if (STILL_STARTING.test(reason)) return 'cap';
-  return reason === startFailureReasons.exited ? 'exited' : 'other';
+  const capSeconds = STILL_STARTING.exec(reason)?.[1];
+  if (capSeconds !== undefined) return { cause: 'cap', waitMs: Number(capSeconds) * 1000 };
+  const stalledSeconds = STALLED.exec(reason)?.[1];
+  if (stalledSeconds !== undefined) {
+    return { cause: 'stalled', waitMs: Number(stalledSeconds) * 1000 };
+  }
+  return { cause: reason === startFailureReasons.exited ? 'exited' : 'other' };
 };
+
+export const startFailureCause = (failure: string): StartFailureCause =>
+  readStartFailure(failure).cause;
 
 /*
  * What a starting instance shows once its start has waited past the normal window for a service
