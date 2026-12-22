@@ -8,6 +8,7 @@ export type ShapeType = 'circle' | 'arrow' | 'freehand' | 'pin';
 export interface PageShape {
   type: ShapeType;
   points: Array<PagePoint>;
+  anchor?: PagePoint;
 }
 
 interface PointBox {
