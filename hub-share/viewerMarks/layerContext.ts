@@ -18,6 +18,8 @@ const collectFrames = (): LayerFrames => {
     tabLinks,
     names: iframes.map((frame, order) => tabLinks[order]?.textContent.trim() ?? frame.title),
     scrolls: iframes.map(() => ({ x: 0, y: 0 })),
+    anchors: iframes.map(() => new Map()),
+    reported: iframes.map(() => false),
   };
 };
 

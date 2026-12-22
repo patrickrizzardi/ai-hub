@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { cx } from '@/lib/cx';
 
-import type { PageScroll } from '../logic/frameMessage';
+import type { WatchedMark } from '../logic/anchors';
+import type { FoundAnchor, PageScroll } from '../logic/frameMessage';
 import { parseFrameMessage } from '../logic/frameMessage';
 import { guardArtifactHtml } from '../logic/reporter';
 
@@ -11,6 +12,8 @@ import { guardArtifactHtml } from '../logic/reporter';
 export interface ElementReport {
   readonly selector: string | null;
   readonly snippet: string | null;
+  /** The element's top-left in page px, kept with the mark so it can follow the element. */
+  readonly anchor: { readonly x: number; readonly y: number } | null;
 }
 
 /** What the viewer asks of the sandboxed page. */
@@ -19,6 +22,8 @@ export interface FrameBridge {
   readonly elementAt: (x: number, y: number) => Promise<ElementReport | null>;
   readonly scrollBy: (x: number, y: number) => void;
   readonly scrollTo: (x: number, y: number) => void;
+  /** The elements marks were drawn on; the page answers with where each now sits. */
+  readonly watch: (marks: ReadonlyArray<WatchedMark>) => void;
 }
 
 /** How long the page has to name an element before the mark is saved without one. */
@@ -30,6 +35,10 @@ interface ArtifactFrameProps {
   readonly bridgeRef: RefObject<FrameBridge | null>;
   /** Where the page is scrolled, on load and whenever it changes. */
   readonly onScroll: (scroll: PageScroll) => void;
+  /** Where the watched elements are now, on load and whenever the page's layout changes. */
+  readonly onAnchors: (found: ReadonlyArray<FoundAnchor>) => void;
+  /** The marks to follow: asked of the page again whenever the list or the page changes. */
+  readonly watching: ReadonlyArray<WatchedMark>;
   /** The frame's box: the viewer's area in Tabs, the page-sized box a Side by side column scales. */
   readonly className?: string;
   readonly style?: CSSProperties;
@@ -48,6 +57,8 @@ export const ArtifactFrame = ({
   title,
   bridgeRef,
   onScroll,
+  onAnchors,
+  watching,
   className = 'size-full',
   style,
 }: ArtifactFrameProps): ReactElement => {
@@ -56,6 +67,8 @@ export const ArtifactFrame = ({
   const nextId = useRef(1);
   const latestScroll = useRef(onScroll);
   latestScroll.current = onScroll;
+  const latestAnchors = useRef(onAnchors);
+  latestAnchors.current = onAnchors;
   const document = useMemo(() => guardArtifactHtml(html), [html]);
 
   useEffect(() => {
@@ -70,11 +83,13 @@ export const ArtifactFrame = ({
       }
       if (message.type === 'scroll') {
         latestScroll.current(message);
+      } else if (message.type === 'anchors') {
+        latestAnchors.current(message.found);
       } else {
         const settle = waiting.current.get(message.id);
         if (settle !== undefined) {
           waiting.current.delete(message.id);
-          settle({ selector: message.selector, snippet: message.snippet });
+          settle({ selector: message.selector, snippet: message.snippet, anchor: message.anchor });
         }
       }
     };
@@ -104,15 +119,24 @@ export const ArtifactFrame = ({
         }),
       scrollBy: (x, y): void => send({ type: 'scrollBy', x, y }),
       scrollTo: (x, y): void => send({ type: 'scrollTo', x, y }),
+      watch: (marks): void => send({ type: 'watch', marks }),
     };
     return (): void => {
       bridgeRef.current = null;
     };
   }, [bridgeRef]);
 
+  const watchingRef = useRef(watching);
+  watchingRef.current = watching;
+  const watchingKey = JSON.stringify(watching);
+  useEffect(() => {
+    bridgeRef.current?.watch(watchingRef.current);
+  }, [bridgeRef, watchingKey]);
+
   return (
     <iframe
       ref={frame}
+      onLoad={() => bridgeRef.current?.watch(watchingRef.current)}
       title={title}
       sandbox="allow-scripts"
       srcDoc={document}
