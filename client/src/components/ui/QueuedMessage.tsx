@@ -41,6 +41,52 @@ export const forceSendWarning = (agent: string): string =>
 const heldTip = (agent: string): string =>
   `${agent} is paused, so nothing new reaches it. Held messages start one turn, in order, when you resume it.`;
 
+interface QueuedWaitProps {
+  readonly agent: string;
+  readonly step: string;
+  readonly canForceSend: boolean;
+  readonly onForceSend: () => void;
+  readonly held?: boolean;
+  readonly align?: 'start' | 'end';
+}
+
+export const QueuedWait = ({
+  agent,
+  step,
+  canForceSend,
+  onForceSend,
+  held = false,
+  align = 'end',
+}: QueuedWaitProps): ReactElement => (
+  <div
+    className={cx(
+      'flex flex-wrap items-center gap-2 text-small leading-[1.3] text-dim',
+      align === 'end' ? 'justify-end' : 'justify-start',
+    )}
+  >
+    {held ? (
+      <Tooltip content={heldTip(agent)}>
+        <span tabIndex={0}>Held until resumed</span>
+      </Tooltip>
+    ) : (
+      <>
+        <Spinner size={12} label="Waiting" />
+        <span>
+          Reaches {agent} after its current step:{' '}
+          <b className="font-mono font-medium text-fg">{step}</b>
+        </span>
+      </>
+    )}
+    {canForceSend && !held ? (
+      <Tooltip content={forceSendWarning(agent)}>
+        <Button variant="warn-outline" size="sm" onClick={onForceSend}>
+          Force send
+        </Button>
+      </Tooltip>
+    ) : null}
+  </div>
+);
+
 /**
  * A message you sent while the agent was busy: a dashed outline, and under it what it is waiting
  * on. It reaches the agent after its current step. While that step can be stopped, a small amber
@@ -77,27 +123,12 @@ export const QueuedMessage = ({
         <Markdown source={source} size="bubble" />
       )}
     </div>
-    <div className="flex items-center justify-end gap-2 text-small leading-[1.3] text-dim">
-      {held ? (
-        <Tooltip content={heldTip(agent)}>
-          <span tabIndex={0}>Held until resumed</span>
-        </Tooltip>
-      ) : (
-        <>
-          <Spinner size={12} label="Waiting" />
-          <span>
-            Reaches {agent} after its current step:{' '}
-            <b className="font-mono font-medium text-fg">{step}</b>
-          </span>
-        </>
-      )}
-      {canForceSend && !held ? (
-        <Tooltip content={forceSendWarning(agent)}>
-          <Button variant="warn-outline" size="sm" onClick={onForceSend}>
-            Force send
-          </Button>
-        </Tooltip>
-      ) : null}
-    </div>
+    <QueuedWait
+      agent={agent}
+      step={step}
+      canForceSend={canForceSend}
+      onForceSend={onForceSend}
+      held={held}
+    />
   </div>
 );

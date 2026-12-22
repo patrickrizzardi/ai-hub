@@ -170,7 +170,8 @@
   --radius-sheet: 16px; /* the top corners of the phone's bottom sheet */
   --radius-round: 9999px;
 
-  --font-sans: 'Geist', system-ui, sans-serif;
+  --font-sans:
+    'Geist', system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
   --font-mono: 'Geist Mono', ui-monospace, monospace;
 
   /* The type sizes the mockup uses, named by role. Line height 1 suits one-line controls; prose
@@ -195,6 +196,10 @@
   --text-heading--line-height: 1.3;
   --text-title: 18px;
   --text-title--line-height: 1.25;
+  --text-emoji: 16px; /* the emoji of a reaction chip */
+  --text-emoji--line-height: 1;
+  --text-emoji-pick: 20px; /* an emoji in the reaction picker */
+  --text-emoji-pick--line-height: 1;
   --text-figure: 28px; /* a side panel's headline figure, such as a prompt budget */
   --text-figure--line-height: 1;
   --text-figure-sm: 22px; /* the same figure inside a dialog */
@@ -226,6 +231,9 @@
   /* an install's bar: the hub reports no progress, so a segment sweeps along it */
   --animate-sweep: sweep 1.6s ease-in-out infinite;
   --animate-caret: caret 1s steps(2) infinite;
+  /* a reaction chip appearing, and the reaction picker opening */
+  --animate-chip-in: chip-in 100ms ease-out;
+  --animate-picker-in: picker-in 120ms ease-out;
   /* the org chart's Running view: a line draws in, its node fades in as it lands, a message travels */
   --animate-line-draw: line-draw 1s linear backwards;
   --animate-node-in: node-in 450ms ease-out 550ms backwards;
@@ -248,6 +256,20 @@
       box-shadow:
         inset 0 0 0 1.5px var(--color-ok),
         0 0 0 4px rgb(62 207 142 / 0.25);
+    }
+  }
+
+  @keyframes chip-in {
+    from {
+      opacity: 0;
+      scale: 0.9;
+    }
+  }
+
+  @keyframes picker-in {
+    from {
+      opacity: 0;
+      translate: 0 2px;
     }
   }
 

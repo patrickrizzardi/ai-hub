@@ -341,6 +341,13 @@ const paths = {
       <path d="M2 12h6.5M15.5 12H22" />
     </>
   ),
+  react: (
+    <>
+      <path d="M20 12.5a8.5 8.5 0 1 1-8.5-8.5" />
+      <path d="M8.5 14.5c.8 1.4 1.9 2 3 2s2.2-.6 3-2M9 10h.01M14 10h.01" />
+      <path d="M19 2.5v5M16.5 5h5" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;
