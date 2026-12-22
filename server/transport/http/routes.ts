@@ -22,7 +22,7 @@ import { registerPauseAllRoutes } from './pauseAll';
 import { registerPlanLimitRoutes } from './planLimits';
 import { registerOrgRoutes } from './org';
 import { registerProjectRoutes } from './projects';
-import { registerQuestionRoutes } from './questions';
+import { registerChatExchangeRoutes } from './chatExchange';
 import { registerRoleRoutes } from './roles';
 import { registerRunbookRoutes } from './runbooks';
 import { registerRuleRoutes } from './rules';
@@ -63,7 +63,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerProjectRoutes(api);
     registerSessionRoutes(api);
     registerImageRoutes(api);
-    registerQuestionRoutes(api);
+    registerChatExchangeRoutes(api);
     registerModelCallRoutes(api);
     registerPauseAllRoutes(api);
     registerAgentControlRoutes(api);

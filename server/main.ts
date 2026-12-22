@@ -23,6 +23,7 @@ import { sweepScratch } from './modules/projects/workspace';
 import { restoreHandovers } from './modules/sessions/handover';
 import { endChatHolds } from './modules/library/changes';
 import { endOpenQuestions } from './modules/sessions/ownerQuestions';
+import { failQueuedAtStart } from './modules/sessions/reactions/settle';
 import { flushHeldOnSignals } from './modules/sessions/heldStore';
 import { releaseOrphanedHeld, restoreHeld } from './modules/sessions/heldRestore';
 import { restorePauses } from './modules/sessions/pause';
@@ -86,6 +87,12 @@ await closeInterruptedBackup().catch((error: unknown) => {
 const ended = await endOpenQuestions();
 if (ended > 0) {
   console.warn(`Closed ${ended} question(s) to the owner the last hub process left open`);
+}
+const unreadReactions = await failQueuedAtStart();
+if (unreadReactions > 0) {
+  console.warn(
+    `Marked ${unreadReactions} reaction(s) the last hub process never delivered as failed`,
+  );
 }
 // and the SSH access requests waiting only in a chat for the same reason: they move to the Inbox
 // (modules/library/changes.ts)

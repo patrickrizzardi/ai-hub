@@ -122,7 +122,7 @@ export const contentsPoints = (
   let turn = 0;
   let turnAt: number | null = null;
   rows.forEach((row, rowIndex) => {
-    if (row.kind === 'user' && isFromOwner(row.entry)) {
+    if (row.kind === 'user' && isFromOwner(row.entry) && row.entry.reaction === undefined) {
       turn += 1;
       turnAt = row.entry.sentAt ?? null;
       points.push({

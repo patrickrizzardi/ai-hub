@@ -27,6 +27,7 @@ import { sessionKeys, socketKeptSessionReads } from './keys';
 import { addFile } from './files';
 import { addImage } from './images';
 import { swapQuestion } from './questions';
+import { swapReaction } from './reactions';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
 
 const shellKeptLists: ReadonlySet<unknown> = new Set(
@@ -206,6 +207,8 @@ const applyPushedRow = (client: QueryClient, row: RowUpdated): void => {
     swapSession(client, row.row);
   } else if (row.kind === 'question') {
     swapQuestion(client, row.row);
+  } else if (row.kind === 'reaction') {
+    swapReaction(client, row.row);
   } else {
     inBackground(applyRowUpdated(client, row));
   }

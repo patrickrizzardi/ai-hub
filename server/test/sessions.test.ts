@@ -2393,6 +2393,7 @@ describe("a session's transcript", () => {
         rulesAdded: false,
         interrupted: false,
         fromHub: false,
+        id: expect.any(String),
       },
       { type: 'toolUse', index: 3, id: 't1', name: 'Bash', label: 'ls', startedAt: at(2) },
       {
@@ -2426,6 +2427,7 @@ describe("a session's transcript", () => {
         rulesAdded: false,
         interrupted: false,
         fromHub: false,
+        id: expect.any(String),
       },
       {
         type: 'message',

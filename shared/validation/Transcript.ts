@@ -65,9 +65,9 @@ export const SenderSchema = v.variant('kind', [
 export const TranscriptMessageSchema = v.object({
   type: v.literal('message'),
   index: v.number(),
-  // on a user message only: the uuid the hub stamped on it (a user entry's own uuid, a queued
-  // command's source_uuid), the same id the live messageDelivered event and the send ack carry, so
-  // a client can tell a stored message from its live copy. Absent when the row records none
+  // the entry's uuid: a user message's is the id the live messageDelivered event and the send ack
+  // carry, an assistant message's is the targetId of a reaction to it (Reaction.ts), so a client
+  // joins both to what it holds live. Absent when the row records none
   id: v.optional(v.string()),
   role: v.picklist(['user', 'assistant']),
   // A user's message is what they wrote: the rules block the hub appends to it for the agent
