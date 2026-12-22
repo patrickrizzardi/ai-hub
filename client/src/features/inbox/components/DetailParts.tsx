@@ -40,7 +40,7 @@ export const Section = ({
   readonly children: ReactNode;
 }): ReactElement => (
   <section aria-label={label} className="grid min-w-0 gap-2.5">
-    <div className="flex min-h-7 items-center gap-3">
+    <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2">
       <h2
         className={cx(
           'm-0 leading-[1.2] font-medium text-dim',

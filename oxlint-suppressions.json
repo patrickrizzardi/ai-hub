@@ -1769,11 +1769,6 @@
       "count": 6
     }
   },
-  "client/src/features/inbox/components/TextDiff.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
   "client/src/features/inbox/components/useDecidedGroup.ts": {
     "local/no-prose-comments": {
       "count": 2

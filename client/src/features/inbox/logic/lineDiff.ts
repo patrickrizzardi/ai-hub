@@ -204,3 +204,74 @@ export const inlineRows = (ops: ReadonlyArray<LineOp>): Array<InlineRow> =>
       ...block.added.map((op, index) => ({ ...op, words: pairs[index]?.after ?? null })),
     ];
   });
+
+const CONTEXT_LINES = 3;
+
+const MIN_FOLDED_LINES = 4;
+
+interface DiffGap {
+  readonly firstNo: number;
+  readonly lastNo: number;
+  readonly count: number;
+}
+
+export type DiffPiece =
+  | { readonly kind: 'lines'; readonly ops: ReadonlyArray<LineOp>; readonly revealed: boolean }
+  | { readonly kind: 'gap'; readonly gap: DiffGap; readonly open: boolean };
+
+const newNoOfUnchanged = (op: LineOp | undefined): number => {
+  if (op?.newNo === null || op?.newNo === undefined) {
+    throw new Error('An unchanged line always has a number in the new text.');
+  }
+  return op.newNo;
+};
+
+export const foldUnchanged = (
+  ops: ReadonlyArray<LineOp>,
+  openGaps: ReadonlySet<number>,
+): Array<DiffPiece> => {
+  const nearChange = ops.map(() => false);
+  ops.forEach((op, index) => {
+    if (op.type === 'same') {
+      return;
+    }
+    const first = Math.max(0, index - CONTEXT_LINES);
+    const last = Math.min(ops.length - 1, index + CONTEXT_LINES);
+    for (let near = first; near <= last; near += 1) {
+      nearChange[near] = true;
+    }
+  });
+  const pieces: Array<DiffPiece> = [];
+  const keep = (lines: ReadonlyArray<LineOp>, revealed: boolean): void => {
+    const last = pieces.at(-1);
+    if (last?.kind === 'lines' && last.revealed === revealed) {
+      pieces[pieces.length - 1] = { ...last, ops: [...last.ops, ...lines] };
+    } else if (lines.length > 0) {
+      pieces.push({ kind: 'lines', ops: lines, revealed });
+    }
+  };
+  let start = 0;
+  while (start < ops.length) {
+    let end = start;
+    while (end < ops.length && nearChange[end] === nearChange[start]) {
+      end += 1;
+    }
+    const run = ops.slice(start, end);
+    if (nearChange[start] === true || run.length < MIN_FOLDED_LINES) {
+      keep(run, false);
+    } else {
+      const firstNo = newNoOfUnchanged(run[0]);
+      const open = openGaps.has(firstNo);
+      pieces.push({
+        kind: 'gap',
+        gap: { firstNo, lastNo: newNoOfUnchanged(run.at(-1)), count: run.length },
+        open,
+      });
+      if (open) {
+        pieces.push({ kind: 'lines', ops: run, revealed: true });
+      }
+    }
+    start = end;
+  }
+  return pieces;
+};
