@@ -8624,7 +8624,7 @@
   },
   "server/modules/git/hubRepo.ts": {
     "local/no-prose-comments": {
-      "count": 60
+      "count": 58
     }
   },
   "server/modules/git/originRemote.ts": {
@@ -9729,7 +9729,7 @@
       "count": 12
     },
     "local/no-prose-comments": {
-      "count": 23
+      "count": 22
     }
   },
   "server/modules/projects/convertInventory.ts": {

@@ -20,6 +20,7 @@ import {
 } from './repoGitRun';
 import type { Identity, Remote, Runner } from './repoGitRun';
 import * as hubRepo from './hubRepo';
+import * as hubRepoFolder from './hubRepoFolder';
 import type { HubRepoGit } from './hubRepo';
 import { setOriginUrl } from './originRemote';
 import { log } from './repoGitLog';
@@ -680,7 +681,8 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     advanceBranch: hubRepo.advanceBranch,
     createBranch: hubRepo.createBranch,
     deleteBranchAt: hubRepo.deleteBranchAt,
-    commitFolder: hubRepo.commitFolder,
+    commitFolder: hubRepoFolder.commitFolder,
+    folderLeftOut: hubRepoFolder.folderLeftOut,
     refsUnder: hubRepo.refsUnder,
     countBeyond: hubRepo.countBeyond,
     importRefs: hubRepo.importRefs,

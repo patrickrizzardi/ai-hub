@@ -222,10 +222,6 @@ const runClone = async (project: Project): Promise<void> => {
   await finishClone(project, undefined);
 };
 
-// What a local create that failed leaves is removed step by step, each step on its own: one that
-// fails is logged and never hides the error that failed the create or skips the steps after it. A
-// row that cannot be deleted is marked failed instead, so the owner sees it and can delete it (a
-// local project keeps its path: the table requires a GitHub address or a path).
 const abandonLocalProject = async (
   project: Project | null,
   workspacePath: string,

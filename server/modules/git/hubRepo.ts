@@ -331,6 +331,10 @@ export interface HubRepoGit {
       exclude?: Array<string>;
     },
   ) => Promise<string>;
+  folderLeftOut: (
+    repoDir: string,
+    input: { folder: string; exclude?: Array<string> },
+  ) => Promise<Array<string>>;
   // the refs under a prefix, name to commit
   refsUnder: (repoDir: string, prefix: string) => Promise<Map<string, string>>;
   // how many commits `sha` has that no ref under `globs` and none of `also` has
@@ -426,7 +430,7 @@ export const mergeInto = async (
   return { state: 'merged', head };
 };
 
-const ZERO_SHA = '0'.repeat(40);
+export const ZERO_SHA = '0'.repeat(40);
 
 // One file of a commit made by commitChanges: its text, or null to delete it.
 export interface FileChange {
@@ -535,73 +539,6 @@ export const deleteBranchAt = async (
     writes: true,
   });
   return deleted.ok;
-};
-
-/*
- * Commits every file of `folder` (git's own .git entries and anything its .gitignore files or
- * `exclude` ignore left out) as the first commit of refs/heads/<branch>, which must not exist yet,
- * through an index of the hub's own, so nothing in the folder's own .git is read. A nested
- * repository would go in as a submodule entry whose commit the repository lacks: refused, naming
- * it. An empty folder makes a commit of the empty tree. Answers the commit.
- */
-export const commitFolder = async (
-  repoDir: string,
-  {
-    folder,
-    branch,
-    by,
-    message,
-    exclude = [],
-  }: { folder: string; branch: string; by: Identity; message: string; exclude?: Array<string> },
-): Promise<string> => {
-  if (!isBranchName(branch)) throw new Error(`${branch} is not a branch name the hub accepts`);
-  // git add would read a nested repository's HEAD and record it as a submodule
-  const nested = await nestedGitIn(folder);
-  if (nested.length > 0) {
-    throw new GitError(
-      `${folder} holds nested git repositories, which the hub does not commit: ${nested.join(', ')}.`,
-      'worktreeFailed',
-    );
-  }
-  const scratch = await mkdtemp(join(tmpdir(), 'hub-commit-'));
-  try {
-    const excludes = join(scratch, 'exclude');
-    await writeFile(excludes, exclude.map((pattern) => `${pattern}\n`).join(''));
-    const scope = {
-      workTree: folder,
-      indexFile: join(scratch, 'index'),
-      extraConfig: [['core.excludesFile', excludes]] as const,
-    };
-    const added = await bare(repoDir, ['add', '--all', '--', '.'], { ...scope, writes: true });
-    if (!added.ok) fail(`add in ${folder}`, added);
-    const staged = await bare(repoDir, ['ls-files', '--stage', '-z'], scope);
-    if (!staged.ok) fail(`ls-files in ${folder}`, staged);
-    const gitlinks = nulList(staged.stdout)
-      .filter((record) => record.startsWith('160000 '))
-      .map((record) => record.slice(record.indexOf('\t') + 1));
-    if (gitlinks.length > 0) {
-      throw new GitError(
-        `${folder} holds nested git repositories, which the hub does not commit: ${gitlinks.join(', ')}.`,
-        'worktreeFailed',
-      );
-    }
-    const tree = await bare(repoDir, ['write-tree'], { ...scope, writes: true });
-    const treeSha = tree.stdout.toString('utf8').trim();
-    if (!tree.ok || !isSha(treeSha)) fail(`write-tree in ${folder}`, tree);
-    const made = await bare(repoDir, ['commit-tree', treeSha, '-m', message], {
-      by,
-      writes: true,
-    });
-    const head = made.stdout.toString('utf8').trim();
-    if (!made.ok || !isSha(head)) fail(`commit-tree in ${repoDir}`, made);
-    const set = await bare(repoDir, ['update-ref', `refs/heads/${branch}`, head, ZERO_SHA], {
-      writes: true,
-    });
-    if (!set.ok) fail(`update-ref refs/heads/${branch}`, set);
-    return head;
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
 };
 
 // Every ref under `prefix` (refs/heads/, refs/remotes/origin/ or the like), name to commit.

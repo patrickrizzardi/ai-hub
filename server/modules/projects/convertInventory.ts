@@ -296,9 +296,12 @@ const commitsOf = async (
   return { refs, unkept };
 };
 
+export const LEFT_OUT = 'left out';
+
 const STATUS_WORDS: Record<string, string> = {
   '??': 'untracked',
   '!!': 'ignored',
+  [LEFT_OUT]: 'left out',
 };
 
 export const statusWord = (code: string): string => {

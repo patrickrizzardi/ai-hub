@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { readdir, readFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { commitFiles, commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -126,6 +126,42 @@ describe('a refresh that meets trouble still finishes what it can', () => {
     expect(await fetchProject(user, projectId)).toBe(true);
     expect((await readdir(workspace)).toSorted()).toEqual(['.git', 'README.md']);
     expect(await readFile(join(workspace, 'README.md'), 'utf8')).not.toBe('');
+  });
+});
+
+describe('what a first commit of a folder leaves out', () => {
+  // Bug caught: the conversion's report listing only the top-level node_modules and ignored files
+  // as not kept, so a node_modules below the top, inside a folder the status collapses, and a
+  // file force-added past .gitignore were dropped from the first commit without a line saying so.
+  test('High: ignored files, a node_modules at any depth and a file past .gitignore are all listed, folders collapsed', async () => {
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { repoPath, reposRoot } = await import('../modules/worktrees/paths');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const project = await h.newHubProject(user, 'Left out');
+    await mkdir(reposRoot(), { recursive: true });
+    const folder = join(h.workspaceRoot, crypto.randomUUID());
+    const files: Record<string, string> = {
+      '.gitignore': 'secret.txt\n*.log\n',
+      'secret.txt': 's\n',
+      'run.log': 'l\n',
+      'pkg/keep.txt': 'k\n',
+      'pkg/node_modules/dep.js': 'd\n',
+      'node_modules/top.js': 't\n',
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(dirname(join(folder, path)), { recursive: true });
+      await writeFile(join(folder, path), content);
+    }
+    const leftOut = await repoGit.folderLeftOut(repoPath(project.id), {
+      folder,
+      exclude: ['node_modules/'],
+    });
+    expect(leftOut.toSorted()).toEqual([
+      'node_modules/',
+      'pkg/node_modules/',
+      'run.log',
+      'secret.txt',
+    ]);
   });
 });
 

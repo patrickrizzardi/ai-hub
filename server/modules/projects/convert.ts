@@ -22,6 +22,7 @@ import {
   importName,
   inspect,
   printable,
+  LEFT_OUT,
   statusWord,
 } from './convertInventory';
 import type { Inventory, WorkspaceRef } from './convertInventory';
@@ -152,6 +153,7 @@ interface Plan {
   // a project with no GitHub repository: its default branch, and whether it needs a first commit
   localDefault: string | null;
   firstCommit: boolean;
+  leftOut: Array<string>;
 }
 
 const branchesHeld = async (repoDir: string): Promise<Map<string, string>> => {
@@ -160,10 +162,12 @@ const branchesHeld = async (repoDir: string): Promise<Map<string, string>> => {
   return new Map([...refs].map(([ref, sha]) => [ref.replace(/^refs\/heads\//, ''), sha]));
 };
 
+const FIRST_COMMIT_EXCLUDES = ['node_modules/'];
+
 const planFor = async (
   project: RepoProject,
   inventory: Inventory,
-  staging: string,
+  { staging, workspace }: { staging: string; workspace: string },
 ): Promise<Plan> => {
   const repoDir = repoPath(project.id);
   const held = await branchesHeld(repoDir);
@@ -190,19 +194,31 @@ const planFor = async (
   }
   const { imports, already } = nameImports(wanted, held);
   if (onGithub) {
-    return { inventory, imports, already, safe, localDefault: null, firstCommit: false };
+    return {
+      inventory,
+      imports,
+      already,
+      safe,
+      localDefault: null,
+      firstCommit: false,
+      leftOut: [],
+    };
   }
   const after = new Set([...held.keys(), ...imports.map((one) => one.branch)]);
   const current = held.size === 0 ? null : await repoGit.localDefault(repoDir);
   const candidates = [inventory.headBranch, 'main', 'master', current, imports[0]?.branch ?? null];
   const existing = candidates.find((name): name is string => name !== null && after.has(name));
+  const firstCommit = existing === undefined;
   return {
     inventory,
     imports,
     already,
     safe,
     localDefault: existing ?? inventory.headBranch ?? 'main',
-    firstCommit: existing === undefined,
+    firstCommit,
+    leftOut: firstCommit
+      ? await repoGit.folderLeftOut(staging, { folder: workspace, exclude: FIRST_COMMIT_EXCLUDES })
+      : [],
   };
 };
 
@@ -230,17 +246,17 @@ const describe = (project: RepoProject, plan: Plan, dryRun: boolean): Array<stri
   if (plan.firstCommit) {
     const taken = inventory.files.filter((file) => file.code === '??').length;
     out.push(
-      `  first commit: ${will} made by the hub on ${plan.localDefault ?? 'main'} from the folder's files (${taken} untracked entries at the top; every node_modules folder and the ignored files left out)`,
+      `  first commit: ${will} made by the hub on ${plan.localDefault ?? 'main'} from the folder's files (${taken} untracked entries at the top; node_modules folders at any depth and the ignored files left out)`,
     );
   }
   if (project.github === null && plan.localDefault !== null && !plan.firstCommit) {
     out.push(`  default branch: ${plan.localDefault}`);
   }
-  // the first commit takes the untracked files but leaves out node_modules and the ignored ones
   const lost = plan.firstCommit
-    ? inventory.files.filter(
-        (file) => file.code === '!!' || file.path.replace(/\/$/, '') === 'node_modules',
-      )
+    ? [
+        ...plan.leftOut.map((path) => ({ code: LEFT_OUT, path })),
+        ...inventory.files.filter((file) => file.code.includes('D')),
+      ]
     : inventory.files;
   if (lost.length === 0) {
     out.push('  files: nothing uncommitted, untracked or ignored in the folder');
@@ -269,7 +285,7 @@ const prepare = async (
   if (project.github !== null && token !== null) {
     await repoGit.fetch(staging, project.github.slug, token);
   }
-  return { plan: await planFor(project, inventory, staging), refOf, token };
+  return { plan: await planFor(project, inventory, { staging, workspace }), refOf, token };
 };
 
 // Stage 2: imports read back, the first commit, the default branch.
@@ -315,7 +331,7 @@ const writeRepo = async (
         branch,
         by: HUB_IDENTITY,
         message: 'Import the project folder',
-        exclude: ['node_modules/'],
+        exclude: FIRST_COMMIT_EXCLUDES,
       });
     }
     await repoGit.setLocalDefault(repoDir, branch);
