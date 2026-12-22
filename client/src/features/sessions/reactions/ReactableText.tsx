@@ -10,7 +10,7 @@ import { useReactions } from './ReactionsContext';
 import { targetKeyOf } from '../logic/reactions';
 
 export const FooterReactions = ({ target }: { readonly target: ReactionTarget }): ReactElement => (
-  <span className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 font-sans">
+  <span className="contents font-sans">
     <ReactMenu target={target} />
     <ReactionChips target={target} />
   </span>
@@ -38,7 +38,7 @@ export const ReactableText = ({
     <div
       data-tapped={tapped ? '' : undefined}
       onPointerUp={onPointerUp}
-      className="group/react grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 @max-[620px]/pane:grid-cols-[minmax(0,1fr)]"
+      className="group/react grid min-w-0 grid-cols-[minmax(0,max-content)_auto] items-end justify-start gap-x-2 @max-[620px]/pane:grid-cols-[minmax(0,1fr)]"
     >
       <div className="min-w-0">{children}</div>
       <div

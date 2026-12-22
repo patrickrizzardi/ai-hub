@@ -22,7 +22,7 @@ export const ReactionBubble = ({
     <div
       className={cx(
         'grid justify-items-end gap-1 justify-self-end',
-        fill ? 'w-full' : 'max-w-[80%]',
+        fill ? 'w-full' : 'max-w-[min(560px,88%)]',
       )}
     >
       <span className="text-small leading-none font-medium text-dim">
