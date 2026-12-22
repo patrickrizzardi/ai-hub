@@ -18,6 +18,7 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * What decides that a worktree's folder may be deleted (modules/worktrees/paths.ts and
@@ -155,6 +156,7 @@ const worktreeOn = async (
     agentId: world.agent,
     projectId: projectId ?? world.project,
   });
+  await storeConversationMarker(sessionId);
   const row = await createWorktree({
     userId: world.user,
     sessionId,
@@ -608,6 +610,7 @@ describe('the sweep', () => {
       agentId: world.agent,
       projectId: world.project,
     });
+    await storeConversationMarker(sessionId);
     const again = await createWorktree({
       userId: world.user,
       sessionId,

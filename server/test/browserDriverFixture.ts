@@ -23,7 +23,6 @@ const APP_PAGES: Record<string, string> = {
   '/start': '<title>Start</title><script>location.replace("/landed")</script>',
   '/landed': '<title>Landed</title><h1>Landed after a redirect</h1>',
   '/twins': '<button>Twin</button><button>Twin</button>',
-  '/live': `<title>Live</title><h1>Live feed</h1><script>fetch('/hang')</script>`,
 };
 
 export interface DriverOwner {
@@ -104,9 +103,6 @@ export const startDriverFixture = async (h: Harness): Promise<DriverFixture> => 
     hostname: '127.0.0.1',
     port: 0,
     fetch: (request): Response => {
-      if (new URL(request.url).pathname === '/hang') {
-        return new Response(new ReadableStream({ start: () => undefined }));
-      }
       const page = APP_PAGES[new URL(request.url).pathname];
       return page === undefined
         ? new Response('not found', { status: 404 })

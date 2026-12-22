@@ -23,18 +23,26 @@ let other: number;
 let watcher: SocketClient;
 let ownerSocket: SocketClient;
 let servers: FakeServers;
+const opened: Array<() => unknown> = [];
 
 beforeAll(async () => {
   fake = await startFakeDaemon();
+  opened.push(() => fake.stop());
   Bun.env['SERVICES_SOCKET'] = fake.socket;
   h = await startHarness();
+  opened.push(() => h.stop());
   servers = createFakeServers();
-  const { useServiceCatalog } = await import('../modules/services/services');
+  const { useServiceCatalog, serviceInstances } = await import('../modules/services/services');
   useServiceCatalog(servers.registry);
+  opened.push(() => {
+    serviceInstances().close();
+  });
   owner = await h.newUser();
   other = await h.newUser();
   watcher = h.connect(other);
+  opened.push(() => watcher.close());
   ownerSocket = h.connect(owner);
+  opened.push(() => ownerSocket.close());
   await Promise.all([watcher.opened, ownerSocket.opened]);
   await h.api(owner, 'PATCH', '/api/v1/services/postgres', { enabled: true });
   await h.api(owner, 'PATCH', '/api/v1/services/mysql', {
@@ -44,12 +52,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await watcher.close();
-  await ownerSocket.close();
-  const { serviceInstances } = await import('../modules/services/services');
-  serviceInstances().close();
-  await h.stop();
-  await fake.stop();
+  for (const close of opened.toReversed()) await close();
 });
 
 // Attaches a service to a new project of `userId` through the route; answers the attachment.
@@ -80,7 +83,7 @@ describe('the service instances', () => {
   // that is not safe twice; a wipe under a lease not refused 409, or refused after removing
   // something; the daemon refusing a call answered 500 "Something went wrong" instead of 409 with
   // what it said; an unknown instance not 404.
-  test('start, stop and wipe answer at once, and the end arrives as a push', async () => {
+  test('Medium: start, stop and wipe answer at once, and the end arrives as a push', async () => {
     const { serviceInstances } = await import('../modules/services/services');
     const attached = await attachTo(owner, 'Shop', {
       service: 'mysql',
@@ -156,7 +159,7 @@ describe('who sees and acts on an instance', () => {
   // put on one instance (one account's databases on a server the other's admin variables reach); an
   // account listing an instance of another account's project, or a retired shared instance (no
   // project) listed to anyone; an account not listing its own MySQL instance.
-  test('an account sees the instances of its own projects, and no other', async () => {
+  test('High: authorization, an account sees the instances of its own projects, and no other', async () => {
     const { default: ServiceInstance } = await import('../database/models/ServiceInstance');
     const pg = await attachTo(owner, 'Ledger', { service: 'postgres', databases: ['ledger'] });
     const my = await attachTo(owner, 'Ledger2', {
@@ -190,7 +193,7 @@ describe('who sees and acts on an instance', () => {
   // High tier (authz: each action on another account's instance). Bug caught: another account
   // listing, starting, stopping or wiping a project's own instance (a wipe deletes its databases), or
   // told it exists by an answer that differs from a missing id's.
-  test("another account's instance answers every action as a missing one", async () => {
+  test("High: authorization, another account's instance answers every action as a missing one", async () => {
     const own = await attachTo(owner, 'Vault', { service: 'postgres', databases: ['vault'] });
     const id = own.instance.id;
     const missing = 9_999_999;
@@ -216,7 +219,7 @@ describe('who sees and acts on an instance', () => {
   // High tier (data loss; the pushes). Bug caught: a wipe let through while a session holds the
   // instance; an instance change pushed to another account, one that attaches the same MySQL
   // version among them.
-  test("a wipe waits for the instance's leases, and its pushes reach only its owner", async () => {
+  test("High: data integrity, a wipe waits for the instance's leases, and its pushes reach only its owner", async () => {
     const mine = await attachTo(owner, 'Atlas', {
       service: 'mysql',
       version: '9.7',

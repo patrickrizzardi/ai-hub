@@ -123,3 +123,15 @@ export const takeOverWorktree = async (
     throw error;
   }
 };
+
+export const takenWorktreeNote = async (
+  userId: number,
+  { id, projectId }: { id: string; projectId: number | null },
+  replacedSessionId: string,
+): Promise<string | null> => {
+  if (projectId === null) return null;
+  const row = await liveWorktreeOf(userId, id);
+  if (row === null) return null;
+  const project = await repoProjectOf(userId, projectId);
+  return worktreeMoveMessage(worktreeTakenOverText(project, row, replacedSessionId));
+};

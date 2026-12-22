@@ -12,6 +12,7 @@ import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 import { mainTipOf, routeRequiredChecks } from './readyProject';
 import { GITHUB_API_ORIGIN, GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * The worktree and GitHub tools end to end (sessions/hubGit*.ts, modules/worktrees/): each tool
@@ -158,6 +159,7 @@ const caller = async (): Promise<Caller> => {
     agentId: agent,
     projectId: project,
   });
+  await storeConversationMarker(sessionId);
   const limits = hubToolLimits(await hubSettings());
   const moves: Array<string> = [];
   const ops = opsMadeElsewhere(

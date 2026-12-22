@@ -10,6 +10,7 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { storeConversationMarker } from './storingTranscript';
 
 /*
  * Bringing the base in and finishing what that starts, through the tools a session is served
@@ -152,6 +153,7 @@ const session = async (): Promise<Caller> => {
     agentId: w.agent,
     projectId: w.project,
   });
+  await storeConversationMarker(sessionId);
   const limits = hubToolLimits(await hubSettings());
   const ops = opsMadeElsewhere(
     { userId: w.user, sessionId, agentId: w.agent },
