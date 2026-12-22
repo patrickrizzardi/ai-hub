@@ -238,7 +238,7 @@ export const ArtifactMarkInputSchema = v.object({
 
 export type ArtifactMarkInput = v.InferOutput<typeof ArtifactMarkInputSchema>;
 
-export const markChanges = ['new', 'changed', 'deleted'] as const;
+const markChanges = ['new', 'changed', 'deleted'] as const;
 export type MarkChange = (typeof markChanges)[number];
 
 export const MarkEditBodySchema = v.pipe(
@@ -251,8 +251,6 @@ export const MarkEditBodySchema = v.pipe(
     'Give a comment, a shape or both',
   ),
 );
-
-export type MarkEditBody = v.InferOutput<typeof MarkEditBodySchema>;
 
 export const ArtifactMarkSchema = v.object({
   id: v.number(),

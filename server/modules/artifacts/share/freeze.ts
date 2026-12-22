@@ -143,13 +143,21 @@ const outsideOverrides = async (linkId: string): Promise<Array<OutsideOverride>>
   });
 };
 
-export const freezeMarks = async (
-  artifactId: string,
-  version: number,
-  setting: ShareMarksSetting,
-  frames: ReadonlyArray<SnapshotFrame>,
-  linkId: string,
-): Promise<SnapshotMarks> => {
+export interface MarksToFreeze {
+  artifactId: string;
+  version: number;
+  setting: ShareMarksSetting;
+  frames: ReadonlyArray<SnapshotFrame>;
+  linkId: string;
+}
+
+export const freezeMarks = async ({
+  artifactId,
+  version,
+  setting,
+  frames,
+  linkId,
+}: MarksToFreeze): Promise<SnapshotMarks> => {
   if (setting === 'hidden') return { setting, items: [] };
   const inShare = new Set(frames.map((frame) => frame.frameId));
   const rows = await ArtifactMark.findAll({

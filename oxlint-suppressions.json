@@ -5929,11 +5929,6 @@
       "count": 2
     }
   },
-  "server/database/models/ArtifactMark.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "server/database/models/ArtifactVersion.ts": {
     "local/no-prose-comments": {
       "count": 1
@@ -7097,7 +7092,7 @@
   },
   "server/modules/artifacts/marks.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "server/modules/artifacts/proof/cleanup.ts": {

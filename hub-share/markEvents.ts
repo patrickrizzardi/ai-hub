@@ -12,11 +12,11 @@ import type { ParseResult } from './inbox';
 import { LINK_ID_PATTERN, isMarkShape } from './snapshot';
 import type { MarkShape } from './snapshot';
 
-export const EVENTS_PER_EMAIL_MAX = 400;
-export const EVENTS_PER_LINK_MAX = 1000;
+const EVENTS_PER_EMAIL_MAX = 400;
+const EVENTS_PER_LINK_MAX = 1000;
 const EVENTS_READ_MAX = 1500;
 
-export const markEventKinds = ['edit', 'delete', 'undelete'] as const;
+const markEventKinds = ['edit', 'delete', 'undelete'] as const;
 export type MarkEventKind = (typeof markEventKinds)[number];
 
 export interface MarkEvent {
@@ -32,7 +32,7 @@ export interface MarkEvent {
 }
 
 const MARK_ID_SOURCE = '[0-9a-f]{16}-[A-Za-z0-9_-]{22}';
-export const MARK_ID_PATTERN = new RegExp(`^${MARK_ID_SOURCE}$`, 'u');
+const MARK_ID_PATTERN = new RegExp(`^${MARK_ID_SOURCE}$`, 'u');
 const EVENT_FILE = new RegExp(`^(?<id>${MARK_ID_SOURCE})\\.event\\.json$`, 'u');
 
 export const eventIdOf = (fileName: string): string | null =>

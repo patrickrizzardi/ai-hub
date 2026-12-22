@@ -1,6 +1,6 @@
 import type { Transaction } from 'sequelize';
 import type { MarkShape } from '../../../shared/validation/Artifact';
-import ArtifactMark from '../../database/models/ArtifactMark';
+import type ArtifactMark from '../../database/models/ArtifactMark';
 import ArtifactMarkEdit from '../../database/models/ArtifactMarkEdit';
 import type { MarkEditKind } from '../../database/models/ArtifactMarkEdit';
 import { ArtifactError, invalidField } from './errors';
@@ -8,7 +8,7 @@ import { withinUndoWindow } from './markChange';
 
 export const OWNER_ACTOR = 'owner';
 
-export interface MarkActor {
+interface MarkActor {
   name: string;
   inbox: { shareId: string; submissionId: string } | null;
 }

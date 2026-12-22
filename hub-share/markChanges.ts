@@ -37,13 +37,39 @@ const editFrom = async (write: MarkChangeWrite): Promise<MarkEdit | Response> =>
   return parsed.ok ? parsed.value : refused(400, parsed.reason);
 };
 
-export const changeMark = async (write: MarkChangeWrite): Promise<Response> => {
-  const { snapshot, verifiedEmail, inboxDirectory, nowMs, kind, markId } = write;
-  if (snapshot.marks.setting !== 'write') return refused(404, 'This share takes no marks');
-  if (inboxDirectory === null) return refused(503, 'Marks are not set up');
+const notAllowed = (write: MarkChangeWrite): Response | null => {
+  if (write.snapshot.marks.setting !== 'write') return refused(404, 'This share takes no marks');
   if (!fromThisHost(write.request)) {
     return refused(403, 'Marks can only be changed from the share page');
   }
+  return null;
+};
+
+const refusalOfChange = (
+  kind: MarkEventKind,
+  before: FoldState,
+  edit: MarkEdit,
+  nowMs: number,
+): Response | null => {
+  if (kind === 'edit' && before.deleted) return refused(409, 'This mark was deleted');
+  if (kind === 'edit' && edit.shape !== null && edit.shape.type !== before.shape.type) {
+    return refused(400, 'A mark is redrawn with the tool it was drawn with');
+  }
+  const outsideWindow =
+    before.deletedByViewerAtMs === null || !withinUndoWindow(before.deletedByViewerAtMs, nowMs);
+  return kind === 'undelete' && before.deleted && outsideWindow
+    ? refused(409, 'A deleted mark can be brought back for 10 seconds')
+    : null;
+};
+
+const alreadyDone = (kind: MarkEventKind, before: FoldState): boolean =>
+  (kind === 'delete' && before.deleted) || (kind === 'undelete' && !before.deleted);
+
+export const changeMark = async (write: MarkChangeWrite): Promise<Response> => {
+  const { snapshot, verifiedEmail, inboxDirectory, nowMs, kind, markId } = write;
+  const blocked = notAllowed(write);
+  if (blocked !== null) return blocked;
+  if (inboxDirectory === null) return refused(503, 'Marks are not set up');
   const edit = await editFrom(write);
   if (edit instanceof Response) return edit;
   const submissions = await readSubmissions(inboxDirectory, snapshot.linkId);
@@ -55,19 +81,9 @@ export const changeMark = async (write: MarkChangeWrite): Promise<Response> => {
   const events = await readMarkEvents(inboxDirectory, snapshot.linkId);
   const overrides = snapshot.marks.outside ?? [];
   const before = foldState(target, events, overrides);
-  if (kind === 'edit' && before.deleted) return refused(409, 'This mark was deleted');
-  if (kind === 'edit' && edit.shape !== null && edit.shape.type !== before.shape.type) {
-    return refused(400, 'A mark is redrawn with the tool it was drawn with');
-  }
-  if ((kind === 'delete' && before.deleted) || (kind === 'undelete' && !before.deleted)) {
-    return jsonResponse(200, { id: markId, ...shownOf(before) });
-  }
-  if (
-    kind === 'undelete' &&
-    (before.deletedByViewerAtMs === null || !withinUndoWindow(before.deletedByViewerAtMs, nowMs))
-  ) {
-    return refused(409, 'A deleted mark can be brought back for 10 seconds');
-  }
+  if (alreadyDone(kind, before)) return jsonResponse(200, { id: markId, ...shownOf(before) });
+  const refusedChange = refusalOfChange(kind, before, edit, nowMs);
+  if (refusedChange !== null) return refusedChange;
   if (!underRateLimit(`${snapshot.linkId}|${verifiedEmail}`, nowMs)) {
     return refused(429, 'Too many changes in a minute; wait and try again');
   }

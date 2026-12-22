@@ -2,8 +2,8 @@ import type { MarkEvent } from './markEvents';
 import type { Submission } from './inbox';
 import type { MarkShape, OutsideOverride } from './snapshot';
 
-export const UNDO_WINDOW_MS = 10_000;
-export const UNDO_GRACE_MS = 2_000;
+const UNDO_WINDOW_MS = 10_000;
+const UNDO_GRACE_MS = 2_000;
 
 export const withinUndoWindow = (deletedAtMs: number, undoAtMs: number): boolean =>
   undoAtMs - deletedAtMs <= UNDO_WINDOW_MS + UNDO_GRACE_MS;

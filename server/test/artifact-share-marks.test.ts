@@ -310,7 +310,7 @@ describe('High: an outside mark reaches the hub, and an agent reads it only as E
     expect(text).toContain('Comment: My own note');
   });
 
-  test('a mark sent to an agent is outside too, and cannot be deleted', async () => {
+  test('a mark sent to an agent is outside too, and deleting it is sent as DELETED', async () => {
     const id = await makeArtifact();
     const share = await createWriteShare(id);
     await viewerPost(share.url, 'ann@example.co', 'Look here');
@@ -324,8 +324,11 @@ describe('High: an outside mark reaches the hub, and an agent reads it only as E
     expect(sent.text).toContain('(EXTERNAL');
     expect(sent.text).toContain('Look here');
 
-    const refused = await h.api(owner, 'DELETE', `${api}/artifacts/${id}/marks/${taken?.['id']}`);
-    expect(refused.status).toBe(409);
+    const deleted = await h.api(owner, 'DELETE', `${api}/artifacts/${id}/marks/${taken?.['id']}`);
+    expect(deleted.status).toBe(200);
+    const next = await withArtifactMarks(owner, id, sessionId, 'Next');
+    expect(next.text).toContain('DELETED');
+    expect(next.text).toContain('Drop it.');
   });
 
   test('a bad file is skipped without blocking a good one', async () => {
@@ -397,5 +400,160 @@ describe('High: the inbox limits are inside the hub limits', () => {
     expect(OUTSIDE_COMMENT_MAX).toBeLessThanOrEqual(MARK_COMMENT_MAX);
     expect(OUTSIDE_SELECTOR_MAX).toBeLessThanOrEqual(MARK_SELECTOR_MAX);
     expect(OUTSIDE_SNIPPET_MAX).toBeLessThanOrEqual(MARK_SNIPPET_MAX);
+  });
+});
+
+describe('High: a verified viewer edits and deletes their own marks', () => {
+  const MOVED = { type: 'pin', points: [{ x: 70, y: 80 }] };
+
+  const viewerChange = async (
+    url: string,
+    email: string,
+    method: 'PATCH' | 'DELETE' | 'POST',
+    markId: string,
+    options: { body?: unknown; undelete?: boolean } = {},
+  ): Promise<Response> =>
+    serve(
+      new Request(
+        `https://share.test${pathOf(url)}/marks/${markId}${options.undelete === true ? '/undelete' : ''}`,
+        {
+          method,
+          headers: { 'content-type': 'application/json', host: 'share.test', ...accessAs(email) },
+          body: options.body === undefined ? null : JSON.stringify(options.body),
+        },
+      ),
+    );
+
+  const ownIds = async (url: string, email: string): Promise<Array<string>> => {
+    const body = (await (await viewerMarks(url, email)).json()) as {
+      marks: Array<{ id: string | null }>;
+    };
+    return body.marks.flatMap((mark) => (mark.id === null ? [] : [mark.id]));
+  };
+
+  test('an edit reaches the hub mark with its text and shape, last save wins', async () => {
+    const id = await makeArtifact();
+    const share = await createWriteShare(id);
+    await viewerPost(share.url, 'ann@example.co', 'First words');
+    const [markId = ''] = await ownIds(share.url, 'ann@example.co');
+    expect(markId).not.toBe('');
+
+    const edited = await viewerChange(share.url, 'ann@example.co', 'PATCH', markId, {
+      body: { comment: 'Second words', shape: MOVED },
+    });
+    expect(edited.status).toBe(200);
+    expect(await edited.json()).toMatchObject({ comment: 'Second words', deleted: false });
+    await viewerChange(share.url, 'ann@example.co', 'PATCH', markId, {
+      body: { comment: 'Third words' },
+    });
+
+    const [taken] = await outsideMarksOf(id);
+    expect(taken).toMatchObject({ comment: 'Third words', shape: MOVED, source: 'external' });
+    expect(taken?.['editedAt']).not.toBeNull();
+    expect(await outsideMarksOf(id)).toHaveLength(1);
+  });
+
+  test('a viewer cannot change another viewer’s mark, and a stranger on the list gets no id', async () => {
+    const id = await makeArtifact();
+    const share = await h.api(owner, 'POST', shares(id), {
+      access: 'email',
+      emails: ['ann@example.co', 'bob@example.co'],
+      marks: 'write',
+    });
+    await viewerPost(share.json.url, 'ann@example.co', 'Ann’s mark');
+    const [annsMark = ''] = await ownIds(share.json.url, 'ann@example.co');
+    expect(await ownIds(share.json.url, 'bob@example.co')).toEqual([]);
+
+    for (const method of ['PATCH', 'DELETE'] as const) {
+      const refused = await viewerChange(share.json.url, 'bob@example.co', method, annsMark, {
+        body: { comment: 'Bob was here' },
+      });
+      expect(refused.status).toBe(403);
+    }
+    const [taken] = await outsideMarksOf(id);
+    expect(taken).toMatchObject({ comment: 'Ann’s mark', deletedAt: null });
+  });
+
+  test('a viewer delete drops the mark from every view, and undo within the window brings it back', async () => {
+    const id = await makeArtifact();
+    const share = await createWriteShare(id);
+    await viewerPost(share.url, 'ann@example.co', 'Fat finger');
+    const [markId = ''] = await ownIds(share.url, 'ann@example.co');
+
+    const deleted = await viewerChange(share.url, 'ann@example.co', 'DELETE', markId);
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toMatchObject({ deleted: true });
+    expect(await outsideMarksOf(id)).toEqual([]);
+    expect(
+      (
+        await viewerChange(share.url, 'ann@example.co', 'PATCH', markId, {
+          body: { comment: 'Too late' },
+        })
+      ).status,
+    ).toBe(409);
+
+    const back = await viewerChange(share.url, 'ann@example.co', 'POST', markId, {
+      undelete: true,
+    });
+    expect(back.status).toBe(200);
+    expect(await back.json()).toMatchObject({ deleted: false });
+    expect((await outsideMarksOf(id)).map((mark) => mark['comment'])).toEqual(['Fat finger']);
+  });
+
+  test('a read share and a hidden share take no changes', async () => {
+    const id = await makeArtifact();
+    const write = await createWriteShare(id);
+    await viewerPost(write.url, 'ann@example.co', 'Mine');
+    const [markId = ''] = await ownIds(write.url, 'ann@example.co');
+    await h.api(owner, 'PATCH', `${shares(id)}/${write.id}`, { marks: 'read' });
+    const refused = await viewerChange(write.url, 'ann@example.co', 'DELETE', markId);
+    expect(refused.status).toBe(404);
+  });
+
+  test('the owner edits an outside mark: the author stays and it is marked edited by owner', async () => {
+    const id = await makeArtifact();
+    const share = await createWriteShare(id);
+    await viewerPost(share.url, 'ann@example.co', 'Move left');
+    const [taken] = await outsideMarksOf(id);
+    const edited = await h.api(owner, 'PATCH', `${api}/artifacts/${id}/marks/${taken?.['id']}`, {
+      comment: 'Move left, slightly',
+    });
+    expect(edited.json).toMatchObject({
+      authorEmail: 'ann@example.co',
+      source: 'external',
+      editedByOwner: true,
+    });
+  });
+
+  test('a change by the owner after publishing shows as changedMarks, and Publish carries it to the viewer', async () => {
+    const id = await makeArtifact();
+    const share = await createWriteShare(id);
+    await viewerPost(share.url, 'ann@example.co', 'Move left');
+    const [taken] = await outsideMarksOf(id);
+    const linkOf = async () =>
+      (await h.api(owner, 'GET', shares(id))).json.find(
+        (listed: { id: string }) => listed.id === share.id,
+      ).link;
+    await h.api(owner, 'POST', `${shares(id)}/${share.id}/republish`);
+    expect(await linkOf()).toMatchObject({ changedMarks: [] });
+
+    await h.api(owner, 'PATCH', `${api}/artifacts/${id}/marks/${taken?.['id']}`, {
+      comment: 'Owner’s wording',
+    });
+    expect(await linkOf()).toMatchObject({ changedMarks: [1] });
+
+    await h.api(owner, 'POST', `${shares(id)}/${share.id}/republish`);
+    expect(await linkOf()).toMatchObject({ changedMarks: [] });
+    const shown = (await (await viewerMarks(share.url, 'ann@example.co')).json()) as {
+      marks: Array<{ comment: string; editedByOwner: boolean }>;
+    };
+    expect(shown.marks).toMatchObject([{ comment: 'Owner’s wording', editedByOwner: true }]);
+
+    await h.api(owner, 'DELETE', `${api}/artifacts/${id}/marks/${taken?.['id']}`);
+    await h.api(owner, 'POST', `${shares(id)}/${share.id}/republish`);
+    const after = (await (await viewerMarks(share.url, 'ann@example.co')).json()) as {
+      marks: Array<unknown>;
+    };
+    expect(after.marks).toEqual([]);
   });
 });

@@ -138,49 +138,85 @@ const pageResponse = (
   });
 };
 
+const refusedRequest = (request: Request, route: Route | null): Response | null => {
+  const isRead = request.method === 'GET' || request.method === 'HEAD';
+  const isMarkWrite =
+    request.method === 'POST' && route?.marks === true && route.markId === undefined;
+  const isMarkChange = route !== null && changeOf(request, route) !== null;
+  if (!isRead && !isMarkWrite && !isMarkChange) return refusal(405, 'Method not allowed');
+  if (route === null || (isRead && route.markId !== undefined)) return notFound();
+  return null;
+};
+
+const liveSnapshot = async (
+  options: ServeOptions,
+  route: Route,
+  nowMs: number,
+): Promise<ShareSnapshot | null> => {
+  const snapshot = await readSnapshotFile(options.dataDirectory, route.linkId);
+  if (snapshot === null || snapshot.linkId !== route.linkId) return null;
+  if (snapshot.access !== PREFIX_ACCESS[route.prefix]) return null;
+  if (snapshot.expiresAt !== null && Date.parse(snapshot.expiresAt) <= nowMs) return null;
+  return snapshot;
+};
+
+interface MarkRequest {
+  options: ServeOptions;
+  request: Request;
+  snapshot: ShareSnapshot;
+  route: Route;
+  verifiedEmail: string | null;
+  nowMs: number;
+}
+
+const markRequestResponse = async ({
+  options,
+  request,
+  snapshot,
+  route,
+  verifiedEmail,
+  nowMs,
+}: MarkRequest): Promise<Response | null> => {
+  const kind = changeOf(request, route);
+  const isMarkWrite = request.method === 'POST' && route.marks && route.markId === undefined;
+  if (kind === null && !isMarkWrite) return null;
+  if (verifiedEmail === null) return refusal(405, 'Method not allowed');
+  const write = {
+    request,
+    snapshot,
+    verifiedEmail,
+    inboxDirectory: options.inboxDirectory ?? null,
+    nowMs,
+  };
+  return kind !== null && route.markId !== undefined
+    ? changeMark({ ...write, kind, markId: route.markId })
+    : writeMark(write);
+};
+
 export const createShareHandler =
   (options: ServeOptions) =>
   async (request: Request): Promise<Response> => {
     const route = routeOf(request);
-    const isRead = request.method === 'GET' || request.method === 'HEAD';
-    const isMarkWrite =
-      request.method === 'POST' && route?.marks === true && route.markId === undefined;
-    const markChange = route === null ? null : changeOf(request, route);
-    if (!isRead && !isMarkWrite && markChange === null) return refusal(405, 'Method not allowed');
-    if (route === null || (isRead && route.markId !== undefined)) return notFound();
-    const snapshot = await readSnapshotFile(options.dataDirectory, route.linkId);
-    if (snapshot === null || snapshot.linkId !== route.linkId) return notFound();
-    if (snapshot.access !== PREFIX_ACCESS[route.prefix]) return notFound();
+    const early = refusedRequest(request, route);
+    if (early !== null || route === null) return early ?? notFound();
     const nowMs = (options.now ?? Date.now)();
-    if (snapshot.expiresAt !== null && Date.parse(snapshot.expiresAt) <= nowMs) return notFound();
+    const snapshot = await liveSnapshot(options, route, nowMs);
+    if (snapshot === null) return notFound();
     let verifiedEmail: string | null = null;
     if (snapshot.access === 'email') {
       const verdict = await emailRefusal(snapshot, options.verifier, request);
       if ('refused' in verdict) return verdict.refused;
       verifiedEmail = verdict.email;
     }
-    if (markChange !== null && route.markId !== undefined) {
-      if (verifiedEmail === null) return refusal(405, 'Method not allowed');
-      return changeMark({
-        request,
-        snapshot,
-        verifiedEmail,
-        inboxDirectory: options.inboxDirectory ?? null,
-        nowMs,
-        kind: markChange,
-        markId: route.markId,
-      });
-    }
-    if (isMarkWrite) {
-      if (verifiedEmail === null) return refusal(405, 'Method not allowed');
-      return writeMark({
-        request,
-        snapshot,
-        verifiedEmail,
-        inboxDirectory: options.inboxDirectory ?? null,
-        nowMs,
-      });
-    }
+    const marked = await markRequestResponse({
+      options,
+      request,
+      snapshot,
+      route,
+      verifiedEmail,
+      nowMs,
+    });
+    if (marked !== null) return marked;
     if (route.marks && route.markId === undefined) {
       return marksOfSnapshot(
         snapshot,
