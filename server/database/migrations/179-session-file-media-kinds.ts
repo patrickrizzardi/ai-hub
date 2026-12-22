@@ -1,22 +1,6 @@
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
-/*
- * Room in sessionFiles for what an agent shares beyond the owner's attachable kinds (migration 151):
- * `video` (an MP4, WebM or QuickTime movie) and `archive` (a zip, tar, gzip, bzip2, xz or 7z
- * download). Neither goes to the model, so neither has `text` or `pages`; a video may name its
- * `codec`, the new column. Both exist only as `agent` files (the checks below cannot tie a kind to a
- * source, so files/sniff.ts and images/pass.ts keep an upload and a forward to the old five).
- *
- * Three checks are redefined to take them, each only widened:
- *  - sessionFiles_kind_check takes the two kinds;
- *  - sessionFiles_bytes_check: a file may be up to 50 MiB, the video cap (a PDF and an Office file
- *    stay at 20 MiB in the code that takes them);
- *  - sessionFiles_content_check: video and archive carry no text and no pages, as the other kinds'
- *    halves are unchanged.
- * No row changes. The down deletes every video and archive, which the schema before has no place
- * for, then puts the three checks back and drops the column.
- */
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
 };

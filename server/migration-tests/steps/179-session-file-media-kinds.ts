@@ -2,15 +2,6 @@ import { expect } from 'bun:test';
 import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
-/*
- * Migration 179 (sessionFiles takes video and archive), over an owner's session holding a text file
- * and a PDF from before it. High tier (data integrity: a check that took a kind with the wrong
- * columns would store a file no reader can show). Bug caught: a file from before that changes or
- * loses its bytes; a video or archive with text or pages, or a size over 50 MiB; a codec on
- * anything but a video; the old caps (an old kind's text, a PDF's pages) loosened; a down that
- * keeps a video the old schema has no place for, or deletes the files it can hold.
- */
-
 const fixture = { session: '', owner: 0, text: '', pdf: '', video: '', archive: '' };
 
 const bytes = Buffer.from([1, 2]);
@@ -18,8 +9,6 @@ const bytes = Buffer.from([1, 2]);
 const FILE = `INSERT INTO "sessionFiles"
   ("id", "sessionId", "userId", "name", "kind", "mime", "bytes", "pages", "text", "codec", "data")
   VALUES ($1, $2, $3, 'f', $4, 'x/y', $5, $6, $7, $8, $9)`;
-
-// before the migration there is no codec column
 const OLD_FILE = `INSERT INTO "sessionFiles"
   ("id", "sessionId", "userId", "name", "kind", "mime", "bytes", "pages", "text", "data")
   VALUES ($1, $2, $3, 'f', $4, 'x/y', $5, $6, $7, $8)`;
