@@ -258,6 +258,11 @@ export const createStart = (
       const making = { image, stopTimeoutSeconds: deps.stopTimeoutSeconds, signal };
       const password = existing?.env[definition.adminPasswordEnv];
       if (existing === null) {
+        if (row.wipePending) {
+          throw new Error(
+            'The wipe did not finish, so the old data is still on disk and a new container could not open it. Wipe it again.',
+          );
+        }
         await createServiceContainer(daemon, row, definition, making);
       } else if (isVolumeBackedAgainstMemory(existing, definition)) {
         await daemon.stopContainer(name, deps.stopTimeoutSeconds);

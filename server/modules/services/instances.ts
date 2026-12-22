@@ -4,11 +4,11 @@ import ServiceInstance from '../../database/models/ServiceInstance';
 import type { Transaction } from 'sequelize';
 import type { ServiceInstanceView, ServiceRecovery } from '../../../shared/validation/Services';
 import { idleMinutesSpec } from '../../../shared/validation/Services';
-import { adminTargetOf, containerName, removeInstanceContainers, volumeName } from './containers';
+import { adminTargetOf, containerName, removeInstanceData } from './containers';
 import type { Daemon } from './daemon';
 import { STARTING_CAP_MS, STARTING_CEILING_MS } from './definition';
 import type { AdminTarget } from './definition';
-import { ServicesError } from './errors';
+import { ServicesError, reasonOf, sentenceOf } from './errors';
 import {
   instanceNotFound,
   ownerOf,
@@ -158,6 +158,25 @@ export interface Instances {
   // nothing calls it at the hub's shutdown yet
   close: () => void;
 }
+
+const wipeFailureText = (error: unknown): string =>
+  `The wipe did not finish: ${sentenceOf(reasonOf(error))} Wipe it again.`;
+
+const wipeData = async (
+  daemon: Daemon,
+  row: ServiceInstance,
+  transition: (
+    row: ServiceInstance,
+    event: InstanceEvent,
+    fields: TransitionFields,
+  ) => Promise<void>,
+): Promise<void> => {
+  await row.update({ wipePending: true, updatedAt: new Date() });
+  await removeInstanceData(daemon, row).catch(async (error: unknown) => {
+    await transition(row, 'wipeFailed', { failure: wipeFailureText(error) });
+    throw error;
+  });
+};
 
 const rowOf = async (id: number): Promise<ServiceInstance> => {
   const row = await ServiceInstance.findByPk(id);
@@ -345,6 +364,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
       failure: state === 'failed' ? (fields.failure ?? row.failure ?? 'The start failed') : null,
       ...(fields.startedAt === undefined ? {} : { startedAt: fields.startedAt }),
       ...(fields.wipedAt === undefined ? {} : { wipedAt: fields.wipedAt }),
+      ...(fields.wipePending === undefined ? {} : { wipePending: fields.wipePending }),
       updatedAt: new Date(),
     });
     publish(row);
@@ -372,13 +392,12 @@ export const createInstances = (options: InstancesOptions): Instances => {
     if (!isSettled(row.state)) await transition(row, 'stop');
     began(viewOf(row));
     if (remove) {
-      await removeInstanceContainers(daemon, row);
-      await daemon.removeVolume(volumeName(row));
+      await wipeData(daemon, row, transition);
     } else {
       await daemon.stopContainer(containerName(row), stopTimeoutSeconds);
     }
     // a removal is a wipe: the data is gone, and the row says so until the next start
-    const wiped = remove ? { wipedAt: new Date() } : {};
+    const wiped = remove ? { wipedAt: new Date(), wipePending: false } : {};
     if (row.state !== 'stopped') {
       await transition(row, 'stopped', { startedAt: null, ...wiped });
     } else if (remove) {
