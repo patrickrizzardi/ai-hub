@@ -18,6 +18,7 @@ import {
   OUTSIDE_SELECTOR_MAX,
   OUTSIDE_SNIPPET_MAX,
 } from '../../hub-share/inbox';
+import { storeMarkEvent } from '../../hub-share/markEvents';
 import { createShareHandler } from '../../hub-share/serve';
 import {
   MARK_COMMENT_MAX,
@@ -508,6 +509,37 @@ describe('High: a verified viewer edits and deletes their own marks', () => {
     await h.api(owner, 'PATCH', `${shares(id)}/${write.id}`, { marks: 'read' });
     const refused = await viewerChange(write.url, 'ann@example.co', 'DELETE', markId);
     expect(refused.status).toBe(404);
+  });
+
+  test('the hub refuses an event file from a non-author and one the share no longer allows', async () => {
+    const id = await makeArtifact();
+    const share = await h.api(owner, 'POST', shares(id), {
+      access: 'email',
+      emails: ['ann@example.co', 'bob@example.co'],
+      marks: 'write',
+    });
+    await viewerPost(share.json.url, 'ann@example.co', 'Ann’s mark');
+    const [annsMark = ''] = await ownIds(share.json.url, 'ann@example.co');
+    const eventFrom = async (email: string, kind: 'delete' | 'edit'): Promise<void> => {
+      const stored = await storeMarkEvent(inboxDirectory, {
+        format: 1,
+        kind,
+        linkId: pathOf(share.json.url).split('/').at(-1) ?? '',
+        email,
+        target: annsMark,
+        comment: kind === 'edit' ? 'Forged words' : null,
+        shape: null,
+        createdAt: new Date().toISOString(),
+      });
+      expect(stored.ok).toBe(true);
+    };
+
+    await eventFrom('bob@example.co', 'delete');
+    expect(await outsideMarksOf(id)).toMatchObject([{ comment: 'Ann’s mark', deletedAt: null }]);
+
+    await h.api(owner, 'PATCH', `${shares(id)}/${share.json.id}`, { marks: 'read' });
+    await eventFrom('ann@example.co', 'edit');
+    expect(await outsideMarksOf(id)).toMatchObject([{ comment: 'Ann’s mark', editedAt: null }]);
   });
 
   test('the owner edits an outside mark: the author stays and it is marked edited by owner', async () => {
