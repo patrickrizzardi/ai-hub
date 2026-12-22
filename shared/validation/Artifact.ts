@@ -58,8 +58,11 @@ import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
  * proof is deleted PROOF_RETENTION_DAYS after its PR closed, or after it was recorded when it has no PR.
  *
  * Coordinates of a mark are in pixels of its frame's own document (the iframe's page, not the hub
- * window), so a mark lands on the same spot whatever the viewer's size. A mark stays pinned to
- * `version`, the version it was drawn on, and to `frameId`.
+ * window) at the width it was drawn. A page that centres or reflows its content moves under them, so
+ * a mark drawn on an element also records that element's top-left in the same pixels (`shape.anchor`):
+ * the viewer finds the element again by `elementSelector` and `elementSnippet` and moves the mark by
+ * how far the element's top-left has moved. A mark with no anchor, or whose element is gone, stays
+ * at its pixels. A mark stays pinned to `version`, the version it was drawn on, and to `frameId`.
  */
 
 export const textFrameKinds = ['html', 'markdown'] as const;
@@ -212,6 +215,7 @@ const PointSchema = v.object({
 export const MarkShapeSchema = v.object({
   type: v.picklist(markShapeTypes),
   points: v.pipe(v.array(PointSchema), v.minLength(1), v.maxLength(MARK_POINTS_MAX)),
+  anchor: v.optional(PointSchema),
 });
 
 const markSources = ['owner', 'external'] as const;

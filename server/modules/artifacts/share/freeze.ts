@@ -173,6 +173,8 @@ export const freezeMarks = async ({
         number: row.number,
         shape: row.shape,
         comment: row.comment,
+        elementSelector: row.elementSelector,
+        elementSnippet: row.elementSnippet,
       })),
     outside: await outsideOverrides(linkId),
   };

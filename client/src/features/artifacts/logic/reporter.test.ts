@@ -39,6 +39,8 @@ test('the policy closes the network and never allows a form or a frame', () => {
 const runReporter = (): {
   readonly page: Window;
   readonly scrolls: () => ReadonlyArray<unknown>;
+  readonly posts: () => ReadonlyArray<unknown>;
+  readonly tell: (message: unknown) => void;
 } => {
   const page = new Window({ url: 'http://localhost/' });
   const posted: unknown[] = [];
@@ -60,6 +62,11 @@ const runReporter = (): {
   return {
     page,
     scrolls: () => posted.filter((data) => (data as { type?: string }).type === 'scroll'),
+    posts: () => posted,
+    tell: (message) =>
+      page.dispatchEvent(
+        Object.assign(new page.Event('message'), { data: message, source: page.parent }),
+      ),
   };
 };
 
@@ -85,4 +92,35 @@ test('a page that rewrites itself with document.open() still reports its scroll'
   // what a browser that follows the HTML spec does to the page's window and document on open()
   page.dispatchEvent(new page.Event('scroll'));
   expect(scrolls().length).toBeGreaterThan(before);
+});
+
+// Bug: the page is not asked where a mark's element is now, so a centred page that moves leaves the
+// mark behind. Tier: High (a mark's place is how the owner's feedback is read).
+test('a watched element is found by selector and text, and reported with its top-left', () => {
+  const { page, posts, tell } = runReporter();
+  Object.defineProperty(page.document.documentElement, 'clientWidth', { value: 1280 });
+  page.document.body.innerHTML =
+    '<h2 class="ph">Other</h2><h2 class="ph">Insights</h2><p class="ph">Insights</p>';
+  tell({
+    type: 'watch',
+    marks: [
+      { id: 7, selector: 'h2.ph', snippet: 'Insights' },
+      { id: 8, selector: 'h2.ph', snippet: 'Gone' },
+      { id: 9, selector: 'h2..bad', snippet: 'Insights' },
+    ],
+  });
+  const answers = posts().filter((data) => (data as { type?: string }).type === 'anchors');
+  expect(answers).toEqual([{ type: 'anchors', found: [{ id: 7, x: 0, y: 0 }] }]);
+});
+
+test('the page says nothing about anchors until it is asked to watch', () => {
+  const { posts } = runReporter();
+  expect(posts().some((data) => (data as { type?: string }).type === 'anchors')).toBe(false);
+});
+
+test('a frame that is not laid out (display: none) reports no anchors, so no mark jumps to the corner', () => {
+  const { page, posts, tell } = runReporter();
+  page.document.body.innerHTML = '<h2 class="ph">Insights</h2>';
+  tell({ type: 'watch', marks: [{ id: 7, selector: 'h2.ph', snippet: 'Insights' }] });
+  expect(posts().some((data) => (data as { type?: string }).type === 'anchors')).toBe(false);
 });

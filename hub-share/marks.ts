@@ -45,6 +45,8 @@ export const marksOfSnapshot = async (
             frame,
             shape: mark.shape,
             comment: mark.comment,
+            elementSelector: mark.elementSelector ?? null,
+            elementSnippet: mark.elementSnippet ?? null,
           },
         ];
   });
@@ -79,6 +81,8 @@ export const marksOfSnapshot = async (
               frame,
               shape,
               comment,
+              elementSelector: submission.elementSelector,
+              elementSnippet: submission.elementSnippet,
               editedAt,
               editedByOwner,
             },

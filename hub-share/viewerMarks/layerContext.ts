@@ -1,4 +1,5 @@
 import { makeElement } from './dom';
+import type { PagePoint } from './geometry';
 import type { LayerContext, LayerFrames, MarksSetting } from './types';
 
 const must = <Wanted extends Element>(selector: string): Wanted => {
@@ -18,6 +19,8 @@ const collectFrames = (): LayerFrames => {
     tabLinks,
     names: iframes.map((frame, order) => tabLinks[order]?.textContent.trim() ?? frame.title),
     scrolls: iframes.map(() => ({ x: 0, y: 0 })),
+    anchors: iframes.map(() => new Map<number, PagePoint>()),
+    reported: iframes.map(() => false),
   };
 };
 

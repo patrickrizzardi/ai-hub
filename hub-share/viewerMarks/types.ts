@@ -16,6 +16,7 @@ export type LoadState = 'loading' | 'ready' | 'failed';
 export interface ElementReport {
   selector: string | null;
   snippet: string | null;
+  anchor: PagePoint | null;
 }
 
 interface Stroke {
@@ -49,6 +50,8 @@ export interface LayerFrames {
   tabLinks: Array<HTMLAnchorElement>;
   names: Array<string>;
   scrolls: Array<PagePoint>;
+  anchors: Array<Map<number, PagePoint>>;
+  reported: Array<boolean>;
 }
 
 interface LayerState {

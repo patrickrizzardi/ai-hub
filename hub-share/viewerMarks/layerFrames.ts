@@ -1,4 +1,6 @@
+import type { PagePoint } from './geometry';
 import { badgeOf } from './geometry';
+import { anchorsOfMessage, watchFrame } from './layerAnchors';
 import { sendToFrame } from './layerDraft';
 import { renderInkNow } from './layerRender';
 import { shownMarks } from './layerMarks';
@@ -40,13 +42,17 @@ const takeScroll = (
     return;
   }
   context.frames.scrolls[frame] = { x: Math.max(0, scrollX), y: Math.max(0, scrollY) };
+  if (context.frames.reported[frame] !== true) {
+    context.frames.reported[frame] = true;
+    watchFrame(context, frame + 1);
+  }
   if (frame + 1 === currentFrame(context)) {
     renderInkNow(context);
   }
 };
 
 const takeElement = (context: LayerContext, message: Record<string, unknown>): void => {
-  const { id, selector, snippet } = message;
+  const { id, selector, snippet, anchor } = message;
   const settle = typeof id === 'number' ? context.waiting.get(id) : undefined;
   if (typeof id !== 'number' || settle === undefined) {
     return;
@@ -55,7 +61,29 @@ const takeElement = (context: LayerContext, message: Record<string, unknown>): v
   settle({
     selector: typeof selector === 'string' ? selector.slice(0, 1000) : null,
     snippet: typeof snippet === 'string' ? snippet.slice(0, 200) : null,
+    anchor: pointOf(anchor),
   });
+};
+
+const pointOf = (value: unknown): PagePoint | null => {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const { x, y } = value as Record<string, unknown>;
+  return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)
+    ? { x, y }
+    : null;
+};
+
+const takeAnchors = (
+  context: LayerContext,
+  frame: number,
+  message: Record<string, unknown>,
+): void => {
+  context.frames.anchors[frame] = anchorsOfMessage(message);
+  if (frame + 1 === currentFrame(context)) {
+    renderInkNow(context);
+  }
 };
 
 export const attachFrameMessages = (context: LayerContext): void => {
@@ -71,6 +99,8 @@ export const attachFrameMessages = (context: LayerContext): void => {
       takeScroll(context, frame, message);
     } else if (message['type'] === 'element') {
       takeElement(context, message);
+    } else if (message['type'] === 'anchors') {
+      takeAnchors(context, frame, message);
     }
   });
 };

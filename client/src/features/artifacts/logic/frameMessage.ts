@@ -13,6 +13,12 @@ export interface PageScroll {
   readonly scrollY: number;
 }
 
+export interface FoundAnchor {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+}
+
 export type FrameMessage =
   | ({ readonly type: 'scroll' } & PageScroll)
   | {
@@ -20,10 +26,36 @@ export type FrameMessage =
       readonly id: number;
       readonly selector: string | null;
       readonly snippet: string | null;
-    };
+      readonly anchor: { readonly x: number; readonly y: number } | null;
+    }
+  | { readonly type: 'anchors'; readonly found: ReadonlyArray<FoundAnchor> };
 
 const finite = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+const pointOrNull = (value: unknown): { x: number; y: number } | null => {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const point = value as Record<string, unknown>;
+  const x = finite(point['x']);
+  const y = finite(point['y']);
+  return x === null || y === null ? null : { x, y };
+};
+
+const foundOf = (value: unknown): ReadonlyArray<FoundAnchor> => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return (value as ReadonlyArray<unknown>).flatMap((entry) => {
+    const point = pointOrNull(entry);
+    const id =
+      typeof entry === 'object' && entry !== null
+        ? finite((entry as Record<string, unknown>)['id'])
+        : null;
+    return point === null || id === null ? [] : [{ id, ...point }];
+  });
+};
 
 const textOrNull = (value: unknown, max: number): string | null =>
   typeof value === 'string' ? value.slice(0, max) : null;
@@ -49,8 +81,11 @@ export const parseFrameMessage = (data: unknown): FrameMessage | null => {
             id,
             selector: textOrNull(message['selector'], SELECTOR_MAX),
             snippet: textOrNull(message['snippet'], SNIPPET_MAX),
+            anchor: pointOrNull(message['anchor']),
           };
     }
+    case 'anchors':
+      return { type: 'anchors', found: foundOf(message['found']) };
     default:
       return null;
   }

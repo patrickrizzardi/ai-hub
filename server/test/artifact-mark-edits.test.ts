@@ -71,6 +71,15 @@ describe('High: the owner edits, deletes and undoes a mark', () => {
     expect(edited.json.editedByOwner).toBe(false);
   });
 
+  test('a redraw records the new anchor of its element', async () => {
+    const world = await setup();
+    const first = await world.mark('On a button');
+    const anchored = { ...MOVED_PIN, anchor: { x: 192, y: 24 } };
+    const edited = await h.api(world.owner, 'PATCH', world.path(first.id), { shape: anchored });
+    expect(edited.status).toBe(200);
+    expect(edited.json.shape).toEqual(anchored);
+  });
+
   test('a redraw with another tool, an empty change and a bad id are refused', async () => {
     const world = await setup();
     const first = await world.mark('Bigger');
