@@ -1,10 +1,12 @@
+import { badgeText, badgeWord } from './badgeNumbers';
+import type { Badge } from './badgeNumbers';
 import { makeSvgElement } from './dom';
 import type { PagePoint, PageShape } from './geometry';
 import { arrowPath, badgeOf, boxOf, initialsOf, polylinePath } from './geometry';
 
 export interface InkMark {
   key: string;
-  badge: number;
+  badge: Badge;
   email: string | null;
   shape: PageShape;
   selected: boolean;
@@ -68,7 +70,7 @@ const drawBadge = (
   const colour = outside ? OUTSIDE_COLOUR : OWNER_COLOUR;
   const badge = makeSvgElement(
     'g',
-    { class: 'badge', role: 'button', tabindex: -1, 'aria-label': `Mark ${mark.badge}` },
+    { class: 'badge', role: 'button', tabindex: -1, 'aria-label': `Mark ${badgeWord(mark.badge)}` },
     group,
   );
   badge.addEventListener('click', () => onSelect(mark.key));
@@ -120,7 +122,7 @@ const drawBadge = (
       fill: outside ? '#161c02' : '#1a0614',
     },
     badge,
-  ).textContent = String(mark.badge);
+  ).textContent = badgeText(mark.badge);
   if (mark.email !== null) {
     makeSvgElement(
       'rect',

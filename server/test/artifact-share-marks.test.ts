@@ -501,6 +501,45 @@ describe('High: a verified viewer edits and deletes their own marks', () => {
     expect((await outsideMarksOf(id)).map((mark) => mark['comment'])).toEqual(['Fat finger']);
   });
 
+  test('High: a viewer sees the hub’s number for an outside mark, and it holds when another is deleted and restored', async () => {
+    const id = await makeArtifact();
+    await ownerMark(id, 'Owner first');
+    const share = await createWriteShare(id);
+    await viewerPost(share.url, 'ann@example.co', 'Ann one');
+    await viewerPost(share.url, 'ann@example.co', 'Ann two');
+    await viewerPost(share.url, 'ann@example.co', 'Ann three');
+    const hubNumbers = Object.fromEntries(
+      (await outsideMarksOf(id)).map((mark) => [String(mark['comment']), Number(mark['number'])]),
+    );
+    const numbersInViewer = async (): Promise<Record<string, number | null>> => {
+      const body = (await (await viewerMarks(share.url, 'ann@example.co')).json()) as {
+        marks: Array<{ source: string; comment: string; number: number | null }>;
+      };
+      return Object.fromEntries(
+        body.marks
+          .filter((mark) => mark.source === 'external')
+          .map((mark) => [mark.comment, mark.number]),
+      );
+    };
+    expect(await numbersInViewer()).toEqual(hubNumbers);
+
+    const [firstId = ''] = (await ownIds(share.url, 'ann@example.co')).filter(
+      (markId) => typeof markId === 'string',
+    );
+    const deleted = await viewerChange(share.url, 'ann@example.co', 'DELETE', firstId);
+    expect(deleted.status).toBe(200);
+    await outsideMarksOf(id);
+    const afterDelete = await numbersInViewer();
+    expect(Object.keys(afterDelete)).toHaveLength(2);
+    expect(afterDelete).toEqual(
+      Object.fromEntries(Object.entries(hubNumbers).filter(([comment]) => comment in afterDelete)),
+    );
+
+    await viewerChange(share.url, 'ann@example.co', 'POST', firstId, { undelete: true });
+    await outsideMarksOf(id);
+    expect(await numbersInViewer()).toEqual(hubNumbers);
+  });
+
   test('a read share and a hidden share take no changes', async () => {
     const id = await makeArtifact();
     const write = await createWriteShare(id);
