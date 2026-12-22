@@ -34,10 +34,10 @@ const submissionFileName = (id: string): string => `${id}.json`;
 export const submissionIdOf = (fileName: string): string | null =>
   SUBMISSION_FILE.exec(fileName)?.groups?.['id'] ?? null;
 
-const emailHash = (email: string): string =>
+export const emailHash = (email: string): string =>
   createHash('sha256').update(email).digest('hex').slice(0, 16);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const optionalText = (value: unknown, max: number): string | null | undefined => {
@@ -146,16 +146,31 @@ export const parseSubmission = (text: string): ParseResult<Submission> => {
   };
 };
 
-export type StoreResult = { ok: true; id: string } | { ok: false; full: 'email' | 'link' };
-
 const FILE_MODE = 0o644;
 const FOLDER_MODE = 0o755;
+export type StoreResult = { ok: true; id: string } | { ok: false; full: 'email' | 'link' };
 
 const submissionNames = async (folder: string): Promise<Array<string>> => {
   try {
     return (await readdir(folder)).filter((name) => submissionIdOf(name) !== null);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+};
+
+export const writeInboxFile = async (
+  folder: string,
+  fileName: string,
+  text: string,
+): Promise<void> => {
+  const temporary = join(folder, `.tmp-${randomBytes(8).toString('hex')}`);
+  await mkdir(folder, { recursive: true, mode: FOLDER_MODE });
+  try {
+    await writeFile(temporary, text, { mode: FILE_MODE });
+    await rename(temporary, join(folder, fileName));
+  } catch (error) {
+    await unlink(temporary).catch(() => undefined);
     throw error;
   }
 };
@@ -172,15 +187,7 @@ export const storeSubmission = async (
     return { ok: false, full: 'email' };
   }
   const id = `${prefix}-${randomBytes(16).toString('base64url')}`;
-  const temporary = join(folder, `.tmp-${randomBytes(8).toString('hex')}`);
-  await mkdir(folder, { recursive: true, mode: FOLDER_MODE });
-  try {
-    await writeFile(temporary, JSON.stringify({ ...submission, id }), { mode: FILE_MODE });
-    await rename(temporary, join(folder, submissionFileName(id)));
-  } catch (error) {
-    await unlink(temporary).catch(() => undefined);
-    throw error;
-  }
+  await writeInboxFile(folder, submissionFileName(id), JSON.stringify({ ...submission, id }));
   return { ok: true, id };
 };
 

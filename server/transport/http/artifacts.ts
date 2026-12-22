@@ -2,7 +2,8 @@ import type { RouteGroup } from 'yinzerflow';
 import { httpStatusCode } from 'yinzerflow';
 import { getArtifact, listArtifacts, listArtifactsMadeBy } from '../../modules/artifacts/artifacts';
 import { unwrapArtifact } from '../../modules/artifacts/errors';
-import { createMark, deleteMark } from '../../modules/artifacts/marks';
+import { editMark, deleteMark, undeleteMark } from '../../modules/artifacts/markEdits';
+import { createMark } from '../../modules/artifacts/marks';
 import { takeInOutsideMarks } from '../../modules/artifacts/share/intake';
 import {
   createShare,
@@ -56,6 +57,27 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
     ctx.response.setStatusCode(httpStatusCode.created);
     return mark;
   });
+
+  api.patch('/artifacts/:id/marks/:markId', async (ctx: AuthedContext) =>
+    unwrapArtifact(
+      await editMark(
+        ctx.state.userId,
+        ctx.request.params?.['id'] ?? '',
+        idParam(ctx, 'markId'),
+        ctx.request.body,
+      ),
+    ),
+  );
+
+  api.post('/artifacts/:id/marks/:markId/undelete', async (ctx: AuthedContext) =>
+    unwrapArtifact(
+      await undeleteMark(
+        ctx.state.userId,
+        ctx.request.params?.['id'] ?? '',
+        idParam(ctx, 'markId'),
+      ),
+    ),
+  );
 
   api.delete('/artifacts/:id/marks/:markId', async (ctx: AuthedContext) =>
     unwrapArtifact(

@@ -4,18 +4,18 @@ import { sequelize } from '../../database/models';
 import Artifact from '../../database/models/Artifact';
 import ArtifactMark from '../../database/models/ArtifactMark';
 import { ArtifactMarkInputSchema } from '../../../shared/validation/Artifact';
-import type { ArtifactMarkView, MarkShape } from '../../../shared/validation/Artifact';
+import type { ArtifactMarkView, MarkChange, MarkShape } from '../../../shared/validation/Artifact';
+import type { ArtifactMarkRow } from '../../database/models/ArtifactMark';
+import { isShownToOwner, markChange } from './markChange';
 import { frameExistsAt, frameNamesOf } from './frames';
 import type { FrameNames } from './frames';
 import { viewOfMark } from './markView';
 import {
-  ArtifactError,
   attempt,
   checkArtifactId,
   invalidField,
   noSuchArtifact,
   noSuchFrame,
-  noSuchMark,
   parseInput,
 } from './errors';
 import type { ArtifactResult } from './errors';
@@ -24,8 +24,7 @@ import type { ArtifactResult } from './errors';
  * The marks the owner draws on an artifact (shared/validation/Artifact.ts). Every function takes
  * the user and answers an ArtifactResult, as artifacts.ts does. A mark is written once, pinned to
  * the version and the frame it was drawn on, and is unsent until the owner's next chat message that names the
- * artifact takes it (claimUnsentMarks); a mark already sent cannot be deleted, since the agent has
- * read it.
+ * artifact takes it (claimUnsentMarks). Editing and deleting are in markEdits.ts.
  */
 
 const nextMarkNumber = async (artifactId: string, transaction: Transaction): Promise<number> => {
@@ -80,30 +79,7 @@ export const createMark = async (
   );
 };
 
-// Deletes an unsent mark and answers it; a mark that was sent to an agent is a 'conflict'.
-export const deleteMark = async (
-  userId: number,
-  artifactId: string,
-  markId: number,
-): Promise<ArtifactResult<ArtifactMarkView>> =>
-  attempt(async () =>
-    sequelize.transaction(async (transaction) => {
-      checkArtifactId(artifactId);
-      const row = await ArtifactMark.findOne({
-        where: { id: markId, artifactId, userId },
-        lock: transaction.LOCK.UPDATE,
-        transaction,
-      });
-      if (row === null) throw noSuchMark();
-      if (row.sentAt !== null) {
-        throw new ArtifactError('This mark was already sent to an agent', 'conflict');
-      }
-      await row.destroy({ transaction });
-      return viewOfMark(row);
-    }),
-  );
-
-// The artifact's marks, oldest first: all, or only the unsent ones.
+// The artifact's marks, oldest first: all the owner sees, or only those the next send carries.
 export const listMarks = async (
   userId: number,
   artifactId: string,
@@ -116,22 +92,55 @@ export const listMarks = async (
       where: { id: artifactId, userId },
     });
     if (artifact === null) throw noSuchArtifact();
-    const rows = await ArtifactMark.findAll({
-      where: {
-        artifactId,
-        ...(options.unsentOnly === true ? { sentAt: { [Op.is]: null } } : {}),
-      },
-      order: [['number', 'ASC']],
-    });
-    return rows.map(viewOfMark);
+    const rows = await ArtifactMark.findAll({ where: { artifactId }, order: [['number', 'ASC']] });
+    return rows
+      .filter((row) =>
+        options.unsentOnly === true ? markChange(row) !== null : isShownToOwner(row),
+      )
+      .map(viewOfMark);
   });
 
+export interface MarkSendState {
+  id: number;
+  sentAt: Date | null;
+  sentComment: string | null;
+  sentShape: MarkShape | null;
+  sentSessionId: string | null;
+  deletionSentAt: Date | null;
+}
+
+const sendStateOf = (row: ArtifactMark): MarkSendState => ({
+  id: row.id,
+  sentAt: row.sentAt,
+  sentComment: row.sentComment,
+  sentShape: row.sentShape,
+  sentSessionId: row.sentSessionId,
+  deletionSentAt: row.deletionSentAt,
+});
+
+const claimedFields = (
+  row: ArtifactMark,
+  change: MarkChange,
+  now: Date,
+  sessionId: string | null,
+): Partial<ArtifactMarkRow> => {
+  if (change === 'deleted') return { deletionSentAt: now, sentSessionId: sessionId };
+  return {
+    sentAt: row.sentAt ?? now,
+    sentComment: row.comment,
+    sentShape: row.shape,
+    sentSessionId: sessionId,
+  };
+};
+
 /*
- * Takes every unsent mark of the artifact for a message to `sessionId`: one transaction selects them
- * with their rows locked and sets sentAt and sentSessionId, so a mark goes with exactly one
- * message however many are sent at once. Answers the artifact's title and latest version (for the
- * block's header), the marks as they now are, oldest first (none is an empty list), and the frames'
- * names the block groups them by.
+ * Takes what the next send carries for the artifact: its new, changed and deleted marks (markChange).
+ * One transaction locks the artifact's marks and records, per mark, what the agent now has: a new
+ * or changed mark's text and shape (sentAt only the first time), a deleted mark's deletionSentAt.
+ * A mark goes with exactly one message however many are sent at once. Answers the artifact's title
+ * and latest version (for the block's header), the marks as claimed (each view carries the change
+ * it was claimed as, and for a changed or deleted mark `sent`, what the agent read before), oldest
+ * first, what each held before (to give back), and the frames' names the block groups them by.
  */
 export const claimUnsentMarks = async (
   userId: number,
@@ -141,6 +150,7 @@ export const claimUnsentMarks = async (
   ArtifactResult<{
     artifact: { id: string; title: string; latestVersion: number };
     marks: Array<ArtifactMarkView>;
+    previous: Array<MarkSendState>;
     frameNames: FrameNames;
   }>
 > =>
@@ -150,20 +160,26 @@ export const claimUnsentMarks = async (
       const artifact = await Artifact.findOne({ where: { id: artifactId, userId }, transaction });
       if (artifact === null) throw noSuchArtifact();
       const rows = await ArtifactMark.findAll({
-        where: { artifactId, sentAt: { [Op.is]: null } },
+        where: { artifactId },
         order: [['number', 'ASC']],
         lock: transaction.LOCK.UPDATE,
         transaction,
       });
-      const sentAt = new Date();
+      const now = new Date();
       const marks: Array<ArtifactMarkView> = [];
+      const previous: Array<MarkSendState> = [];
       for (const row of rows) {
-        const sent = await row.update({ sentAt, sentSessionId: sessionId }, { transaction });
-        marks.push(viewOfMark(sent));
+        const change = markChange(row);
+        if (change === null) continue;
+        const before = viewOfMark(row);
+        previous.push(sendStateOf(row));
+        await row.update(claimedFields(row, change, now, sessionId), { transaction });
+        marks.push({ ...before, change, sentAt: before.sentAt ?? now, sentSessionId: sessionId });
       }
       return {
         artifact: { id: artifact.id, title: artifact.title, latestVersion: artifact.latestVersion },
         marks,
+        previous,
         frameNames: await frameNamesOf(artifactId, transaction),
       };
     }),
@@ -190,27 +206,26 @@ export const assignSentSession = async (
     return assigned;
   });
 
-// Gives marks back as unsent, for a message to `sessionId` that was refused after it took them.
-// Only marks still sent to that session are touched.
+// Gives marks back as they were before a message to `sessionId` took them, because the message was
+// refused. Only marks still sent to that session are touched.
 export const releaseMarks = async (
   userId: number,
   sessionId: string | null,
-  marks: ReadonlyArray<ArtifactMarkView>,
+  previous: ReadonlyArray<MarkSendState>,
 ): Promise<ArtifactResult<number>> =>
-  attempt(async () => {
-    if (marks.length === 0) return 0;
-    const [released] = await ArtifactMark.update(
-      { sentAt: null, sentSessionId: null },
-      {
-        where: {
-          userId,
-          id: { [Op.in]: marks.map((mark) => mark.id) },
-          sentSessionId: sessionId,
-        },
-      },
-    );
-    return released;
-  });
+  attempt(async () =>
+    sequelize.transaction(async (transaction) => {
+      let released = 0;
+      for (const { id, ...state } of previous) {
+        const [count] = await ArtifactMark.update(state, {
+          where: { id, userId, sentSessionId: sessionId },
+          transaction,
+        });
+        released += count;
+      }
+      return released;
+    }),
+  );
 
 export interface OutsideMarkInput {
   userId: number;

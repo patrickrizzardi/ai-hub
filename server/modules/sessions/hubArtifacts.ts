@@ -127,6 +127,10 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
           { unsentMarksOnly: unsentMarksOnly === true },
         ),
       );
+      const shownMarks =
+        unsentMarksOnly === true
+          ? detail.marks
+          : detail.marks.filter((mark) => mark.deletedAt === null);
       const [project, creator, frameNames, proofFrames, driveLog] = await Promise.all([
         detail.projectId === null ? null : Project.findByPk(detail.projectId),
         detail.createdByAgentId === null
@@ -151,8 +155,10 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
           width: frame.width,
           content: frameText(frame, proofFrames.textByFrameId),
         })),
-        marksText: formatMarks(detail, detail.marks, frameNames),
-        markCount: detail.marks.length,
+        marksText: formatMarks(detail, shownMarks, frameNames, {
+          deltas: unsentMarksOnly === true,
+        }),
+        markCount: shownMarks.length,
         intakeProblems,
         images: proofFrames.images,
         notShown: proofFrames.notShown,

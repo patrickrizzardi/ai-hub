@@ -2,9 +2,14 @@ import { readFile, readdir } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { Op } from 'sequelize';
 import { parseSubmission, submissionIdOf } from '../../../../hub-share/inbox';
+import type { Submission } from '../../../../hub-share/inbox';
+import { eventIdOf, parseMarkEvent } from '../../../../hub-share/markEvents';
+import type { MarkEvent } from '../../../../hub-share/markEvents';
 import ArtifactMark from '../../../database/models/ArtifactMark';
+import ArtifactMarkEdit from '../../../database/models/ArtifactMarkEdit';
 import ArtifactShare from '../../../database/models/ArtifactShare';
 import { createOutsideMark } from '../marks';
+import { applyOutsideEvent } from './events';
 import { LINK_ID_PATTERN } from '../../../../hub-share/snapshot';
 
 const INTAKE_EVERY_MS = 15_000;
@@ -28,13 +33,20 @@ const errorCodeText = (error: unknown): string => {
   return `an unexpected error (${code === '' ? 'no error code' : code}); see the hub log`;
 };
 
-const listInbox = async (linkId: string): Promise<Array<string>> => {
+interface InboxNames {
+  marks: Array<string>;
+  events: Array<string>;
+}
+
+const listInbox = async (linkId: string): Promise<InboxNames> => {
   try {
-    return (await readdir(join(inboxRoot(), linkId)))
-      .map(submissionIdOf)
-      .filter((id): id is string => id !== null);
+    const names = await readdir(join(inboxRoot(), linkId));
+    return {
+      marks: names.map(submissionIdOf).filter((id): id is string => id !== null),
+      events: names.map(eventIdOf).filter((id): id is string => id !== null),
+    };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { marks: [], events: [] };
     throw error;
   }
 };
@@ -44,34 +56,52 @@ const skip = (key: string, reason: string): void => {
   console.error(`Skipped the outside mark ${key}: ${reason}`);
 };
 
-const takeIn = async (share: ArtifactShare, submissionId: string): Promise<boolean> => {
-  const key = `${share.linkId}/${submissionId}`;
-  let text = '';
+type Pending =
+  { kind: 'mark'; id: string; value: Submission } | { kind: 'event'; id: string; value: MarkEvent };
+
+const readInboxFile = async (share: ArtifactShare, fileName: string): Promise<string | null> => {
   try {
-    text = await readFile(join(inboxRoot(), share.linkId, `${submissionId}.json`), 'utf8');
+    return await readFile(join(inboxRoot(), share.linkId, fileName), 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
-  const parsed = parseSubmission(text);
+};
+
+const readPending = async (
+  share: ArtifactShare,
+  id: string,
+  kind: Pending['kind'],
+): Promise<Pending | null> => {
+  const key = `${share.linkId}/${id}`;
+  const text = await readInboxFile(share, kind === 'mark' ? `${id}.json` : `${id}.event.json`);
+  if (text === null) return null;
+  const parsed = kind === 'mark' ? parseSubmission(text) : parseMarkEvent(text);
   if (!parsed.ok) {
     skip(key, parsed.reason);
-    return false;
+    return null;
   }
   const { value } = parsed;
-  if (value.id !== submissionId || value.linkId !== share.linkId) {
+  if (value.id !== id || value.linkId !== share.linkId) {
     skip(key, 'its id or link does not match its file');
-    return false;
+    return null;
   }
   if (!share.emails.includes(value.email)) {
     skip(key, `${value.email} is not on the share's list`);
-    return false;
+    return null;
   }
+  return kind === 'mark'
+    ? { kind, id, value: value as Submission }
+    : { kind, id, value: value as MarkEvent };
+};
+
+const takeInMark = async (share: ArtifactShare, value: Submission): Promise<void> => {
+  const key = `${share.linkId}/${value.id}`;
   const saved = await createOutsideMark({
     userId: share.userId,
     artifactId: share.artifactId,
     shareId: share.id,
-    submissionId,
+    submissionId: value.id,
     authorEmail: value.email,
     frameId: value.frameId,
     version: value.version,
@@ -81,11 +111,14 @@ const takeIn = async (share: ArtifactShare, submissionId: string): Promise<boole
     elementSnippet: value.elementSnippet,
     createdAt: new Date(value.createdAt),
   });
-  if (!saved.ok) {
-    skip(key, saved.error.message);
-    return false;
+  if (!saved.ok) skip(key, saved.error.message);
+};
+
+const takeInEvent = async (share: ArtifactShare, value: MarkEvent): Promise<void> => {
+  const outcome = await applyOutsideEvent(share, value);
+  if (outcome === 'unknown') {
+    skip(`${share.linkId}/${value.id}`, 'its mark is not on the hub');
   }
-  return saved.value !== null;
 };
 
 const recordIntakeError = async (share: ArtifactShare, error: string | null): Promise<void> => {
@@ -93,35 +126,49 @@ const recordIntakeError = async (share: ArtifactShare, error: string | null): Pr
   await ArtifactShare.update({ lastIntakeError: error }, { where: { id: share.id } });
 };
 
+const takenIds = async (share: ArtifactShare): Promise<Set<string>> => {
+  const [marks, events] = await Promise.all([
+    ArtifactMark.findAll({ attributes: ['submissionId'], where: { shareId: share.id } }),
+    ArtifactMarkEdit.findAll({ attributes: ['submissionId'], where: { shareId: share.id } }),
+  ]);
+  return new Set(
+    [...marks, ...events].flatMap((row) => (row.submissionId === null ? [] : [row.submissionId])),
+  );
+};
+
+const byTime = (first: Pending, second: Pending): number =>
+  Date.parse(first.value.createdAt) - Date.parse(second.value.createdAt) ||
+  Number(first.kind === 'event') - Number(second.kind === 'event') ||
+  first.id.localeCompare(second.id);
+
 const intakeOne = async (share: ArtifactShare): Promise<void> => {
-  let ids: Array<string> = [];
+  let names: InboxNames = { marks: [], events: [] };
   try {
-    ids = await listInbox(share.linkId);
+    names = await listInbox(share.linkId);
   } catch (error) {
     console.error(`Reading the inbox of share ${share.id} failed`, error);
     await recordIntakeError(share, `The share's inbox could not be read: ${errorCodeText(error)}`);
     return;
   }
-  const taken = new Set(
-    (
-      await ArtifactMark.findAll({
-        attributes: ['submissionId'],
-        where: { shareId: share.id },
-      })
-    ).map((row) => row.submissionId),
-  );
-  for (const id of ids) {
-    if (taken.has(id) || skipped.has(`${share.linkId}/${id}`)) continue;
-    try {
-      await takeIn(share, id);
-    } catch (error) {
-      console.error(`Taking in the outside mark ${share.linkId}/${id} failed`, error);
-      await recordIntakeError(
-        share,
-        `An outside mark could not be taken in: ${errorCodeText(error)}`,
-      );
-      return;
+  const taken = await takenIds(share);
+  const waiting = (id: string): boolean => !taken.has(id) && !skipped.has(`${share.linkId}/${id}`);
+  try {
+    const read = await Promise.all([
+      ...names.marks.filter(waiting).map(async (id) => readPending(share, id, 'mark')),
+      ...names.events.filter(waiting).map(async (id) => readPending(share, id, 'event')),
+    ]);
+    const pending = read.filter((item): item is Pending => item !== null).toSorted(byTime);
+    for (const item of pending) {
+      if (item.kind === 'mark') await takeInMark(share, item.value);
+      else await takeInEvent(share, item.value);
     }
+  } catch (error) {
+    console.error(`Taking in the outside marks of share ${share.id} failed`, error);
+    await recordIntakeError(
+      share,
+      `An outside mark could not be taken in: ${errorCodeText(error)}`,
+    );
+    return;
   }
   await recordIntakeError(share, null);
 };

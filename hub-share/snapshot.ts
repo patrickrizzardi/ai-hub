@@ -24,9 +24,20 @@ interface SnapshotMark {
   comment: string;
 }
 
+export interface OutsideOverride {
+  submissionId: string;
+  deleted: boolean;
+  comment: string;
+  shape: MarkShape;
+  editedAt: string | null;
+  editedByOwner: boolean;
+  asOf: string;
+}
+
 export interface SnapshotMarks {
   setting: ShareMarksSetting;
   items: Array<SnapshotMark>;
+  outside?: Array<OutsideOverride>;
 }
 
 export interface SnapshotFrame {
@@ -80,6 +91,17 @@ const isSnapshotMark = (value: unknown): value is SnapshotMark =>
   isMarkShape(value['shape']) &&
   typeof value['comment'] === 'string';
 
+const isOutsideOverride = (value: unknown): value is OutsideOverride =>
+  isRecord(value) &&
+  typeof value['submissionId'] === 'string' &&
+  typeof value['deleted'] === 'boolean' &&
+  typeof value['comment'] === 'string' &&
+  isMarkShape(value['shape']) &&
+  (value['editedAt'] === null || typeof value['editedAt'] === 'string') &&
+  typeof value['editedByOwner'] === 'boolean' &&
+  typeof value['asOf'] === 'string' &&
+  !Number.isNaN(Date.parse(value['asOf']));
+
 const frameOf = (value: unknown): SnapshotFrame | null => {
   if (!isRecord(value) || !isFrameText(value)) return null;
   const { frameId } = value;
@@ -100,11 +122,17 @@ const marksOf = (value: unknown): SnapshotMarks | null => {
       value['setting'] !== 'read' &&
       value['setting'] !== 'write') ||
     !Array.isArray(value['items']) ||
-    !value['items'].every(isSnapshotMark)
+    !value['items'].every(isSnapshotMark) ||
+    (value['outside'] !== undefined &&
+      !(Array.isArray(value['outside']) && value['outside'].every(isOutsideOverride)))
   ) {
     return null;
   }
-  return { setting: value['setting'], items: value['items'] };
+  return {
+    setting: value['setting'],
+    items: value['items'],
+    ...(value['outside'] === undefined ? {} : { outside: value['outside'] }),
+  };
 };
 
 const versionModeOf = (value: unknown): ShareVersionMode | null | undefined => {

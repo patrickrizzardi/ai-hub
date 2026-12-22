@@ -2,7 +2,14 @@ import { expect } from 'bun:test';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
 
-const fixture = { user: 0, artifactId: '', frameId: '', shareId: '', sentMarkId: 0, unsentMarkId: 0 };
+const fixture = {
+  user: 0,
+  artifactId: '',
+  frameId: '',
+  shareId: '',
+  sentMarkId: 0,
+  unsentMarkId: 0,
+};
 
 const PIN = '{"type":"pin","points":[{"x":1,"y":1}]}';
 
