@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { useOrg } from '@/features/org/api/queries';
 import type { Running } from '@/features/org/running/useRunning';
 import { useRunning } from '@/features/org/running/useRunning';
+import { usePauseAll } from '@/features/pauseAll/api/pauseAll';
 import { useProjectLeads } from '@/features/sessions/api/boundedReads';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { inBackground } from '@/lib/background';
@@ -46,7 +47,6 @@ import { useProjectAttach } from './createProject';
 import { NewProjectDialog } from './NewProjectDialog';
 import type { ProjectActivity } from './projectActivity';
 import { activityByProject, quietProject } from './projectActivity';
-import { useActivityRows } from './useActivityRows';
 import { ProjectHeader } from './ProjectHeader';
 import { newestLead } from './leadSession';
 import type { RailControls } from './ProjectRail';
@@ -529,10 +529,10 @@ export const ProjectsPage = (): ReactElement => {
   // the worktree picked in each project's Editor on this visit
   const [editorPicks, setEditorPicks] = useState<ReadonlyMap<number, number>>(new Map());
 
-  const activityRows = useActivityRows();
+  const runningByProject = usePauseAll().data?.runningByProject;
   const activity = useMemo(
-    () => activityByProject(running.sessions, activityRows ?? []),
-    [running.sessions, activityRows],
+    () => activityByProject(running.sessions, runningByProject ?? []),
+    [running.sessions, runningByProject],
   );
   const activityOf = (id: number): ProjectActivity => activity.get(id) ?? quietProject;
 

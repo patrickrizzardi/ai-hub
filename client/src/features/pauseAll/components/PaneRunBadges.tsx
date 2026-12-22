@@ -6,6 +6,7 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import type { PauseAllState } from '@shared/validation/PauseAll';
 
 import { pauseCountsOf } from '../logic/pauseView';
+import { countRunning } from '../logic/runningSet';
 import { PauseGlyph } from './glyphs';
 
 /*
@@ -15,23 +16,22 @@ import { PauseGlyph } from './glyphs';
  * are paused in all and how many messages wait.
  */
 export const PaneRunBadges = ({
-  running,
+  treeSessionIds,
   state,
 }: {
-  /** Sessions of the page's tree with a run open: the badge while nothing is paused. */
-  readonly running: number;
+  /** The sessions of the page's tree: those the server counts as running give the badge while nothing is paused. */
+  readonly treeSessionIds: ReadonlyArray<string>;
   readonly state: PauseAllState | undefined;
-}): ReactElement => {
-  if (state === undefined || !state.allPaused) {
+}): ReactElement | null => {
+  if (state === undefined) return null;
+  if (!state.allPaused) {
     return (
       <>
         <Badge tone="ok">
           <StatusDot status="ok" label="running" />
-          {running} running
+          {countRunning(state, treeSessionIds)} running
         </Badge>
-        {state === undefined || state.pausedOwn === 0 ? null : (
-          <Badge>{state.pausedOwn} paused</Badge>
-        )}
+        {state.pausedOwn === 0 ? null : <Badge>{state.pausedOwn} paused</Badge>}
       </>
     );
   }

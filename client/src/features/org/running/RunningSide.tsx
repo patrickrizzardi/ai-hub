@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/Badge';
+import { usePauseAll } from '@/features/pauseAll/api/pauseAll';
 import { KeyValueList } from '@/components/ui/KeyValueList';
 import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { stepLine } from '@/features/sessions/logic/present';
@@ -50,12 +51,15 @@ const Summary = ({
   readonly onSelect: (id: string) => void;
 }): ReactElement => {
   const now = useNow();
+  const { data: pauseAll } = usePauseAll();
   const nodes = [...running.sessions.values()];
+  const runningIds = new Set(pauseAll?.runningIds);
+  const runningNodes = nodes.filter((node) => runningIds.has(node.id));
   const looks = nodes
     .filter((node) => severity[node.state] !== undefined)
     .sort((a, b) => (severity[b.state] ?? 0) - (severity[a.state] ?? 0));
-  const agents = new Set(nodes.map((node) => node.session.agentId));
-  const projects = new Set(nodes.flatMap((node) => node.projectId ?? []));
+  const agents = new Set(runningNodes.map((node) => node.session.agentId));
+  const projects = new Set(runningNodes.flatMap((node) => node.projectId ?? []));
   const counts = new Map<RunState, number>();
   for (const node of nodes) {
     counts.set(node.state, (counts.get(node.state) ?? 0) + 1);
@@ -63,9 +67,14 @@ const Summary = ({
   return (
     <>
       <Header title="Running now">
-        {nodes.length} {nodes.length === 1 ? 'session' : 'sessions'} across {projects.size}{' '}
-        {projects.size === 1 ? 'project' : 'projects'}, from {agents.size}{' '}
-        {agents.size === 1 ? 'agent' : 'agents'}. Select a session in the chart for its detail.
+        {pauseAll === undefined ? null : (
+          <>
+            {pauseAll.running} {pauseAll.running === 1 ? 'session' : 'sessions'} across{' '}
+            {projects.size} {projects.size === 1 ? 'project' : 'projects'}, from {agents.size}{' '}
+            {agents.size === 1 ? 'agent' : 'agents'}.{' '}
+          </>
+        )}
+        Select a session in the chart for its detail.
       </Header>
       <div className="min-h-0 flex-1 overflow-auto pb-3">
         <GroupLabel label="Needs a look" count={looks.length} />

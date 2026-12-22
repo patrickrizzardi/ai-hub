@@ -12,6 +12,8 @@ import {
   sessionEntry,
 } from '@/features/sessions/testServer';
 
+import type { PauseAllState } from '@shared/validation/PauseAll';
+
 import { OrgPage } from '../OrgPage';
 
 afterEach(cleanup);
@@ -208,4 +210,39 @@ test('sessions with no project are nodes of their tree, above the lead or on the
   ]);
   expect(screen.getAllByRole('button', { name: /^executor, Running$/ })).toHaveLength(2);
   expect(screen.getAllByRole('img', { name: 'executor to recon' })).toHaveLength(1);
+});
+
+const pauseAllWithRunning = (runningIds: ReadonlyArray<string>): PauseAllState => ({
+  allPaused: false,
+  kind: null,
+  pausedAt: null,
+  toStop: 0,
+  running: runningIds.length,
+  runningIds: [...runningIds],
+  runningByProject: [],
+  held: 0,
+  sessions: [],
+  pausedOwn: 0,
+  ownPaused: [],
+});
+
+test('Medium: Running now read 2 while the bar read 1, counting every session in the window not the running ones', async () => {
+  const server = fakeSessionsServer();
+  const transport = {
+    ...server.transport,
+    fetch: async (input: string, init?: RequestInit): Promise<Response> =>
+      new URL(input, 'http://localhost').pathname.endsWith('/pause-all')
+        ? Response.json(pauseAllWithRunning([childId]))
+        : server.transport.fetch(input, init),
+  };
+  render(
+    <HubHarness transport={transport} entry="/org?view=running">
+      <OrgPage />
+    </HubHarness>,
+  );
+  await screen.findByRole('button', { name: /^planner.*project lead/ });
+
+  const column = screen.getByRole('region', { name: 'Running now' });
+  await waitFor(() => expect(column.textContent).toContain('1 session across 1 project'));
+  expect(column.textContent).not.toContain('2 sessions');
 });

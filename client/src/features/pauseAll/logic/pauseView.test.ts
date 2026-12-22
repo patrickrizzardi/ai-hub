@@ -16,6 +16,8 @@ const paused: PauseAllState = {
   toStop: 3,
   running: 1,
   held: 2,
+  runningIds: [],
+  runningByProject: [],
   pausedOwn: 1,
   ownPaused: [{ sessionId: fourth, waiting: 1, owner: true, stopped: false }],
   sessions: [
@@ -59,6 +61,8 @@ test('barCountsOf splits paused from stopped and counts waiting messages', () =>
     ...paused,
     allPaused: false,
     kind: null,
+    runningIds: [],
+    runningByProject: [],
     pausedOwn: 3,
     held: 6,
     ownPaused: [
