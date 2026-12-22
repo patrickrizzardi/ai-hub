@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn, TurnResult } from '../modules/claude/execute';
@@ -29,8 +29,14 @@ let accountId: number;
 
 type Frame = Record<string, unknown>;
 type Script = (prompt: AsyncIterator<SDKUserMessage>) => AsyncGenerator<Frame, void>;
-// one script per CLI the hub spawns, in spawn order
-const scripts: Array<Script> = [];
+// One script per CLI the hub spawns for a session, in spawn order. The queue is the session's own,
+// so a CLI the hub spawns by mistake for one test's session can never take another test's script.
+const scripts = new Map<string, Array<Script>>();
+const scriptsOf = ({ sessionId }: { sessionId: string }): Array<Script> => {
+  const queue = scripts.get(sessionId) ?? [];
+  scripts.set(sessionId, queue);
+  return queue;
+};
 
 beforeAll(async () => {
   db = await startScratchDatabase();
@@ -41,11 +47,15 @@ beforeAll(async () => {
   accountId = (await createAccount(userId, { name: 'Claude', token: TEST_CLAUDE_TOKEN })).id;
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({
     ...sdk,
-    startup: async () => ({
+    startup: async (startupArgs: Parameters<typeof sdk.startup>[0]) => ({
       close: () => undefined,
       query: (prompt: AsyncIterable<SDKUserMessage>) => {
-        const script = scripts.shift();
-        if (script === undefined) throw new Error('the hub spawned a CLI the test did not script');
+        const options = startupArgs?.options;
+        const sessionId = options?.resume ?? options?.sessionId ?? '';
+        const script = scripts.get(sessionId)?.shift();
+        if (script === undefined) {
+          throw new Error(`the hub spawned a CLI for session ${sessionId} the test did not script`);
+        }
         return Object.assign(script(prompt[Symbol.asyncIterator]()), {
           close: () => undefined,
           interrupt: async () => Promise.resolve(),
@@ -58,10 +68,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db.stop();
-});
-
-beforeEach(() => {
-  scripts.length = 0;
 });
 
 const options: RunOptions = {
@@ -231,32 +237,30 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     });
     let wakeId = '';
-    scripts.push(
-      async function* (prompt) {
-        const first = await prompt.next();
-        yield init;
-        yield lifecycle(first.value.uuid ?? '', 'started');
-        yield* answer('final answer to Chief');
-        // the worker finishes now, while the lead's turn is ending
-        deliver(owned(worker.sessionId), 'do the job', worker.start, false);
-        const wake = await prompt.next();
-        wakeId = wake.value.uuid ?? '';
-        yield lifecycle(wakeId, 'queued');
-        yield result();
-        yield lifecycle(wakeId, 'started');
-        yield* answer('reply to the report');
-        yield result();
-        for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
-          // the hub ended the CLI's input after the first result
-        }
-      },
-      async function* (prompt) {
-        const first = await prompt.next();
-        yield init;
-        yield lifecycle(first.value.uuid ?? '', 'started');
-        yield result();
-      },
-    );
+    scriptsOf(lead).push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('final answer to Chief');
+      // the worker finishes now, while the lead's turn is ending
+      deliver(owned(worker.sessionId), 'do the job', worker.start, false);
+      const wake = await prompt.next();
+      wakeId = wake.value.uuid ?? '';
+      yield lifecycle(wakeId, 'queued');
+      yield result();
+      yield lifecycle(wakeId, 'started');
+      yield* answer('reply to the report');
+      yield result();
+      for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+        // the hub ended the CLI's input after the first result
+      }
+    });
+    scriptsOf(worker).push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield result();
+    });
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
     await until(() => lead.turns.length === 1);
     const ended: TurnResult = await (lead.turns[0] as Turn).done;
@@ -278,7 +282,7 @@ describe('a hub message sent into a turn in its last moments', () => {
   test('never started by the CLI: carried into a new turn', async () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
-    scripts.push(
+    scriptsOf(lead).push(
       async function* (prompt) {
         const first = await prompt.next();
         yield init;
@@ -314,7 +318,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
     const told: Array<string> = [];
-    scripts.push(
+    scriptsOf(lead).push(
       async function* (prompt) {
         const first = await prompt.next();
         yield init;
@@ -353,7 +357,7 @@ describe('a hub message sent into a turn in its last moments', () => {
   test('sent just after the turn settled: a new turn starts with it', async () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
-    scripts.push(
+    scriptsOf(lead).push(
       async function* (prompt) {
         const first = await prompt.next();
         yield init;
@@ -386,14 +390,10 @@ describe('a hub message sent into a turn in its last moments', () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
     let wakeId = '';
-    scripts.push(async function* (prompt) {
+    scriptsOf(lead).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
-      // fires during the database write the hub makes for the result
-      setTimeout(() => {
-        deliver(owned(lead.sessionId), WAKE, lead.start, true);
-      }, 0);
       yield result();
       const wake = await prompt.next();
       wakeId = wake.value.uuid ?? '';
@@ -404,12 +404,27 @@ describe('a hub message sent into a turn in its last moments', () => {
         // the hub ended the CLI's input
       }
     });
-    deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 1);
-    const ended: TurnResult = await (lead.turns[0] as Turn).done;
-    expect(lead.turns).toHaveLength(1);
-    expect(ended.undelivered).toEqual([]);
-    expect(deliveredIds(lead.events)).toContain(wakeId);
+    // the hub's write of the result's usage rows is held until the message is sent: it lands inside
+    // the write every time, whatever the database's speed
+    const { default: Usage } = await import('../database/models/Usage');
+    const hookName = `late-message-${lead.sessionId}`;
+    let sentDuringWrite = false;
+    Usage.addHook('beforeBulkCreate', hookName, (rows) => {
+      if (sentDuringWrite || rows[0]?.get('sessionId') !== lead.sessionId) return;
+      sentDuringWrite = true;
+      deliver(owned(lead.sessionId), WAKE, lead.start, true);
+    });
+    try {
+      deliver(owned(lead.sessionId), 'hello', lead.start, false);
+      await until(() => lead.turns.length === 1);
+      const ended: TurnResult = await (lead.turns[0] as Turn).done;
+      expect(sentDuringWrite).toBe(true);
+      expect(lead.turns).toHaveLength(1);
+      expect(ended.undelivered).toEqual([]);
+      expect(deliveredIds(lead.events)).toContain(wakeId);
+    } finally {
+      Usage.removeHook('beforeBulkCreate', hookName);
+    }
   });
 
   // Medium tier. Bug caught (seen live): a worker finished task A and wrote its reply; the
@@ -430,10 +445,10 @@ describe('a hub message sent into a turn in its last moments', () => {
     const stateOfRuns = (): unknown => ({
       runsStarted: worker.turns.length,
       runsEnded: worker.ended,
-      scriptsNotSpawned: scripts.length,
+      scriptsNotSpawned: scriptsOf(worker).length,
       reportsReceived: reported,
     });
-    scripts.push(
+    scriptsOf(worker).push(
       async function* (prompt) {
         const first = await prompt.next();
         yield init;
@@ -485,7 +500,7 @@ describe('a hub message sent into a turn in its last moments', () => {
         reported.push(reportText(report));
       },
     });
-    scripts.push(async function* (prompt) {
+    scriptsOf(worker).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
@@ -522,7 +537,7 @@ describe('a hub message sent into a turn in its last moments', () => {
         reported.push(reportText(report));
       },
     });
-    scripts.push(async function* (prompt) {
+    scriptsOf(worker).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
@@ -555,7 +570,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     };
     reportTo(worker.sessionId, dispatcher);
-    scripts.push(async function* (prompt) {
+    scriptsOf(worker).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
@@ -632,7 +647,7 @@ describe('a hub message sent into a turn in its last moments', () => {
             }
           : null,
       );
-      scripts.push(async function* (prompt) {
+      scriptsOf(worker).push(async function* (prompt) {
         const first = await prompt.next();
         yield init;
         yield lifecycle(first.value.uuid ?? '', 'started');
@@ -708,7 +723,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     });
     const scriptReply = (text: string): void => {
-      scripts.push(async function* (prompt) {
+      scriptsOf(worker).push(async function* (prompt) {
         const first = await prompt.next();
         yield init;
         yield lifecycle(first.value.uuid ?? '', 'started');
