@@ -26,18 +26,39 @@ export const parseSize = (text: string): number | null => {
 
 const EXAMPLE_STEPS_PAST_LAST = 3;
 
-export const reminderExample = (levels: ReadonlyArray<number>, everyTokens: number): string => {
-  const last = levels.at(-1);
-  if (last === undefined) {
-    return 'no reminders are sent';
-  }
+const listedSizes = (levels: ReadonlyArray<number>, everyTokens: number): string => {
   const sizes = levels.map(sizeLabel);
-  if (everyTokens === 0) {
-    return `${sizes.join(', ')}, then no more`;
+  const last = levels.at(-1);
+  if (last === undefined || everyTokens === 0) {
+    return sizes.join(', ');
   }
   const after = Array.from(
     { length: EXAMPLE_STEPS_PAST_LAST },
     (_, step) => last + everyTokens * (step + 1),
   ).map(sizeLabel);
   return `${[...sizes, ...after].join(', ')}…`;
+};
+
+export const reminderExample = (levels: ReadonlyArray<number>, everyTokens: number): string => {
+  if (levels.length === 0) {
+    return 'no reminders are sent';
+  }
+  const sizes = listedSizes(levels, everyTokens);
+  return everyTokens === 0 ? `${sizes}, then no more` : sizes;
+};
+
+export type ReminderSummary = { lead: string; sizes: string; tail: string };
+
+export const reminderSummary = (
+  levels: ReadonlyArray<number>,
+  everyTokens: number,
+): ReminderSummary => {
+  if (levels.length === 0) {
+    return { lead: 'Reminders are off.', sizes: '', tail: '' };
+  }
+  return {
+    lead: 'With these settings, reminders go out at ',
+    sizes: listedSizes(levels, everyTokens),
+    tail: everyTokens === 0 ? ' tokens, then no more.' : ' tokens.',
+  };
 };

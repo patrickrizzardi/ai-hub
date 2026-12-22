@@ -196,5 +196,6 @@ test('Medium: the Nudge at list is edited one size at a time (a size lost or sen
   await user.click(within(row).getByRole('button', { name: 'Save' }));
   await within(inForce).findByText('Off');
   expect(server.requests.at(-1)?.body).toEqual({ contextNudgeLevels: [] });
-  expect(screen.getByText(/reminders go out at/).textContent).toContain('no reminders are sent');
+  expect(screen.getByText('Reminders are off.')).toBeDefined();
+  expect(screen.queryByText(/reminders go out at/)).toBeNull();
 });

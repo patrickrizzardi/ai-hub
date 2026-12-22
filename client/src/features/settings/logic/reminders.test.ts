@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { parseSize, reminderExample, sizeLabel } from './reminders';
+import { parseSize, reminderExample, reminderSummary, sizeLabel } from './reminders';
 
 test.each([
   ['300000', 300_000],
@@ -37,4 +37,22 @@ test.each([
   [[50_000], 70_000, '50k, 120k, 190k, 260k…'],
 ])('sizes %p then every %p add up to: %s', (levels, every, example) => {
   expect(reminderExample(levels, every)).toBe(example);
+});
+
+test.each([
+  [
+    [300_000, 500_000],
+    100_000,
+    'With these settings, reminders go out at 300k, 500k, 600k, 700k, 800k… tokens.',
+  ],
+  [
+    [300_000, 500_000],
+    0,
+    'With these settings, reminders go out at 300k, 500k tokens, then no more.',
+  ],
+  [[], 100_000, 'Reminders are off.'],
+  [[], 0, 'Reminders are off.'],
+])('the summary line for sizes %p then every %p reads: %s', (levels, every, sentence) => {
+  const { lead, sizes, tail } = reminderSummary(levels, every);
+  expect(`${lead}${sizes}${tail}`).toBe(sentence);
 });

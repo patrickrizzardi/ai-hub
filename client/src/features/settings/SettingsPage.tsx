@@ -18,8 +18,8 @@ import { ChoiceSetting } from './components/ChoiceSetting';
 import { ListSetting } from './components/ListSetting';
 import { ledgerColumns, ledgerTable, ledgerWide, sourceTones } from './components/LedgerRow';
 import { NumberSetting } from './components/NumberSetting';
+import { ReminderSummaryLine } from './components/ReminderSummaryLine';
 import { ToggleSetting } from './components/ToggleSetting';
-import { reminderExample } from './logic/reminders';
 import { settingGroups } from './logic/settingsText';
 import { isUnsaved, useSettingDrafts } from './useSettingEditor';
 
@@ -180,14 +180,10 @@ export const SettingsPage = (): ReactElement => {
                   role="cell"
                   className="border-t border-line px-3.5 py-2.5 text-label leading-normal text-dim @3xl:px-4"
                 >
-                  With these settings, reminders go out at{' '}
-                  <span className="font-mono text-prose">
-                    {reminderExample(
-                      view.contextNudgeLevels.value,
-                      view.contextNudgeEveryTokens.value,
-                    )}
-                  </span>{' '}
-                  tokens.
+                  <ReminderSummaryLine
+                    levels={view.contextNudgeLevels.value}
+                    everyTokens={view.contextNudgeEveryTokens.value}
+                  />
                 </div>
               </div>
             ) : null}
