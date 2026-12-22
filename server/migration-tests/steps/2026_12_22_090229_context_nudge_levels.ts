@@ -3,7 +3,7 @@ import type { Queries } from '../db';
 import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
-const MIGRATION = '185-context-nudge-levels';
+const MIGRATION = '2026_12_22_090229_context_nudge_levels';
 const fixture = { owner: 0, session: '' };
 
 const CARRY_OVER: Array<{ stored: number | null; levels: Array<number> | null }> = [
