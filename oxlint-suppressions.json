@@ -5091,7 +5091,7 @@
   },
   "server/database/migration-list.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "server/database/migration-utils.ts": {
