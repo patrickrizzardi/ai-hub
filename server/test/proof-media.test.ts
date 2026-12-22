@@ -289,6 +289,7 @@ describe('an agent reading a proof artifact', () => {
       projectId: null,
       prNumber: null,
       prHeadSha: null,
+      kind: 'script',
     });
     await appendRoute(driveId, { route: '/', at: '2026-12-11T10:00:00.000Z' });
     await appendRoute(driveId, { route: '/agents', at: '2026-12-11T10:00:05.000Z' });
