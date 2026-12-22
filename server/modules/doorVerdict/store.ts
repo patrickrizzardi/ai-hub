@@ -28,10 +28,12 @@ export interface VerdictInputs {
   waivedKinds?: Array<WaivedKind>;
   touchedEntries: Array<TouchedEntry>;
   featureMap: { state: 'ok' | 'missing' | 'unreadable'; entryIds: Array<string> };
-  drives: Array<DriveProof>;
+  drives: Array<Omit<DriveProof, 'kind'> & { kind?: DriveProof['kind'] }>;
 }
 
 export const CHANGED_FILES_KEPT = 500;
+
+const KIND_OF_DRIVE_STORED_WITHOUT_ONE: DriveProof['kind'] = 'manual';
 
 export interface VerdictToSave {
   userId: number;
@@ -67,7 +69,10 @@ const viewOf = (row: VerdictRow): DoorVerdictView => ({
   waivedKinds: row.inputs.waivedKinds ?? [],
   ci: row.inputs.ci,
   touchedEntries: row.inputs.touchedEntries,
-  drives: row.inputs.drives,
+  drives: row.inputs.drives.map((drive) => ({
+    ...drive,
+    kind: drive.kind ?? KIND_OF_DRIVE_STORED_WITHOUT_ONE,
+  })),
   computedAt: row.computedAt.toISOString(),
 });
 
@@ -122,6 +127,7 @@ export const drivesAt = async (
 ): Promise<Array<DriveProof>> => {
   const rows = await sequelize.query<{
     id: string;
+    kind: DriveProof['kind'];
     status: DriveProof['status'];
     sessionId: string | null;
     startedAt: Date;
@@ -129,7 +135,7 @@ export const drivesAt = async (
     artifactId: string | null;
     routes: DriveProof['routes'];
   }>(
-    `SELECT "id", "status", "sessionId", "startedAt", "endedAt", "artifactId", "routes"
+    `SELECT "id", "kind", "status", "sessionId", "startedAt", "endedAt", "artifactId", "routes"
        FROM "browserDrives"
       WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = $3 AND "status" <> 'open'
         AND "prHeadSha" IS NOT NULL AND starts_with($4, "prHeadSha")
@@ -138,6 +144,7 @@ export const drivesAt = async (
   );
   return rows.map((row) => ({
     id: row.id,
+    kind: row.kind,
     status: row.status,
     sessionId: row.sessionId,
     startedAt: row.startedAt.toISOString(),

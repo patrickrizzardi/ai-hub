@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { authorKeyOf, identityOfFile } from './author';
+import type { Identity } from './author';
 import { LINK_ID_PATTERN, isMarkShape } from './snapshot';
 import type { MarkShape } from './snapshot';
 
@@ -8,15 +10,14 @@ export const OUTSIDE_MARK_POINTS_MAX = 500;
 export const OUTSIDE_COMMENT_MAX = 5000;
 export const OUTSIDE_SELECTOR_MAX = 1000;
 export const OUTSIDE_SNIPPET_MAX = 200;
-export const SUBMISSIONS_PER_EMAIL_MAX = 200;
+export const SUBMISSIONS_PER_AUTHOR_MAX = 200;
 export const SUBMISSIONS_PER_LINK_MAX = 500;
 const SUBMISSIONS_READ_MAX = 500;
 
-export interface Submission {
+export interface Submission extends Identity {
   format: 1;
   id: string;
   linkId: string;
-  email: string;
   frameId: string;
   version: number;
   shape: MarkShape;
@@ -34,8 +35,8 @@ const submissionFileName = (id: string): string => `${id}.json`;
 export const submissionIdOf = (fileName: string): string | null =>
   SUBMISSION_FILE.exec(fileName)?.groups?.['id'] ?? null;
 
-export const emailHash = (email: string): string =>
-  createHash('sha256').update(email).digest('hex').slice(0, 16);
+export const authorHash = (author: Pick<Identity, 'email' | 'guestId'>): string =>
+  createHash('sha256').update(authorKeyOf(author)).digest('hex').slice(0, 16);
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -53,12 +54,16 @@ export interface SubmittedMark {
   comment: string;
   elementSelector: string | null;
   elementSnippet: string | null;
+  guestName: string | null;
 }
 
 export const parseSubmittedMark = (value: unknown): ParseResult<SubmittedMark> => {
   if (!isRecord(value)) return { ok: false, reason: 'The body must be a JSON object' };
   const extra = Object.keys(value).find(
-    (key) => !['frame', 'shape', 'comment', 'elementSelector', 'elementSnippet'].includes(key),
+    (key) =>
+      !['frame', 'shape', 'comment', 'elementSelector', 'elementSnippet', 'guestName'].includes(
+        key,
+      ),
   );
   if (extra !== undefined) return { ok: false, reason: `Unknown field ${JSON.stringify(extra)}` };
   const { frame, shape } = value;
@@ -91,9 +96,13 @@ export const parseSubmittedMark = (value: unknown): ParseResult<SubmittedMark> =
   }
   const elementSnippet =
     typeof rawSnippet === 'string' ? rawSnippet.trim().slice(0, OUTSIDE_SNIPPET_MAX) : null;
+  const guestName = value['guestName'] ?? null;
+  if (guestName !== null && typeof guestName !== 'string') {
+    return { ok: false, reason: 'guestName must be text' };
+  }
   return {
     ok: true,
-    value: { frame, shape, comment, elementSelector, elementSnippet },
+    value: { frame, shape, comment, elementSelector, elementSnippet, guestName },
   };
 };
 
@@ -105,14 +114,15 @@ export const parseSubmission = (text: string): ParseResult<Submission> => {
     return { ok: false, reason: 'not JSON' };
   }
   if (!isRecord(value) || value['format'] !== 1) return { ok: false, reason: 'not a submission' };
-  const { id, linkId, email, frameId, version, createdAt } = value;
+  const { id, linkId, frameId, version, createdAt } = value;
   if (typeof id !== 'string' || !SUBMISSION_ID_PATTERN.test(id)) {
     return { ok: false, reason: 'bad id' };
   }
   if (typeof linkId !== 'string' || !LINK_ID_PATTERN.test(linkId)) {
     return { ok: false, reason: 'bad linkId' };
   }
-  if (typeof email !== 'string' || email === '') return { ok: false, reason: 'bad email' };
+  const identity = identityOfFile(value, true);
+  if (identity === null) return { ok: false, reason: 'bad author' };
   if (typeof frameId !== 'string' || frameId === '') return { ok: false, reason: 'bad frameId' };
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
     return { ok: false, reason: 'bad version' };
@@ -134,7 +144,7 @@ export const parseSubmission = (text: string): ParseResult<Submission> => {
       format: 1,
       id,
       linkId,
-      email,
+      ...identity,
       frameId,
       version,
       shape: mark.value.shape,
@@ -148,7 +158,7 @@ export const parseSubmission = (text: string): ParseResult<Submission> => {
 
 const FILE_MODE = 0o644;
 const FOLDER_MODE = 0o755;
-export type StoreResult = { ok: true; id: string } | { ok: false; full: 'email' | 'link' };
+export type StoreResult = { ok: true; id: string } | { ok: false; full: 'author' | 'link' };
 
 const submissionNames = async (folder: string): Promise<Array<string>> => {
   try {
@@ -182,9 +192,9 @@ export const storeSubmission = async (
   const folder = join(inboxDirectory, submission.linkId);
   const names = await submissionNames(folder);
   if (names.length >= SUBMISSIONS_PER_LINK_MAX) return { ok: false, full: 'link' };
-  const prefix = emailHash(submission.email);
-  if (names.filter((name) => name.startsWith(`${prefix}-`)).length >= SUBMISSIONS_PER_EMAIL_MAX) {
-    return { ok: false, full: 'email' };
+  const prefix = authorHash(submission);
+  if (names.filter((name) => name.startsWith(`${prefix}-`)).length >= SUBMISSIONS_PER_AUTHOR_MAX) {
+    return { ok: false, full: 'author' };
   }
   const id = `${prefix}-${randomBytes(16).toString('base64url')}`;
   await writeInboxFile(folder, submissionFileName(id), JSON.stringify({ ...submission, id }));

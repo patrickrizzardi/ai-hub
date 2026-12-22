@@ -77,6 +77,7 @@ const newDrive = async (): Promise<string> =>
     projectId: null,
     prNumber: null,
     prHeadSha: null,
+    kind: 'manual',
   });
 
 describe('proof setup timing', () => {
