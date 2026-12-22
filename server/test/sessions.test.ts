@@ -29,6 +29,7 @@ import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { standInSession } from './signInStandIn';
+import { settleHubWork } from './settleHubWork';
 import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
@@ -3035,6 +3036,7 @@ describe('retiring a session with sub-agents', () => {
   ): Promise<{ lead: string; child: string; grandchild: string }> => {
     const lead = await startSession(socket, owner.agentId, owner.projectId);
     const child = await startSession(socket, owner.agentId, owner.projectId);
+    await settleHubWork();
     const before = calls.length;
     socket.send({
       type: 'send',
