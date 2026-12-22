@@ -4,6 +4,7 @@ import { Composer } from '@/components/ui/Composer';
 
 import { AgentVerbs } from '../../agentControls/components/AgentVerbs';
 import type { SessionView } from '../api/types';
+import { useStuckComposer } from '../walkthroughs/useStuckComposer';
 
 const Note = ({ children }: { readonly children: string }): ReactElement => (
   <div className="flex-none border-t border-line px-3 py-3 text-ui text-dim">{children}</div>
@@ -30,6 +31,7 @@ export const PaneFoot = ({
   readonly onDraftChange: (draft: string) => void;
   readonly onSend: () => void;
 }): ReactElement => {
+  const stuck = useStuckComposer(session.id);
   if (isRoot) {
     return <Note>This is your main chat. Message it from the box in the middle.</Note>;
   }
@@ -47,6 +49,8 @@ export const PaneFoot = ({
       value={draft}
       onValueChange={onDraftChange}
       onSend={onSend}
+      attachments={stuck.slot(null)}
+      hasAttachments={stuck.active}
       actions={<AgentVerbs session={session} active={active} />}
     />
   );

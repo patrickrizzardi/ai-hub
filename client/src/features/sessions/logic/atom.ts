@@ -1,9 +1,11 @@
 import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
+import type { WalkthroughView } from '@shared/validation/Walkthrough';
 
 import type { CutState } from './live';
 import type { ToolCall } from './tools';
+import type { WalkthroughDisplay } from './walkthroughPlacement';
 
 export interface Atom {
   readonly key: string;
@@ -26,6 +28,7 @@ export interface Atom {
     | { kind: 'image'; image: SessionImage }
     | { kind: 'file'; file: SessionFile }
     | { kind: 'question'; question: SessionQuestionView }
+    | { kind: 'walkthrough'; view: WalkthroughView; display: WalkthroughDisplay }
     | { kind: 'tool'; call: ToolCall }
     | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
     | { kind: 'thinking'; text: string; seconds?: number }

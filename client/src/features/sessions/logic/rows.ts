@@ -52,7 +52,10 @@ export type Row =
     };
 
 const staysOpenInFoldedTurn = (part: Part): boolean =>
-  part.kind === 'final' || part.kind === 'interim' || part.kind === 'question';
+  part.kind === 'final' ||
+  part.kind === 'interim' ||
+  part.kind === 'question' ||
+  part.kind === 'walkthrough';
 
 export interface FlattenOptions {
   readonly compact: boolean;
@@ -134,7 +137,9 @@ export const flattenEntries = (
 export const countsAsNew = (row: Row): boolean =>
   row.kind === 'turn' ||
   (row.kind === 'user' && row.ownerTurn) ||
-  (row.kind === 'part' && row.part.kind === 'question');
+  (row.kind === 'part' &&
+    (row.part.kind === 'question' ||
+      (row.part.kind === 'walkthrough' && row.part.display.as === 'card')));
 
 const sameCall = (a: ToolCall, b: ToolCall): boolean => {
   if (a === b) {
@@ -166,7 +171,7 @@ const sameCallOrNone = (a: ToolCall | undefined, b: ToolCall | undefined): boole
 
 type Narration = Exclude<
   Part,
-  { kind: 'final' | 'tool' | 'dispatch' | 'images' | 'files' | 'question' }
+  { kind: 'final' | 'tool' | 'dispatch' | 'images' | 'files' | 'question' | 'walkthrough' }
 >;
 
 /** The same images, in the same order: an image never changes once stored. */
@@ -201,6 +206,12 @@ const sameQuestion = (a: Extract<Part, { kind: 'question' }>, b: Part): boolean 
   a.question.closedAt === b.question.closedAt &&
   JSON.stringify(a.question.answer) === JSON.stringify(b.question.answer);
 
+const sameWalkthrough = (a: Extract<Part, { kind: 'walkthrough' }>, b: Part): boolean =>
+  b.kind === 'walkthrough' &&
+  a.key === b.key &&
+  JSON.stringify(a.display) === JSON.stringify(b.display) &&
+  JSON.stringify(a.view) === JSON.stringify(b.view);
+
 const sameAnswer = (a: Extract<Part, { kind: 'final' }>, b: Part): boolean =>
   b.kind === 'final' &&
   a.text === b.text &&
@@ -225,6 +236,8 @@ const samePart = (a: Part, b: Part): boolean => {
       return b.kind === 'files' && sameFiles(a.files, b.files);
     case 'question':
       return sameQuestion(a, b);
+    case 'walkthrough':
+      return sameWalkthrough(a, b);
     case 'interim':
     case 'cut':
     case 'thinking':
@@ -359,6 +372,8 @@ export const estimateRow = (row: Row, compact: boolean): number => {
       return (
         gap + (part.question.state === 'open' ? 110 + 46 * (part.question.options.length + 1) : 72)
       );
+    case 'walkthrough':
+      return gap + (part.display.as === 'card' ? 420 : 40);
     default:
       return assertNever(part);
   }

@@ -5,6 +5,7 @@ import { LessonViewSchema } from './Lesson';
 import { NoteViewSchema } from './Note';
 import { NoteCleanupViewSchema } from './NoteCleanup';
 import { reactionErrorCodes } from './Reaction';
+import { walkthroughErrorCodes } from './Walkthrough';
 import { ruleSyncErrorCodes } from './RuleSync';
 import { servicesErrorCodes } from './ServiceAttachment';
 import { serversErrorCodes } from './Server';
@@ -44,6 +45,7 @@ export const ErrorResponseSchema = v.object({
         ...serversErrorCodes,
         ...ruleSyncErrorCodes,
         ...reactionErrorCodes,
+        ...walkthroughErrorCodes,
       ]),
     ]),
   ),

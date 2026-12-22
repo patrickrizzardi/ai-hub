@@ -1,9 +1,10 @@
 import type { KeyboardEvent, ReactElement } from 'react';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 
 import { cx } from '@/lib/cx';
 
 import { Button } from './Button';
+import { OptionRow, OtherOption, textBoxClass } from './ChoiceRows';
 import { Markdown } from './Markdown';
 
 /** Pick one, pick any, or write an answer. */
@@ -55,63 +56,8 @@ export const WaitPulse = (): ReactElement => (
   />
 );
 
-const textBoxClass =
-  'w-full resize-y rounded-control border border-control-edge bg-bg px-2.5 py-[9px] font-sans text-body leading-normal text-fg placeholder:text-placeholder focus-visible:border-acc focus-visible:shadow-[0_0_0_2px_var(--color-acc-soft)] focus-visible:outline-none';
-
 // The question above the options or the box: the agent's markdown at the card's reading weight.
 const openQuestionClass = 'block w-full px-3 pt-2 font-medium text-pretty text-fg';
-
-/** One option row: a native radio or checkbox, drawn as the mockup's round dot or square tick. */
-const OptionRow = ({
-  type,
-  name,
-  checked,
-  onChange,
-  controls,
-  children,
-}: {
-  readonly type: 'radio' | 'checkbox';
-  readonly name: string;
-  readonly checked: boolean;
-  readonly onChange: (checked: boolean) => void;
-  /** The box an Other row opens. */
-  readonly controls?: string;
-  readonly children: ReactElement | string;
-}): ReactElement => (
-  <label
-    className={cx(
-      'group relative flex min-h-[58px] cursor-pointer items-center gap-2.5 rounded-control border border-line bg-bg px-2.5 py-2 text-row leading-[1.35] text-fg',
-      'hover:border-line-strong hover:bg-hover has-checked:border-acc-edge has-checked:bg-acc-tint',
-      'has-focus-visible:outline-2 has-focus-visible:outline-offset-1 has-focus-visible:outline-acc',
-      '@max-[480px]:min-h-[66px] @max-[480px]:text-body',
-    )}
-  >
-    <input
-      type={type}
-      name={name}
-      checked={checked}
-      onChange={(event) => onChange(event.currentTarget.checked)}
-      {...(controls === undefined ? {} : { 'aria-controls': controls })}
-      className="pointer-events-none absolute m-0 size-px opacity-0"
-    />
-    <span
-      aria-hidden="true"
-      className={cx(
-        'box-border grid size-4 flex-none place-items-center border-[1.5px] border-control-edge bg-surface',
-        type === 'radio'
-          ? 'rounded-round group-has-checked:border-acc'
-          : 'rounded-chip group-has-checked:border-acc group-has-checked:bg-acc',
-      )}
-    >
-      {type === 'radio' ? (
-        <span className="hidden size-[7px] rounded-round bg-acc group-has-checked:block" />
-      ) : (
-        <span className="hidden h-2 w-1 -translate-y-px rotate-45 border-r-2 border-b-2 border-on-acc group-has-checked:block" />
-      )}
-    </span>
-    <span className="min-w-0 flex-1">{children}</span>
-  </label>
-);
 
 /** Whether the form can be sent, and the line beside Submit that says so, or says what is missing. */
 const formState = ({
@@ -156,21 +102,10 @@ const OpenCard = ({
 }: Omit<QuestionCardProps, 'status'>): ReactElement => {
   const id = useId();
   const textId = `${id}-text`;
-  const otherId = `${id}-other`;
   const boxId = `${id}-box`;
   const [picked, setPicked] = useState<ReadonlyArray<number>>([]);
   const [other, setOther] = useState(false);
   const [typed, setTyped] = useState('');
-  const box = useRef<HTMLTextAreaElement>(null);
-  // set when the owner ticks Other, so the box that opens under it takes the focus once it shows
-  const [focusBox, setFocusBox] = useState(false);
-  useEffect(() => {
-    if (focusBox) {
-      box.current?.focus();
-      setFocusBox(false);
-    }
-  }, [focusBox]);
-
   const words = typed.trim();
   const { ready, need } = formState({
     kind,
@@ -197,11 +132,6 @@ const OpenCard = ({
       submit();
     }
   };
-  const openOther = (): void => {
-    setOther(true);
-    setFocusBox(true);
-  };
-
   const type = kind === 'multi' ? 'checkbox' : 'radio';
   const name = `${id}-opt`;
   return (
@@ -270,45 +200,21 @@ const OpenCard = ({
                   <Markdown source={option} size="inline" />
                 </OptionRow>
               ))}
-              <OptionRow
+              <OtherOption
                 type={type}
                 name={name}
                 checked={other}
-                controls={otherId}
-                onChange={(checked) => {
-                  if (kind === 'choice') {
+                boxId={boxId}
+                text={typed}
+                onText={setTyped}
+                onSubmit={submit}
+                onToggle={(checked) => {
+                  if (kind === 'choice' && checked) {
                     setPicked([]);
                   }
-                  if (checked) {
-                    openOther();
-                  } else {
-                    setOther(false);
-                  }
+                  setOther(checked);
                 }}
-              >
-                <>
-                  Other <span className="ml-0.5 text-small text-faint">write your own</span>
-                </>
-              </OptionRow>
-              <div
-                id={otherId}
-                hidden={!other}
-                className="grid gap-1.5 py-0.5 pl-9 @max-[480px]:pl-0"
-              >
-                <label htmlFor={boxId} className="text-small leading-none font-medium text-dim">
-                  Your answer
-                </label>
-                <textarea
-                  ref={box}
-                  id={boxId}
-                  rows={2}
-                  placeholder="Type your answer"
-                  value={typed}
-                  onChange={(event) => setTyped(event.currentTarget.value)}
-                  onKeyDown={onKeyDown}
-                  className={cx(textBoxClass, 'min-h-16')}
-                />
-              </div>
+              />
             </div>
           </fieldset>
         </>
