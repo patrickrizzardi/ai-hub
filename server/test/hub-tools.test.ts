@@ -1702,6 +1702,36 @@ describe('which hub tools an agent is served', () => {
     expect(list).toMatch(
       /mcp__hub__propose_notes_cleanup \(Propose Notes Cleanup\): .* Granted by: notes cleanup session/,
     );
+    for (const name of [
+      'mcp__hub__list_library_changes',
+      'mcp__hub__read_library_change',
+      'mcp__hub__withdraw_library_change',
+    ]) {
+      expect(list).toMatch(new RegExp(`${name} \\(Library [^)]+\\): .* Granted by: attach`));
+    }
+  });
+
+  // High tier (authorization: which tools an agent may use). Bug caught: read_library_change named
+  // in an agent's stored tool list, by an approved write_agent change, granting nothing because only
+  // holding a write or delete tool granted it, so an agent that reads the owner's pending changes
+  // without filing any never got the tool.
+  test('an agent that names read_library_change and holds no write tool is served it alone', async () => {
+    const w = await setUp();
+    const reader = await h.newAgent(w.user, {
+      name: 'Change Reader',
+      tools: ['mcp__hub__read_library_change'],
+      projectIds: [w.alpha],
+    });
+    const run = await startOwn(w.user, reader, w.alpha, 'read a change');
+    const served = (run.options.hubTools?.tools ?? []).map(
+      (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+    );
+    expect(served).not.toContain('mcp__hub__list_library_changes');
+    expect(served).not.toContain('mcp__hub__withdraw_library_change');
+    expect(served).toContain('mcp__hub__read_library_change');
+    expect((await h.api(w.user, 'GET', `/api/v1/agents/${reader}`)).json.grantedHubTools).toContain(
+      'mcp__hub__read_library_change',
+    );
   });
 
   // Medium tier (list_agents). Bug caught: a list that names an agent dispatch_agent refuses (or

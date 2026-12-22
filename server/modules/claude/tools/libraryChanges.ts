@@ -23,7 +23,7 @@ import { textVersionOf } from '../../library/itemText';
  * wrote it, by number or by item, so an agent sees a waiting change before a write replaces or
  * merges into it. Nothing else of the owner's is shown. Withdrawing sets the request to withdrawn, which the Inbox lists as
  * decided and no longer offers for approval. An agent has them while it holds a write or delete
- * tool (shared/validation/Claude.ts libraryChangeHubTools); no tool list names them.
+ * tool (shared/validation/Claude.ts libraryChangeHubTools), or when its tool list names them.
  */
 
 export const LIST_LIBRARY_CHANGES_DESCRIPTION =

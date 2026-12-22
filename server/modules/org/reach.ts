@@ -519,7 +519,8 @@ const readFor = <Read>(reads: Map<number, Read>, agentId: number): Read => {
  * An agent whose tool list names ci_runs or pr_checks also has ci_logs, watch_run and wait_for_run, so one that reads CI can read a job's log and follow a run.
  * An agent whose tool list names pr_read or pr_checks also has pr_proof, so one that reads a pull request can read its front-end proof.
  * An agent holding any library write or delete tool (libraryWriteHubTools) also has the tools that
- * list, read and withdraw its own change requests (libraryChangeHubTools), and no other agent does.
+ * list, read and withdraw its own change requests (libraryChangeHubTools); any other agent has them
+ * only by naming them in its tool list (attachedHubTools).
  * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
  * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
  * read_task for boardScope 'all', read_board, read_task and update_task for a board admin
