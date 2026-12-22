@@ -298,6 +298,66 @@ describe('deleting a project', () => {
   });
 });
 
+describe('deleting a project that has plans', () => {
+  // High tier (destructive, data integrity). Bug caught: a project whose plans are all cancelled
+  // (archive_plan) could never be deleted, since the guard counted every plan and no route deletes a
+  // plan; and the opposite slip, a delete that drops a live plan with the project instead of
+  // refusing. Also the lesson link to a cancelled plan, whose key has no ON DELETE action and would
+  // make the delete fail at commit, and the plan's cards, which must outlive it.
+  test('deletes a project with only cancelled plans, keeping their cards and lessons, and refuses one with a live plan', async () => {
+    const user = await h.newUser();
+    const created = await createProject(user, { name: 'Archived plans' });
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: Task } = await import('../database/models/Task');
+    const { default: Lesson } = await import('../database/models/Lesson');
+    const { default: LessonPlan } = await import('../database/models/LessonPlan');
+    const cancelled = await BoardPlan.create({
+      userId: user,
+      projectId: created.id,
+      title: 'Old',
+      status: 'cancelled',
+    });
+    const card = await Task.create({
+      userId: user,
+      projectId: created.id,
+      planId: cancelled.id,
+      title: 'Old card',
+      status: 'cancelled',
+    });
+    const lesson = await Lesson.create({
+      userId: user,
+      class: 'c',
+      cause: 'c',
+      appliesWhen: 'c',
+      changeTargetKind: 'rule',
+      changeTarget: 'c',
+      endState: 'c',
+    });
+    await LessonPlan.create({
+      lessonId: lesson.id,
+      planId: cancelled.id,
+      userId: user,
+      kind: 'from',
+    });
+    expect((await h.api(user, 'DELETE', `/api/v1/projects/${created.id}`)).status).toBe(204);
+    expect(await BoardPlan.count({ where: { userId: user } })).toBe(0);
+    expect(await LessonPlan.count({ where: { userId: user } })).toBe(0);
+    expect(await Lesson.findByPk(lesson.id)).not.toBeNull();
+    const keptCard = await Task.findByPk(card.id);
+    expect([keptCard?.planId, keptCard?.projectId]).toEqual([null, null]);
+
+    const held = await createProject(user, { name: 'Live plan' });
+    await BoardPlan.create({ userId: user, projectId: held.id, title: 'Live' });
+    await BoardPlan.create({ userId: user, projectId: held.id, title: 'Old', status: 'cancelled' });
+    const refused = await h.api(user, 'DELETE', `/api/v1/projects/${held.id}`);
+    expect([refused.status, refused.json.error]).toEqual([
+      409,
+      expect.stringContaining('Move the plan'),
+    ]);
+    expect(await BoardPlan.count({ where: { projectId: held.id } })).toBe(2);
+  });
+});
+
 describe('clones that end without a finished row', () => {
   const FAILED_AT_START = 'The server stopped during the clone';
 
