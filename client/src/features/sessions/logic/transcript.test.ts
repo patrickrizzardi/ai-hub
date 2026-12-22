@@ -471,6 +471,7 @@ test('live, no text switches while the turn runs, and the last text becomes the 
     busy: false,
     at: 0,
     order: 1,
+    clientId: 'send-1',
   };
   const events = [
     streamed({ type: 'thinking', block: 0, text: 'Plan it.' }, 1_000),
@@ -602,6 +603,7 @@ test('live, the turn’s figures go to the answer once the turn has ended, and n
     busy: false,
     at: 0,
     order: 1,
+    clientId: 'send-1',
   };
   const answered = streamed({ type: 'answer', block: 0, text: 'All **done**.' }, 2_000);
   const turnOf = (live: LiveSession, active: boolean) => {

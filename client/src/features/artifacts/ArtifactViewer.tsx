@@ -22,6 +22,7 @@ import { ViewerHeader } from './components/ViewerHeader';
 import { SideStage, TabsStage } from './components/ViewerStage';
 import type { MarkTool } from './logic/marks';
 import { markStandingOf, unsentOf } from './logic/marks';
+import { knownName, nameOf } from './logic/nameLookup';
 import { splitLabels } from './logic/versions';
 import { useLiveCue } from './useLiveCue';
 import { useMarkEditing } from './useMarkEditing';
@@ -136,7 +137,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   };
 
   const agentName =
-    chat.open.session === undefined ? null : names.agentName(chat.open.session.agentId);
+    chat.open.session === undefined ? null : nameOf(names.agentName(chat.open.session.agentId));
 
   const side = (
     <ChatSide
@@ -170,7 +171,9 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
       actions={chat.actions}
       agentName={(session) => names.agentName(session.agentId)}
       projectName={(session) =>
-        session.noProject ? 'no project' : (names.projectName(session.projectId) ?? 'no project')
+        session.noProject
+          ? knownName('no project')
+          : (names.projectName(session.projectId) ?? knownName('no project'))
       }
       draft={text}
       onDraftChange={setText}
@@ -202,7 +205,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
       <ViewerHeader
         artifact={artifact}
         project={names.projectName(artifact.projectId)}
-        agent={names.agentsLoading ? null : names.agentName(artifact.createdByAgentId)}
+        agent={names.agentName(artifact.createdByAgentId)}
         live={live}
         shared={shareEntry.share?.status === 'active' ? shareEntry.share.access : null}
         onShare={shareEntry.inPanel ? null : shareEntry.open}
@@ -218,6 +221,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
             earlierCount={standing.earlier}
             total={standing.live.length}
             outside={standing.outside}
+            guests={standing.guests}
             unsent={standing.unsent}
             redrawing={editing.redrawHint}
             disabled={activeFrame === undefined}

@@ -7,6 +7,7 @@ import { useNow } from '@/lib/clock';
 import { useSessionArtifacts } from '../../artifacts/api/queries';
 import { useArtifactNames } from '../../artifacts/components/Atoms';
 import { updatedText } from '../../artifacts/logic/list';
+import { nameText } from '../../artifacts/logic/nameLookup';
 import { HeaderCountButton } from './HeaderCountButton';
 
 const kindWords = {
@@ -55,7 +56,7 @@ export const SessionArtifactsButton = ({
           <span className="whitespace-nowrap">
             {[
               artifact.kinds.map((kind) => kindWords[kind]).join(' + '),
-              names.agentName(artifact.createdByAgentId),
+              nameText(names.agentName(artifact.createdByAgentId), 'agent'),
               updatedText(artifact.updatedAt, now),
             ].join(' · ')}
           </span>

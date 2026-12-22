@@ -7,10 +7,12 @@ import { buttonClasses } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
+import { useFileGone } from '../api/files';
 import { fileUrl } from '../api/uploads';
 import { setWidth, singleHeight } from '../logic/imageLayout';
 import { cannotPlayWords, clockOfSeconds, videoCaption } from '../logic/sharedMedia';
 import { formatBytes } from '../logic/upload';
+import { GoneRow } from './GoneRow';
 import { MediaFailure, MediaLoading, mediaBoxLook, RetryButton, useSlowLoad } from './MediaBox';
 
 type Phase = 'loading' | 'ready' | 'failed';
@@ -130,11 +132,21 @@ const VideoBox = ({ file }: { readonly file: SessionFile }): ReactElement => {
   );
 };
 
-export const VideoPlayer = ({ file }: { readonly file: SessionFile }): ReactElement => (
-  <div className="grid min-w-0 gap-1.5">
-    <VideoBox file={file} />
-    <div className="font-mono text-meta leading-[1.3] [overflow-wrap:anywhere] text-dim">
-      {videoCaption(file)}
+export const VideoPlayer = ({ file }: { readonly file: SessionFile }): ReactElement => {
+  const gone = useFileGone(file, true);
+  if (gone) {
+    return (
+      <ul aria-label="Files" className="m-0 grid list-none gap-1 p-0">
+        <GoneRow file={file} />
+      </ul>
+    );
+  }
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <VideoBox file={file} />
+      <div className="font-mono text-meta leading-[1.3] [overflow-wrap:anywhere] text-dim">
+        {videoCaption(file)}
+      </div>
     </div>
-  </div>
-);
+  );
+};

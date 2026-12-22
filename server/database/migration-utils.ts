@@ -44,8 +44,11 @@ export const appliedMigrations = async (): Promise<Set<string>> => {
   return new Set(rows.map((row) => row.table));
 };
 
-export const loadMigration = async (name: string): Promise<Migration> => {
-  const migration: unknown = await import(join(MIGRATIONS_DIR, `${name}.ts`));
+export const loadMigration = async (
+  name: string,
+  directory: string = MIGRATIONS_DIR,
+): Promise<Migration> => {
+  const migration: unknown = await import(join(directory, `${name}.ts`));
   const { up, down } = migration as Partial<Record<keyof Migration, unknown>>;
   if (typeof up !== 'function' || typeof down !== 'function') {
     throw new TypeError(`Migration "${name}" must export both up and down`);

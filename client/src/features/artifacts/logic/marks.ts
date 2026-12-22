@@ -159,6 +159,9 @@ export const changesLabelOf = (counts: ChangeCounts): string => {
 
 export const isOutside = (mark: ArtifactMark): boolean => mark.source === 'external';
 
+export const isGuest = (mark: ArtifactMark): boolean =>
+  mark.source === 'external' && mark.authorEmail === null && mark.authorName !== null;
+
 const outsideCountOf = (marks: ReadonlyArray<ArtifactMark>): number =>
   marks.filter(isOutside).length;
 
@@ -170,10 +173,16 @@ export const initialsOfEmail = (email: string): string => {
   return letters.toUpperCase();
 };
 
+export const initialsOfMark = (mark: ArtifactMark): string =>
+  isGuest(mark)
+    ? [...(mark.authorName ?? '')].slice(0, 2).join('').toUpperCase()
+    : initialsOfEmail(mark.authorEmail ?? '');
+
 export interface MarkStanding {
   readonly live: ReadonlyArray<ArtifactMark>;
   readonly unsent: number;
   readonly outside: number;
+  readonly guests: number;
   readonly earlier: number;
 }
 
@@ -186,6 +195,7 @@ export const markStandingOf = (
     live,
     unsent: unsentOf(marks).length,
     outside: outsideCountOf(live),
+    guests: live.filter(isGuest).length,
     earlier: live.filter((mark) => mark.version < version).length,
   };
 };

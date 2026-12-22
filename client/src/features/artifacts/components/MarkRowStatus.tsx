@@ -4,6 +4,7 @@ import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
 import type { ArtifactMark } from '../api/types';
+import { isGuest } from '../logic/marks';
 import { clockTime, dayStamp } from '../share/logic/expiry';
 
 const clockOf = (iso: string): string => clockTime(new Date(iso));
@@ -18,8 +19,12 @@ const firstNameOf = (email: string): string => {
   return first === '' ? email : first.charAt(0).toUpperCase() + first.slice(1);
 };
 
-const changerOf = (by: string | null): string | null =>
-  by === null || by === 'owner' ? null : firstNameOf(by);
+const GUEST_ACTOR = 'guest: ';
+
+const changerOf = (by: string | null): string | null => {
+  if (by === null || by === 'owner') return null;
+  return by.startsWith(GUEST_ACTOR) ? `${by.slice(GUEST_ACTOR.length)} (guest)` : firstNameOf(by);
+};
 
 export const OutsideTag = (): ReactElement => (
   <span className="inline-flex items-center gap-1 rounded-chip px-[5px] py-[3px] text-meta text-mark-ext ring-1 ring-mark-ext-edge ring-inset">
@@ -58,7 +63,9 @@ export const Status = ({ mark }: { readonly mark: ArtifactMark }): ReactElement 
   }
   if (mark.change === 'changed') {
     const by =
-      mark.source === 'external' && !mark.editedByOwner ? changerOf(mark.authorEmail) : null;
+      mark.source === 'external' && !mark.editedByOwner
+        ? changerOf(isGuest(mark) ? `${GUEST_ACTOR}${mark.authorName}` : mark.authorEmail)
+        : null;
     return (
       <span className="inline-flex items-center gap-1 text-mark">
         <Icon name="edit" size={12} />

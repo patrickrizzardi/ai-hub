@@ -79,6 +79,7 @@ test('an attached image uploads, rides in the send, and shows in your bubble; a 
     sessionId: rootId,
     text: 'Same board on desktop.',
     imageIds: ['77777777-7777-4777-8777-000000000001'],
+    clientId: expect.any(String),
   });
   expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
   expect(await screen.findByRole('button', { name: 'Open board-desktop.png' })).toBeDefined();

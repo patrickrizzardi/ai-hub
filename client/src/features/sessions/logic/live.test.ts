@@ -23,9 +23,22 @@ const answer = (text: string, block = 0): LiveAction => event({ type: 'answer', 
 let sends = 0;
 const sent = (text: string, busy = false): LiveAction => {
   sends += 1;
-  return { type: 'sent', sessionId: id, text, busy, at: 1_000, order: sends };
+  return {
+    type: 'sent',
+    sessionId: id,
+    text,
+    busy,
+    at: 1_000,
+    order: sends,
+    clientId: `c-${text}`,
+  };
 };
-const ack = (ackId: string): LiveAction => ({ type: 'acked', sessionId: id, id: ackId });
+const ack = (ackId: string, clientId?: string): LiveAction => ({
+  type: 'acked',
+  sessionId: id,
+  id: ackId,
+  ...(clientId === undefined ? {} : { clientId }),
+});
 const delivered = (deliveredId: string): LiveAction =>
   event({ type: 'messageDelivered', id: deliveredId });
 const refused = (message: string): LiveAction => ({ type: 'refused', message, at: 1_000 });
@@ -116,6 +129,23 @@ test('a refused send does not take the ack of the send after it', () => {
       .map((item) => 'text' in item && item.text),
   ).toEqual(['go', 'accepted']);
   expect(live.queued).toEqual([]);
+});
+
+// Bug: an ack is stamped on the oldest awaiting send whatever send it answers, so a reply that does not come in send order (a refusal that takes no entry, a reply the page could not read) puts a message's id on another bubble and its delivery lands one bubble early. Tier: High (reducer; replies pair with sends by the clientId the hub echoes).
+test('an ack is stamped on the send whose clientId it carries, whatever order replies arrive in', () => {
+  const live = run(
+    sent('go'),
+    ack('m1', 'c-go'),
+    sent('second', true),
+    sent('third', true),
+    ack('m3', 'c-third'),
+    ack('m2', 'c-second'),
+  );
+  expect(live.queued.map((item) => [item.text, item.id])).toEqual([
+    ['second', 'm2'],
+    ['third', 'm3'],
+  ]);
+  expect(live.awaiting).toEqual([]);
 });
 
 // Bug: a refused idle send leaves the session "working" for good (no turn ever comes), so every later send queues. Tier: High (reducer; the refusal undoes the turn the send opened locally).
@@ -260,7 +290,10 @@ test('settle drops only the turns the transcript holds', () => {
 test('force send keeps one bubble, and a user cancel drops the waiting messages with a notice', () => {
   const queued = run(sent('go'), sent('now', true));
   const key = queued.queued[0]?.key ?? '';
-  const interrupting = liveReducer({ [id]: queued }, { type: 'forceSend', sessionId: id, key })[id];
+  const interrupting = liveReducer(
+    { [id]: queued },
+    { type: 'forceSend', sessionId: id, key, clientId: 'force-1' },
+  )[id];
   expect(interrupting?.queued).toMatchObject([{ text: 'now', interrupting: true }]);
 
   const cancelled = liveReducer({ [id]: queued }, { type: 'cancelled', sessionId: id, at: 2_000 })[

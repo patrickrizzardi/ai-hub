@@ -1,5 +1,7 @@
 import type { Badge } from './badgeNumbers';
 import { makeElement } from './dom';
+import { makeIcon } from './icons';
+import { addGuestTag } from './guestTag';
 import { addBadge, addEditRow, addRow, addUndoLine } from './panelRows';
 import type { LoadState, MarksSetting, RowProblem, ShownMark } from './types';
 
@@ -17,7 +19,9 @@ export interface PanelView {
   marks: ReadonlyArray<ShownMark>;
   load: LoadState;
   setting: MarksSetting;
-  signedIn: boolean;
+  participant: boolean;
+  publicLink: boolean;
+  guest: boolean;
   selectedKey: string | null;
   savedKey: string | null;
   pageDrawable: boolean;
@@ -44,17 +48,29 @@ export interface PanelActions {
   retry: () => void;
 }
 
-const addHeader = (panel: Element, count: number, signedIn: boolean): void => {
+const addHeader = (panel: Element, count: number, view: PanelView): void => {
   const header = makeElement('div', 'ph', null, panel);
   makeElement('em', '', String(count), makeElement('div', 'h', 'Marks on this page', header));
   const legend = makeElement('div', 'legend', null, header);
   const owner = makeElement('span', '', null, legend);
   addBadge(owner, false, null);
   owner.append('Owner');
-  if (signedIn) {
+  if (view.participant) {
     const others = makeElement('span', '', null, legend);
     addBadge(others, true, null);
-    others.append('People the link is shared with, you included');
+    others.append(
+      view.publicLink
+        ? 'Everyone else who added marks, you included'
+        : 'People the link is shared with, you included',
+    );
+  }
+  if (view.participant && view.publicLink) {
+    const verified = makeElement('span', 'verified-key', null, legend);
+    makeIcon('shield', verified);
+    verified.append(' signed-in email');
+    const guests = makeElement('span', '', null, legend);
+    addGuestTag(guests);
+    guests.append(' typed name, not checked');
   }
 };
 
@@ -78,6 +94,15 @@ const addStatus = (
   }
 };
 
+const footText = (view: PanelView): string => {
+  if (!view.editable) {
+    return 'Only the marks made on this version show.';
+  }
+  return view.guest
+    ? 'Only the marks made on this version show. You can edit or delete marks made in this browser. Everyone with the link sees the change at once.'
+    : 'Only the marks made on this version show. You can edit or delete your own marks. Everyone with the link sees the change at once.';
+};
+
 const addFooter = (panel: Element, view: PanelView, goToFrame: (frame: number) => void): void => {
   const footer = makeElement('div', 'panel-foot', null, panel);
   const elsewhere = new Map<number, number>();
@@ -92,15 +117,8 @@ const addFooter = (panel: Element, view: PanelView, goToFrame: (frame: number) =
     link.setAttribute('type', 'button');
     link.addEventListener('click', () => goToFrame(frame));
   }
-  makeElement(
-    'div',
-    '',
-    view.editable
-      ? 'Only the marks made on this version show. You can edit or delete your own marks. Everyone with the link sees the change at once.'
-      : 'Only the marks made on this version show.',
-    footer,
-  );
-  if (view.turnedOff && view.signedIn) {
+  makeElement('div', '', footText(view), footer);
+  if (view.turnedOff && view.participant) {
     makeElement(
       'div',
       '',
@@ -113,7 +131,7 @@ const addFooter = (panel: Element, view: PanelView, goToFrame: (frame: number) =
 export const renderPanel = (panel: HTMLElement, view: PanelView, actions: PanelActions): void => {
   panel.replaceChildren();
   const here = view.marks.filter((mark) => mark.frame === view.frame);
-  addHeader(panel, here.length, view.signedIn);
+  addHeader(panel, here.length, view);
   addStatus(panel, view, here.length, actions);
   if (!view.pageDrawable && here.length > 0) {
     makeElement(

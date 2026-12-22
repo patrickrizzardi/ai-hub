@@ -1,6 +1,7 @@
 import type { ChangeKind, EditBody, Failure } from './editLogic';
 import { failureOf } from './editLogic';
 import { reportFailure } from './dom';
+import { guestHeaders } from './guestRequest';
 import type { LayerContext } from './types';
 
 export type ChangeResult = { ok: true } | { ok: false; failure: Failure; reason: string | null };
@@ -32,7 +33,10 @@ export const requestChange = async (
         method: METHODS[kind],
         credentials: 'same-origin',
         redirect: 'manual',
-        headers: body === null ? {} : { 'Content-Type': 'application/json' },
+        headers: {
+          ...(body === null ? {} : { 'Content-Type': 'application/json' }),
+          ...guestHeaders(context),
+        },
         body: body === null ? null : JSON.stringify(body),
       },
     );

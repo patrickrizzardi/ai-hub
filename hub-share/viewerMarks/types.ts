@@ -1,3 +1,4 @@
+import type { GuestKeeper } from './guestStorage';
 import type { Badge } from './badgeNumbers';
 import type { CommentBox } from './comment';
 import type { EditBox } from './editBox';
@@ -11,7 +12,6 @@ export type { MarksSetting };
 export interface ShownMark extends ListedMark {
   key: string;
   badge: Badge;
-  mine: boolean;
 }
 
 export type LoadState = 'loading' | 'ready' | 'failed';
@@ -135,6 +135,9 @@ export interface LayerContext {
   limits: LayerLimits;
   marksAddress: string;
   myEmail: string;
+  identity: 'verified' | 'guest';
+  guest: GuestKeeper;
+  publicLink: boolean;
   startedWrite: boolean;
   version: number;
   viewOnlyNodes: Array<Node>;
