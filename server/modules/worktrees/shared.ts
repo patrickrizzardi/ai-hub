@@ -90,10 +90,13 @@ export const syncShared = async (project: RepoProject): Promise<void> => {
     return;
   }
   if (await repoGit.isCheckedOut(repoDir, workspacePath)) {
-    if ((await repoGit.checkoutTip(repoDir, workspacePath)) !== tip) {
-      await repoGit.checkoutDetached(repoDir, workspacePath, tip);
+    if (await hasPath(workspacePath)) {
+      if ((await repoGit.checkoutTip(repoDir, workspacePath)) !== tip) {
+        await repoGit.checkoutDetached(repoDir, workspacePath, tip);
+      }
+      return;
     }
-    return;
+    await repoGit.pruneWorktrees(repoDir);
   }
   if (!(await isEmptyOrMissing(workspacePath))) {
     throw new Error(

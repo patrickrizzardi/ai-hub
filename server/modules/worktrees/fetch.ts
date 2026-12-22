@@ -30,7 +30,14 @@ export const fetchRepo = async (project: RepoProject, token: string | null): Pro
     await repoGit.setOriginUrl(repoDir, project.github.slug);
     await repoGit.fetch(repoDir, project.github.slug, token);
     // the default branch matters only to the shared folder, which only a converted project has
-    if (project.hubCheckout) await repoGit.learnRemoteHead(repoDir, project.github.slug, token);
+    if (project.hubCheckout) {
+      await repoGit.learnRemoteHead(repoDir, project.github.slug, token).catch((error: unknown) => {
+        console.warn(
+          `Reading the default branch of project ${project.id} from GitHub failed after a good fetch; the shared folder stays on the default branch as last learned (${shownText(error) ?? 'unexpected error'})`,
+        );
+        if (shownText(error) === null) console.error(error);
+      });
+    }
   }
   await refreshShared(project);
 };
@@ -43,7 +50,7 @@ export const fetchHeld = async (
   maxAgeMs = 0,
 ): Promise<boolean> => {
   const at = lastFetched.get(projectId);
-  if (at !== undefined && Date.now() - at <= maxAgeMs) return true;
+  if (at !== undefined && Date.now() - at < maxAgeMs) return true;
   try {
     const project = await repoProjectOf(userId, projectId);
     if (project.github === null) return true;

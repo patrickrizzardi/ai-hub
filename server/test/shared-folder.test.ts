@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test';
-import { readdir, readFile } from 'node:fs/promises';
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commitFiles, commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
@@ -64,6 +64,68 @@ describe('the shared folder follows GitHub', () => {
       setSystemTime();
     }
     expect(await readFile(join(workspace, 'merged.txt'), 'utf8')).toBe('merged\n');
+  });
+});
+
+const convertedGithubProject = async (): Promise<{
+  projectId: number;
+  workspace: string;
+  fixtureDir: string;
+}> => {
+  const { default: Project } = await import('../database/models/Project');
+  const { newWorkspacePath } = await import('../modules/projects/workspace');
+  const { repoGit } = await import('../modules/git/repoGit');
+  const { repoPath, reposRoot } = await import('../modules/worktrees/paths');
+  const { mkdir } = await import('node:fs/promises');
+  const name = `shared${crypto.randomUUID().slice(0, 8)}`;
+  await h.fixtureRepo('acme', name);
+  const project = await Project.create({
+    userId: user,
+    name,
+    githubUrl: `https://github.com/acme/${name}`,
+    workspacePath: newWorkspacePath(),
+    hubCheckout: true,
+  });
+  await mkdir(reposRoot(), { recursive: true });
+  await repoGit.ensureRepo(repoPath(project.id));
+  return {
+    projectId: project.id,
+    workspace: project.workspacePath ?? '',
+    fixtureDir: join(h.fixtureRoot, 'acme', `${name}.git`),
+  };
+};
+
+describe('a refresh that meets trouble still finishes what it can', () => {
+  // Bug caught: an ls-remote that failed after a good fetch failed the whole fetch, so the
+  // reconcile pass counted a freshly fetched project as unfetched and left its shared folder on the
+  // old commit.
+  test('High: a failed default-branch lookup after a good fetch still fetches and moves the folder', async () => {
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { fetchProject } = await import('../modules/worktrees/fetch');
+    const { projectId, workspace, fixtureDir } = await convertedGithubProject();
+    expect(await fetchProject(user, projectId)).toBe(true);
+    await commitFiles(fixtureDir, { 'later.txt': 'later\n' });
+    const lookup = spyOn(repoGit, 'learnRemoteHead').mockImplementationOnce(async () => {
+      throw new Error('ls-remote of acme/x failed');
+    });
+    try {
+      expect(await fetchProject(user, projectId)).toBe(true);
+    } finally {
+      lookup.mockRestore();
+    }
+    expect(await readFile(join(workspace, 'later.txt'), 'utf8')).toBe('later\n');
+  });
+
+  // Bug caught: a shared folder deleted on disk while git still registered its checkout failed
+  // every refresh on the missing folder and stayed gone until someone fixed it by hand.
+  test('High: a shared folder deleted on disk is checked out again by the next refresh', async () => {
+    const { fetchProject } = await import('../modules/worktrees/fetch');
+    const { projectId, workspace } = await convertedGithubProject();
+    expect(await fetchProject(user, projectId)).toBe(true);
+    await rm(workspace, { recursive: true, force: true });
+    expect(await fetchProject(user, projectId)).toBe(true);
+    expect((await readdir(workspace)).toSorted()).toEqual(['.git', 'README.md']);
+    expect(await readFile(join(workspace, 'README.md'), 'utf8')).not.toBe('');
   });
 });
 
