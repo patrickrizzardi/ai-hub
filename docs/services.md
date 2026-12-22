@@ -160,7 +160,10 @@ error code `startStopped`, which is not a failure: the tool's cooldown does not 
 the container with its full grace and marks the instance stopped, its data kept. A wipe or a removal
 does the same once its lease check passes (a wipe a session's lease refuses leaves the start alone),
 so neither waits out the 10 minutes; the Services page still offers Stop, not Wipe data, while an
-instance recovers. The daemon only keeps the check
+instance recovers. The module's close ends a start the same way but writes nothing: the row stays `starting` and the
+container keeps running, for the next hub's reconcile to judge (no failure, no cooldown). The
+recovery is dropped, and the instance pushed, the moment the health check passes, so the page does
+not show Recovering while the start hooks run. The daemon only keeps the check
 `starting` that long because every definition's health check has a start period of the same 10
 minutes (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
 at 136 s); a stopped container made with another start period is made again, over its volume and

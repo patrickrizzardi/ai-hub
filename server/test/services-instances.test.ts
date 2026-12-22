@@ -627,6 +627,95 @@ describe('the one door', () => {
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['exited', 1]);
   });
 
+  // High tier (a database's container and its row at the hub's shutdown). Bug caught: the module's
+  // close during a start in flight writing the row failed and stopping the container the start had
+  // brought up healthy, so a hub restart took a working database down.
+  test('the close during a start leaves the row starting and the container running, and the next reconcile adopts it', async () => {
+    const clock = fakeClock();
+    const instances = make({
+      clock,
+      startTimeoutMs: 20,
+      startingCapMs: 60_000,
+      recoveryReportMs: 5,
+    });
+    fake.behaviour.health = 'never';
+    fake.behaviour.logs = ['LOG:  redo in progress'];
+    const instance = await instances.findOrCreate(volumeBacked());
+    const attempt = errorOf(instances.ensureRunning(instance.id));
+    await driveToRecovery(clock, attempt, instances, instance.id);
+    instances.close();
+    const error = await attempt;
+    expect(error).toBeInstanceOf(modules.errors.ServicesError);
+    expect(error).not.toBeInstanceOf(modules.startError.ServiceStartError);
+    expect((error as { code?: string }).code).toBeUndefined();
+    expect((error as Error).message).toBe(
+      'Dragonfly 1.38.0 did not start: The services module has closed',
+    );
+    const row = await modules.model.findByPk(instance.id);
+    expect([row?.state, row?.failure, onlyContainer().status]).toEqual([
+      'starting',
+      null,
+      'running',
+    ]);
+    expect(fake.calls.some((call) => call.endsWith('/stop'))).toBe(false);
+    onlyContainer().health = 'healthy';
+    const after = make();
+    await after.reconcile();
+    expect((await after.find(instance.id)).state).toBe('running');
+  });
+
+  // Medium (the Services page's Recovering tag). Bug caught: the recovery staying set through the
+  // start hooks after the health check passed, so the row read Recovering (with its clock) for as
+  // long as a hook ran, up to its 60 s.
+  test('the recovery is dropped and pushed when the health check passes, before the start hooks end', async () => {
+    const pushed: Array<unknown> = [];
+    setRowUpdatePublisher((_user, message) => pushed.push(message));
+    try {
+      const clock = fakeClock();
+      const instances = make({
+        clock,
+        startTimeoutMs: 30,
+        startingCapMs: 5000,
+        recoveryReportMs: 5,
+      });
+      let releaseHook = (): void => undefined;
+      instances.onStarted(
+        async () =>
+          new Promise<void>((resolve) => {
+            releaseHook = resolve;
+          }),
+      );
+      fake.behaviour.health = 'never';
+      fake.behaviour.logs = ['LOG:  redo in progress'];
+      const instance = await instances.findOrCreate(postgres18());
+      const done = instances.ensureRunning(instance.id);
+      await driveToRecovery(clock, errorOf(done), instances, instance.id);
+      onlyContainer().health = 'healthy';
+      let inHooks = await instances.find(instance.id);
+      for (let i = 0; i < 400 && inHooks.recovery !== null; i += 1) {
+        await Promise.race([clock.whenSet(POLL_MS), Bun.sleep(2)]);
+        clock.advance(POLL_MS);
+        inHooks = await instances.find(instance.id);
+      }
+      expect([inHooks.state, inHooks.recovery]).toEqual(['starting', null]);
+      const last = await eventually(
+        async () =>
+          pushed.filter(
+            (message) => (message as { kind?: string }).kind === 'serviceInstance',
+          ) as Array<{ row: { state: string; recovery?: unknown } }>,
+        (all) => all.at(-1)?.row.recovery === null,
+      );
+      expect([last.at(-1)?.row.state, last.at(-1)?.row.recovery ?? null]).toEqual([
+        'starting',
+        null,
+      ]);
+      releaseHook();
+      expect((await done).state).toBe('running');
+    } finally {
+      setRowUpdatePublisher(() => undefined);
+    }
+  });
+
   // High tier (the lifecycle's lock, and the data a wipe deletes). Bug caught: a wipe or a removal of
   // a recovering instance queued behind the start's lock for up to the 10 minute cap (here a minute,
   // so the test times out).

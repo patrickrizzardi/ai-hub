@@ -426,6 +426,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
       clear: (id) => {
         recoveries.delete(id);
       },
+      over: (row) => recoveries.delete(row.id) && publish(row),
     },
     startIdle: keeper.startIdle,
   });
