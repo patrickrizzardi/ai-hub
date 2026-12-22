@@ -119,6 +119,7 @@ export interface StartDeps {
   recovery: {
     set: (row: ServiceInstance, recovery: ServiceRecovery) => void;
     clear: (id: number) => void;
+    over: (row: ServiceInstance) => unknown;
   };
   startIdle: (id: number) => Promise<void>;
 }
@@ -130,6 +131,9 @@ const RECOVERY_LOG_LINES = 10;
 
 // what a start ended by a stop throws to its callers (the header's `stopped`)
 const STOPPED_WHILE_STARTING = 'It was stopped while it was starting';
+
+const closedWhileStarting = (closing: AbortSignal): string =>
+  closing.reason instanceof Error ? closing.reason.message : 'The services module has closed';
 
 export const createStart = (
   deps: StartDeps,
@@ -315,6 +319,7 @@ export const createStart = (
       });
       phase = 'hooks';
       rearm(startTimeoutMs, expired);
+      deps.recovery.over(row);
       await runHooks(row, definition, container, { signal, held });
       return container;
     });
@@ -332,7 +337,7 @@ export const createStart = (
     const held: Array<RedactionEntry> = [];
     await withinDeadline(deadline(hooksLate, stopped), async (signal) =>
       runHooks(row, definition, current, { signal, held }),
-    ).catch(async (error: unknown) => failStart(row, definition, error, held));
+    ).catch(async (error: unknown) => endThrown(row, definition, error, { held, stopped }));
     return finishStart(row, current);
   };
 
@@ -347,6 +352,25 @@ export const createStart = (
       'conflict',
       'startStopped',
     );
+  };
+
+  const endClosed = (row: ServiceInstance, definition: ServiceDefinition): never => {
+    deps.recovery.clear(row.id);
+    throw new ServicesError(
+      `${definition.label} ${row.version} did not start: ${closedWhileStarting(deps.closing)}`,
+      'conflict',
+    );
+  };
+
+  const endThrown = async (
+    row: ServiceInstance,
+    definition: ServiceDefinition,
+    error: unknown,
+    { held, stopped }: { held: Array<RedactionEntry>; stopped: AbortSignal },
+  ): Promise<never> => {
+    if (stopped.aborted) return endStopped(row, definition);
+    if (deps.closing.aborted) return endClosed(row, definition);
+    return failStart(row, definition, error, held);
   };
 
   return async (id, began, stopped) => {
@@ -374,9 +398,7 @@ export const createStart = (
     const container = await daemon
       .ensureImage(image, deps.closing)
       .then(async () => bringUp(row, definition, image, { held, stopped }))
-      .catch(async (error: unknown) =>
-        stopped.aborted ? endStopped(row, definition) : failStart(row, definition, error, held),
-      );
+      .catch(async (error: unknown) => endThrown(row, definition, error, { held, stopped }));
     return finishStart(row, container);
   };
 };
