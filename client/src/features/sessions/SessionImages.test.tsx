@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
+import type { Transport } from '../library/api/http';
 import type { TranscriptEntry, TranscriptMessage } from './api/types';
 import {
   fakeSessionsServer,
@@ -185,4 +186,41 @@ test('a refusal that names no freed images puts nothing back', async () => {
   await server.socket.push({ type: 'error', message: 'The turn failed to start.' });
   expect(await screen.findAllByText('The turn failed to start.')).not.toHaveLength(0);
   expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
+});
+
+test('Medium: leaving the chat discards an upload that failed, which would hold one of 16 upload slots for a day', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer();
+  const discarded: Array<string> = [];
+  const transport: Transport = {
+    ...server.transport,
+    fetch: async (input, init) => {
+      const { pathname } = new URL(input, 'http://localhost');
+      if (init?.method === 'PUT' && pathname.includes('/chunk')) {
+        throw new TypeError('network down');
+      }
+      if (init?.method === 'DELETE') {
+        discarded.push(pathname);
+      }
+      return server.transport.fetch(input, init);
+    },
+  };
+  const { container } = render(
+    <SessionsHarness transport={transport} entry={`/sessions?id=${rootId}`} />,
+  );
+  await server.socket.open();
+  await screen.findByRole('button', { name: 'Attach files' });
+  const picker = container.querySelector<HTMLInputElement>('input[type=file]');
+  if (picker === null) {
+    throw new Error('no file picker');
+  }
+  await user.upload(picker, new File([new Uint8Array(2_000)], 'board.png', { type: 'image/png' }));
+  await screen.findByText('The upload did not get through.', undefined, { timeout: 8_000 });
+  expect(discarded).toEqual([]);
+
+  cleanup();
+
+  await waitFor(() =>
+    expect(discarded).toEqual(['/api/v1/uploads/66666666-6666-4666-8666-000000000001']),
+  );
 });

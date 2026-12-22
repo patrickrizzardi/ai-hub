@@ -116,7 +116,7 @@ export const useAttachments = (): Attachments => {
     [transport, step],
   );
 
-  // a page left mid-upload stops its uploads and drops what the server holds of them
+  // a page left mid-upload stops its uploads and drops what the server holds of them, a failed one's too
   useEffect(
     () => (): void => {
       for (const [key, own] of held.current) {
@@ -126,7 +126,7 @@ export const useAttachments = (): Attachments => {
           .flat()
           .find((one) => one.key === key);
         const phase = attachment?.phase;
-        if (phase?.kind === 'uploading' && phase.uploadId !== null) {
+        if ((phase?.kind === 'uploading' || phase?.kind === 'failed') && phase.uploadId !== null) {
           inBackground(discard(transport, { uploadId: phase.uploadId }));
         }
       }

@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import type { ViewerAction, ViewerState } from './viewer';
-import { groupImages, groupSenderName, viewerStep } from './viewer';
+import { groupImages, groupSenderName, viewerStep, withImage } from './viewer';
 
 const lightbox: ViewerState = { view: 'lightbox', index: 1, filter: 'all', fromGrid: false };
 
@@ -130,3 +130,41 @@ test('a forward belongs to the Agents filter and is grouped and named by the age
     'Mia',
   ]);
 });
+
+test.each<{ name: string; id: string; createdAt: string; order: Array<string> }>([
+  {
+    name: 'an older image goes before newer ones',
+    id: 'b',
+    createdAt: '2026-10-30T12:00:30.000Z',
+    order: ['a', 'b', 'c'],
+  },
+  {
+    name: 'a newer image goes last',
+    id: 'b',
+    createdAt: '2026-10-30T12:05:00.000Z',
+    order: ['a', 'c', 'b'],
+  },
+  {
+    name: 'an equal time breaks by id',
+    id: 'b',
+    createdAt: '2026-10-30T12:01:00.000Z',
+    order: ['a', 'b', 'c'],
+  },
+  {
+    name: 'an image held already is replaced where it is',
+    id: 'c',
+    createdAt: '2026-10-30T12:01:00.000Z',
+    order: ['a', 'c'],
+  },
+])(
+  'Medium: the gallery order jumps after a reconnect if an image an event brings is appended: $name',
+  ({ id, createdAt, order }) => {
+    const held = [
+      image('a', 'agent', null, '2026-10-30T12:00:00.000Z'),
+      image('c', 'agent', null, '2026-10-30T12:01:00.000Z'),
+    ];
+    expect(withImage(held, image(id, 'agent', null, createdAt)).map((one) => one.id)).toEqual(
+      order,
+    );
+  },
+);
