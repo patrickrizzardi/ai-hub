@@ -112,8 +112,8 @@ export const MarksSection = ({
         {publicLink ? (
           <span className="flex items-start gap-1.5 text-small leading-normal text-prose">
             <Icon name="lock" size={13} className="mt-px flex-none" />
-            Needs a verified email, so it works only with Only these emails. Anyone with the link
-            isn’t signed in.
+            Needs a verified email, so it works only on links set to “Only these emails”. People
+            opening an “Anyone with the link” share aren’t signed in.
           </span>
         ) : undefined}
       </ChoiceRow>
