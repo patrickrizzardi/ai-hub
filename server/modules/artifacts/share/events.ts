@@ -9,10 +9,20 @@ import type { MarkEditing, MarkEditResult } from '../markEditing';
 
 export type EventOutcome = 'applied' | 'refused' | 'unknown';
 
+const isAuthor = (mark: ArtifactMark, event: MarkEvent): boolean =>
+  event.email === null
+    ? mark.authorEmail === null && mark.guestId !== null && mark.guestId === event.guestId
+    : mark.authorEmail === event.email;
+
 const refusalOf = (share: ArtifactShare, mark: ArtifactMark, event: MarkEvent): string | null => {
-  if (mark.authorEmail !== event.email) return 'Only the author changes a mark';
+  if (!isAuthor(mark, event)) return 'Only the author changes a mark';
   if (share.marks !== 'write') return 'The share does not take changes from viewers';
-  if (!share.emails.includes(event.email)) return 'The email is no longer on the share';
+  if (event.email === null && share.access !== 'public') {
+    return 'A guest can change marks of a public share only';
+  }
+  if (event.email !== null && share.access === 'email' && !share.emails.includes(event.email)) {
+    return 'The email is no longer on the share';
+  }
   return null;
 };
 
@@ -43,7 +53,10 @@ const applyInTransaction = async (
   if (mark === null) return 'unknown';
   const current = await ArtifactShare.findByPk(share.id, { transaction });
   const context: MarkEditing = {
-    actor: { name: event.email, inbox: { shareId: share.id, submissionId: event.id } },
+    actor: {
+      name: event.email ?? `guest: ${mark.authorName ?? 'unknown'}`,
+      inbox: { shareId: share.id, submissionId: event.id },
+    },
     at: new Date(event.createdAt),
     transaction,
   };
