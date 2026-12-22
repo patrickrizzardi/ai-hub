@@ -3,7 +3,7 @@ import type { PressBody, WalkthroughView } from '@shared/validation/Walkthrough'
 
 import { questionRoute } from './testRoutes';
 
-export const walkthroughRoute = (
+const walkthroughRoute = (
   held: Record<string, Array<WalkthroughView>>,
   path: string,
   method: string,
