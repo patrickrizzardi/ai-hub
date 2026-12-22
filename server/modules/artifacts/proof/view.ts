@@ -122,6 +122,7 @@ export const proofFramesForAgent = async (
 };
 
 export interface ProofDriveLog {
+  kind: 'script' | 'manual';
   routes: Array<DriveRoute>;
   prNumber: number | null;
   prHeadSha: string | null;
@@ -133,7 +134,7 @@ export const driveLogOfArtifact = async (
   artifactId: string,
 ): Promise<ProofDriveLog | null> => {
   const [row] = await sequelize.query<ProofDriveLog>(
-    `SELECT "routes", "prNumber", "prHeadSha" FROM "browserDrives"
+    `SELECT "kind", "routes", "prNumber", "prHeadSha" FROM "browserDrives"
       WHERE "artifactId" = $1 AND "userId" = $2`,
     { bind: [artifactId, userId], type: QueryTypes.SELECT },
   );

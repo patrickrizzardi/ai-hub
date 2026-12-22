@@ -41,4 +41,16 @@ describe('feature-map.json', () => {
     ).toEqual([]);
     expect(isMapped('client/src/features/sessions/SessionsPage.tsx')).toBe(true);
   });
+
+  test('Medium: a shared validation file lands in the pages that import it, not in every page', () => {
+    const touching = (file: string) =>
+      entries
+        .filter(({ paths }) => paths.some((path) => new Bun.Glob(path).match(file)))
+        .map(({ id }) => id);
+    expect(touching('shared/validation/SessionFile.ts')).toContain('sessions');
+    expect(touching('shared/validation/SessionFile.ts')).not.toContain('settings');
+    expect(touching('shared/validation/SessionFile.ts')).not.toContain('board');
+    expect(touching('client/src/app/AppShell.tsx')).toEqual(['app-shell']);
+    expect(touching('client/src/features/sessions/SessionsPage.tsx')).toContain('sessions');
+  });
 });
