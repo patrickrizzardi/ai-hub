@@ -4,6 +4,7 @@ import path from 'node:path';
 import * as prettier from 'prettier';
 
 import { isRouteFile, readRoutes } from './feature-map-routes.mjs';
+import { createSymbolReach } from './feature-map-symbols.mjs';
 
 const ENTRY_FILES = ['client/src/main.tsx'];
 const FEATURES_DIR = 'client/src/features';
@@ -18,7 +19,6 @@ const MAP_FILE = 'feature-map.json';
 const SHELL_ID = 'app-shell';
 const GIT_LIST_ARGUMENTS = ['ls-files', '--cached', '--others', '--exclude-standard', '-z'];
 const PARSED_FILE = /\.(?:[cm]?[jt]sx?|vue)$/;
-const IMPORT = /\b(?:from\s*|import\s*(\()?\s*)(['"])([^'"]+)\2/g;
 const PARAM_SEGMENT = /^:([A-Za-z0-9_]+)(\([^)]*\))?([?*+]?)$/;
 const GLOB_CHARACTERS = /[*?[\]{}()!,\\]/;
 const EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.vue', '.js', '.mjs', '.json', '.css'];
@@ -64,29 +64,11 @@ const resolveImport = (specifier, fromFile) => {
   return candidates.find((candidate) => fileSet.has(candidate));
 };
 
-const importsOf = (file) => {
-  const isInRouteFile = isRouteFile(file);
-  return [...readFileSync(file, 'utf8').matchAll(IMPORT)]
-    .filter((match) => !(isInRouteFile && match[1] !== undefined))
-    .map((match) => match[3]);
-};
-
-const reach = (seeds) => {
-  const reached = new Set();
-  const pending = [...seeds];
-  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
-    if (reached.has(file)) continue;
-    reached.add(file);
-    if (!PARSED_FILE.test(file)) continue;
-    for (const specifier of importsOf(file)) {
-      const target = resolveImport(specifier, file);
-      const isOtherRouteFile =
-        target !== undefined && isRouteFile(target) && !seeds.includes(target);
-      if (target !== undefined && !isOtherRouteFile) pending.push(target);
-    }
-  }
-  return reached;
-};
+const reach = createSymbolReach({
+  isParsedFile: (file) => PARSED_FILE.test(file),
+  resolveImport,
+  isRouteFile,
+});
 
 const ancestorDirectories = (file) => {
   const segments = path.posix.dirname(file).split('/');
@@ -194,8 +176,14 @@ const buildEntries = (features, sharedFiles) => {
     );
   }
   const shellSeeds = [...entryFiles, ...sharedFiles];
-  const featureReaches = [...features].map(([, { seeds }]) => reach([...seeds]));
-  const shellReach = reach(shellSeeds);
+  const layoutSeeds = [...features.values()][0].seeds
+    .values()
+    .filter((seed) => [...features.values()].every(({ seeds }) => seeds.has(seed)))
+    .toArray();
+  const featureReaches = [...features].map(([, { seeds }]) =>
+    reach([...seeds].filter((seed) => !layoutSeeds.includes(seed))),
+  );
+  const shellReach = reach([...shellSeeds, ...layoutSeeds]);
   const isReachedByApp = new Set([
     ...featureReaches.flatMap((reached) => [...reached]),
     ...shellReach,
@@ -209,14 +197,27 @@ const buildEntries = (features, sharedFiles) => {
     const covered = new Set(
       [...featureReaches[position], ...owned].filter((file) => !isShared.has(file)),
     );
-    return { id, routes: [...routes].sort(), covered };
+    return { id, routes: [...routes].sort(), covered, ownedDirs: [...ownedDirs] };
   });
   const ownedByFeatures = new Set(coverage.flatMap(({ covered }) => [...covered]));
   const shellCovered = new Set([...shellReach].filter((file) => !ownedByFeatures.has(file)));
   const allRoutes = [...new Set(coverage.flatMap(({ routes }) => routes))].sort();
-  const toEntry = (id, routes, paths) => ({ id, title: humanize(id), routes, paths: paths.sort() });
+  const toEntry = (id, routes, paths, own) => ({
+    id,
+    title: humanize(id),
+    routes,
+    paths: paths.sort(),
+    ...(own === undefined ? {} : { own: own.sort() }),
+  });
   return [
-    ...coverage.map(({ id, routes, covered }) => toEntry(id, routes, collapse(covered))),
+    ...coverage.map(({ id, routes, covered, ownedDirs }) =>
+      toEntry(
+        id,
+        routes,
+        collapse(covered),
+        ownedDirs.map((directory) => `${plain(directory)}/**`),
+      ),
+    ),
     toEntry(SHELL_ID, allRoutes, collapse(shellCovered)),
   ].sort((entryA, entryB) => (entryA.id < entryB.id ? -1 : 1));
 };
