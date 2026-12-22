@@ -11,7 +11,7 @@ const TICK_MS = 1000;
 export const secondsLeft = (context: LayerContext): number =>
   context.state.undo === null ? 0 : secondsLeftOf(context.state.undo.deadline, Date.now());
 
-export const clearUndo = (context: LayerContext): void => {
+const clearUndo = (context: LayerContext): void => {
   const { undo } = context.state;
   if (undo === null) {
     return;

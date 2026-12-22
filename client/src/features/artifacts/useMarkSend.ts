@@ -4,7 +4,7 @@ import type { ChangeCounts } from './logic/marks';
 
 const SENT_SHOWN_MS = 4_000;
 
-export interface SentNote {
+interface SentNote {
   readonly counts: ChangeCounts;
   readonly at: Date;
   readonly queued: boolean;

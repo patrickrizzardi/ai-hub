@@ -76,7 +76,7 @@ export const startEdit = (context: LayerContext, mark: ShownMark): void => {
   box.focus();
 };
 
-export const escapeEdit = (context: LayerContext): void => {
+const escapeEdit = (context: LayerContext): void => {
   const { editing } = context.state;
   if (editing === null || editing.saving) {
     return;
@@ -91,7 +91,7 @@ export const escapeEdit = (context: LayerContext): void => {
   context.actions.render();
 };
 
-export const startRedraw = (context: LayerContext): void => {
+const startRedraw = (context: LayerContext): void => {
   const { editing } = context.state;
   if (editing === null || editing.saving) {
     return;
@@ -158,7 +158,7 @@ const redrawnShape = (session: EditSession): PageShape | null => {
   return withAnchor(redraw.shape, redraw.element?.anchor ?? null);
 };
 
-export const saveEdit = async (context: LayerContext, typed: string): Promise<void> => {
+const saveEdit = async (context: LayerContext, typed: string): Promise<void> => {
   const { editing } = context.state;
   if (editing === null || editing.saving) {
     return;

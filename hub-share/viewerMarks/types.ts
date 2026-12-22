@@ -2,7 +2,7 @@ import type { CommentBox } from './comment';
 import type { EditBox } from './editBox';
 import type { PagePoint, PageShape, ShapeType } from './geometry';
 import type { ListedMark, MarksSetting } from './listParse';
-import type { NoticeSpec } from './notice';
+import type { NoticeSpec } from './noticeSpec';
 import type { Toolbar, ToolName } from './toolbar';
 
 export type { MarksSetting };
@@ -37,7 +37,7 @@ export interface EditSession {
   saving: boolean;
 }
 
-export interface UndoSession {
+interface UndoSession {
   id: string;
   badge: number;
   frame: number;

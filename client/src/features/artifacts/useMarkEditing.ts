@@ -6,14 +6,14 @@ import { useDeleteMark, useEditMark, useUndeleteMark } from './api/queries';
 import type { ArtifactMark, MarkShape } from './api/types';
 
 export const UNDO_SHOWN_MS = 10_000;
-export const SAVED_SHOWN_MS = 4_000;
+const SAVED_SHOWN_MS = 4_000;
 
-export interface SaveProblem {
+interface SaveProblem {
   readonly kind: 'failed' | 'deleted';
   readonly text: string;
 }
 
-export interface Redraw {
+interface Redraw {
   readonly markId: number;
   readonly shape: MarkShape | null;
 }

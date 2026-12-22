@@ -1,5 +1,5 @@
 import type { PagePoint, PageShape } from './geometry';
-import type { NoticeSpec } from './notice';
+import type { NoticeSpec } from './noticeSpec';
 
 export const UNDO_SECONDS = 10;
 

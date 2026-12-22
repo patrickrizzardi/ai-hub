@@ -3,9 +3,9 @@ import { makeElement } from './dom';
 import { makeIcon } from './icons';
 import type { IconName } from './icons';
 import { buildNotice } from './notice';
-import type { NoticeSpec } from './notice';
+import type { NoticeSpec } from './noticeSpec';
 
-export type ShapeLine = 'unchanged' | 'drawing' | 'drawn' | 'gone';
+type ShapeLine = 'unchanged' | 'drawing' | 'drawn' | 'gone';
 
 export interface EditBoxConfig {
   badge: number;

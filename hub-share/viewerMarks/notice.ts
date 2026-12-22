@@ -1,18 +1,6 @@
 import { makeElement } from './dom';
 import { makeIcon } from './icons';
-
-export type NoticeAction =
-  | { label: string; copyText: string }
-  | { label: string; run: () => void }
-  | { label: string; href: string };
-
-export interface NoticeSpec {
-  tone: 'crit' | 'warn';
-  icon: 'warn' | 'x';
-  lead: string;
-  text: string;
-  action: NoticeAction | null;
-}
+import type { NoticeAction, NoticeSpec } from './noticeSpec';
 
 const buildAction = (action: NoticeAction, parent: Element): void => {
   if ('href' in action) {

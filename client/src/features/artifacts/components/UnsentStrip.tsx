@@ -9,7 +9,7 @@ import type { ChangeCounts } from '../logic/marks';
 import { changeCountsOf, changesLabelOf, isOutside, sendLabelOf } from '../logic/marks';
 import { MarkBadge } from './Atoms';
 
-export interface StripSend {
+interface StripSend {
   readonly sending: boolean;
   readonly failure: string | null;
   readonly blockedReason: string | null;

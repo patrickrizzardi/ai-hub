@@ -159,7 +159,7 @@ export const changesLabelOf = (counts: ChangeCounts): string => {
 
 export const isOutside = (mark: ArtifactMark): boolean => mark.source === 'external';
 
-export const outsideCountOf = (marks: ReadonlyArray<ArtifactMark>): number =>
+const outsideCountOf = (marks: ReadonlyArray<ArtifactMark>): number =>
   marks.filter(isOutside).length;
 
 export const initialsOfEmail = (email: string): string => {
