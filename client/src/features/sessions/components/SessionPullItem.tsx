@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import type { SessionPullRow } from '@shared/validation/SessionPulls';
 
+import { useMergeSetting } from '../../pulls/api/useMergeSetting';
 import { VerdictChip } from '../../pulls/list/VerdictChip';
 import { whenText } from '../../pulls/logic/pullListModel';
 
@@ -15,6 +16,7 @@ interface SessionPullItemProps {
 
 /** One row of the PRs menu: number, title, when and drives, who opened it, and the verdict chip. */
 export const SessionPullItem = ({ pull, sessionId, now }: SessionPullItemProps): ReactElement => {
+  const merge = useMergeSetting(pull.projectId);
   const when = whenText(pull, now);
   const openedBelow = pull.openedBySessionId !== sessionId && pull.openedByAgent !== null;
   return (
@@ -52,7 +54,7 @@ export const SessionPullItem = ({ pull, sessionId, now }: SessionPullItemProps):
         ) : null}
       </span>
       <span className="flex justify-end [grid-area:chip]">
-        <VerdictChip verdict={pull.verdict} />
+        <VerdictChip verdict={pull.verdict} merge={merge} />
       </span>
     </span>
   );

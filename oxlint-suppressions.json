@@ -12612,7 +12612,7 @@
   },
   "shared/validation/Project.ts": {
     "local/no-prose-comments": {
-      "count": 25
+      "count": 24
     }
   },
   "shared/validation/ProjectTag.ts": {

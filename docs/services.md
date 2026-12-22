@@ -913,7 +913,7 @@ recorded head SHA is a prefix of the head commit, ended, with status `finished` 
 So a drive that proves a head must be one `browser_run_script` call giving `prNumber` and
 `headSha`, the head as `pr_read` shows it.
 
-Every drive has a `kind` (`browserDrives.kind`, migration 182), set when it opens: `script` for a
+Every drive has a `kind` (`browserDrives.kind`, migration 183), set when it opens: `script` for a
 `browser_run_script` drive, `manual` for the per-action tools, which stay for exploring a page.
 Drives stored before the column were backfilled: `script` where the end reason is
 `scriptFinished`, else `manual`. The door verdict view carries `kind` on each drive (a stored

@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import type { ProjectPulls, PullRow } from '@shared/validation/PullList';
+import type { MergeApproval } from '@shared/validation/Project';
 
 import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
@@ -224,6 +225,36 @@ test("Medium: a project's Git tab opens a rules sync as a pull request proof, li
   expect(sync.getAttribute('href')).toBe('https://github.com/acme/orchard/pull/44/files');
   expect(sync.getAttribute('target')).toBe('_blank');
   expect(screen.getByLabelText('Address').textContent).toBe('');
+});
+
+test('Medium: a pull list chip labelled Needs Chief under never ask, where the hub merges the door itself: reads Merges itself there and Needs Chief under gated and always ask', async () => {
+  const chipUnder = async (merge: MergeApproval): Promise<string> => {
+    const pulls = fakeHub({ 7: [orchardPulls] });
+    const transport: Transport = {
+      openSocket: null,
+      fetch: async (input, init) =>
+        input === '/api/v1/projects'
+          ? new Response(JSON.stringify([{ ...orchard, gitApprovals: { merge } }]), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          : pulls.fetch(input, init),
+    };
+    render(
+      <Harness transport={transport} address="/projects/7">
+        <ProjectPullList project={orchard} />
+      </Harness>,
+    );
+    const row = await screen.findByRole('link', { name: /Streak freeze/ });
+    const expected = merge === 'never' ? 'Merges itself' : 'Needs Chief';
+    const chip = await within(row).findByText(expected);
+    const label = chip.textContent;
+    cleanup();
+    return label;
+  };
+  expect(await chipUnder('never')).toBe('Merges itself');
+  expect(await chipUnder('gated')).toBe('Needs Chief');
+  expect(await chipUnder('always')).toBe('Needs Chief');
 });
 
 test('Medium: a failed read of one project shows as an empty list instead of a failure with a way to retry', async () => {

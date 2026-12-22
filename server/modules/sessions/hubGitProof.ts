@@ -1,13 +1,22 @@
 import { proofHolds, readFrontEndProof } from '../doorVerdict';
 import type { FrontEndProof, ProofEntry } from '../doorVerdict';
+import { mergeSettingLine } from '../autoMerge';
 import { gitTokenOf } from '../worktrees';
+import type { MergeApproval } from '../../../shared/validation/Project';
 import type { Fence, GitContext } from './hubGitContext';
 
 const entryLine = (entry: ProofEntry, fence: Fence): string => {
   const state =
     entry.drivenBy.length === 0 ? 'UNDRIVEN' : `driven by drive ${entry.drivenBy.join(', ')}`;
+  const anyOf =
+    entry.anyOf === null
+      ? []
+      : [
+          `    shared-only change: driving any one of ${entry.anyOf.map(fence).join(', ')} is enough`,
+        ];
   return [
     `- ${fence(entry.id)} (${fence(entry.title)}): ${state}`,
+    ...anyOf,
     `    routes: ${entry.routes.map(fence).join(', ') || '(none)'}`,
     `    changed files: ${entry.files.map(fence).join(', ')}`,
   ].join('\n');
@@ -27,9 +36,11 @@ const proofText = (
   pull: { number: number; headSha: string },
   proof: FrontEndProof,
   fence: Fence,
+  merge: MergeApproval,
 ): string => {
   const head = [
     `Front-end proof of pull request #${pull.number} at head ${pull.headSha}`,
+    mergeSettingLine(merge),
     verdictLine(proof),
   ];
   if (proof.kind !== 'judged') return head.join('\n');
@@ -79,7 +90,7 @@ export const proofOps = (ctx: GitContext): { prProof: (input: PullChoice) => Pro
           headSha: pull.headSha,
           prNumber: pull.number,
         });
-        return proofText(pull, proof, fence);
+        return proofText(pull, proof, fence, project.gitApprovals.merge);
       }),
   };
 };
