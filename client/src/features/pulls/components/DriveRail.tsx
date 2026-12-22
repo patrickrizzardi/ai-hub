@@ -83,10 +83,10 @@ const DriveRow = ({
           <span className="flex items-center gap-1.5">
             <TagChip tag={tag} />
             <span className="min-w-0 truncate text-ui font-medium">{agentName ?? 'Agent'}</span>
-            <span className="ml-auto flex items-center gap-1">
-              <DriveKindChip kind={drive.kind} />
-              <DriveStatusChip status={drive.status} />
-            </span>
+          </span>
+          <span className="flex flex-wrap items-center gap-1">
+            <DriveKindChip kind={drive.kind} />
+            <DriveStatusChip status={drive.status} />
           </span>
           <span className="font-mono text-meta text-dim">
             {drive.sessionId === null ? 'no session' : `${drive.sessionId.slice(0, 8)}…`}
