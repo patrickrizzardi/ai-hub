@@ -48,6 +48,7 @@ export interface MarkDraftState {
   /** Why the last save failed, in words to show. */
   readonly problem: string | null;
   readonly draw: (shape: MarkShape) => void;
+  readonly anchored: (shape: MarkShape) => Promise<MarkShape>;
   readonly save: (comment: string) => void;
   readonly discard: () => void;
 }
@@ -97,6 +98,11 @@ export const useMarkDraft = ({
     setDraft((held) => (held !== null && held.shape === shape ? { ...held, element } : held));
   };
 
+  const anchored = async (shape: MarkShape): Promise<MarkShape> => {
+    const { anchor } = await elementAt(anchorOf(shape));
+    return anchor === null ? shape : { ...shape, anchor };
+  };
+
   const save = (comment: string): void => {
     if (draft === null) {
       return;
@@ -127,6 +133,7 @@ export const useMarkDraft = ({
     saving: addMark.isPending,
     problem: addMark.isError ? addMark.error.message : null,
     draw: (shape: MarkShape): void => inBackground(draw(shape)),
+    anchored,
     save,
     discard: (): void => setDraft(null),
   };

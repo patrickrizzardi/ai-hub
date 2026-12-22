@@ -80,7 +80,7 @@ const startDetail = (): Detail => ({
       sentSessionId: null,
       source: 'owner',
       authorEmail: null,
-      change: null,
+      change: 'new',
       sent: null,
       editedAt: null,
       editedByOwner: false,
@@ -117,7 +117,7 @@ const outsideMark = (): Detail['marks'][number] => ({
   sentSessionId: null,
   source: 'external',
   authorEmail: 'dana.kowalski@northwind-legal.com',
-  change: null,
+  change: 'new',
   sent: null,
   editedAt: null,
   editedByOwner: false,
@@ -278,7 +278,7 @@ test('versions open as tabs, a mark saves on its own version, and Side by side m
     within(screen.getByRole('tabpanel')).getByTitle('Pause all — A: Top-bar button'),
   ).toBeDefined();
   expect(screen.getByRole('complementary', { name: 'Chat and marks' })).toBeDefined();
-  expect(screen.getByRole('status').textContent).toContain('1 mark will be attached');
+  expect(screen.getByRole('status').textContent).toContain('1 new mark');
 
   // a mark drawn with Circle while B is in front is saved on B, in page pixels (scale 1)
   await user.click(tabB);
@@ -307,7 +307,7 @@ test('versions open as tabs, a mark saves on its own version, and Side by side m
       ],
     },
   });
-  expect(screen.getByRole('status').textContent).toContain('2 marks will be attached');
+  expect(screen.getByRole('status').textContent).toContain('2 new marks');
 
   // Side by side: every version in a column, the chat collapsed, one scale shared (720 / 1440)
   await user.click(screen.getByRole('button', { name: 'Side by side' }));
@@ -383,7 +383,7 @@ test('outside marks: the tab counts them, the row is tagged Outside with the ful
   expect(row?.textContent).toContain('dana.kowalski@northwind-legal.com');
   expect(row?.textContent).toContain('<b>Does the 30 minutes</b>');
   expect(row?.querySelector('b')).toBeNull();
-  expect(screen.getByRole('status').textContent).toContain('1 outside');
+  expect(screen.getByRole('status').textContent).toContain('2 new marks');
 });
 
 test('no outside marks: no out count, no legend', async () => {

@@ -1,12 +1,10 @@
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
-import { cx } from '@/lib/cx';
 
 import type { ArtifactFrame, ArtifactMark } from '../api/types';
 import { isOutside } from '../logic/marks';
-import { letterOf } from '../logic/versions';
-import { MarkBadge } from './Atoms';
+import type { MarkEditing } from '../useMarkEditing';
 import { Row } from './MarkRow';
 
 /** One version (an artifact's frame) with the marks drawn on it, for the strip and the Marks tab. */
@@ -15,88 +13,11 @@ export interface VersionMarks {
   readonly marks: ReadonlyArray<ArtifactMark>;
 }
 
-interface PickProps {
-  readonly onSelectMark: (frameId: string, markId: number) => void;
-}
-
-/** What a version is called in the strip: its letter when its label has one, else the label. */
-const shortName = (frame: ArtifactFrame, name: string): string =>
-  letterOf(name).letter ?? frame.label;
-
-/**
- * The strip above the composer: the unsent marks, one pink-outlined group per version, so the agent
- * gets them grouped as the owner sees them.
- */
-export const UnsentStrip = ({
-  groups,
-  names,
-  version,
-  onSelectMark,
-}: PickProps & {
-  readonly groups: ReadonlyArray<VersionMarks>;
-  /** Each frame's label as the version row shows it, by frame id. */
-  readonly names: Readonly<Record<string, string>>;
-  /** The artifact's version the frames are shown at. */
-  readonly version: number;
-}): ReactElement => {
-  const withUnsent = groups
-    .map((group) => ({ ...group, marks: group.marks.filter((mark) => mark.sentAt === null) }))
-    .filter((group) => group.marks.length > 0);
-  const lanes = withUnsent.flatMap((group) =>
-    [group.marks.filter((mark) => !isOutside(mark)), group.marks.filter(isOutside)]
-      .filter((marks) => marks.length > 0)
-      .map((marks) => ({ frame: group.frame, marks })),
-  );
-  const count = withUnsent.reduce((total, group) => total + group.marks.length, 0);
-  const outside = withUnsent.reduce(
-    (total, group) => total + group.marks.filter(isOutside).length,
-    0,
-  );
-  return (
-    <>
-      <b className="font-medium">
-        {count} {count === 1 ? 'mark' : 'marks'} will be attached
-      </b>
-      {lanes.map((group) => {
-        const name = shortName(group.frame, names[group.frame.id] ?? group.frame.label);
-        return (
-          <span
-            key={`${group.frame.id}-${group.marks.every(isOutside) ? 'outside' : 'owner'}`}
-            title={group.frame.label}
-            className={cx(
-              'inline-flex max-w-full items-center gap-1 rounded-chip py-0.5 pr-1 pl-[7px] text-small text-fg ring-1 ring-inset',
-              group.marks.every(isOutside) ? 'ring-mark-ext-edge' : 'ring-mark-edge',
-            )}
-          >
-            <span className="max-w-[170px] truncate font-mono font-semibold">{name}</span>
-            {group.marks.map((mark) => (
-              <button
-                key={mark.id}
-                type="button"
-                aria-label={`Show mark ${mark.number} on ${group.frame.label}`}
-                onClick={() => onSelectMark(group.frame.id, mark.id)}
-                className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
-              >
-                <MarkBadge number={mark.number} outside={isOutside(mark)} />
-              </button>
-            ))}
-          </span>
-        );
-      })}
-      {outside === 0 ? null : (
-        <span className="inline-flex items-center gap-1 text-small text-mark-ext">
-          <Icon name="userPlus" size={12} />
-          {outside} outside
-        </span>
-      )}
-      {withUnsent.some((group) => group.marks.some((mark) => mark.version < version)) ? (
-        <span className="ml-auto text-small text-dim">
-          earliest made on v
-          {Math.min(...withUnsent.flatMap((group) => group.marks.map((mark) => mark.version)))}
-        </span>
-      ) : null}
-    </>
-  );
+const withHeld = (group: VersionMarks, editing: MarkEditing): ReadonlyArray<ArtifactMark> => {
+  const held = [...editing.undoing.values(), ...(editing.editing === null ? [] : [editing.editing])]
+    .filter((mark) => mark.frameId === group.frame.id)
+    .filter((mark) => !group.marks.some((present) => present.id === mark.id));
+  return [...group.marks, ...held].sort((a, b) => a.number - b.number);
 };
 
 const MarksLegend = (): ReactElement => (
@@ -117,17 +38,21 @@ export const MarksList = ({
   groups,
   version,
   selected,
+  editing,
   onSelectMark,
   onOpenVersion,
-}: PickProps & {
+}: {
+  readonly onSelectMark: (frameId: string, markId: number) => void;
   readonly groups: ReadonlyArray<VersionMarks>;
+  readonly editing: MarkEditing;
   /** The artifact's version the frames are shown at; marks from before it are earlier ones. */
   readonly version: number;
   readonly selected: { readonly frameId: string; readonly markId: number } | null;
   readonly onOpenVersion: (frameId: string) => void;
 }): ReactElement => {
-  const marked = groups.filter((group) => group.marks.length > 0);
-  const bare = groups.filter((group) => group.marks.length === 0);
+  const shown = groups.map((group) => ({ ...group, marks: withHeld(group, editing) }));
+  const marked = shown.filter((group) => group.marks.length > 0);
+  const bare = shown.filter((group) => group.marks.length === 0);
   const hasOutside = groups.some((group) => group.marks.some(isOutside));
   return (
     <div className="min-h-0 flex-1 overflow-auto">
@@ -161,6 +86,7 @@ export const MarksList = ({
                 earlier={mark.version < version}
                 selected={selected?.frameId === frame.id && selected.markId === mark.id}
                 onSelect={(markId) => onSelectMark(frame.id, markId)}
+                editing={editing}
               />
             ))}
           </section>

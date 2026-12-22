@@ -85,14 +85,16 @@ export const swapArtifact = (client: QueryClient, row: ArtifactRow): void => {
 
 /** A mark the hub saved, laid into the open artifact's marks (a mark already held is replaced). */
 export const swapMark = (client: QueryClient, mark: ArtifactMark): void => {
+  const gone = mark.deletedAt !== null && mark.change !== 'deleted';
   client.setQueryData<ArtifactDetail>(artifactKeys.detail(mark.artifactId), (detail) =>
     detail === undefined
       ? undefined
       : {
           ...detail,
-          marks: [...detail.marks.filter((held) => held.id !== mark.id), mark].sort(
-            (a, b) => a.number - b.number,
-          ),
+          marks: [
+            ...detail.marks.filter((held) => held.id !== mark.id),
+            ...(gone ? [] : [mark]),
+          ].sort((a, b) => a.number - b.number),
         },
   );
 };

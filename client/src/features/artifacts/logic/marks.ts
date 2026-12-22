@@ -124,9 +124,38 @@ export const badgeOf = (shape: MarkShape): Point => {
   return { x: first.x, y: first.y - 22 };
 };
 
-/** The marks still to go to an agent, oldest first. */
 export const unsentOf = (marks: ReadonlyArray<ArtifactMark>): Array<ArtifactMark> =>
-  marks.filter((mark) => mark.sentAt === null);
+  marks.filter((mark) => mark.change !== null);
+
+export const isLive = (mark: ArtifactMark): boolean => mark.deletedAt === null;
+
+export interface ChangeCounts {
+  readonly new: number;
+  readonly changed: number;
+  readonly deleted: number;
+}
+
+export const changeCountsOf = (marks: ReadonlyArray<ArtifactMark>): ChangeCounts => ({
+  new: marks.filter((mark) => mark.change === 'new').length,
+  changed: marks.filter((mark) => mark.change === 'changed').length,
+  deleted: marks.filter((mark) => mark.change === 'deleted').length,
+});
+
+const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
+
+export const sendLabelOf = (counts: ChangeCounts): string => {
+  const kinds = (['new', 'changed', 'deleted'] as const).filter((kind) => counts[kind] > 0);
+  const [only] = kinds;
+  if (kinds.length === 1 && only !== undefined) {
+    return `Send ${counts[only]} ${only} ${plural(counts[only], 'mark', 'marks')}`;
+  }
+  return `Send ${kinds.map((kind) => `${counts[kind]} ${kind}`).join(' · ')}`;
+};
+
+export const changesLabelOf = (counts: ChangeCounts): string => {
+  const total = counts.new + counts.changed + counts.deleted;
+  return `${total} ${plural(total, 'change', 'changes')}`;
+};
 
 export const isOutside = (mark: ArtifactMark): boolean => mark.source === 'external';
 
@@ -139,4 +168,24 @@ export const initialsOfEmail = (email: string): string => {
   const second = words[1] ?? '';
   const letters = second === '' ? first.slice(0, 2) : first.slice(0, 1) + second.slice(0, 1);
   return letters.toUpperCase();
+};
+
+export interface MarkStanding {
+  readonly live: ReadonlyArray<ArtifactMark>;
+  readonly unsent: number;
+  readonly outside: number;
+  readonly earlier: number;
+}
+
+export const markStandingOf = (
+  marks: ReadonlyArray<ArtifactMark>,
+  version: number,
+): MarkStanding => {
+  const live = marks.filter(isLive);
+  return {
+    live,
+    unsent: unsentOf(marks).length,
+    outside: outsideCountOf(live),
+    earlier: live.filter((mark) => mark.version < version).length,
+  };
 };

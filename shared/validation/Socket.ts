@@ -50,9 +50,8 @@ const SendEntries = {
   ),
 };
 
-// Text may be empty only with interrupt true, with images or files, or with an artifactId (checked on
-// ClientMessageSchema): an interrupt may carry only what is already queued, a message may be images
-// alone, and a send naming an artifact may be its marks alone.
+// Text may be empty only with interrupt true, images, files or an artifactId (checked on
+// ClientMessageSchema): an interrupt carries what is queued, and an artifact send is its marks alone.
 const SendSchema = v.variant('interrupt', [
   v.object({ ...SendEntries, interrupt: v.literal(true), text: v.optional(MessageTextSchema) }),
   v.object({

@@ -20,6 +20,7 @@ interface MarkToolbarProps {
   /** An artifact with no version has nothing to mark: the tools are off. */
   readonly disabled?: boolean;
   readonly offReason?: string | null;
+  readonly redrawing?: { readonly tool: MarkTool; readonly number: number } | null;
 }
 
 const segment =
@@ -47,6 +48,7 @@ export const MarkToolbar = ({
   unsent,
   disabled = false,
   offReason = null,
+  redrawing = null,
 }: MarkToolbarProps): ReactElement => (
   <div className="flex flex-none flex-wrap items-center gap-2.5 border-b border-line px-3 py-2 max-sm:flex-nowrap max-sm:gap-1.5 max-sm:px-2 max-sm:py-1.5">
     <div
@@ -59,7 +61,9 @@ export const MarkToolbar = ({
           key={info.tool}
           type="button"
           aria-pressed={tool === info.tool}
-          disabled={disabled || offReason !== null}
+          disabled={
+            disabled || offReason !== null || (redrawing !== null && redrawing.tool !== info.tool)
+          }
           aria-keyshortcuts={info.key}
           title={`${info.label} (${info.key})`}
           onClick={() => onTool(info.tool)}
@@ -73,6 +77,11 @@ export const MarkToolbar = ({
         </button>
       ))}
     </div>
+    {redrawing === null ? null : (
+      <span role="status" className="text-small text-prose">
+        Redrawing mark {redrawing.number}: draw a new {redrawing.tool}. Esc keeps the old one.
+      </span>
+    )}
     {offReason === null ? null : (
       <span className="text-small text-dim max-sm:hidden">{offReason}</span>
     )}
@@ -108,7 +117,13 @@ export const MarkToolbar = ({
           <span className="text-mark-ext">{outside} outside</span> ·{' '}
         </>
       )}
-      <span className="text-mark">{unsent} not sent</span>
+      {unsent === 0 ? (
+        <span className="text-ok">all sent</span>
+      ) : (
+        <span className="text-mark">
+          {unsent} {unsent === 1 ? 'change' : 'changes'} not sent
+        </span>
+      )}
     </span>
   </div>
 );

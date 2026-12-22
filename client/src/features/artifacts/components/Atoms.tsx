@@ -23,7 +23,10 @@ export const KindChip = ({ kind }: { readonly kind: FrameKind }): ReactElement =
   </span>
 );
 
-const badgeLook = (earlier: boolean, outside: boolean): string => {
+const badgeLook = (earlier: boolean, outside: boolean, gone: boolean): string => {
+  if (gone) {
+    return 'text-dim line-through ring-[1.5px] ring-edge ring-inset';
+  }
   if (outside) {
     return earlier
       ? 'text-mark-ext ring-[1.5px] ring-mark-ext-edge ring-inset'
@@ -37,10 +40,12 @@ export const MarkBadge = ({
   number,
   earlier = false,
   outside = false,
+  gone = false,
   className,
 }: {
   readonly number: number;
   readonly outside?: boolean;
+  readonly gone?: boolean;
   /** An earlier version's mark: outlined, as it is dashed on the artifact. */
   readonly earlier?: boolean;
   readonly className?: string;
@@ -48,8 +53,8 @@ export const MarkBadge = ({
   <span
     className={cx(
       'inline-grid h-5 min-w-5 flex-none place-items-center px-[5px] font-mono text-micro font-semibold',
-      outside ? 'rounded-[3px]' : 'rounded-[10px]',
-      badgeLook(earlier, outside),
+      outside || gone ? 'rounded-[3px]' : 'rounded-[10px]',
+      badgeLook(earlier, outside, gone),
       className,
     )}
   >

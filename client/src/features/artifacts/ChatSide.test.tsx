@@ -87,8 +87,9 @@ const Chat = ({ calls }: { readonly calls: Array<SendCall> }): ReactElement => {
         totalMarks={0}
         outsideMarks={0}
         unsentMarks={0}
+        marks={[]}
+        onSelectMark={noop}
         marksPanel={null}
-        strip={null}
         tab="chat"
         onTab={noop}
         sessions={[retiredSession]}

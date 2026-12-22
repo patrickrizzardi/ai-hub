@@ -1,10 +1,10 @@
-import type { ArtifactMark } from '../api/types';
+import type { ArtifactMark, MarkShape } from '../api/types';
 import type { DrawnMark } from '../components/MarkOverlay';
 import type { EarlierMarks } from '../components/MarkToolbar';
 import type { Draft } from '../useMarkDraft';
 import { shiftShape } from './anchors';
 import type { Point } from './marks';
-import { initialsOfEmail, isOutside } from './marks';
+import { initialsOfEmail, isLive, isOutside } from './marks';
 
 /** One frame's marks to draw: all, or only the current version's when earlier ones are hidden. */
 export const markShapes = (
@@ -15,11 +15,13 @@ export const markShapes = (
     readonly earlier: EarlierMarks;
     readonly selectedId: number | null;
     readonly anchors: ReadonlyMap<number, Point>;
+    readonly redraw?: { readonly markId: number; readonly shape: MarkShape | null } | null;
   },
   drawing: { readonly draft: Draft | null; readonly nextNumber: number },
 ): Array<DrawnMark> => {
-  const { marks, version, earlier, selectedId, anchors } = shown;
+  const { marks, version, earlier, selectedId, anchors, redraw = null } = shown;
   const drawn: Array<DrawnMark> = marks
+    .filter(isLive)
     .filter((mark) => earlier === 'dim' || mark.version >= version)
     .map((mark) => ({
       key: String(mark.id),
@@ -29,7 +31,23 @@ export const markShapes = (
       outsideTag: isOutside(mark) ? initialsOfEmail(mark.authorEmail ?? '') : null,
       selected: mark.id === selectedId,
       draft: false,
+      replaced: mark.id === redraw?.markId && redraw.shape !== null,
     }));
+  if (redraw !== null && redraw.shape !== null) {
+    const redrawn = marks.find((mark) => mark.id === redraw.markId);
+    drawn.push({
+      key: 'draft',
+      number: redrawn?.number ?? 0,
+      shape: redraw.shape,
+      earlierTag: null,
+      outsideTag:
+        redrawn === undefined || !isOutside(redrawn)
+          ? null
+          : initialsOfEmail(redrawn.authorEmail ?? ''),
+      selected: false,
+      draft: true,
+    });
+  }
   if (drawing.draft !== null) {
     drawn.push({
       key: 'draft',
