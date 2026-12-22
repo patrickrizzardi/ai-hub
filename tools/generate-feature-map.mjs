@@ -197,14 +197,27 @@ const buildEntries = (features, sharedFiles) => {
     const covered = new Set(
       [...featureReaches[position], ...owned].filter((file) => !isShared.has(file)),
     );
-    return { id, routes: [...routes].sort(), covered };
+    return { id, routes: [...routes].sort(), covered, ownedDirs: [...ownedDirs] };
   });
   const ownedByFeatures = new Set(coverage.flatMap(({ covered }) => [...covered]));
   const shellCovered = new Set([...shellReach].filter((file) => !ownedByFeatures.has(file)));
   const allRoutes = [...new Set(coverage.flatMap(({ routes }) => routes))].sort();
-  const toEntry = (id, routes, paths) => ({ id, title: humanize(id), routes, paths: paths.sort() });
+  const toEntry = (id, routes, paths, own) => ({
+    id,
+    title: humanize(id),
+    routes,
+    paths: paths.sort(),
+    ...(own === undefined ? {} : { own: own.sort() }),
+  });
   return [
-    ...coverage.map(({ id, routes, covered }) => toEntry(id, routes, collapse(covered))),
+    ...coverage.map(({ id, routes, covered, ownedDirs }) =>
+      toEntry(
+        id,
+        routes,
+        collapse(covered),
+        ownedDirs.map((directory) => `${plain(directory)}/**`),
+      ),
+    ),
     toEntry(SHELL_ID, allRoutes, collapse(shellCovered)),
   ].sort((entryA, entryB) => (entryA.id < entryB.id ? -1 : 1));
 };

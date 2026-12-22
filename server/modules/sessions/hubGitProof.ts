@@ -6,8 +6,15 @@ import type { Fence, GitContext } from './hubGitContext';
 const entryLine = (entry: ProofEntry, fence: Fence): string => {
   const state =
     entry.drivenBy.length === 0 ? 'UNDRIVEN' : `driven by drive ${entry.drivenBy.join(', ')}`;
+  const anyOf =
+    entry.anyOf === null
+      ? []
+      : [
+          `    shared-only change: driving any one of ${entry.anyOf.map(fence).join(', ')} is enough`,
+        ];
   return [
     `- ${fence(entry.id)} (${fence(entry.title)}): ${state}`,
+    ...anyOf,
     `    routes: ${entry.routes.map(fence).join(', ') || '(none)'}`,
     `    changed files: ${entry.files.map(fence).join(', ')}`,
   ].join('\n');
