@@ -3856,7 +3856,7 @@
   },
   "client/src/features/sessions/components/ImageSet.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 9
     }
   },
   "client/src/features/sessions/components/ImageViewer.tsx": {
@@ -8609,7 +8609,7 @@
       "count": 2
     },
     "local/no-prose-comments": {
-      "count": 16
+      "count": 14
     }
   },
   "server/modules/git/errors.ts": {
@@ -12717,7 +12717,7 @@
   },
   "shared/validation/SessionFile.ts": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 16
     }
   },
   "shared/validation/SessionImage.ts": {

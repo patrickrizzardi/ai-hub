@@ -39,6 +39,7 @@ export const sessionFile = (id: string, over: Partial<SessionFile> = {}): Sessio
   name: 'Q3-vendor-contract-signed-final.pdf',
   kind: 'pdf',
   mime: FILE_MIMES.pdf,
+  codec: null,
   bytes: 2_516_582,
   pages: 18,
   source: 'user',

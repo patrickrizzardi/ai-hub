@@ -87,7 +87,7 @@ describe('share_file reads only what an owner could upload, from inside the sess
   // bytes are not (a name that says pdf over text), an extension no kind takes, an empty file, a
   // text file over its 256 KB cap or a file over 20 MB stored; an Office file stored without its
   // text; a good file refused. The confined read itself is tested once with share_image.
-  test('accepts a PDF, a text file and a Word document, and refuses the rest with a reason', async () => {
+  test('accepts a PDF, a text file and a Word document, and refuses the rest with a reason (a zip must be one)', async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     const base = await mkdtemp(join(tmpdir(), 'share-file-'));
@@ -126,11 +126,11 @@ describe('share_file reads only what an owner could upload, from inside the sess
         ],
         ['leak.txt', 'refused "leak.txt" is not inside your working directory'],
         ['fake.pdf', 'refused This file is not a PDF'],
-        ['bundle.zip', 'refused Only PDF, Word'],
+        ['bundle.zip', 'refused This file is not a .zip archive'],
         ['empty.txt', 'refused This file is empty.'],
-        ['long.txt', 'refused A text file can be at most 256 KB.'],
-        ['huge.pdf', 'refused A file can be at most 20 MB.'],
-        ['out', 'refused "out" is not inside your working directory'],
+        ['long.txt', 'refused 257 KB. The limit is 256 KB.'],
+        ['huge.pdf', 'refused 20.1 MB. The limit is 20 MB.'],
+        ['out', 'refused Only PDF, Word'],
         ['missing.pdf', 'refused No file at'],
       ];
       const outcomes = await Promise.all(

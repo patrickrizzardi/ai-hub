@@ -61,7 +61,7 @@ const NOT_IN_SESSION =
   'That image is not in your session. Forward an image you shared with share_image or one forwarded to you, by its imageId.';
 
 const FILE_NOT_IN_SESSION =
-  'That file is not in your session. Forward a file a message carried to you, by its fileId from the <attachments> block of that message, or a file you shared with share_file, by its fileId.';
+  'That file is not in your session. Forward a file a message carried to you, by its fileId from the <attachments> block of that message, or a file you shared with share_file, by its fileId. A video or archive you shared cannot be forwarded: no agent can read it.';
 
 const refuse = (message: string): HubToolError => new HubToolError(message);
 
