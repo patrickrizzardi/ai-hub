@@ -17,11 +17,13 @@ export const MIGRATIONS_DIR = join(import.meta.dir, 'migrations');
  * 133-backup-settings clashed with 133-auto-name-sessions, which has the older claim to 133.
  * 153-session-owner-reply clashed with 153-proof-media, which has the older claim to 153.
  * 165-drop-session-owner-reply clashed with 165-verify-fail-limit, which has the older claim to 165.
+ * 183-browser-drive-kind clashed with 183-artifact-guest-marks, which has the older claim to 183.
  */
 export const RENAMED_MIGRATIONS: Readonly<Record<string, string>> = {
   '133-backup-settings': '137-backup-settings',
   '153-session-owner-reply': '157-session-owner-reply',
   '165-drop-session-owner-reply': '166-drop-session-owner-reply',
+  '183-browser-drive-kind': '184-browser-drive-kind',
 };
 
 export const currentMigrationName = (recordedName: string): string =>
