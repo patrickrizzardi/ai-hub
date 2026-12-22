@@ -122,6 +122,7 @@ describe('assertDistinct', () => {
 
 describe('pendingMigrations', () => {
   const onDisk = ['0-a', '1-b', '2-c'];
+  const stampedOnDisk = ['0-a', '2026_12_22_090000_early', '2026_12_22_100000_late'];
   // Bug caught: a database migrated by a newer checkout (or a renamed migration) rehearsed as if
   // nothing were pending, or as if only the files it lacks were.
   test.each([
@@ -135,6 +136,13 @@ describe('pendingMigrations', () => {
     ],
   ])('%s', (_case, recorded, expected) => {
     expect(pendingMigrations(onDisk, new Set(recorded))).toEqual(expected);
+  });
+
+  test('High: a stamped migration older than one the database recorded is still pending', () => {
+    expect(pendingMigrations(stampedOnDisk, new Set(['0-a', '2026_12_22_100000_late']))).toEqual({
+      pending: ['2026_12_22_090000_early'],
+      ahead: [],
+    });
   });
 });
 
