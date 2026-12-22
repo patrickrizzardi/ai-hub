@@ -4,6 +4,7 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import BoardPlan from '../../database/models/BoardPlan';
+import LessonPlan from '../../database/models/LessonPlan';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceInstance from '../../database/models/ServiceInstance';
 import { serviceAttachments } from '../services/services';
@@ -399,17 +400,22 @@ const hasServices = async (projectId: number): Promise<boolean> =>
   (await ServiceInstance.count({ where: { projectId } })) > 0;
 
 /*
- * Refuses the delete of a project that still has plans: every plan belongs to a project (migration
- * 93), and its key refuses the delete, so the owner moves each plan to another project first. Asked
- * once before anything of the project is removed, and again inside the delete's transaction after
- * the project's row lock, which a plan's create waits on, so a plan made in between refuses it too.
+ * Refuses the delete of a project that still has a plan that is not cancelled: every plan belongs
+ * to a project (migration 93), and its key refuses the delete, so the owner moves each such plan to
+ * another project first. A cancelled plan (archive_plan) is out of every list and has no open card,
+ * so it does not refuse the delete; deleteCancelledPlans removes it with the project. Asked once
+ * before anything of the project is removed, and again inside the delete's transaction after the
+ * project's row lock, which a plan's create waits on, so a plan made in between refuses it too.
  */
-const assertNoPlans = async (
+const assertNoLivePlans = async (
   userId: number,
   projectId: number,
   transaction: Transaction | null = null,
 ): Promise<void> => {
-  const plans = await BoardPlan.count({ where: { projectId, userId }, transaction });
+  const plans = await BoardPlan.count({
+    where: { projectId, userId, status: { [Op.ne]: 'cancelled' } },
+    transaction,
+  });
   if (plans === 0) return;
   throw new LibraryError(
     `This project has ${plans === 1 ? 'a plan' : `${plans} plans`}, and every plan belongs to a project, so it was kept. Move ${plans === 1 ? 'the plan' : 'each plan'} to another project first, then delete it again.`,
@@ -417,8 +423,25 @@ const assertNoPlans = async (
   );
 };
 
+const deleteCancelledPlans = async (
+  userId: number,
+  projectId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  const cancelled = await BoardPlan.findAll({
+    where: { projectId, userId, status: 'cancelled' },
+    attributes: ['id'],
+    transaction,
+  });
+  if (cancelled.length === 0) return;
+  const planIds = cancelled.map(({ id }) => id);
+  await LessonPlan.destroy({ where: { userId, planId: { [Op.in]: planIds } }, transaction });
+  await BoardPlan.destroy({ where: { userId, id: { [Op.in]: planIds } }, transaction });
+};
+
 /*
- * A project with plans is refused first (assertNoPlans), before anything of it is removed. Then,
+ * A project with a plan that is not cancelled is refused first (assertNoLivePlans), before
+ * anything of it is removed. Then,
  * under the project's lock, which a worktree's create holds from before its row is made until it is
  * done (worktrees/lifecycle.ts), so a worktree made since clearWorktrees looked is counted here and
  * refuses the delete, rather than losing its row to the cascade while its folder stays. That check
@@ -437,7 +460,7 @@ const assertNoPlans = async (
  */
 export const deleteProject = async (userId: number, id: number): Promise<void> => {
   const found = await findProject(userId, id);
-  await assertNoPlans(userId, id);
+  await assertNoLivePlans(userId, id);
   await clearWorktrees(userId, id, found.githubUrl !== null);
   await withProjectLock(id, async () => {
     let pickedToolchains: Array<string> = [];
@@ -459,7 +482,8 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
         transaction,
       });
       if (project === null) throw new LibraryError('No such project', 'notFound');
-      await assertNoPlans(userId, id, transaction);
+      await assertNoLivePlans(userId, id, transaction);
+      await deleteCancelledPlans(userId, id, transaction);
       const left =
         (await ServiceAttachment.count({ where: { projectId: id }, transaction })) +
         (await ServiceInstance.count({ where: { projectId: id }, transaction }));
