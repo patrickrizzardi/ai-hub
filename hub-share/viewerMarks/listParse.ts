@@ -5,12 +5,15 @@ export type MarksSetting = 'hidden' | 'read' | 'write';
 export interface ListedMark {
   source: 'owner' | 'external';
   email: string | null;
+  id: string | null;
   number: number | null;
   frame: number;
   shape: PageShape;
   comment: string;
   elementSelector: string | null;
   elementSnippet: string | null;
+  editedAt: string | null;
+  editedByOwner: boolean;
 }
 
 export interface ParsedList {
@@ -67,12 +70,15 @@ const parseListedMark = (item: unknown, frameCount: number): ListedMark | null =
   return {
     source,
     email: typeof email === 'string' ? email : null,
+    id: typeof item['id'] === 'string' ? item['id'] : null,
     number: typeof number === 'number' ? number : null,
     frame,
     shape,
     comment,
     elementSelector: typeof item['elementSelector'] === 'string' ? item['elementSelector'] : null,
     elementSnippet: typeof item['elementSnippet'] === 'string' ? item['elementSnippet'] : null,
+    editedAt: typeof item['editedAt'] === 'string' ? item['editedAt'] : null,
+    editedByOwner: item['editedByOwner'] === true,
   };
 };
 

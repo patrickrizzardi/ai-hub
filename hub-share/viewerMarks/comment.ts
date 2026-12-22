@@ -30,6 +30,22 @@ const buildProblemLine = (
   return { line, text, signIn };
 };
 
+export const watchSaveKeys = (
+  field: HTMLTextAreaElement,
+  onSave: () => void,
+  onCancel: () => void,
+): void => {
+  field.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancel();
+    } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      onSave();
+    }
+  });
+};
+
 export const buildCommentBox = (config: CommentConfig): CommentBox => {
   const commentMax = 5000;
   const element = makeElement('div', 'pop', null, null);
@@ -66,15 +82,7 @@ export const buildCommentBox = (config: CommentConfig): CommentBox => {
   };
   discard.addEventListener('click', config.onDiscard);
   save.addEventListener('click', trySave);
-  field.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      config.onDiscard();
-    } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      trySave();
-    }
-  });
+  watchSaveKeys(field, trySave, config.onDiscard);
   return {
     element,
     setBusy: (next) => {

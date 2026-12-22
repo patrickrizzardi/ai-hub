@@ -1,5 +1,14 @@
 import { makeElement } from './dom';
-import type { LoadState, MarksSetting, ShownMark } from './types';
+import { addBadge, addEditRow, addRow, addUndoLine } from './panelRows';
+import type { LoadState, MarksSetting, RowProblem, ShownMark } from './types';
+
+export interface EditingView {
+  id: string;
+  frame: number;
+  badge: number;
+  toolName: string;
+  element: HTMLElement;
+}
 
 export interface PanelView {
   frame: number;
@@ -11,24 +20,28 @@ export interface PanelView {
   selectedKey: string | null;
   savedKey: string | null;
   pageDrawable: boolean;
+  editable: boolean;
+  turnedOff: boolean;
+  editing: EditingView | null;
+  undo: {
+    frame: number;
+    position: number;
+    badge: number;
+    seconds: number;
+    note: string | null;
+    over: boolean;
+  } | null;
+  rowProblem: RowProblem | null;
 }
 
 export interface PanelActions {
   select: (key: string) => void;
+  edit: (key: string) => void;
+  remove: (key: string) => void;
+  undo: () => void;
   goToFrame: (frame: number) => void;
   retry: () => void;
 }
-
-export const SHAPE_NAMES: Record<string, string> = {
-  circle: 'Circle',
-  arrow: 'Arrow',
-  freehand: 'Freehand',
-  pin: 'Comment',
-};
-
-const addBadge = (parent: Element, outside: boolean, text: string | null): void => {
-  makeElement('span', `mb${outside ? ' x' : ''}`, text, parent).setAttribute('aria-hidden', 'true');
-};
 
 const addHeader = (panel: Element, count: number, signedIn: boolean): void => {
   const header = makeElement('div', 'ph', null, panel);
@@ -64,37 +77,6 @@ const addStatus = (
   }
 };
 
-const whoOf = (mark: ShownMark): string => {
-  if (mark.email === null) {
-    return 'Owner';
-  }
-  return mark.mine ? 'You' : mark.email;
-};
-
-const addRow = (
-  panel: Element,
-  mark: ShownMark,
-  view: PanelView,
-  onSelect: (key: string) => void,
-): void => {
-  const row = makeElement(
-    'button',
-    `row${mark.key === view.selectedKey ? ' sel' : ''}`,
-    null,
-    panel,
-  );
-  row.setAttribute('type', 'button');
-  addBadge(row, mark.email !== null, String(mark.badge));
-  makeElement('span', 'c', mark.comment === '' ? '(no comment)' : mark.comment, row);
-  const meta = makeElement('span', 'm', null, row);
-  makeElement('span', mark.email !== null && !mark.mine ? 'em' : '', whoOf(mark), meta);
-  makeElement('span', '', SHAPE_NAMES[mark.shape.type] ?? mark.shape.type, meta);
-  if (mark.key === view.savedKey) {
-    makeElement('span', 'saved', '✓ Saved', meta);
-  }
-  row.addEventListener('click', () => onSelect(mark.key));
-};
-
 const addFooter = (panel: Element, view: PanelView, goToFrame: (frame: number) => void): void => {
   const footer = makeElement('div', 'panel-foot', null, panel);
   const elsewhere = new Map<number, number>();
@@ -109,15 +91,22 @@ const addFooter = (panel: Element, view: PanelView, goToFrame: (frame: number) =
     link.setAttribute('type', 'button');
     link.addEventListener('click', () => goToFrame(frame));
   }
-  const addable = view.setting === 'write' && view.signedIn;
   makeElement(
     'div',
     '',
-    addable
-      ? "Only the marks made on this version show. You can't edit or delete a mark once it's saved."
+    view.editable
+      ? 'Only the marks made on this version show. You can edit or delete your own marks. Everyone with the link sees the change at once.'
       : 'Only the marks made on this version show.',
     footer,
   );
+  if (view.turnedOff && view.signedIn) {
+    makeElement(
+      'div',
+      '',
+      'The owner turned off adding marks, so marks can’t be changed now. You can still read them.',
+      footer,
+    );
+  }
 };
 
 export const renderPanel = (panel: HTMLElement, view: PanelView, actions: PanelActions): void => {
@@ -133,8 +122,21 @@ export const renderPanel = (panel: HTMLElement, view: PanelView, actions: PanelA
       panel,
     );
   }
-  for (const mark of here) {
-    addRow(panel, mark, view, actions.select);
+  here.forEach((mark, position) => {
+    if (view.undo?.frame === view.frame && view.undo.position === position) {
+      addUndoLine(panel, view.undo, actions);
+    }
+    if (view.editing !== null && mark.id === view.editing.id) {
+      addEditRow(panel, view.editing);
+    } else {
+      addRow(panel, mark, view, actions);
+    }
+  });
+  if (view.editing?.frame === view.frame && !here.some((mark) => mark.id === view.editing?.id)) {
+    addEditRow(panel, view.editing);
+  }
+  if (view.undo?.frame === view.frame && view.undo.position >= here.length) {
+    addUndoLine(panel, view.undo, actions);
   }
   addFooter(panel, view, actions.goToFrame);
 };

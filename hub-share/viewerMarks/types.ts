@@ -1,6 +1,8 @@
 import type { CommentBox } from './comment';
+import type { EditBox } from './editBox';
 import type { PagePoint, PageShape, ShapeType } from './geometry';
 import type { ListedMark, MarksSetting } from './listParse';
+import type { NoticeSpec } from './notice';
 import type { Toolbar, ToolName } from './toolbar';
 
 export type { MarksSetting };
@@ -17,6 +19,38 @@ export interface ElementReport {
   selector: string | null;
   snippet: string | null;
   anchor: PagePoint | null;
+}
+
+export interface Redraw {
+  shape: PageShape | null;
+  element: ElementReport | null;
+}
+
+export interface EditSession {
+  id: string;
+  badge: number;
+  frame: number;
+  tool: ToolName;
+  comment: string;
+  box: EditBox;
+  redraw: Redraw | null;
+  saving: boolean;
+}
+
+export interface UndoSession {
+  id: string;
+  badge: number;
+  frame: number;
+  position: number;
+  deadline: number;
+  timer: number;
+  note: string | null;
+  over: boolean;
+}
+
+export interface RowProblem {
+  id: string;
+  spec: NoticeSpec;
 }
 
 interface Stroke {
@@ -65,6 +99,9 @@ interface LayerState {
   savedTimer: number;
   removed: boolean;
   draft: LayerDraft | null;
+  editing: EditSession | null;
+  undo: UndoSession | null;
+  rowProblem: RowProblem | null;
   stroke: Stroke | null;
   nextRequest: number;
   toolbar: Toolbar | null;
@@ -74,7 +111,7 @@ interface LayerActions {
   render: () => void;
   selectMark: (key: string) => void;
   goToFrame: (frame: number) => void;
-  reload: () => void;
+  reload: (done?: () => void) => void;
 }
 
 interface LayerLimits {
@@ -97,6 +134,7 @@ export interface LayerContext {
   limits: LayerLimits;
   marksAddress: string;
   myEmail: string;
+  startedWrite: boolean;
   version: number;
   viewOnlyNodes: Array<Node>;
   waiting: Map<number, (report: ElementReport | null) => void>;

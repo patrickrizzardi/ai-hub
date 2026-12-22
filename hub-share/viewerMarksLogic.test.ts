@@ -7,6 +7,14 @@ import {
   shiftShape,
   thinPoints,
 } from './viewerMarks/geometry';
+import {
+  clockOf,
+  editBodyOf,
+  editedLabel,
+  failureOf,
+  secondsLeftOf,
+  withAnchor,
+} from './viewerMarks/editLogic';
 import { parseListed } from './viewerMarks/listParse';
 
 const circle = {
@@ -176,5 +184,72 @@ describe('High: a mark follows the element it was drawn on', () => {
         1,
       ),
     ).toBeNull();
+  });
+});
+
+describe('High: what a viewer may change about their own mark', () => {
+  const redrawn = { ...circle, type: 'circle' as const };
+
+  test('an edit with the same text and no new shape sends nothing, so no empty PATCH is refused with 400', () => {
+    expect(editBodyOf('Too tight', 'Too tight', null)).toBeNull();
+    expect(editBodyOf('Too tight', '  Too tight \n', null)).toBeNull();
+  });
+
+  test('a changed text goes trimmed, a redraw goes with its anchor, and either alone is enough', () => {
+    expect(editBodyOf('Too tight', ' Looser ', null)).toEqual({ comment: 'Looser' });
+    expect(editBodyOf('Too tight', 'Too tight', redrawn)).toEqual({ shape: redrawn });
+    expect(editBodyOf('Too tight', 'Looser', redrawn)).toEqual({
+      comment: 'Looser',
+      shape: redrawn,
+    });
+    expect(withAnchor(redrawn, { x: 4, y: 5 })).toEqual({ ...redrawn, anchor: { x: 4, y: 5 } });
+    expect(withAnchor(redrawn, null)).toBe(redrawn);
+  });
+
+  test.each([
+    [200, 'basic', 'failed'],
+    [401, 'basic', 'signin'],
+    [0, 'opaqueredirect', 'signin'],
+    [404, 'basic', 'off'],
+    [409, 'basic', 'deleted'],
+    [429, 'basic', 'failed'],
+    [503, 'basic', 'failed'],
+  ] as const)('status %i (%s) is told to the viewer as %s', (status, type, failure) => {
+    expect(failureOf(status, type)).toBe(failure);
+  });
+
+  test('the list keeps the id of the viewer’s own mark and who edited it, and shows no id on others', () => {
+    const parsed = parseListed(
+      {
+        setting: 'write',
+        marks: [
+          listed({ id: 'abcd-efgh', editedAt: '2026-12-21T19:04:00.000Z', editedByOwner: true }),
+          listed({ id: null }),
+        ],
+      },
+      1,
+    );
+    expect(parsed?.marks[0]).toMatchObject({
+      id: 'abcd-efgh',
+      editedAt: '2026-12-21T19:04:00.000Z',
+      editedByOwner: true,
+    });
+    expect(parsed?.marks[1]).toMatchObject({ id: null, editedAt: null, editedByOwner: false });
+  });
+
+  test('the edited line names the owner when Chief changed it, and says nothing when never edited', () => {
+    const at = new Date(2026, 11, 21, 19, 4).toISOString();
+    expect(clockOf(at)).toBe('19:04');
+    expect(editedLabel(at, false)).toBe('Edited 19:04');
+    expect(editedLabel(at, true)).toBe('Edited by Owner 19:04');
+    expect(editedLabel(null, true)).toBeNull();
+    expect(editedLabel('not a time', false)).toBeNull();
+  });
+
+  test('the undo count runs from 10 s down to 0 and never goes below', () => {
+    expect(secondsLeftOf(10_000, 0)).toBe(10);
+    expect(secondsLeftOf(10_000, 9_001)).toBe(1);
+    expect(secondsLeftOf(10_000, 10_000)).toBe(0);
+    expect(secondsLeftOf(10_000, 20_000)).toBe(0);
   });
 });

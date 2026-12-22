@@ -9,6 +9,7 @@ export interface InkMark {
   shape: PageShape;
   selected: boolean;
   draft: boolean;
+  old: boolean;
 }
 
 export interface InkView {
@@ -19,6 +20,7 @@ export interface InkView {
 
 const OWNER_COLOUR = '#ff5cc8';
 const OUTSIDE_COLOUR = '#c6ef3e';
+const OLD_COLOUR = '#8b9199';
 const HALO = 'rgba(10,11,13,.85)';
 
 const drawPen = (
@@ -140,12 +142,19 @@ const drawBadge = (
   }
 };
 
+const markColour = (mark: InkMark): string => {
+  if (mark.old) {
+    return OLD_COLOUR;
+  }
+  return mark.email === null ? OWNER_COLOUR : OUTSIDE_COLOUR;
+};
+
 const drawMark = (svg: SVGSVGElement, mark: InkMark, view: InkView): void => {
   const toScreen = (point: PagePoint): PagePoint => ({
     x: (point.x - view.scroll.x) * view.scale,
     y: (point.y - view.scroll.y) * view.scale,
   });
-  const colour = mark.email === null ? OWNER_COLOUR : OUTSIDE_COLOUR;
+  const colour = markColour(mark);
   const screenShape: PageShape = { type: mark.shape.type, points: mark.shape.points.map(toScreen) };
   const group = makeSvgElement('g', {}, svg);
   if (screenShape.type === 'pin') {
@@ -163,9 +172,11 @@ const drawMark = (svg: SVGSVGElement, mark: InkMark, view: InkView): void => {
     );
   } else {
     drawPen(group, screenShape, { colour: HALO, width: 6, dash: '' });
-    drawPen(group, screenShape, { colour, width: 2.5, dash: mark.draft ? '2 5' : '' });
+    drawPen(group, screenShape, { colour, width: 2.5, dash: mark.draft || mark.old ? '2 5' : '' });
   }
-  drawBadge(group, mark, toScreen(badgeOf(mark.shape)), view.onSelect);
+  if (!mark.old) {
+    drawBadge(group, mark, toScreen(badgeOf(mark.shape)), view.onSelect);
+  }
 };
 
 export const renderInk = (
