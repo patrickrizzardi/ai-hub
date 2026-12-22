@@ -73,7 +73,7 @@ export const StepLine = ({
         {step.edited === null ? null : <StepTag tone="edited">Edited</StepTag>}
         {removed ? <StepTag tone="removed">Removed</StepTag> : null}
         <span className="flex-none font-mono text-meta text-dim">
-          {removed ? null : timeWords(step, bare)}
+          {timeWords(step, bare)}
           {status === undefined ? null : (
             <>
               {' · '}
