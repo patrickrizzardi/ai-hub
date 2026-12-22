@@ -4096,7 +4096,7 @@
   },
   "client/src/features/sessions/logic/transcript.ts": {
     "local/no-prose-comments": {
-      "count": 54
+      "count": 44
     }
   },
   "client/src/features/sessions/logic/upload.ts": {

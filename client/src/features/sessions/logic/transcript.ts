@@ -10,9 +10,11 @@ import type { ToolCall } from './tools';
 import type { Block } from './storedCopies';
 import { joinedSet } from './joinedSet';
 import { deliveredMessageKey, withStableKeys, withUniqueKeys } from './messageKey';
+import type { Atom } from './atom';
+import { placeCards, linkQuestions, placeQuestions } from './cardPlacement';
 import { identityOf } from './rowIdentity';
 import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
-import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
+import { dispatchTool, isOpen, mergedToolCalls } from './tools';
 
 /*
  * One session's chat, assembled from three sources that each know part of it: the transcript the
@@ -84,40 +86,6 @@ export type Entry =
       /** What a turn took, and the answer it belongs to; only a turn seen live has it. */
       stats?: { durationMs: number; tokens: number; finalText: string };
     };
-
-interface Atom {
-  readonly key: string;
-  /** The stored message's index; absent for what only the live stream has. */
-  readonly index?: number;
-  /**
-   * A user message's id: the uuid the hub stamped on it, which a stored message and its live copy
-   * share. Absent for anything else, and for a message the server recorded no id for.
-   */
-  readonly id?: string;
-  /** When it was written, for placing cards; only stored messages carry a server time. */
-  readonly ms: number | null;
-  readonly anchor?: number | undefined;
-  readonly body:
-    | {
-        kind: 'user';
-        text: string;
-        images: ReadonlyArray<SessionImage>;
-        files: ReadonlyArray<SessionFile>;
-        who: string;
-        whoTip: string;
-        undelivered: boolean;
-        /** A stored message the model got inside a running turn, which does not start one. */
-        midTurn?: boolean;
-      }
-    | { kind: 'say'; text: string; cut: CutState | null }
-    | { kind: 'image'; image: SessionImage }
-    | { kind: 'file'; file: SessionFile }
-    | { kind: 'question'; question: SessionQuestionView }
-    | { kind: 'tool'; call: ToolCall }
-    | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
-    | { kind: 'thinking'; text: string; seconds?: number }
-    | { kind: 'notice'; tone: 'warn' | 'info'; text: string };
-}
 
 interface AssembleInput {
   readonly messages: ReadonlyArray<TranscriptEntry>;
@@ -451,120 +419,6 @@ const withoutStoredMessages = (
     at = end;
   }
   return result;
-};
-
-/** The dispatch call a card placed by creation time stands in for: one that already answered. */
-const cardCall = (childId: string): ToolCall => ({
-  id: `card-${childId}`,
-  name: dispatchTool,
-  label: '',
-  startedAt: null,
-  result: { ok: true, output: '', durationMs: 0, childSessionId: childId },
-  over: false,
-});
-
-/** Cards for sessions no dispatch call names did not place, after the stored message written before them. */
-const placeCards = (atoms: Array<Atom>, children: ReadonlyArray<SessionTreeEntry>): void => {
-  const carded = new Set(
-    atoms.flatMap((atom) =>
-      atom.body.kind === 'tool' && atom.body.call.result?.childSessionId !== undefined
-        ? [atom.body.call.result.childSessionId]
-        : [],
-    ),
-  );
-  for (const child of children) {
-    if (carded.has(child.id)) {
-      continue;
-    }
-    const created = Date.parse(child.createdAt);
-    let after = -1;
-    atoms.forEach((atom, position) => {
-      if (atom.index !== undefined && atom.ms !== null && atom.ms <= created) {
-        after = position;
-      }
-    });
-    // written before any stored message (or with none stored yet): after the first, else at the end
-    const fallback = atoms.some((atom) => atom.index !== undefined) ? 1 : atoms.length;
-    let at = after === -1 ? fallback : after + 1;
-    // cards that share a spot keep the order their sessions were created in
-    while (atoms[at]?.key.startsWith('card-') === true && at > 0) {
-      at += 1;
-    }
-    atoms.splice(at, 0, {
-      key: `card-${child.id}`,
-      ms: null,
-      body: { kind: 'tool', call: cardCall(child.id) },
-    });
-  }
-};
-
-/**
- * Question calls as their questions' cards: a call whose result names a question becomes its card,
- * and a call still waiting gives way to the card of a question no result names yet (the open one,
- * or one just answered whose result is on its way). Answers the ids it placed.
- */
-const linkQuestions = (
-  atoms: Array<Atom>,
-  questions: ReadonlyArray<SessionQuestionView>,
-  active: boolean,
-): Set<string> => {
-  const byId = new Map(questions.map((question) => [question.id, question]));
-  const named = new Set(
-    atoms.flatMap((atom) =>
-      atom.body.kind === 'tool' &&
-      atom.body.call.name === questionTool &&
-      byId.has(atom.body.call.result?.questionId ?? '')
-        ? [atom.body.call.result?.questionId ?? '']
-        : [],
-    ),
-  );
-  const unnamed = questions.some((question) => !named.has(question.id));
-  const placed = new Set<string>();
-  for (let at = atoms.length - 1; at >= 0; at -= 1) {
-    const atom = atoms[at];
-    if (atom?.body.kind !== 'tool' || atom.body.call.name !== questionTool) {
-      continue;
-    }
-    const { call } = atom.body;
-    const question = byId.get(call.result?.questionId ?? '');
-    if (question !== undefined && !placed.has(question.id)) {
-      placed.add(question.id);
-      atoms[at] = { ...atom, body: { kind: 'question', question } };
-    } else if (unnamed && isOpen(call, active)) {
-      atoms.splice(at, 1);
-    }
-  }
-  return placed;
-};
-
-/** The questions no call placed: the open one at the foot, a closed one after what came before it. */
-const placeQuestions = (
-  atoms: Array<Atom>,
-  questions: ReadonlyArray<SessionQuestionView>,
-  placed: ReadonlySet<string>,
-): void => {
-  for (const question of questions) {
-    if (placed.has(question.id)) {
-      continue;
-    }
-    const atom: Atom = {
-      key: `question-${question.id}`,
-      ms: null,
-      body: { kind: 'question', question },
-    };
-    if (question.state === 'open') {
-      atoms.push(atom);
-      continue;
-    }
-    const asked = Date.parse(question.createdAt);
-    let after = -1;
-    atoms.forEach((held, position) => {
-      if (held.ms !== null && held.ms <= asked) {
-        after = position;
-      }
-    });
-    atoms.splice(after + 1, 0, atom);
-  }
 };
 
 const partOf = (atom: Atom, linked: Set<string>): Part | null => {
