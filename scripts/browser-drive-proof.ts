@@ -434,6 +434,7 @@ const moduleEvidence = async (
   const launched = await environment.launchBrowser({
     folder,
     dial: async (port) => dialReach(join(scratch.tmp, REACH_SOCKET_NAME), port),
+    allowedHosts: async () => Promise.resolve([]),
   });
   const forwarder = await startCdpForwarder(launched.dialCdp);
   const browser = await connectWhenReady(environment.chromium, forwarder.url, launched.exited);
@@ -500,6 +501,7 @@ const writeFrame = async (
   const launched = await environment.launchBrowser({
     folder,
     dial: async (port) => dialLocal(port),
+    allowedHosts: async () => Promise.resolve([]),
   });
   const forwarder = await startCdpForwarder(launched.dialCdp);
   const browser = await connectWhenReady(
