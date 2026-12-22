@@ -326,7 +326,7 @@ export const takeBackSession = async (userId: number, sessionId: string): Promis
     handed.delete(session.id);
     reportTo(session.id, dropped);
     for (const question of questionsFor(receiverId)) {
-      if (question.askerId === session.id) withdrawQuestion(question.id);
+      if (question.askerId === session.id) withdrawQuestion(question.id, true);
     }
     const report: AgentReport = {
       sessionId: session.id,

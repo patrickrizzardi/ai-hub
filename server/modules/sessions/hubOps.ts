@@ -679,7 +679,12 @@ const createAsk =
     const delivered = question.state === 'delivered';
     if (withdrawQuestion(question.id) || question.withdrawn.aborted) {
       publishSessionUpdated(caller.userId, caller.sessionId);
-      return { state: 'unanswered', delivered, waitedMs: Date.now() - started };
+      return {
+        state: 'unanswered',
+        delivered,
+        takenBack: question.takenBack,
+        waitedMs: Date.now() - started,
+      };
     }
     return { state: 'answered', answer: await question.answer };
   };
