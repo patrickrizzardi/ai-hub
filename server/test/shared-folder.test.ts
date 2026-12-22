@@ -129,6 +129,62 @@ describe('a refresh that meets trouble still finishes what it can', () => {
   });
 });
 
+describe('the rest of the shared folder refresh', () => {
+  const localProjectRow = async () => {
+    const { default: Project } = await import('../database/models/Project');
+    const { newWorkspacePath } = await import('../modules/projects/workspace');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { repoPath, reposRoot } = await import('../modules/worktrees/paths');
+    const { repoProjectOf } = await import('../modules/worktrees/project');
+    const { mkdir } = await import('node:fs/promises');
+    const row = await Project.create({
+      userId: user,
+      name: `local${crypto.randomUUID().slice(0, 8)}`,
+      workspacePath: newWorkspacePath(),
+      hubCheckout: true,
+    });
+    await mkdir(reposRoot(), { recursive: true });
+    await repoGit.ensureRepo(repoPath(row.id));
+    return { workspace: row.workspacePath ?? '', project: await repoProjectOf(user, row.id) };
+  };
+
+  // Bug caught: a folder holding files that are not the hub's checkout overwritten (an agent's
+  // work lost), or refused silently so the project's folder stays wrong with no line saying why.
+  test('High: a folder with files that is not a checkout is refused and left as it is', async () => {
+    const { syncShared } = await import('../modules/worktrees/shared');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { repoProjectOf } = await import('../modules/worktrees/project');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const made = await h.newHubProject(user, 'Not a checkout');
+    await rm(made.workspacePath, { recursive: true, force: true });
+    await repoGit.pruneWorktrees(repoPath(made.id));
+    await mkdir(made.workspacePath);
+    await writeFile(join(made.workspacePath, 'mine.txt'), 'mine\n');
+    await expect(syncShared(await repoProjectOf(user, made.id))).rejects.toThrow('is not the hub');
+    expect(await readdir(made.workspacePath)).toEqual(['mine.txt']);
+  });
+
+  // Bug caught: a default branch with no commit yet making the refresh fail, or leaving no folder
+  // for the sessions that mount it.
+  test('an empty default branch leaves an empty folder', async () => {
+    const { syncShared } = await import('../modules/worktrees/shared');
+    const { project, workspace } = await localProjectRow();
+    await syncShared(project);
+    expect(await readdir(workspace)).toEqual([]);
+  });
+
+  // Bug caught: the start-up refresh skipping a converted local project, so a folder lost while the
+  // hub was down stayed gone until the next merge.
+  test('High: the start-up refresh rebuilds a converted local project’s missing folder', async () => {
+    const { refreshAllShared } = await import('../modules/worktrees/fetch');
+    const project = await h.newHubProject(user, 'Start up');
+    await rm(project.workspacePath, { recursive: true, force: true });
+    await refreshAllShared();
+    expect((await readdir(project.workspacePath)).toSorted()).toContain('.git');
+  });
+});
+
 describe('what a first commit of a folder leaves out', () => {
   // Bug caught: the conversion's report listing only the top-level node_modules and ignored files
   // as not kept, so a node_modules below the top, inside a folder the status collapses, and a
