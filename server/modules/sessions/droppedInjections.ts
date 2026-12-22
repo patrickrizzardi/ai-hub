@@ -1,6 +1,7 @@
 import { forgetNoteInjections } from '../notes';
 import { forgetRuleInjections } from './ruleInjections';
 import { onTurnEnd } from './turns';
+import type { TurnEnded } from './turns';
 
 interface Carried {
   ruleIds: Array<number>;
@@ -34,15 +35,24 @@ const giveBack = async (sessionId: string, carried: Array<Carried>): Promise<voi
   }
 };
 
-onTurnEnd(({ sessionId, interrupted, result }) => {
-  if (interrupted) return;
-  const carriedByMessage = carriedBySession.get(sessionId);
-  carriedBySession.delete(sessionId);
-  if (carriedByMessage === undefined || result === null || !result.cancelled) return;
-  const droppedIds = [
+const droppedIdsOf = ({ interrupted, result, failedUndeliveredIds }: TurnEnded): Array<string> => {
+  if (result === null) return failedUndeliveredIds;
+  if (interrupted || !result.cancelled) return [];
+  return [
     ...result.undelivered.map(({ id }) => id),
     ...(result.unopened === undefined ? [] : [...result.unopened.carried, result.unopened.id]),
   ];
-  const dropped = droppedIds.flatMap((id) => carriedByMessage.get(id) ?? []);
+};
+
+onTurnEnd((ended) => {
+  const { sessionId, interrupted } = ended;
+  const carriedByMessage = carriedBySession.get(sessionId);
+  const droppedIds = droppedIdsOf(ended);
+  if (interrupted) {
+    for (const id of droppedIds) carriedByMessage?.delete(id);
+  } else {
+    carriedBySession.delete(sessionId);
+  }
+  const dropped = droppedIds.flatMap((id) => carriedByMessage?.get(id) ?? []);
   if (dropped.length > 0) giveBack(sessionId, dropped).catch(console.error);
 });
