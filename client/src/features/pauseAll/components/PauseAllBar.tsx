@@ -17,8 +17,12 @@ import { KillToast } from '../../agentControls/components/KillToast';
 import { StopDialog } from '../../agentControls/components/StopDialog';
 import { runningForMs } from '../../agentControls/logic/dialogModel';
 import { useSessionsByIds } from '../../sessions/api/boundedReads';
+import { useSettings } from '../../settings/api/queries';
 import { usePauseAll } from '../api/pauseAll';
 import { barCountsOf, agentHoldSetters, pauseCountsOf, timeOfDay } from '../logic/pauseView';
+import { capacityOf } from '../logic/runningCopy';
+import { RunningCounts } from './RunningCounts';
+import { RunningSheet } from './RunningSheet';
 import { KillGlyph, PauseGlyph, PlayGlyph, StopGlyph } from './glyphs';
 import { barPhaseOf, stopProgressOf } from '../logic/barPhase';
 import { useKeepBarFocus } from '../logic/useKeepBarFocus';
@@ -48,10 +52,6 @@ const tipResume = (waiting: number): string =>
   `${waiting === 0 ? 'Lets agents start again' : `Delivers the ${waiting} waiting message${waiting === 1 ? '' : 's'}, in order; agents carry on`}. Holds an agent set stay: you can resume those one by one.`;
 
 const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
-
-const Count = ({ children }: { readonly children: ReactNode }): ReactElement => (
-  <b className="font-medium text-fg">{children}</b>
-);
 
 const Hairline = (): ReactElement => (
   <span aria-hidden="true" className="mx-0.5 h-3.5 w-px flex-none self-center bg-line-strong" />
@@ -170,33 +170,38 @@ const RunningBar = ({
   readonly verbs: VerbHandlers;
 }): ReactElement => {
   const counts = barCountsOf(state);
+  const limit = useSettings().data?.maxRunningSessions.value;
+  const [sheetOpen, setSheetOpen] = useState(false);
   const anyHeld = counts.paused + counts.stopped + counts.waiting > 0;
+  const capacity = limit === undefined ? undefined : capacityOf(counts.running, limit);
   return (
     <footer
       data-pause-bar
       aria-label="Hub run state"
-      className={cx(barShape, 'border-t border-line-solid bg-rail text-meta text-dim')}
+      className={cx(
+        barShape,
+        '@container border-t border-line-solid bg-rail text-meta text-dim max-sm:flex-wrap max-sm:gap-y-0',
+      )}
     >
       <StatusDot status={counts.running > 0 ? 'ok' : 'idle'} pulse={false} label="Agents" />
-      {state === undefined ? null : (
-        <span className="truncate font-mono">
-          <Count>{counts.running}</Count> running
-          <span className="max-sm:hidden">
-            {' · '}
-            <Count>{counts.paused}</Count> paused
-            {counts.stopped === 0 ? null : (
-              <>
-                {' · '}
-                <Count>{counts.stopped}</Count> stopped
-              </>
-            )}
-            {' · '}
-            <Count>{counts.waiting}</Count> waiting
-          </span>
-        </span>
+      {state === undefined || capacity === undefined ? (
+        <span className="ml-auto" />
+      ) : (
+        <>
+          <RunningCounts
+            counts={counts}
+            capacity={capacity}
+            onOpenSheet={() => setSheetOpen(true)}
+          />
+          <RunningSheet
+            open={sheetOpen}
+            onOpenChange={setSheetOpen}
+            counts={counts}
+            capacity={capacity}
+          />
+        </>
       )}
-      <span className="ml-auto" />
-      <span className="flex items-center gap-1.5 max-sm:gap-1">
+      <span className="ml-auto flex items-center gap-1.5 max-sm:gap-1">
         <KillAllButton onClick={verbs.openKill} disabled={counts.running === 0 && !anyHeld} />
         <Hairline />
         <StopAllButton

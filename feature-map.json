@@ -36,8 +36,8 @@
       "client/src/features/agentControls/components/KillToast.tsx",
       "client/src/features/auth/routes.tsx",
       "client/src/features/hostAccess/api/useHostAccessSocket.ts",
-      "client/src/features/pauseAll/components/PauseAllBar.tsx",
-      "client/src/features/pauseAll/logic/{barPhase.ts,useKeepBarFocus.ts}",
+      "client/src/features/pauseAll/components/{CapacityMeter.tsx,PauseAllBar.tsx,RunningCounts.tsx,RunningSheet.tsx}",
+      "client/src/features/pauseAll/logic/{barPhase.ts,runningCopy.ts,useKeepBarFocus.ts}",
       "client/src/main.tsx",
       "client/src/styles/**"
     ]
