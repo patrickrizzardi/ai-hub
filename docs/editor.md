@@ -91,20 +91,28 @@ settings live:
   shutdown, or the server exiting on its own). A failed read-back is logged and stops nothing.
 
 **What is kept.** The sandbox writes that file, and the row is written into the user's editors of
-every other project, so only an allowlist passes: appearance and editing preferences (colour, icon
-and product icon themes, preferred light and dark themes, zoom, editor font, size, ligatures,
-weight and line height, tab size, spaces, word wrap, minimap, whitespace, line numbers, bracket
-colours, cursor, smooth scrolling, auto save and its delay, trimming and final newlines, terminal
-font and size, compact folders, and the chat switch), each only as a boolean, a finite number or a
-string of at most 200 characters, at most 60 of them. Nothing that names a path, a program, its
-arguments, a shell, a terminal profile, a task, an environment, a URL or a proxy is on it, and
-arrays and objects are dropped. The file is opened without following a symlink, must be a regular
-file of at most 256 KB, and is parsed as JSONC; one that is missing, refused or does not parse
-changes nothing. Its `Machine` folder and the user-data folder are mount points inside the
-sandbox, so only the file itself can be swapped.
+every other project, so only names with a checked value pass (`settingsSchema.ts`): colour, icon
+and product icon themes (the themes the server ships only; one a project installed is not saved),
+preferred light and dark themes, zoom (-8 to 9), editor font family (font names only), size (6 to
+100), ligatures, weight and line height, tab size (1 to 16), spaces, word wrap, minimap, whitespace,
+line numbers, bracket colours, cursor, smooth scrolling, auto save and its delay, trimming and final
+newlines, terminal font and size, and compact folders; each a boolean, a number in its range or one
+of its setting's choices, at most 60 of them. `chat.disableAIFeatures` is not kept: the hub's
+default stands in every editor. Nothing that names a path, a program, its arguments, a shell, a
+terminal profile, a task, an environment, a URL or a proxy is on the list, and arrays and objects
+are dropped. The file is opened without following a symlink, must be a regular file of at most
+256 KB, and is parsed as JSONC; one that is missing, refused or does not parse changes nothing. Its
+`Machine` folder and the user-data folder are mount points inside the sandbox, so only the file
+itself can be swapped.
+
+**What a sandbox can still do.** Set any listed name to any value its schema accepts, which reaches
+the owner's editors of other projects: a bounded cosmetic change (another built-in theme, a font
+size in range). A name removed from the file is never removed from the row (an emptied file cannot
+wipe it), so "Reset Setting" does not persist; set the value instead, or back to the default, which
+leaves the row.
 
 **Two editors at once.** Each running editor keeps the settings it last wrote or saved, and a
-read-back saves only what changed against them (names set, names removed) onto the row, in one
+read-back saves only what changed against them (names set) onto the row, in one
 transaction that locks it; the row is never replaced whole. A value equal to the hub's default is
 not stored. A running editor does not see another editor's later changes until it is next
 launched.

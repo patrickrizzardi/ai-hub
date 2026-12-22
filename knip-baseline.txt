@@ -356,9 +356,7 @@ exports server/modules/editor/extension/presenceModel.ts liveEntries
 exports server/modules/editor/launch.ts RECONNECTION_GRACE_SECONDS
 exports server/modules/editor/paths.ts editorDataRoot
 exports server/modules/editor/place.ts isLiveRow
-exports server/modules/editor/settings.ts MAX_STRING
 exports server/modules/editor/settings.ts SYNC_EVERY_MS
-exports server/modules/editor/settings.ts isEmptyDelta
 exports server/modules/editor/signIn.ts EDITOR_COOKIE
 exports server/modules/editor/signIn.ts ENDED_KEEP_MS
 exports server/modules/editor/signIn.ts MAX_SESSIONS
