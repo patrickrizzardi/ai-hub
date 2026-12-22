@@ -49,11 +49,27 @@ describe('the bounds of each setting', () => {
     ['stallSeconds', 0, true],
     ['stallSeconds', 4, false],
     ['stallSeconds', 86_401, false],
-    ['contextNudgeTokens', 0, true],
-    ['contextNudgeTokens', 999, false],
-    ['contextNudgeTokens', 1000, true],
-    ['contextNudgeTokens', 1_000_000, true],
-    ['contextNudgeTokens', 1_000_001, false],
+    ['contextNudgeEveryTokens', 0, true],
+    ['contextNudgeEveryTokens', 9999, false],
+    ['contextNudgeEveryTokens', 10_000, true],
+    ['contextNudgeEveryTokens', 1_000_000, true],
+    ['contextNudgeEveryTokens', 1_000_001, false],
+    ['contextNudgeEveryTokens', -10_000, false],
+    ['contextNudgeLevels', [], true],
+    ['contextNudgeLevels', [300_000, 500_000], true],
+    ['contextNudgeLevels', [500_000, 300_000], true],
+    ['contextNudgeLevels', [1000, 1_000_000], true],
+    ['contextNudgeLevels', [999], false],
+    ['contextNudgeLevels', [1_000_001], false],
+    ['contextNudgeLevels', [0], false],
+    ['contextNudgeLevels', [-300_000], false],
+    ['contextNudgeLevels', [1.5 * 1000], true],
+    ['contextNudgeLevels', [300_000.5], false],
+    ['contextNudgeLevels', [300_000, 300_000], false],
+    ['contextNudgeLevels', Array.from({ length: 20 }, (_, i) => 1000 + i), true],
+    ['contextNudgeLevels', Array.from({ length: 21 }, (_, i) => 1000 + i), false],
+    ['contextNudgeLevels', '300000', false],
+    ['contextNudgeLevels', null, true],
     ['cacheMissTokens', 0, true],
     ['cacheMissTokens', 1, true],
     ['cacheMissTokens', -1, false],
@@ -105,7 +121,13 @@ describe('reading and changing the settings', () => {
       expect(fresh.json.maxRunningSessions.value).toBe(8);
       expect(fresh.json.waitTimeoutSeconds.value).toBe(1800);
       expect(fresh.json.runNudgeSeconds.value).toBe(1800);
-      expect(fresh.json.contextNudgeTokens.value).toBe(300_000);
+      expect(fresh.json.contextNudgeLevels).toEqual({
+        value: [300_000, 500_000],
+        source: 'default',
+        stored: null,
+        fallback: [300_000, 500_000],
+      });
+      expect(fresh.json.contextNudgeEveryTokens.value).toBe(100_000);
       expect(fresh.json.cacheMissTokens).toEqual({
         value: 128,
         source: 'default',
@@ -135,7 +157,7 @@ describe('reading and changing the settings', () => {
 
       const patched = await h.api(user, 'PATCH', '/api/v1/settings', {
         stallSeconds: 0,
-        contextNudgeTokens: 50_000,
+        contextNudgeLevels: [400_000, 50_000],
         cacheMissTokens: 512,
         taskDependencyGate: 'needsReview',
       });
@@ -152,7 +174,12 @@ describe('reading and changing the settings', () => {
         stored: 0,
         fallback: 600,
       });
-      expect(patched.json.contextNudgeTokens.value).toBe(50_000);
+      expect(patched.json.contextNudgeLevels).toEqual({
+        value: [50_000, 400_000],
+        source: 'stored',
+        stored: [50_000, 400_000],
+        fallback: [300_000, 500_000],
+      });
       expect(patched.json.cacheMissTokens).toEqual({
         value: 512,
         source: 'stored',
@@ -163,14 +190,14 @@ describe('reading and changing the settings', () => {
       expect(await h.api(user, 'GET', '/api/v1/settings')).toMatchObject({ json: patched.json });
 
       const refused = await h.api(user, 'PATCH', '/api/v1/settings', {
-        contextNudgeTokens: 60_000,
+        contextNudgeLevels: [60_000],
         stallSeconds: 1,
       });
       expect(refused.status).toBe(400);
       expect(refused.json.issues[0].path).toBe('stallSeconds');
-      expect((await h.api(user, 'GET', '/api/v1/settings')).json.contextNudgeTokens.value).toBe(
-        50_000,
-      );
+      expect((await h.api(user, 'GET', '/api/v1/settings')).json.contextNudgeLevels.value).toEqual([
+        50_000, 400_000,
+      ]);
 
       const cleared = await h.api(user, 'PATCH', '/api/v1/settings', { stallSeconds: null });
       expect(cleared.json.stallSeconds).toEqual({
@@ -179,11 +206,53 @@ describe('reading and changing the settings', () => {
         stored: null,
         fallback: 600,
       });
-      expect(cleared.json.contextNudgeTokens.value).toBe(50_000);
+      expect(cleared.json.contextNudgeLevels.value).toEqual([50_000, 400_000]);
       expect((await h.api(user, 'GET', '/api/v1/settings')).json.stallSeconds.value).toBe(600);
     } finally {
       warn.mockRestore();
     }
+  });
+
+  test('the sizes list is sorted when stored, an empty list is a stored value, and a refusal names the size', async () => {
+    const user = await h.newUser();
+    const sorted = await h.api(user, 'PATCH', '/api/v1/settings', {
+      contextNudgeLevels: [700_000, 200_000, 450_000],
+    });
+    expect(sorted.json.contextNudgeLevels.value).toEqual([200_000, 450_000, 700_000]);
+    const off = await h.api(user, 'PATCH', '/api/v1/settings', { contextNudgeLevels: [] });
+    expect(off.json.contextNudgeLevels).toEqual({
+      value: [],
+      source: 'stored',
+      stored: [],
+      fallback: [300_000, 500_000],
+    });
+    const { hubSettings } = await import('../modules/settings/hubSettings');
+    expect((await hubSettings()).contextNudgeLevels).toEqual([]);
+    const twice = await h.api(user, 'PATCH', '/api/v1/settings', {
+      contextNudgeLevels: [300_000, 300_000],
+    });
+    expect(twice.status).toBe(400);
+    expect(twice.json.issues[0].message).toBe('300,000 is listed twice');
+    for (const refused of [
+      [-1],
+      [999],
+      [1_000_001],
+      [1.5],
+      Array.from({ length: 21 }, (_, position) => (position + 1) * 10_000),
+    ]) {
+      const response = await h.api(user, 'PATCH', '/api/v1/settings', {
+        contextNudgeLevels: refused,
+      });
+      expect([refused, response.status]).toEqual([refused, 400]);
+    }
+    const small = await h.api(user, 'PATCH', '/api/v1/settings', { contextNudgeEveryTokens: 9999 });
+    expect(small.status).toBe(400);
+    expect(small.json.issues[0].message).toContain('10000');
+    const back = await h.api(user, 'PATCH', '/api/v1/settings', { contextNudgeLevels: null });
+    expect(back.json.contextNudgeLevels.source).toBe('default');
+    expect((await h.api(user, 'GET', '/api/v1/settings')).json.contextNudgeLevels.value).toEqual([
+      300_000, 500_000,
+    ]);
   });
 
   // Medium tier. Bug caught: Max turns defaulting to anything but 50, the toggle defaulting to on,

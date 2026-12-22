@@ -47,7 +47,7 @@ const inert = (text: string): string => {
  * report, a card's title or reason, a check's output, a note) changes: none of it can close the
  * block early or open one of its own, so nothing inside reads as the hub's words but the hub's.
  */
-const hubBlock = (...lines: ReadonlyArray<string>): string =>
+export const hubBlock = (...lines: ReadonlyArray<string>): string =>
   [OPEN, ...lines.map(inert), CLOSE].join('\n');
 
 export const WAKE_UP_INTRO =
@@ -476,7 +476,7 @@ export const WAKE_UP_FIXED_TEXT = hubBlock(WAKE_UP_INTRO, WAKE_UP_GUIDANCE);
 
 /*
  * The two nudges (claude/runWatch.ts): sent into a running run when it has been working for a long
- * time (once per run), or when its context has grown large (once per session), and taken by the
+ * time (once per run), or when its context has grown large (once per context level: the setting, 500k, then every 100k), and taken by the
  * model at its next tool boundary. They ask, and stop nothing. The text is fixed, so what one costs is measured exactly in the context
  * breakdown, and a transcript flags it as the hub's like any hub message.
  */

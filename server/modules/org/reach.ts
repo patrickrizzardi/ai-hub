@@ -578,8 +578,9 @@ export const grantedHubTools = async (
 // A session the caller may address, with its seat and the session's mode.
 export type AddressedTarget = DelegateTarget & {
   mode: SessionMode;
-  // the session's context has crossed the hub's limit (sessions.contextNudgedAt is set)
+  // the hub has nudged the session's context at least once (sessions.contextNudgedAt is set)
   contextNudged: boolean;
+  contextNudgedLevel: number | null;
   // the session's agent has a delegate line to another seat in the chart: it leads, so it is not a
   // worker for the context limit refusal (sessions/contextLimit.ts)
   leadsAgents: boolean;
@@ -598,7 +599,7 @@ export const addressableTarget = async (
 ): Promise<AddressedTarget | null> => {
   const [row] = await sequelize.query<AddressedTarget>(
     `SELECT "t"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist", "t"."mode",
-       "t"."contextNudgedAt" IS NOT NULL AS "contextNudged",
+       "t"."contextNudgedAt" IS NOT NULL AS "contextNudged", "t"."contextNudgedLevel",
        EXISTS (SELECT 1 FROM "orgLines" AS "own" WHERE "own"."fromSeatId" = "to"."id" AND "own"."kind" = 'delegate') AS "leadsAgents"
      FROM "sessions" AS "t"
      JOIN "orgSeats" AS "to" ON "to"."agentId" = "t"."agentId" AND "to"."userId" = "t"."userId"
@@ -639,7 +640,7 @@ export const hubVerifierTarget = async (
   const [row] = await sequelize.query<AddressedTarget>(
     `SELECT "t"."agentId", "a"."name", "a"."description", "s"."maxRunning", false AS "backBrief",
        false AS "closingChecklist", "t"."mode", "t"."contextNudgedAt" IS NOT NULL AS "contextNudged",
-       false AS "leadsAgents"
+       "t"."contextNudgedLevel", false AS "leadsAgents"
      FROM "sessions" AS "t"
      JOIN "agents" AS "a" ON "a"."id" = "t"."agentId"
      LEFT JOIN "orgSeats" AS "s" ON "s"."agentId" = "t"."agentId" AND "s"."userId" = "t"."userId"

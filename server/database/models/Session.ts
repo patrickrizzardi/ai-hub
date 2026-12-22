@@ -41,6 +41,7 @@ export default class Session
   declare readonly replacesSessionId: string | null;
   declare readonly originalBrief: string | null;
   declare readonly contextNudgedAt: Date | null;
+  declare readonly contextNudgedLevel: number | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -209,9 +210,13 @@ Session.init(
       allowNull: true,
     },
     // When the hub first asked the agent to wrap up because its context had grown large (migration
-    // 61, claude/execute.ts); null until it has. The nudge is sent at most once per session.
+    // 61, claude/execute.ts); null until it has. Other modules read it as "over the limit".
     contextNudgedAt: {
       type: DataTypes.DATE,
+      allowNull: true,
+    },
+    contextNudgedLevel: {
+      type: DataTypes.INTEGER,
       allowNull: true,
     },
     createdAt: {

@@ -1,3 +1,4 @@
+import { Op } from 'sequelize';
 import Session from '../../database/models/Session';
 import { TurnError } from './runError';
 
@@ -30,13 +31,23 @@ export const claimSession = async (session: {
   return row;
 };
 
-// Records that the session's context nudge has gone, so no later run sends it again (runWatch.ts).
+// Records that the session's context nudge at `level` has gone, so no later run sends it again (runWatch.ts).
 // A failure is logged and the nudge may then be sent once more; it never fails the run.
-export const markContextNudged = async (sessionId: string): Promise<void> => {
+export const markContextNudged = async (sessionId: string, level: number): Promise<void> => {
   try {
     await Session.update(
       { contextNudgedAt: new Date() },
       { where: { id: sessionId, contextNudgedAt: null }, silent: true },
+    );
+    await Session.update(
+      { contextNudgedLevel: level },
+      {
+        where: {
+          id: sessionId,
+          [Op.or]: [{ contextNudgedLevel: null }, { contextNudgedLevel: { [Op.lt]: level } }],
+        },
+        silent: true,
+      },
     );
   } catch (error) {
     console.error(`Session ${sessionId}: recording the context nudge failed`, error);
