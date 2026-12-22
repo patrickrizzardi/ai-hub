@@ -44,10 +44,10 @@ export const RunningSheet = ({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-20 bg-scrim" />
+        <RadixDialog.Overlay className="fixed inset-x-0 top-0 bottom-11 z-20 bg-scrim" />
         <RadixDialog.Content
           aria-describedby={undefined}
-          className="fixed right-0 bottom-0 left-0 z-[21] max-h-[88dvh] overflow-auto rounded-t-sheet border-t border-line-strong bg-surface-2 px-3.5 pt-3 pb-1.5"
+          className="fixed right-0 bottom-11 left-0 z-[21] max-h-[88dvh] overflow-auto rounded-t-sheet border-t border-line-strong bg-surface-2 px-3.5 pt-3 pb-1.5"
         >
           <RadixDialog.Title className="sr-only">Running now</RadixDialog.Title>
           <p className="m-0 mb-1 text-ui font-semibold">

@@ -191,6 +191,7 @@ const RunningBar = ({
           <RunningCounts
             counts={counts}
             capacity={capacity}
+            sheetOpen={sheetOpen}
             onOpenSheet={() => setSheetOpen(true)}
           />
           <RunningSheet

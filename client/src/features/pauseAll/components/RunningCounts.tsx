@@ -22,7 +22,7 @@ const tipOf = ({ lead, rest }: Copy): ReactNode => (
 );
 
 const countButton =
-  'relative -mx-1 inline-flex h-6 cursor-default items-center gap-1.5 rounded-control px-1 font-mono text-meta whitespace-nowrap text-dim hover:bg-hover';
+  'relative -mx-1 cursor-default items-center gap-1.5 rounded-control px-1 font-mono text-meta whitespace-nowrap text-dim hover:bg-hover';
 
 const Figure = ({
   children,
@@ -54,7 +54,7 @@ const CountButton = ({
   readonly children: ReactNode;
 }): ReactElement => (
   <Tooltip content={tipOf(copy)} align="start">
-    <button type="button" className={cx(countButton, className)}>
+    <button type="button" className={cx(countButton, 'inline-flex h-6', className)}>
       {children}
     </button>
   </Tooltip>
@@ -70,10 +70,12 @@ const Square = ({ tone }: { readonly tone: 'lead' | 'agent' }): ReactElement => 
 const Total = ({
   counts,
   capacity,
+  sheetOpen,
   onOpenSheet,
 }: {
   readonly counts: BarCounts;
   readonly capacity: Capacity;
+  readonly sheetOpen: boolean;
   readonly onOpenSheet: () => void;
 }): ReactElement => {
   const { state, limit, over } = capacity;
@@ -105,9 +107,13 @@ const Total = ({
       <button
         type="button"
         aria-haspopup="dialog"
+        aria-expanded={sheetOpen}
         aria-label={`Running now: ${counts.running} of ${limit}`}
         onClick={onOpenSheet}
-        className={cx(countButton, 'hidden h-8 @max-[640px]:inline-flex')}
+        className={cx(
+          countButton,
+          'hidden h-8 items-center aria-expanded:bg-hover @max-[640px]:inline-flex',
+        )}
       >
         <span>
           <Figure warn={hot}>{counts.running}</Figure>/<Figure>{limit}</Figure>
@@ -120,14 +126,16 @@ const Total = ({
 export const RunningCounts = ({
   counts,
   capacity,
+  sheetOpen,
   onOpenSheet,
 }: {
   readonly counts: BarCounts;
   readonly capacity: Capacity;
+  readonly sheetOpen: boolean;
   readonly onOpenSheet: () => void;
 }): ReactElement => (
   <div className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap max-sm:flex-[1_0_auto]">
-    <Total counts={counts} capacity={capacity} onOpenSheet={onOpenSheet} />
+    <Total counts={counts} capacity={capacity} sheetOpen={sheetOpen} onOpenSheet={onOpenSheet} />
     {capacity.state === 'nothing' ? null : (
       <>
         <Divider foldsBelow="phone" />

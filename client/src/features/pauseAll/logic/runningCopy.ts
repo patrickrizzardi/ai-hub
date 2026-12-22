@@ -19,8 +19,7 @@ export interface Copy {
   readonly rest: string;
 }
 
-const plural = (count: number, one: string, many = `${one}s`): string =>
-  count === 1 ? one : many;
+const plural = (count: number, one: string, many = `${one}s`): string => (count === 1 ? one : many);
 
 const LEAD_WOKE_ONE = 'A lead woke up to answer a question from one of its own agents.';
 const LEADS_WOKE_MANY = 'Leads woke up to answer questions from their own agents.';
