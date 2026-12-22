@@ -332,6 +332,7 @@
       "client/src/features/org/running/{LineChip.tsx,RunningCanvas.tsx,RunningSide.tsx,RunningView.tsx,SessionGlyph.tsx,SessionNode.tsx,StateKey.tsx,StatesView.tsx,geometry.ts,gutterBlock.ts,layout.ts,observing.tsx,routeRunning.ts,runStates.ts,sessionTrees.ts,useRunning.ts}",
       "client/src/features/org/verifiers/{FailRule.tsx,VerifiersView.tsx}",
       "client/src/features/org/{LineKey.tsx,OrgHeader.tsx,OrgPage.tsx,SideHeader.tsx}",
+      "client/src/features/pauseAll/api/**",
       "client/src/features/plan/components/Atoms.tsx",
       "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,types.ts,useSessionSocket.ts}",
       "client/src/features/sessions/checklist/api.ts",
