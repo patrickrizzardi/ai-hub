@@ -127,7 +127,7 @@ test('a delivered reaction the hub holds shows its chip and a bubble in place of
   await settled(server);
 
   await screen.findByRole('button', { name: 'You reacted 👍. Delivered. Remove' });
-  await screen.findByText('👍 on ‘Release plan’');
+  await screen.findByRole('button', { name: 'on “Release plan”' });
   expect(screen.queryByText(/^The owner reacted/)).toBeNull();
 });
 
