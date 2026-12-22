@@ -299,3 +299,24 @@ test('while a token is being removed the dialog holds Cancel, Save and Delete', 
     false,
   );
 });
+
+test('High: Add account sends a name over the length the hub takes, which the hub answers 400', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = server();
+  render(<SecretsHarness transport={hub.transport} />);
+
+  await user.click(await screen.findByRole('button', { name: 'Add account' }));
+  const add = await screen.findByRole('dialog', { name: 'Add a Claude account' });
+  fireEvent.change(within(add).getByLabelText('Name'), { target: { value: 'n'.repeat(200) } });
+  expect(within(add).getByRole('alert').textContent).toBe('Use at most 120 characters.');
+  const save = within(add).getByRole('button', { name: 'Save account' });
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+  await user.click(save);
+  expect(hub.sent('POST', '/accounts')).toHaveLength(0);
+
+  fireEvent.change(within(add).getByLabelText('Name'), { target: { value: 'n'.repeat(120) } });
+  expect(within(add).queryByRole('alert')).toBeNull();
+  await user.click(save);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(hub.sent('POST', '/accounts')).toHaveLength(1);
+});
