@@ -1,5 +1,6 @@
 import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
+import type { ReactionView } from '@shared/validation/Reaction';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
 import { assertNever } from '@/lib/assertNever';
@@ -10,9 +11,13 @@ import type { ToolCall } from './tools';
 import type { Block } from './storedCopies';
 import { joinedSet } from './joinedSet';
 import { deliveredMessageKey, withStableKeys, withUniqueKeys } from './messageKey';
+import type { Atom } from './atom';
+import { placeCards, linkQuestions, placeQuestions } from './cardPlacement';
 import { identityOf } from './rowIdentity';
 import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
-import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
+import { dispatchTool, isOpen, mergedToolCalls } from './tools';
+import type { ReactionNote } from './reactions';
+import { withReactionNotes } from './reactionBubbles';
 
 /*
  * One session's chat, assembled from three sources that each know part of it: the transcript the
@@ -34,6 +39,7 @@ export type Part =
   | {
       kind: 'interim';
       key: string;
+      id?: string;
       text: string;
       /** The agent is writing this block right now, so the page ends it with a caret. */
       writing?: true;
@@ -42,6 +48,7 @@ export type Part =
   | {
       kind: 'final';
       key: string;
+      id?: string;
       text: string;
       /** The turn's time and tokens; only a turn seen live carries them. */
       stats?: { durationMs: number; tokens: number };
@@ -65,7 +72,9 @@ export type Entry =
   | {
       kind: 'user';
       key: string;
+      id?: string;
       text: string;
+      reaction?: ReactionNote;
       /** The images it carries, above its words; empty for a message with none. */
       images: ReadonlyArray<SessionImage>;
       /** The files it carries, in a list between its images and its words; empty for none. */
@@ -84,40 +93,6 @@ export type Entry =
       /** What a turn took, and the answer it belongs to; only a turn seen live has it. */
       stats?: { durationMs: number; tokens: number; finalText: string };
     };
-
-interface Atom {
-  readonly key: string;
-  /** The stored message's index; absent for what only the live stream has. */
-  readonly index?: number;
-  /**
-   * A user message's id: the uuid the hub stamped on it, which a stored message and its live copy
-   * share. Absent for anything else, and for a message the server recorded no id for.
-   */
-  readonly id?: string;
-  /** When it was written, for placing cards; only stored messages carry a server time. */
-  readonly ms: number | null;
-  readonly anchor?: number | undefined;
-  readonly body:
-    | {
-        kind: 'user';
-        text: string;
-        images: ReadonlyArray<SessionImage>;
-        files: ReadonlyArray<SessionFile>;
-        who: string;
-        whoTip: string;
-        undelivered: boolean;
-        /** A stored message the model got inside a running turn, which does not start one. */
-        midTurn?: boolean;
-      }
-    | { kind: 'say'; text: string; cut: CutState | null }
-    | { kind: 'image'; image: SessionImage }
-    | { kind: 'file'; file: SessionFile }
-    | { kind: 'question'; question: SessionQuestionView }
-    | { kind: 'tool'; call: ToolCall }
-    | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
-    | { kind: 'thinking'; text: string; seconds?: number }
-    | { kind: 'notice'; tone: 'warn' | 'info'; text: string };
-}
 
 interface AssembleInput {
   readonly messages: ReadonlyArray<TranscriptEntry>;
@@ -141,6 +116,7 @@ interface AssembleInput {
    * send (so it holds no files of its own) takes the ones whose messageId is its id.
    */
   readonly sessionFiles?: ReadonlyArray<SessionFile>;
+  readonly reactions?: ReadonlyArray<ReactionView>;
 }
 
 const youTip = 'You sent this message.';
@@ -217,7 +193,11 @@ const storedAtom = (
     return { ...base, body: { kind: 'thinking', text: entry.text } };
   }
   if (entry.role === 'assistant') {
-    return { ...base, body: { kind: 'say', text: entry.text, cut: null } };
+    return {
+      ...base,
+      ...(entry.id === undefined ? {} : { id: entry.id }),
+      body: { kind: 'say', text: entry.text, cut: null },
+    };
   }
   return {
     ...base,
@@ -453,120 +433,6 @@ const withoutStoredMessages = (
   return result;
 };
 
-/** The dispatch call a card placed by creation time stands in for: one that already answered. */
-const cardCall = (childId: string): ToolCall => ({
-  id: `card-${childId}`,
-  name: dispatchTool,
-  label: '',
-  startedAt: null,
-  result: { ok: true, output: '', durationMs: 0, childSessionId: childId },
-  over: false,
-});
-
-/** Cards for sessions no dispatch call names did not place, after the stored message written before them. */
-const placeCards = (atoms: Array<Atom>, children: ReadonlyArray<SessionTreeEntry>): void => {
-  const carded = new Set(
-    atoms.flatMap((atom) =>
-      atom.body.kind === 'tool' && atom.body.call.result?.childSessionId !== undefined
-        ? [atom.body.call.result.childSessionId]
-        : [],
-    ),
-  );
-  for (const child of children) {
-    if (carded.has(child.id)) {
-      continue;
-    }
-    const created = Date.parse(child.createdAt);
-    let after = -1;
-    atoms.forEach((atom, position) => {
-      if (atom.index !== undefined && atom.ms !== null && atom.ms <= created) {
-        after = position;
-      }
-    });
-    // written before any stored message (or with none stored yet): after the first, else at the end
-    const fallback = atoms.some((atom) => atom.index !== undefined) ? 1 : atoms.length;
-    let at = after === -1 ? fallback : after + 1;
-    // cards that share a spot keep the order their sessions were created in
-    while (atoms[at]?.key.startsWith('card-') === true && at > 0) {
-      at += 1;
-    }
-    atoms.splice(at, 0, {
-      key: `card-${child.id}`,
-      ms: null,
-      body: { kind: 'tool', call: cardCall(child.id) },
-    });
-  }
-};
-
-/**
- * Question calls as their questions' cards: a call whose result names a question becomes its card,
- * and a call still waiting gives way to the card of a question no result names yet (the open one,
- * or one just answered whose result is on its way). Answers the ids it placed.
- */
-const linkQuestions = (
-  atoms: Array<Atom>,
-  questions: ReadonlyArray<SessionQuestionView>,
-  active: boolean,
-): Set<string> => {
-  const byId = new Map(questions.map((question) => [question.id, question]));
-  const named = new Set(
-    atoms.flatMap((atom) =>
-      atom.body.kind === 'tool' &&
-      atom.body.call.name === questionTool &&
-      byId.has(atom.body.call.result?.questionId ?? '')
-        ? [atom.body.call.result?.questionId ?? '']
-        : [],
-    ),
-  );
-  const unnamed = questions.some((question) => !named.has(question.id));
-  const placed = new Set<string>();
-  for (let at = atoms.length - 1; at >= 0; at -= 1) {
-    const atom = atoms[at];
-    if (atom?.body.kind !== 'tool' || atom.body.call.name !== questionTool) {
-      continue;
-    }
-    const { call } = atom.body;
-    const question = byId.get(call.result?.questionId ?? '');
-    if (question !== undefined && !placed.has(question.id)) {
-      placed.add(question.id);
-      atoms[at] = { ...atom, body: { kind: 'question', question } };
-    } else if (unnamed && isOpen(call, active)) {
-      atoms.splice(at, 1);
-    }
-  }
-  return placed;
-};
-
-/** The questions no call placed: the open one at the foot, a closed one after what came before it. */
-const placeQuestions = (
-  atoms: Array<Atom>,
-  questions: ReadonlyArray<SessionQuestionView>,
-  placed: ReadonlySet<string>,
-): void => {
-  for (const question of questions) {
-    if (placed.has(question.id)) {
-      continue;
-    }
-    const atom: Atom = {
-      key: `question-${question.id}`,
-      ms: null,
-      body: { kind: 'question', question },
-    };
-    if (question.state === 'open') {
-      atoms.push(atom);
-      continue;
-    }
-    const asked = Date.parse(question.createdAt);
-    let after = -1;
-    atoms.forEach((held, position) => {
-      if (held.ms !== null && held.ms <= asked) {
-        after = position;
-      }
-    });
-    atoms.splice(after + 1, 0, atom);
-  }
-};
-
 const partOf = (atom: Atom, linked: Set<string>): Part | null => {
   const { body, key } = atom;
   switch (body.kind) {
@@ -575,7 +441,12 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
         return null;
       }
       return body.cut === null
-        ? { kind: 'interim', key, text: body.text }
+        ? {
+            kind: 'interim',
+            key,
+            ...(atom.id === undefined ? {} : { id: atom.id }),
+            text: body.text,
+          }
         : { kind: 'cut', key, text: body.text, cut: body.cut };
     case 'thinking':
       return {
@@ -635,6 +506,7 @@ const withAnswer = (entry: Extract<Entry, { kind: 'agent' }>): Entry => {
         ? {
             kind: 'final',
             key: last.key,
+            ...(last.id === undefined ? {} : { id: last.id }),
             text: last.text,
             ...(stats === undefined ? {} : { stats }),
           }
@@ -656,6 +528,20 @@ const withWritingCaret = (entry: Extract<Entry, { kind: 'agent' }>, writing: boo
   return { ...entry, parts: [...entry.parts.slice(0, -1), { ...last, writing: true }] };
 };
 
+const userEntryOf = (atom: Atom, body: Extract<Atom['body'], { kind: 'user' }>): Entry => ({
+  kind: 'user',
+  key: atom.key,
+  ...(atom.id === undefined ? {} : { id: atom.id }),
+  text: body.text,
+  images: body.images,
+  files: body.files,
+  who: body.who,
+  whoTip: body.whoTip,
+  undelivered: body.undelivered,
+  midTurn: body.midTurn === true,
+  sentAt: atom.ms ?? undefined,
+});
+
 /**
  * The chat, top to bottom: your messages and the agent's turns, with cards where dispatches
  * happened and where the agent asked you something.
@@ -669,6 +555,7 @@ export const assembleTranscript = ({
   senderName,
   forwards = [],
   sessionFiles = [],
+  reactions = [],
 }: AssembleInput): Array<Entry> => {
   // each call is shown once, merged from what the transcript and the live stream both know
   const calls = mergedToolCalls(messages, live);
@@ -703,18 +590,7 @@ export const assembleTranscript = ({
   const linked = new Set<string>();
   for (const atom of withStableKeys(atoms, identityOf)) {
     if (atom.body.kind === 'user') {
-      entries.push({
-        kind: 'user',
-        key: atom.key,
-        text: atom.body.text,
-        images: atom.body.images,
-        files: atom.body.files,
-        who: atom.body.who,
-        whoTip: atom.body.whoTip,
-        undelivered: atom.body.undelivered,
-        midTurn: atom.body.midTurn === true,
-        sentAt: atom.ms ?? undefined,
-      });
+      entries.push(userEntryOf(atom, atom.body));
       continue;
     }
     if (atom.body.kind === 'stats') {
@@ -740,11 +616,12 @@ export const assembleTranscript = ({
     }
   }
 
-  return entries.map((entry, position) => {
+  const settled = entries.map((entry, position) => {
     if (entry.kind !== 'agent') {
       return entry;
     }
     const running = (active || live.open) && position === entries.length - 1;
     return running ? withWritingCaret(entry, live.activity === 'writing') : withAnswer(entry);
   });
+  return withReactionNotes(settled, reactions);
 };

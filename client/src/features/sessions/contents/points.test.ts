@@ -64,6 +64,20 @@ const userRow = (key: string, who: string, text: string, sentAt?: number): Row =
   };
   return { kind: 'user', key, lead: 'entry', ownerTurn: true, entry };
 };
+const reactionRow = (key: string): Row => {
+  const row = userRow(key, 'You', 'The owner reacted 👍 to your message');
+  if (row.kind !== 'user') {
+    return row;
+  }
+  const reaction = {
+    reactionId: key,
+    emoji: '👍',
+    removal: false,
+    targetKey: 'message:f1',
+    label: 'Answer',
+  };
+  return { ...row, entry: { ...row.entry, reaction } };
+};
 const partRow = (part: Part): Row => ({
   kind: 'part',
   key: part.key,
@@ -111,4 +125,15 @@ test('a turn line leads with the time your message was stored, and reads "Turn N
     .filter((row) => row.type === 'group')
     .map((row) => row.label);
   expect(lines).toEqual(['13:58 · turn 1 · you are here', 'Turn 2']);
+});
+
+// Bug: a reaction bubble is listed in the contents as a message you wrote, with the hub's wording.
+// Tier: Low-medium (what the contents hold).
+test('a reaction is not a point of the contents', () => {
+  const rows: ReadonlyArray<Row> = [
+    userRow('u1', 'You', 'Question'),
+    partRow({ kind: 'final', key: 'f1', text: 'Done' }),
+    reactionRow('r1'),
+  ];
+  expect(contentsPoints(rows, new Map()).map(({ key }) => key)).toEqual(['u1']);
 });
