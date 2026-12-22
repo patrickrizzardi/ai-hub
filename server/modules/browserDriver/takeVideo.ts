@@ -1,29 +1,25 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
+import { GlidingCursor } from './glidingCursor';
 import { VIEWPORT } from './limits';
-
-const POINTER_STYLE = {
-  title: 'display: none',
-  highlight: 'outline: 2px solid rgba(30, 120, 255, 0.8); outline-offset: 2px',
-} as const;
-const POINTER_VISIBLE_MS = 800;
 
 export class TakeVideo {
   private constructor(
     private readonly page: Page,
     readonly path: string,
+    private readonly cursor: GlidingCursor,
   ) {}
 
   static async start(page: Page, folder: string): Promise<TakeVideo> {
     const path = join(folder, 'take.webm');
     await page.screencast.start({ path, size: VIEWPORT });
-    await page.screencast.showActions({
-      cursor: 'pointer',
-      duration: POINTER_VISIBLE_MS,
-      style: POINTER_STYLE,
-    });
-    return new TakeVideo(page, path);
+    const cursor = await GlidingCursor.install(page);
+    return new TakeVideo(page, path, cursor);
+  }
+
+  async glideTo(target: Locator): Promise<void> {
+    await this.cursor.glideTo(target);
   }
 
   async stop(): Promise<string> {
