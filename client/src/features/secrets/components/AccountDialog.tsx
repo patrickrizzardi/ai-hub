@@ -24,6 +24,7 @@ import {
   useTestAccount,
   useUpdateAccount,
 } from '../api/queries';
+import { createProblems, hasProblem, patchProblems } from '../logic/accountProblems';
 import { dayMonth, lastUsedLabel, listNames } from '../logic/format';
 import type { SessionsRead } from '../logic/accounts';
 import { deleteAdvice, liveSessionsOn } from '../logic/accounts';
@@ -471,7 +472,8 @@ const EditAccount = ({
   const live = liveOn(sessions, account.id);
   const tokenOpen = replacing || account.token === null;
   const patch = patchOf(base, { name, makeDefault, picked, token: tokenOpen ? token : null });
-  const changed = Object.keys(patch).length > 0 && name.trim() !== '';
+  const problems = patchProblems(patch);
+  const changed = Object.keys(patch).length > 0 && name.trim() !== '' && !hasProblem(problems);
   // any of the dialog's three writes on its way holds the other actions
   const working = update.isPending || remove.isPending || removal.isPending;
   const deletion = useDeleteFlow({
@@ -520,7 +522,7 @@ const EditAccount = ({
       }
       notice={joinNotices(
         deletion.notice,
-        footAlert(footMessage(update.error, ['name', 'token'])),
+        footAlert(problems.other ?? footMessage(update.error, ['name', 'token'])),
         footAlert(footMessage(remove.error)),
       )}
     >
@@ -528,7 +530,7 @@ const EditAccount = ({
         {(id) => (
           <>
             <TextInput id={id} value={name} onChange={(event) => setName(event.target.value)} />
-            <FieldError message={issueFor(update.error, 'name')} />
+            <FieldError message={problems.name ?? issueFor(update.error, 'name')} />
             <Hint>Any name you like. Lists and project pages show it.</Hint>
           </>
         )}
@@ -544,7 +546,7 @@ const EditAccount = ({
           setReplacing(next);
           setToken('');
         }}
-        error={issueFor(update.error, 'token')}
+        error={problems.token ?? issueFor(update.error, 'token')}
       />
       <ProjectsField
         account={account}
@@ -584,6 +586,13 @@ const AddAccount = ({ accounts, onClose }: AccountDialogProps): ReactElement => 
   const [token, setToken] = useState('');
   const first = accounts.length === 0;
   const [makeDefault, setMakeDefault] = useState(first);
+  const body = {
+    name: name.trim(),
+    ...(token.trim() === '' ? {} : { token }),
+    makeDefault: first || makeDefault,
+  };
+  const problems = createProblems(body);
+  const refused = name.trim() === '' || hasProblem(problems);
   return (
     <Dialog
       open
@@ -597,27 +606,20 @@ const AddAccount = ({ accounts, onClose }: AccountDialogProps): ReactElement => 
             Cancel
           </Button>
           <Button
-            disabled={name.trim() === ''}
+            disabled={refused}
             aria-disabled={create.isPending}
             onClick={() => {
               if (create.isPending) {
                 return;
               }
-              create.mutate(
-                {
-                  name: name.trim(),
-                  ...(token.trim() === '' ? {} : { token }),
-                  makeDefault: first || makeDefault,
-                },
-                { onSuccess: onClose },
-              );
+              create.mutate(body, { onSuccess: onClose });
             }}
           >
             {create.isPending ? 'Saving…' : 'Save account'}
           </Button>
         </>
       }
-      notice={footAlert(footMessage(create.error, ['name', 'token']))}
+      notice={footAlert(problems.other ?? footMessage(create.error, ['name', 'token']))}
     >
       <Field label="Name">
         {(id) => (
@@ -628,7 +630,9 @@ const AddAccount = ({ accounts, onClose }: AccountDialogProps): ReactElement => 
               placeholder="Claude · Work"
               onChange={(event) => setName(event.target.value)}
             />
-            <FieldError message={issueFor(create.error, 'name')} />
+            <FieldError
+              message={(name === '' ? null : problems.name) ?? issueFor(create.error, 'name')}
+            />
             <Hint>Any name you like. Lists and project pages show it.</Hint>
           </>
         )}
@@ -638,7 +642,7 @@ const AddAccount = ({ accounts, onClose }: AccountDialogProps): ReactElement => 
         optional
         value={token}
         onChange={setToken}
-        error={issueFor(create.error, 'token')}
+        error={problems.token ?? issueFor(create.error, 'token')}
         hint={
           <>
             The OAuth token <code className="font-mono">claude setup-token</code> prints. Without
