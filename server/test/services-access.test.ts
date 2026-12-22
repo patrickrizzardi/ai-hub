@@ -23,18 +23,26 @@ let other: number;
 let watcher: SocketClient;
 let ownerSocket: SocketClient;
 let servers: FakeServers;
+const opened: Array<() => unknown> = [];
 
 beforeAll(async () => {
   fake = await startFakeDaemon();
+  opened.push(() => fake.stop());
   Bun.env['SERVICES_SOCKET'] = fake.socket;
   h = await startHarness();
+  opened.push(() => h.stop());
   servers = createFakeServers();
-  const { useServiceCatalog } = await import('../modules/services/services');
+  const { useServiceCatalog, serviceInstances } = await import('../modules/services/services');
   useServiceCatalog(servers.registry);
+  opened.push(() => {
+    serviceInstances().close();
+  });
   owner = await h.newUser();
   other = await h.newUser();
   watcher = h.connect(other);
+  opened.push(() => watcher.close());
   ownerSocket = h.connect(owner);
+  opened.push(() => ownerSocket.close());
   await Promise.all([watcher.opened, ownerSocket.opened]);
   await h.api(owner, 'PATCH', '/api/v1/services/postgres', { enabled: true });
   await h.api(owner, 'PATCH', '/api/v1/services/mysql', {
@@ -44,12 +52,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await watcher.close();
-  await ownerSocket.close();
-  const { serviceInstances } = await import('../modules/services/services');
-  serviceInstances().close();
-  await h.stop();
-  await fake.stop();
+  for (const close of opened.toReversed()) await close();
 });
 
 // Attaches a service to a new project of `userId` through the route; answers the attachment.
