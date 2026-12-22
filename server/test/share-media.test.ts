@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
@@ -278,6 +280,52 @@ describe('a video and a PDF are served in byte ranges, and every other kind whol
       expect(download.status).toBe(200);
       expect(download.headers.get('accept-ranges')).toBeNull();
       expect((await download.arrayBuffer()).byteLength).toBe(archive.bytes);
+    });
+  });
+});
+
+describe('a media download the client abandons while the socket is full', () => {
+  // High tier (data integrity: a request leaks until restart). Bug caught: the stream waited for
+  // 'drain' only, so a client that closed the socket while the write buffer was full left the
+  // request pending for good, holding its closure and a 2 MiB slice; one per aborted download.
+  test('High: an aborted download left pending forever, with its drain and close listeners still attached', async () => {
+    const { user, sessionId } = await sessionOf();
+    const { shareFile } = await import('../modules/files/share');
+    const { streamFileBytes, FILE_SLICE_BYTES } = await import('../modules/images/media');
+    await withFolder(async (cwd) => {
+      await writeFile(join(cwd, 'long.mp4'), mp4Bytes({ totalBytes: 3 * FILE_SLICE_BYTES }));
+      const stored = await shareFile({ userId: user, sessionId, cwd, path: 'long.mp4' });
+
+      const socket = Object.assign(new EventEmitter(), { destroyed: false });
+      let wrote!: () => void;
+      const firstWrite = new Promise<void>((resolve) => {
+        wrote = resolve;
+      });
+      const writes: Array<number> = [];
+      const response = Object.assign(socket, {
+        write: (chunk: Buffer): boolean => {
+          writes.push(chunk.length);
+          wrote();
+          return false;
+        },
+        end: (): void => undefined,
+        destroy: (): void => undefined,
+      });
+      const streaming = streamFileBytes(response as unknown as ServerResponse, stored.id, {
+        offset: 0,
+        length: 3 * FILE_SLICE_BYTES,
+      });
+      await firstWrite;
+      socket.emit('close');
+
+      const outcome = await Promise.race([
+        streaming.then(() => 'settled'),
+        new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 200)),
+      ]);
+      expect(outcome).toBe('settled');
+      expect(writes).toEqual([FILE_SLICE_BYTES]);
+      expect(socket.listenerCount('drain')).toBe(0);
+      expect(socket.listenerCount('close')).toBe(0);
     });
   });
 });

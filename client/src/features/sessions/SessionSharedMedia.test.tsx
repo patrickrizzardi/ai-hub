@@ -238,3 +238,23 @@ test('Medium: a refused or failed share leaving no trace and no retry: a refused
     true,
   );
 });
+
+test('Medium: a deleted video shown as "This browser can’t play" with a dead Download link: it says it is no longer in the hub, as a deleted file row does', async () => {
+  nextIndex = 1;
+  openChat(
+    [
+      stored(0, 'user', 'Show me the run.'),
+      ...shared('share_file', video.path ?? '', { type: 'file', index: 0, file: video }),
+      stored(100, 'assistant', 'Done.'),
+    ],
+    new Set([video.id]),
+  );
+
+  expect(await screen.findByText('No longer in the hub.')).toBeDefined();
+  expect(screen.queryByLabelText('run-limits.webm')).toBeNull();
+  expect(screen.queryByText(/can't play/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Download unavailable' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+});
