@@ -77,7 +77,7 @@ const HostRow = ({
   return (
     <li className="grid gap-1.5 px-3.5 py-2.5">
       {draft === null ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div key="viewing" className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <b
             className={`${mono} min-w-0 flex-1 text-row leading-[1.3] font-medium [overflow-wrap:anywhere]`}
           >
@@ -115,7 +115,7 @@ const HostRow = ({
           </span>
         </div>
       ) : (
-        <div className="flex gap-2 max-sm:flex-col">
+        <div key="editing" className="flex gap-2 max-sm:flex-col">
           <TextInput
             aria-label={`Host for ${text}`}
             aria-invalid={problem !== null}
