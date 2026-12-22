@@ -126,13 +126,6 @@ const indexOfFile = (file) => {
   return index;
 };
 
-/*
- * Reach at the level of names, not files: a file is reached only when a name that something reached
- * actually uses is declared in it, so importing one schema from a big validation file does not pull
- * in the files that file's other schemas import. A name counts as used when it appears as an
- * identifier in the declaration of a name already used; this over-reaches (a word in a string
- * counts) and never under-reaches.
- */
 export const createSymbolReach = ({ isParsedFile, resolveImport, isRouteFile }) => {
   const indexes = new Map();
   const indexFor = (file) => {
