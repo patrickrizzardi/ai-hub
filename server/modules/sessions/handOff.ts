@@ -39,6 +39,8 @@ import {
   publishSessionsUpdated,
 } from './sessions';
 import { takeOverWorktree } from './worktreeHandoff';
+import { publishWalkthrough } from './walkthroughs/store';
+import { moveWalkthroughs } from './walkthroughs/handOffMove';
 
 /*
  * Handing a session's work to a fresh successor (handOffSession), and asking a session to do it
@@ -114,6 +116,7 @@ interface Made {
   place: ChildPlace | null;
   firstMessage: string;
   publishWorktree: () => void;
+  walkthroughIds: Array<string>;
 }
 
 // The one transaction (see the header); everything it writes commits together or not at all.
@@ -196,6 +199,7 @@ const transfer = async (
        WHERE "acceptedSessionId" = :oldId AND "userId" = :userId`,
       { replacements: moved, transaction, type: QueryTypes.UPDATE },
     );
+    const walkthroughs = await moveWalkthroughs(moved, transaction);
     await Session.update(
       { retired: true, replacedBySessionId: successorId },
       { where: { id: old.id, userId }, transaction, silent: true },
@@ -205,6 +209,7 @@ const transfer = async (
       originalBriefText(old.originalBrief),
       texts.conversation,
       handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
+      ...walkthroughs.notes,
       ...(texts.carriedAttachments === null ? [] : [texts.carriedAttachments]),
     ].join('\n\n');
     return {
@@ -215,6 +220,7 @@ const transfer = async (
       // the first message: the worktree's note, then what follows it
       firstMessage: taken === null ? afterNote : taken.note,
       publishWorktree: taken === null ? (): void => undefined : taken.publish,
+      walkthroughIds: walkthroughs.ids,
     };
   });
 };
@@ -327,6 +333,7 @@ export const handOffSession = async (
     const carriedAttachments = carriedAttachmentsText(await passableAttachmentsOf(userId, old.id));
     const made = await transfer(old, userId, given, { conversation, carriedAttachments });
     made.publishWorktree();
+    await Promise.all(made.walkthroughIds.map(async (id) => publishWalkthrough(userId, id)));
     const asked = followInMemory(userId, old, made);
     publishSessionAndAbove(made.successorId);
     publishSessionAndAbove(old.id);

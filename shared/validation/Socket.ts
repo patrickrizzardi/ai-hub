@@ -6,6 +6,7 @@ import type { SessionEvent } from './SessionEvent';
 import { ATTACHMENTS_PER_MESSAGE } from './SessionFile';
 import { IMAGES_PER_MESSAGE } from './SessionImage';
 import { LiveUnwatchSchema, LiveWatchSchema } from './LiveWork';
+import { StuckOnSchema } from './Walkthrough';
 import type {
   CollisionsMessage,
   LiveWatchingMessage,
@@ -34,6 +35,7 @@ const SendEntries = {
   projectId: v.optional(IdSchema),
   skipRelevance: v.optional(v.boolean()),
   artifactId: v.optional(SessionIdSchema),
+  walkthroughStuck: v.optional(StuckOnSchema),
   imageIds: v.optional(
     v.pipe(
       v.array(SessionIdSchema),
@@ -104,6 +106,10 @@ const SendSchema = v.variant('interrupt', [
  *            With an `artifactId`, `text` may be empty: the message is the marks alone, and a send
  *            of empty text that finds no new, changed or deleted mark is refused with the `error`
  *            "Nothing new to send".
+ *            `walkthroughStuck` ({ walkthroughId, stepKey }, Walkthrough.ts StuckOn; needs a sessionId) says
+ *            the message is the owner's word that they are stuck on that step of a live walkthrough: the
+ *            hub names the step in the words the agent reads and marks the step stuck once the message
+ *            is accepted. `text` may be empty then. A step that is not the current one is an `error`.
  *            Each accepted send with text, images or files is answered with one `sent` message (below), to
  *            this connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
@@ -178,6 +184,7 @@ export const ClientMessageSchema = v.pipe(
       message.type !== 'send' ||
       message.interrupt === true ||
       message.artifactId !== undefined ||
+      message.walkthroughStuck !== undefined ||
       message.text !== '' ||
       (message.imageIds?.length ?? 0) > 0 ||
       (message.fileIds?.length ?? 0) > 0,

@@ -2,6 +2,8 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { REACTION_COLUMNS, publishAll as publishReactions } from './reactions/store';
 import type { ReactionRow } from './reactions/store';
+import { PRESS_COLUMNS, publishPresses } from './walkthroughs/store';
+import type { PressRow } from './walkthroughs/store';
 
 interface Tracked {
   table: string;
@@ -28,6 +30,7 @@ const tracked = <Row extends object>(
 
 const TRACKED: ReadonlyArray<Tracked> = [
   tracked<ReactionRow>('sessionReactions', REACTION_COLUMNS, publishReactions),
+  tracked<PressRow>('walkthroughPresses', PRESS_COLUMNS, publishPresses),
 ];
 
 const notHeld = (table: string): string => `NOT EXISTS (

@@ -18,6 +18,9 @@ import { pauseSession, resumeSession } from '../../modules/sessions/pause';
 import { handleControlsMessage, unwatchControls } from './controlsWatch';
 import { handleLiveMessage, unwatchAllLive } from './liveWatch';
 import { NO_SUCH_SESSION, ownedSessionIds } from '../../modules/sessions/sessions';
+import { WalkthroughError } from '../../modules/sessions/walkthroughs/errors';
+import { stuckWording } from '../../modules/sessions/walkthroughs/service';
+import type { StuckWording } from '../../modules/sessions/walkthroughs/service';
 import { log } from '../log';
 import { isOpen, registerWsRoute } from './register';
 import type { WsSocket } from './register';
@@ -225,6 +228,22 @@ const routedToArtifactChat = async (
 
 const NOTHING_NEW_TO_SEND = 'Nothing new to send';
 
+const withStuckNote = async (
+  userId: number,
+  message: SendMessage,
+  words: string,
+): Promise<StuckWording | null> => {
+  const { walkthroughStuck, sessionId } = message;
+  if (walkthroughStuck === undefined) return null;
+  if (sessionId === undefined) {
+    throw new WalkthroughError(
+      'A stuck note goes with a message to a session that has started',
+      'invalid',
+    );
+  }
+  return stuckWording(userId, sessionId, walkthroughStuck, words);
+};
+
 // A send: a message to a session that has started, or the first message of a new one.
 const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Promise<void> => {
   const { userId } = ws.data;
@@ -240,7 +259,8 @@ const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Pro
   // empty on a message of images or files alone
   const { skipRelevance = false, interrupt = false, imageIds = [], fileIds = [] } = message;
   const marked = await withMarksOf(userId, message);
-  const { text } = marked;
+  const stuck = await withStuckNote(userId, message, marked.text);
+  const text = stuck?.text ?? marked.text;
   if (text === '' && !interrupt && imageIds.length + fileIds.length === 0) {
     reply(ws, { type: 'error', message: NOTHING_NEW_TO_SEND });
     return;
@@ -263,6 +283,9 @@ const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Pro
       await marked.giveBack();
       throw error;
     }
+    await stuck?.commit().catch((error: unknown) => {
+      console.error('Marking a step stuck after its message was sent failed', error);
+    });
   } else if (imageIds.length > 0 || fileIds.length > 0) {
     reply(ws, {
       type: 'error',

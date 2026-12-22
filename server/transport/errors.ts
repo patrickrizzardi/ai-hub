@@ -21,6 +21,7 @@ import { ServiceStartError } from '../modules/services/startError';
 import { SchedulerError } from '../modules/scheduler/errors';
 import { QuestionError } from '../modules/sessions/questionError';
 import { ReactionError } from '../modules/sessions/reactions/errors';
+import { WalkthroughError } from '../modules/sessions/walkthroughs/errors';
 import { RuleSyncError } from '../modules/rulesSync/errors';
 import { ToolchainsError } from '../modules/toolchains/errors';
 
@@ -167,6 +168,12 @@ const reactionStatus: Record<ReactionError['kind'], InternalHttpStatusCode> = {
   conflict: httpStatusCode.conflict,
 };
 
+const walkthroughStatus: Record<WalkthroughError['kind'], InternalHttpStatusCode> = {
+  invalid: httpStatusCode.badRequest,
+  notFound: httpStatusCode.notFound,
+  conflict: httpStatusCode.conflict,
+};
+
 // A services refusal's answer; a failed start answers with its scrubbed log lines too.
 const servicesResponse = (error: ServicesError): ErrorResponse => {
   const started = error instanceof ServiceStartError ? error : null;
@@ -195,6 +202,14 @@ const questionResponse = (error: QuestionError): ErrorResponse => ({
 
 const reactionResponse = (error: ReactionError): ErrorResponse => ({
   status: reactionStatus[error.kind],
+  body: {
+    error: error.message,
+    ...(error.code === undefined ? {} : { code: error.code }),
+  },
+});
+
+const walkthroughResponse = (error: WalkthroughError): ErrorResponse => ({
+  status: walkthroughStatus[error.kind],
   body: {
     error: error.message,
     ...(error.code === undefined ? {} : { code: error.code }),
@@ -282,6 +297,7 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
   if (error instanceof ArtifactError) return artifactResponse(error);
   if (error instanceof QuestionError) return questionResponse(error);
   if (error instanceof ReactionError) return reactionResponse(error);
+  if (error instanceof WalkthroughError) return walkthroughResponse(error);
   if (error instanceof SchedulerError) {
     return {
       status: schedulerStatus[error.kind],
@@ -382,4 +398,5 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof ArtifactError ||
   error instanceof QuestionError ||
   error instanceof ReactionError ||
+  error instanceof WalkthroughError ||
   error instanceof SchedulerError;
