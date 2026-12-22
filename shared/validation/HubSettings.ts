@@ -41,7 +41,7 @@ import type { DependencyGate } from './Board';
  *                      replaced the per-agent cap of migration 113). The bounds are #438's
  *
  * refuseContextLimitWorkers  on or off, off by default: when on, dispatch_agent refuses to continue
- *                      a session at or over the first contextNudgeLevels size whose agent dispatches no one (a
+ *                      a session at or over the highest contextNudgeLevels size whose agent dispatches no one (a
  *                      worker, by the org chart), and a lead's session continues. A toggle, not a
  *                      number, so it sits beside the choice settings (hubToggleSpecs) and follows
  *                      the same sources. Only the setting lives here;
