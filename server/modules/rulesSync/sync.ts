@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { join } from 'node:path';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Rule from '../../database/models/Rules';
@@ -9,7 +8,7 @@ import RuleSyncProject from '../../database/models/RuleSyncProject';
 import type { FileChange } from '../git/hubRepo';
 import { REMOTE_HEAD } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
-import { hasPath } from '../git/repoGitRun';
+import { hasRepo } from '../git/repoGitRun';
 import { deleteRule, saveRule, updateRule } from '../library/rules';
 import { shownText } from '../worktrees/errors';
 import { repoPath } from '../worktrees/paths';
@@ -143,7 +142,7 @@ export const hubTextOf = async (
 // The default branch the pass judges: its name and tip in the hub's repository; null when there is none.
 export const baseOf = async (project: RepoProject): Promise<SyncBase | null> => {
   const repoDir = repoPath(project.id);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  if (!(await hasRepo(repoDir))) return null;
   const held = await unpublishedDefault(project);
   if (project.github !== null && held === null) {
     const [branch, tip] = await Promise.all([

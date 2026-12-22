@@ -1,11 +1,10 @@
-import { join } from 'node:path';
 import * as v from 'valibot';
 import Project from '../../database/models/Project';
 import { GithubUrlSchema, ProjectGithubSchema } from '../../../shared/validation/Project';
 import { GitError } from '../git/errors';
 import { shortSha as short } from '../git/git';
 import { repoGit } from '../git/repoGit';
-import { hasPath } from '../git/repoGitRun';
+import { hasRepo } from '../git/repoGitRun';
 import { LibraryError } from '../library/errors';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { shownText, WorktreeError } from '../worktrees/errors';
@@ -91,7 +90,7 @@ const judge = async (repoDir: string, sides: Sides): Promise<string> => {
 const attachHeld = async (project: Project, githubUrl: string): Promise<Attached> => {
   const local = repoProjectFrom(project);
   const repoDir = repoPath(project.id);
-  if (!(await hasPath(join(repoDir, 'HEAD')))) {
+  if (!(await hasRepo(repoDir))) {
     throw new WorktreeError(
       `The project ${project.name} has no hub repository, so no GitHub repository can be attached to it.`,
     );
