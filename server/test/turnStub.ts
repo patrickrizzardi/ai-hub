@@ -25,6 +25,7 @@ export interface Run {
   options: RunOptions;
   // every message the turn input handed the CLI stand-in, the opening one first
   taken: Array<SDKUserMessage>;
+  stored: Array<SDKUserMessage>;
   finished: boolean;
 }
 
@@ -41,7 +42,14 @@ const newestText = (prompt: TurnPrompt): string =>
 
 export const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingId }) => {
   const text = newestText(prompt);
-  const run: Run = { sessionId: session.id, prompt: text, options, taken: [], finished: false };
+  const run: Run = {
+    sessionId: session.id,
+    prompt: text,
+    options,
+    taken: [],
+    stored: [],
+    finished: false,
+  };
   runs.push(run);
   const input = createTurnInput();
   const stamped = pushStamper(session.id, {
@@ -63,6 +71,7 @@ export const stubRunner: typeof startTurn = (prompt, session, options, { emit, o
         message: { role: 'user', content: message.message.content },
       } as unknown as SessionStoreEntry;
       await sessionStore.append({ projectKey: 'p', sessionId: session.id }, [entry]);
+      run.stored.push(message);
     }
   })();
   const first = stamped(input.push(prompt, undefined, openingId), prompt);
