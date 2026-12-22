@@ -5,7 +5,7 @@ import {
   adminTargetOf,
   containerName,
   createServiceContainer,
-  hasStaleHealthWindow,
+  hasStaleHealthCheck,
   instanceRedactor,
   isUp,
   isVolumeBackedAgainstMemory,
@@ -61,7 +61,7 @@ import type { InstanceEvent, TransitionFields } from './state';
  * ceiling, or one still starting at the cap with a log that never moved, fails the start as ever.
  * The daemon keeps the check `starting`, not `unhealthy`, for as long as the hub waits because
  * every definition's start period is STARTING_CEILING_MS (definition.ts); a container made with a
- * different start period, before it changed, is made again first (hasStaleHealthWindow), in an
+ * different start period or health command, before it changed, is made again first (hasStaleHealthCheck), in an
  * order that never leaves its admin password in no container (containers.ts replaceContainer); a
  * replacement an earlier start was cut short in is finished first (settleReplacement).
  *
@@ -274,7 +274,7 @@ export const createStart = (
         });
         await daemon.removeVolume(volumeName(row));
         signal.throwIfAborted();
-      } else if (hasStaleHealthWindow(existing, definition) && password !== undefined) {
+      } else if (hasStaleHealthCheck(existing, definition) && password !== undefined) {
         await replaceContainer(daemon, row, definition, {
           ...making,
           password,

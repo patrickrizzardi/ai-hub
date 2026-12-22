@@ -44,18 +44,20 @@ export const isUp = (container: ContainerState | null): boolean =>
   container.status === 'running' &&
   (container.health === 'healthy' || container.health === 'none');
 
-// Whether a container that is not running was made with a health check that waits a different
-// time than its definition's now does (the start period changed): it is made again, over the same
+// Whether a container that is not running was made with a health check that differs from its
+// definition's now (another start period, or another command): it is made again, over the same
 // volume and with its admin password (replaceContainer), before it starts, since a container's
 // health check is fixed when it is made. A container that is running is left to finish its start.
-export const hasStaleHealthWindow = (
+export const hasStaleHealthCheck = (
   container: ContainerState,
   definition: ServiceDefinition,
 ): boolean =>
   container.status !== 'running' &&
-  container.healthStartPeriodMs !== null &&
-  container.healthStartPeriodMs !== definition.healthcheck.startPeriodMs &&
-  (container.env[definition.adminPasswordEnv] ?? '') !== '';
+  (container.env[definition.adminPasswordEnv] ?? '') !== '' &&
+  ((container.healthStartPeriodMs !== null &&
+    container.healthStartPeriodMs !== definition.healthcheck.startPeriodMs) ||
+    (container.healthTest !== null &&
+      container.healthTest.join('\0') !== definition.healthcheck.test.join('\0')));
 
 export const isVolumeBackedAgainstMemory = (
   container: ContainerState,
@@ -106,7 +108,7 @@ export const createServiceContainer = async (
 };
 
 /*
- * Making an instance's container again (hasStaleHealthWindow) without its admin password ever being
+ * Making an instance's container again (hasStaleHealthCheck) without its admin password ever being
  * nowhere: the password lives only in the container's environment, and a new one is useless to data
  * that already holds the old one (Postgres and MySQL read it only when they make their data
  * directory), so a container made with a new password over the same volume locks the hub out until

@@ -215,6 +215,7 @@ beforeEach(() => {
   fake.behaviour.fail = null;
   servers.failNext.message = null;
   servers.failFor.clear();
+  servers.adminRefused.on = false;
 });
 
 afterAll(async () => {
@@ -571,6 +572,25 @@ const breakAttachment = async (id: number, failure: string): Promise<void> => {
 };
 
 describe('a broken attachment', () => {
+  // High tier (an agent changed the instance's admin password). Bug caught: the hub's admin sign-in
+  // refused, recorded as a provision failure whose cure text says services_start tries again, which
+  // cannot cure it: only the owner's wipe does. The answer must say the wipe once and not offer a retry.
+  test('a refused admin sign-in is answered with the owner wiping the instance, not a retry', async () => {
+    const project = await h.newProject(owner, 'Changed admin password');
+    const made = await attach(owner, project, 'postgres', ['changed_db']);
+    const session = await caller(owner, agent, project);
+    await breakAttachment(made.id, 'the server refused the statement.');
+    servers.adminRefused.on = true;
+    const answer = await session.call('mcp__hub__services_start');
+    expect(answer.error).toBe(true);
+    expect(answer.text).toContain('its admin password no longer matches the one the hub holds');
+    expect(answer.text).toContain('only the owner can cure it, by wiping the instance');
+    expect(answer.text).not.toContain('services_start tries again');
+    const status = await session.call('mcp__hub__services_status');
+    expect(status.text).toContain('only the owner can cure it, by wiping the instance');
+    expect(status.text).not.toContain('services_start tries again');
+  });
+
   // High tier (the one door's retry). Bug caught: the retry of a broken attachment run only after
   // every instance has started (so Postgres's retry waits for Dragonfly's image pull, and on a
   // cut-off is dropped, the answer then reading "running."): each retry must be gated on its own
