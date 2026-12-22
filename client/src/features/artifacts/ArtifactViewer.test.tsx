@@ -126,20 +126,62 @@ const outsideMark = (): Detail['marks'][number] => ({
   deletionSentAt: null,
 });
 
+const changeMark = async (
+  {
+    detail,
+    removed,
+  }: { readonly detail: Detail; readonly removed: Array<Detail['marks'][number]> },
+  id: number,
+  method: string,
+  body: Record<string, unknown>,
+): Promise<Detail['marks'][number]> => {
+  await Promise.resolve();
+  const target =
+    detail.marks.find((mark) => mark.id === id) ?? removed.find((mark) => mark.id === id);
+  if (target === undefined) throw new Error(`No mark ${id}`);
+  if (method === 'PATCH') {
+    Object.assign(target, body, { editedAt: '2026-11-24T01:30:00.000Z' });
+    if (target.sent !== null) target.change = 'changed';
+  } else if (method === 'DELETE') {
+    target.deletedAt = '2026-11-24T01:31:00.000Z';
+    target.deletedBy = 'owner';
+    target.change = target.sent === null ? null : 'deleted';
+    if (target.sent === null) {
+      detail.marks = detail.marks.filter((mark) => mark.id !== id);
+      removed.push(target);
+    }
+  } else {
+    target.deletedAt = null;
+    target.deletedBy = null;
+    target.change = target.sent === null ? 'new' : 'changed';
+    if (!detail.marks.includes(target)) detail.marks.unshift(target);
+  }
+  return { ...target };
+};
+
 const fakeHub = (
   withOutside = false,
   agents: { readonly list: Array<{ id: number; name: string }>; readonly ready: Promise<void> } = {
     list: [],
     ready: Promise.resolve(),
   },
-): { readonly transport: Transport; readonly posted: Array<Posted> } => {
+): {
+  readonly transport: Transport;
+  readonly posted: Array<Posted>;
+  readonly detail: Detail;
+  readonly changes: Array<Posted & { readonly method: string }>;
+} => {
   const detail = startDetail();
+  const changes: Array<Posted & { readonly method: string }> = [];
+  const removed: Array<Detail['marks'][number]> = [];
   if (withOutside) detail.marks.push(outsideMark());
   const posted: Array<Posted> = [];
   const json = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   return {
     posted,
+    detail,
+    changes,
     transport: {
       openSocket: null,
       fetch: async (input, init) => {
@@ -160,6 +202,22 @@ const fakeHub = (
           };
           detail.marks.push(mark as Detail['marks'][number]);
           return json(mark, 201);
+        }
+        const markRoute = new RegExp(`^/artifacts/${ARTIFACT_ID}/marks/(\\d+)(/undelete)?$`).exec(
+          path,
+        );
+        if (markRoute !== null) {
+          const body =
+            init?.body === undefined
+              ? {}
+              : (JSON.parse(init.body as string) as Record<string, unknown>);
+          changes.push({ method, path, body });
+          return changeMark(
+            { detail, removed },
+            Number(markRoute[1]),
+            markRoute[2] === undefined ? method : 'UNDELETE',
+            body,
+          ).then(json);
         }
         if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) {
           return json(detail);
@@ -393,4 +451,80 @@ test('no outside marks: no out count, no legend', async () => {
   expect(marksTab.textContent).not.toContain('out');
   await user.click(marksTab);
   expect(screen.queryByText(/Outside: people you shared the link with/)).toBeNull();
+});
+
+const sentMark = (over: Partial<Detail['marks'][number]> = {}): Detail['marks'][number] =>
+  ({
+    ...startDetail().marks[0],
+    sentAt: '2026-11-24T01:10:00.000Z',
+    sentSessionId: null,
+    sent: { comment: 'Bigger', shape: { type: 'pin', points: [{ x: 5, y: 6 }] } },
+    ...over,
+  }) as Detail['marks'][number];
+
+const openMarks = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
+  await user.click(await screen.findByRole('tab', { name: /^Marks/ }));
+};
+
+test('Medium: a saved edit sends only the changed comment, never the shape, and the row shows the new text with Saved', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub();
+  render(<Harness transport={hub.transport} />);
+  await openMarks(user);
+  await user.click(screen.getByText('Bigger'));
+  await user.click(screen.getByRole('button', { name: 'Edit mark 1' }));
+  const box = screen.getByRole('textbox', { name: 'Comment for mark 1' });
+  expect((box as HTMLTextAreaElement).value).toBe('Bigger');
+  await user.clear(box);
+  await user.type(box, 'Bigger, 20%');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('Bigger, 20%')).toBeDefined();
+  expect(hub.changes).toEqual([
+    {
+      method: 'PATCH',
+      path: `/artifacts/${ARTIFACT_ID}/marks/1`,
+      body: { comment: 'Bigger, 20%' },
+    },
+  ]);
+  expect(screen.getByText('Saved')).toBeDefined();
+});
+
+test('Medium: an edited sent mark reads Changed with the text the agent has, and a deleted sent mark stays as a not-sent tombstone, never a plain unsent row or a vanished one', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub();
+  hub.detail.marks = [
+    sentMark({ comment: 'Bigger, 20%', change: 'changed', editedAt: '2026-11-24T01:30:00.000Z' }),
+    sentMark({
+      id: 2,
+      number: 2,
+      comment: 'Move it',
+      sent: { comment: 'Move it', shape: { type: 'pin', points: [{ x: 5, y: 6 }] } },
+      change: 'deleted',
+      deletedAt: '2026-11-24T01:31:00.000Z',
+      deletedBy: 'owner',
+    }),
+  ];
+  render(<Harness transport={hub.transport} />);
+  await openMarks(user);
+  expect(screen.getByText(/Changed · not sent/)).toBeDefined();
+  expect(screen.getByText('Bigger')).toBeDefined();
+  expect(screen.getByText(/Deleted .* · not sent/)).toBeDefined();
+  expect(screen.getByText('Move it').className).toContain('line-through');
+});
+
+test('Medium: Delete drops the row with no confirm dialog, offers Undo, and Undo calls undelete so the mark returns', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub();
+  render(<Harness transport={hub.transport} />);
+  await openMarks(user);
+  await user.click(screen.getByText('Bigger'));
+  await user.click(screen.getByRole('button', { name: 'Delete mark 1' }));
+  expect(await screen.findByText('Mark 1 deleted.')).toBeDefined();
+  expect(screen.queryByText('Bigger')).toBeNull();
+  await user.click(screen.getByRole('button', { name: /Undo/ }));
+  expect(await screen.findByText('Bigger')).toBeDefined();
+  expect(screen.queryByText('Mark 1 deleted.')).toBeNull();
+  expect(
+    hub.changes.map((change) => `${change.method} ${change.path.split('/marks/')[1]}`),
+  ).toEqual(['DELETE 1', 'POST 1/undelete']);
 });
