@@ -12,6 +12,8 @@ import type { LiveStore } from '../../sessions/logic/liveStore';
 import { useLiveSession } from '../../sessions/logic/liveStore';
 import type { MarkSource, SessionActions } from '../../sessions/useSessionActions';
 import type { SessionView } from '../../sessions/api/types';
+import type { StuckComposer } from '../../sessions/walkthroughs/useStuckComposer';
+import { useStuckComposer } from '../../sessions/walkthroughs/useStuckComposer';
 import type { ArtifactMark } from '../api/types';
 import { changeCountsOf } from '../logic/marks';
 import type { NameLookup } from '../logic/nameLookup';
@@ -112,6 +114,30 @@ const Transcript = ({
   );
 };
 
+const sendDraft = ({
+  actions,
+  sessionId,
+  draft,
+  stuck,
+  source,
+}: {
+  readonly actions: SessionActions;
+  readonly sessionId: string;
+  readonly draft: string;
+  readonly stuck: StuckComposer;
+  readonly source: MarkSource | undefined;
+}): boolean =>
+  stuck.active
+    ? stuck.send(actions, draft, undefined)
+    : actions.send(sessionId, draft, undefined, source);
+
+const composerBlock = (
+  blocked: string | null,
+  draft: string,
+  stuckNoted: boolean,
+): string | null =>
+  blocked === null && draft.trim() === '' && !stuckNoted ? 'Write a message first.' : blocked;
+
 /**
  * The right panel (docs/mockups/artifacts.html): the session to chat with, the Chat and Marks
  * tabs, and the composer. Every message passes the artifact's id: the hub follows the chat's
@@ -157,8 +183,12 @@ export const ChatSide = ({
   if (sessionId === null) {
     marksBlocked = 'Pick a session above to send them to.';
   }
+  const stuck = useStuckComposer(sessionId ?? '');
   const send = (): void => {
-    if (session !== undefined && actions.send(session.id, draft, undefined, source)) {
+    if (
+      session !== undefined &&
+      sendDraft({ actions, sessionId: session.id, draft, stuck, source })
+    ) {
       onDraftChange('');
     }
   };
@@ -288,9 +318,9 @@ export const ChatSide = ({
             value={draft}
             onValueChange={onDraftChange}
             onSend={send}
-            blockedReason={
-              blocked === null && draft.trim() === '' ? 'Write a message first.' : blocked
-            }
+            attachments={stuck.slot(null)}
+            hasAttachments={stuck.active}
+            blockedReason={composerBlock(blocked, draft, stuck.active)}
             {...(active ? { onStop: () => actions.stop(session.id) } : {})}
             stopLabel="Stop"
           />

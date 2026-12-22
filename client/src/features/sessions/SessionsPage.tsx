@@ -26,6 +26,7 @@ import { NO_PROJECT } from './logic/startSession';
 import { HandOffProvider } from './handOffState';
 import { useFollowHandOff } from './useFollowHandOff';
 import { useOpenSession } from './useOpenSession';
+import { sendFromBox } from './walkthroughs/sendFromBox';
 import { useNames } from './useNames';
 import { useSessionActions } from './useSessionActions';
 import { useStickyDefault } from './useStickyDefault';
@@ -301,7 +302,7 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
               agentName={names.agentName}
               selectedId={selectedAgentId}
               onSelect={pick}
-              onSend={(id, text) => actions.send(id, text, undefined)}
+              onSend={(id, text) => sendFromBox(actions, id, text, undefined)}
               onForceSend={actions.forceSend}
             />
           )}

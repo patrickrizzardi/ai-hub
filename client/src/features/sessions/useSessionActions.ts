@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import type { StuckOn } from '@shared/validation/Walkthrough';
+
 import type { SessionTreeEntry } from './api/types';
 import type { StartInput } from './api/useSessionSocket';
 import { useSessionSocket } from './api/useSessionSocket';
@@ -52,6 +54,12 @@ export interface SessionActions {
    * not sent again.
    */
   readonly forceSend: (sessionId: string, item: QueuedItem) => void;
+  readonly sendStuck: (
+    sessionId: string,
+    stuck: { readonly on: StuckOn; readonly shown: string },
+    text: string,
+    attached: Sendable | undefined,
+  ) => boolean;
   /** Cancels the session's running turn. */
   readonly stop: (sessionId: string) => void;
   /** Where the start panel's send stands. */
@@ -144,6 +152,46 @@ export const useSessionActions = ({
   const held = (sessionId: string): boolean =>
     (entries?.find((entry) => entry.id === sessionId)?.pause ?? 'none') !== 'none';
 
+  const deliver = ({
+    sessionId,
+    text,
+    shown,
+    attached,
+    extra,
+  }: {
+    readonly sessionId: string;
+    readonly text: string;
+    readonly shown: string;
+    readonly attached: Sendable | undefined;
+    readonly extra: Readonly<Record<string, unknown>>;
+  }): boolean => {
+    const { images, files } = attached ?? nothing;
+    const waiting = busy(sessionId) || held(sessionId);
+    const imageIds = images.map((image) => image.id);
+    const fileIds = files.map((file) => file.id);
+    const frame = {
+      ...(imageIds.length === 0 ? {} : { imageIds }),
+      ...(fileIds.length === 0 ? {} : { fileIds }),
+      ...extra,
+    };
+    if (!socket.send({ type: 'send', sessionId, text, ...frame })) {
+      setProblem(notConnected);
+      return false;
+    }
+    setProblem(null);
+    store.dispatch({
+      type: 'sent',
+      sessionId,
+      text: shown,
+      ...(images.length === 0 ? {} : { images }),
+      ...(files.length === 0 ? {} : { files }),
+      busy: waiting,
+      at: Date.now(),
+      order: store.nextOrder(),
+    });
+    return true;
+  };
+
   return {
     problem,
     returned: (sessionId) => returned.current[sessionId] ?? nothing,
@@ -156,33 +204,16 @@ export const useSessionActions = ({
     },
     busy,
     starting,
-    send: (sessionId, text, attached, marksFrom) => {
-      const { images, files } = attached ?? nothing;
-      const waiting = busy(sessionId) || held(sessionId);
-      const imageIds = images.map((image) => image.id);
-      const fileIds = files.map((file) => file.id);
-      const frame = {
-        ...(imageIds.length === 0 ? {} : { imageIds }),
-        ...(fileIds.length === 0 ? {} : { fileIds }),
-        ...marksFrom,
-      };
-      if (!socket.send({ type: 'send', sessionId, text, ...frame })) {
-        setProblem(notConnected);
-        return false;
-      }
-      setProblem(null);
-      store.dispatch({
-        type: 'sent',
+    send: (sessionId, text, attached, marksFrom) =>
+      deliver({ sessionId, text, shown: text, attached, extra: { ...marksFrom } }),
+    sendStuck: (sessionId, stuck, text, attached) =>
+      deliver({
         sessionId,
         text,
-        ...(images.length === 0 ? {} : { images }),
-        ...(files.length === 0 ? {} : { files }),
-        busy: waiting,
-        at: Date.now(),
-        order: store.nextOrder(),
-      });
-      return true;
-    },
+        shown: text === '' ? stuck.shown : text,
+        attached,
+        extra: { walkthroughStuck: stuck.on },
+      }),
     forceSend: (sessionId, item) => {
       if (socket.send({ type: 'send', sessionId, interrupt: true })) {
         store.dispatch({ type: 'forceSend', sessionId, key: item.key });

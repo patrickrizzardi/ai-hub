@@ -67,6 +67,7 @@ const actionsRecording = (calls: Array<SendCall>): SessionActions => ({
     calls.push({ sessionId, text, marksFrom });
     return true;
   },
+  sendStuck: () => true,
   forceSend: () => undefined,
   stop: () => undefined,
   starting: { pending: false, problem: null },
