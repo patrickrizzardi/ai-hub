@@ -16,6 +16,8 @@ import type {
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
 const ScopeKeySchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100));
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+const CLIENT_ID_MAX = 100;
+export const ClientIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(CLIENT_ID_MAX));
 // The text of one message to a session, as the chat sends it; a lesson sent to an agent
 // (Lesson.ts LessonSendSchema) is held to the same limit.
 export const MessageTextSchema = v.pipe(v.string(), v.trim(), v.maxLength(100_000));
@@ -33,6 +35,7 @@ const SendEntries = {
   agentId: v.optional(IdSchema),
   projectId: v.optional(IdSchema),
   skipRelevance: v.optional(v.boolean()),
+  clientId: v.optional(ClientIdSchema),
   artifactId: v.optional(SessionIdSchema),
   imageIds: v.optional(
     v.pipe(
@@ -106,6 +109,13 @@ const SendSchema = v.variant('interrupt', [
  *            "Nothing new to send".
  *            Each accepted send with text, images or files is answered with one `sent` message (below), to
  *            this connection only.
+ *            `clientId` (1 to CLIENT_ID_MAX characters, optional) is a label the client picks for
+ *            the send, unique among the sends of its connection. The hub echoes it unchanged on
+ *            the `sent` that answers the send and on the `error` that refuses it, also when the
+ *            frame fails the schema and the clientId can still be read from it, so a client pairs
+ *            each reply with its send by id, whatever order replies come in and whether or not the
+ *            send, like an interrupt with no text, can be answered by a `sent`. A send without
+ *            one is answered without one, and is paired by order (see `sent`).
  * cancel     stops the session's running turn; nothing happens when none is running
  * pause      pauses the session with the owner's hold (AgentControls.ts; only the owner releases it,
  *            by resume here, his per-agent Resume or Resume all): a turn that is running carries on to its closing reply, and after
@@ -223,7 +233,9 @@ export type FlowMessage = v.InferOutput<typeof FlowMessageSchema>;
  * message of a turn it starts, or held while the session is paused (pause, above). Sent once per
  * send, to the sending connection only, and no `sent` is sent for a send that was refused (that is
  * an `error`) or for an interrupt with no text, which has no message of its own. The replies (`sent` or `error`) to the sends of one connection arrive in
- * the order the sends were made, so a client pairs each reply with its oldest unanswered send.
+ * the order the sends were made. A reply carries the `clientId` of its send when the send had one
+ * (see send above), and a client pairs it by that; a reply with none belongs to a send that had
+ * none (an older client), which pairs by order: the oldest unanswered send.
  *
  * `id` identifies the message in its turn. For a message that went into a running turn it is the
  * `id` of the `messageDelivered` event that follows when the model takes the message, so a client
@@ -246,6 +258,7 @@ export const SentMessageSchema = v.object({
   type: v.literal('sent'),
   sessionId: SessionIdSchema,
   id: v.string(),
+  clientId: v.optional(ClientIdSchema),
 });
 
 export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
@@ -259,7 +272,9 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  * subscribed  the connection now follows the sessions in `sessionIds`: those of a subscribe that are
  *             the user's, each once, in the order the subscribe named them
  * pong        the answer to ping
- * error       a client message was refused; `message` is safe to show a user. A turn's own
+ * error       a client message was refused; `message` is safe to show a user. `clientId` is the
+ *             refused send's own, when it had one (send above), and absent on the refusal of any
+ *             other message. A turn's own
  *             failure is a session event of type error instead, which carries the sessionId.
  *             `freedImageIds`, on the refusal of a send whose images the hub had taken and then
  *             gave back because the message was never handed over: those images, unsent and free
@@ -288,7 +303,13 @@ export type ServerMessage =
   | { type: 'subscribed'; sessionIds: Array<string> }
   | { type: 'pong' }
   | { type: 'controlsPreview'; preview: ControlsPreview }
-  | { type: 'error'; message: string; freedImageIds?: Array<string>; freedFileIds?: Array<string> }
+  | {
+      type: 'error';
+      message: string;
+      clientId?: string;
+      freedImageIds?: Array<string>;
+      freedFileIds?: Array<string>;
+    }
   | LiveWatchingMessage
   | WorktreeLiveMessage
   | PresenceMessage

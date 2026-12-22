@@ -67,6 +67,7 @@ test('PDFs and Office files attach beside images, ride in the send, and open or 
     text: 'Does the November overage match clause 7.2?',
     imageIds: ['77777777-7777-4777-8777-000000000001'],
     fileIds: ['88888888-8888-4888-8888-000000000002', '88888888-8888-4888-8888-000000000003'],
+    clientId: expect.any(String),
   });
   expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
   expect(screen.queryByText(/You can attach images, PDFs/)).toBeNull();

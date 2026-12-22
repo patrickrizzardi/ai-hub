@@ -233,14 +233,15 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
         (frame['text'] !== '' || images > 0)
       ) {
         messages += 1;
+        const echo = typeof frame['clientId'] === 'string' ? { clientId: frame['clientId'] } : {};
         if (frame['sessionId'] === undefined && frame['agentId'] === refusedAgentId) {
-          const refusal = { type: 'error', message: refusedStartMessage };
+          const refusal = { type: 'error', message: refusedStartMessage, ...echo };
           reply(async () => socket.push(refusal));
           return;
         }
         const existing = frame['sessionId'];
         if (existing !== undefined) {
-          const ack = { type: 'sent', sessionId: existing, id: `msg-${messages}` };
+          const ack = { type: 'sent', sessionId: existing, id: `msg-${messages}`, ...echo };
           reply(async () => socket.push(ack));
           return;
         }
@@ -258,7 +259,7 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
           subtreeCostMicros: 0,
         });
         started.set(created.id, created);
-        const ack = { type: 'sent', sessionId: created.id, id: `msg-${messages}` };
+        const ack = { type: 'sent', sessionId: created.id, id: `msg-${messages}`, ...echo };
         const row = { type: 'rowUpdated', kind: 'session', row: created };
         reply(async () => socket.pushAll([row, ack]));
       }
