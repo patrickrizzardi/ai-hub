@@ -43,7 +43,7 @@ import { classifyRunError, TurnError } from './runError';
 import type { RunFailure } from './runError';
 import { createRunWatch } from './runWatch';
 import type { RunWatch, RunWatchActions } from './runWatch';
-import { createModelWatch, stallNotice } from './turnNotice';
+import { createModelWatch, stallNotice, unrecordedUsageNotice } from './turnNotice';
 import type { ModelWatch } from './turnNotice';
 import { createRequestLog } from './requestLog';
 import type { RequestLog } from './requestLog';
@@ -56,6 +56,7 @@ import { isCommandLifecycle } from './commandLifecycle';
 import { trackDelivery } from './turnDelivery';
 import { modelFamily, trackUsage } from './usage';
 import { addResult } from './runOutcome';
+import { recordDrainUsage } from './drainUsage';
 import type { Outcome } from './runOutcome';
 import type { TurnTokens, UsageTracker } from './usage';
 
@@ -293,6 +294,7 @@ const finishTurn = async (
   { first: m, last, errored, cancelled, turnMicros, totalMicros, tokens, durationMs }: Outcome,
   run: TurnRun,
   undelivered: TurnResult['undelivered'],
+  unrecorded: Array<string>,
 ): Promise<TurnResult> => {
   const { session, emit } = run;
   run.stream.close();
@@ -324,6 +326,7 @@ const finishTurn = async (
     console.warn(`Session ${session.id}: cacheMiss. ${missNotice.message}`);
     emit(missNotice);
   }
+  if (unrecorded.length > 0) emit(unrecordedUsageNotice(unrecorded));
   // a stall the turn wound down from on its own; one it finished before the stop landed is no stall
   const stalled = run.stalled() && cancelled;
   if (stalled) emit(stallNotice());
@@ -373,20 +376,20 @@ const finishTurn = async (
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
   const results: { outcome: Outcome | null } = { outcome: null };
   // the one place a result is taken in, the drain's too: recorded as usage, then added up
-  const lost: { drainResult: SDKResultMessage | null; cause: unknown } = {
-    drainResult: null,
-    cause: null,
-  };
-  const noteResult = async (m: SDKResultMessage): Promise<boolean> => {
-    try {
-      const spent = await run.record(m, run.session);
-      results.outcome = addResult(results.outcome, m, spent);
-      return true;
-    } catch (cause) {
-      if (results.outcome === null) throw cause;
-      Object.assign(lost, { drainResult: m, cause });
-      return false;
+  const unrecorded: Array<string> = [];
+  const noteResult = async (m: SDKResultMessage): Promise<void> => {
+    if (results.outcome === null) {
+      results.outcome = addResult(null, m, await run.record(m, run.session));
+      return;
     }
+    const { spent, recorded } = await recordDrainUsage(
+      async () => run.record(m, run.session),
+      m,
+      run.session.id,
+      results.outcome.totalMicros,
+    );
+    if (!recorded) unrecorded.push(m.uuid);
+    results.outcome = addResult(results.outcome, m, spent);
   };
   const taken: { list: TurnResult['undelivered'] | null } = { list: null };
   // The turn is over: finished and its pending taken with no await between, so a send() that races
@@ -406,10 +409,7 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
       }
       if (m.type === 'result') {
         if (draining) run.drain.close();
-        if (!(await noteResult(m))) {
-          settle();
-          break;
-        }
+        await noteResult(m);
         if (run.pending.size === 0 || results.outcome?.cancelled === true) {
           settle();
           break;
@@ -435,15 +435,9 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     throw new TurnError('The query ended without a result message', { kind: 'no_result' });
   }
   settle();
-  if (lost.drainResult !== null) {
-    throw new TurnError(
-      `The usage of the late result ${lost.drainResult.uuid} could not be recorded, so this session's cost reads low by that turn`,
-      { kind: 'unknown', cause: lost.cause },
-    );
-  }
   // a drain the abort cut off ends with no result of its own, and was still stopped
   const cancelled = outcome.cancelled || (draining && run.aborted());
-  return finishTurn({ ...outcome, cancelled }, run, taken.list ?? []);
+  return finishTurn({ ...outcome, cancelled }, run, taken.list ?? [], unrecorded);
 };
 
 // Hands the prompt channel to the spawned subprocess. If that throws, the subprocess has no

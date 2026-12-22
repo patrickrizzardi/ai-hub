@@ -68,6 +68,11 @@ import type { Sender } from './Transcript';
  *                   request's model, `requestedModel` is null, and `message` carries the token
  *                   numbers and the session id (numbers and ids only, still safe to show). Each
  *                   request's numbers are at GET /api/v1/sessions/:id/requests
+ *                   `kind` usageUnrecorded: the usage of one or more results the CLI ran after the
+ *                   turn's own (the drain) could not be recorded, after retries for a database
+ *                   failure (claude/drainUsage.ts). The turn still ends normally with its reply;
+ *                   `message` names the result uuids, and the session's cost reads low by them.
+ *                   Both model fields are null. Sent after any cacheMiss one
  * nudge            the hub's run nudge or context nudge (claude/runWatch.ts) reached the model: it
  *                   began the hub message at its next tool boundary. `kind` run: the run has been
  *                   going a long time; `kind` context: its context has grown large. `text` is the
@@ -158,7 +163,7 @@ export type SessionEventBody =
     }
   | {
       type: 'turnNotice';
-      kind: 'classifierStop' | 'modelChanged' | 'stalled' | 'cacheMiss';
+      kind: 'classifierStop' | 'modelChanged' | 'stalled' | 'cacheMiss' | 'usageUnrecorded';
       requestedModel: string | null;
       actualModel: string | null;
       message: string;

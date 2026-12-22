@@ -756,48 +756,84 @@ describe('a hub message sent into a turn in its last moments', () => {
   });
 });
 
-describe('a late result whose usage cannot be recorded', () => {
-  // Bug (Medium tier: usage drives the spend figures): readStream logged a failed record() of the
-  // drain's result and ended the turn as a normal one, so its tokens and cost went missing with
-  // only a console line. The failing record here is reportedTotals refusing a model id that names
-  // no family.
-  test('fails the turn visibly, naming the result, after recording the first result', async () => {
-    const lead = await seat();
-    const { deliver } = await import('../modules/sessions/turns');
-    const lateResult = result({ 'claude-mystery-9': modelUsage['claude-haiku-5-5'] });
+describe('a late result whose usage is not recorded at first', () => {
+  const lateTurn = (lead: Seat, lateResult: Frame): void => {
     scriptsOf(lead).push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
       yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('final answer');
       yield result();
       const late = await prompt.next();
       const lateId = late.value.uuid ?? '';
       yield lifecycle(lateId, 'queued');
       yield lifecycle(lateId, 'started');
+      yield* answer('reply to the late message');
       yield lateResult;
       for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
         // the hub ended the CLI's input
       }
     });
+  };
+
+  // Runs the lead's turn with a hub message sent while the first result's usage is written, so the
+  // CLI answers it in the drain; `onDrainWrite` runs inside the drain result's usage write.
+  const runWithLateMessage = async (
+    lead: Seat,
+    onDrainWrite: (writes: number) => void,
+  ): Promise<TurnResult> => {
+    const { deliver } = await import('../modules/sessions/turns');
     const { default: Usage } = await import('../database/models/Usage');
     const hookName = `late-usage-${lead.sessionId}`;
-    let sentDuringWrite = false;
+    let writes = 0;
     Usage.addHook('beforeBulkCreate', hookName, (rows) => {
-      if (sentDuringWrite || rows[0]?.get('sessionId') !== lead.sessionId) return;
-      sentDuringWrite = true;
-      deliver(owned(lead.sessionId), WAKE, lead.start, true);
+      if (rows[0]?.get('sessionId') !== lead.sessionId) return;
+      writes += 1;
+      if (writes === 1) deliver(owned(lead.sessionId), WAKE, lead.start, true);
+      else onDrainWrite(writes);
     });
     try {
       deliver(owned(lead.sessionId), 'hello', lead.start, false);
       await until(() => lead.turns.length === 1);
-      await expect((lead.turns[0] as Turn).done).rejects.toThrow(
-        `late result ${String(lateResult['uuid'])}`,
-      );
-      expect(lead.events.at(-1)).toMatchObject({ type: 'error' });
-      expect(lead.events.some((event) => event.type === 'turnEnd')).toBe(false);
-      expect(await Usage.count({ where: { sessionId: lead.sessionId } })).toBe(1);
+      return await (lead.turns[0] as Turn).done;
     } finally {
       Usage.removeHook('beforeBulkCreate', hookName);
     }
+  };
+
+  const usageRows = async (sessionId: string): Promise<number> => {
+    const { default: Usage } = await import('../database/models/Usage');
+    return Usage.count({ where: { sessionId } });
+  };
+
+  // Bug (Medium tier: usage drives the spend figures): readStream logged a failed record() of the
+  // drain's result and went on, so its tokens and cost went missing with only a console line. The
+  // failing record here is reportedTotals refusing a model id that names no family, which no retry
+  // can cure.
+  test('a result no retry can record ends the turn normally, with a notice naming it', async () => {
+    const lead = await seat();
+    const lateResult = result({ 'claude-mystery-9': modelUsage['claude-haiku-5-5'] });
+    lateTurn(lead, lateResult);
+    const ended = await runWithLateMessage(lead, () => undefined);
+    expect(ended.isError).toBe(false);
+    expect(ended.resultUuid).toBe(lateResult['uuid'] as string);
+    expect(lead.events.at(-1)).toMatchObject({ type: 'turnEnd', isError: false });
+    expect(lead.events.filter((event) => event.type === 'turnNotice')).toMatchObject([
+      { kind: 'usageUnrecorded', message: expect.stringContaining(lateResult['uuid'] as string) },
+    ]);
+    expect(await usageRows(lead.sessionId)).toBe(1);
+  });
+
+  // Bug (Medium tier): a database blip on the drain's usage write losing the late turn's spend.
+  test('a failed write is retried and lands once, with no notice', async () => {
+    const lead = await seat();
+    lateTurn(lead, result());
+    const { ConnectionError } = await import('sequelize');
+    const ended = await runWithLateMessage(lead, (writes) => {
+      if (writes === 2) throw new ConnectionError(new Error('the database blipped'));
+    });
+    expect(ended.isError).toBe(false);
+    expect(lead.events.some((event) => event.type === 'turnNotice')).toBe(false);
+    expect(await usageRows(lead.sessionId)).toBe(2);
   });
 });
