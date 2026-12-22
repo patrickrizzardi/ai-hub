@@ -54,15 +54,14 @@ export const GitApprovalsSchema = v.strictObject({
 
 export type GitApprovals = v.InferOutput<typeof GitApprovalsSchema>;
 
-// A new project's: pushes, pull requests and issues run at once; a merge into the base branch waits
-// for the owner unless the hub's gate clears it ('gated'), and a removal that would throw work away
-// and starting a workflow run wait for the owner. The column default (migrations 79, 147 and 160)
-// is this.
+// A new project's: pushes, pull requests and issues run at once; a merge into the base branch,
+// a removal that would throw work away and starting a workflow run wait for the owner ('always', the
+// strictest merge setting). The column default (migrations 79, 147, 160 and 182) is this.
 export const DEFAULT_GIT_APPROVALS: GitApprovals = {
   push: false,
   prCreate: false,
   issueCreate: false,
-  merge: 'gated',
+  merge: 'always',
   worktreeRemove: true,
   workflowDispatch: true,
 };
