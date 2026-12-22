@@ -140,7 +140,7 @@ export const KillDialog = ({ scope, open, onOpenChange }: KillDialogProps): Reac
                 disabled={data.status !== 'ready' || rows.length === 0 || pending}
                 onClick={killNow}
                 className={cx(
-                  'inline-flex items-center justify-center gap-2 rounded-control bg-crit px-3.5 py-[9px] text-ui font-semibold whitespace-nowrap text-on-crit-dark transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100 max-sm:min-h-11',
+                  'inline-flex items-center justify-center gap-2 rounded-control bg-crit px-3.5 py-[9px] text-ui font-semibold whitespace-nowrap text-on-crit transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100 max-sm:min-h-11',
                 )}
               >
                 {pending ? <Spinner size={12} label="Killing" /> : <KillGlyph size={10} />}
