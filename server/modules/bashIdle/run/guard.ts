@@ -77,7 +77,7 @@ export const runGuard = async (
     const nowMs = Date.now();
     if (nowMs >= nextSampleAtMs) {
       nextSampleAtMs = nowMs + config.pollMs;
-      const members = treeOf(shellPid, readAllProcesses(), [process.pid]);
+      const members = treeOf(shellPid, readAllProcesses(), [process.pid], shell.sessionId);
       const outputPath = shellOutputPath(shellPid);
       const { idleMs } = tracker.observe(
         {

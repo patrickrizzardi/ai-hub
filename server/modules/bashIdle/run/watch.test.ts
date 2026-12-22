@@ -160,15 +160,49 @@ describe('the idle watch on real processes', () => {
   });
 
   // High tier. Bug caught: a command that uses CPU but prints nothing (output piped into tail) being
-  // returned as idle, which would hand an agent a working build as stuck.
-  test('a command busy past the idle time with no output is not returned', async () => {
-    const script = join(rigDir, 'busy.js');
-    writeFileSync(script, 'const end = Date.now() + 900; while (Date.now() < end) {}');
-    const started = startCall(`bun ${shellQuote(script)} | tail -1; echo finished`, true);
+  // returned as idle, which would hand an agent a working build as stuck; also the same command
+  // under `timeout`, which moves it to a process group of its own while the call still waits on it.
+  test.each([
+    ['piped into tail', (script: string) => `bun ${shellQuote(script)} | tail -1; echo finished`],
+    [
+      'run under timeout',
+      (script: string) => `timeout 10 bun ${shellQuote(script)}; echo finished`,
+    ],
+  ])(
+    'a command busy past the idle time with no output is not returned: %s',
+    async (_name, commandFor) => {
+      const script = join(rigDir, 'busy.js');
+      writeFileSync(script, 'const end = Date.now() + 900; while (Date.now() < end) {}');
+      const started = startCall(commandFor(script), true);
 
-    const { code, signal } = await within('the command to finish', started.exited);
-    expect({ code, signal }).toEqual({ code: 0, signal: null });
-    expect(started.output()).toBe('finished\n');
+      const { code, signal } = await within('the command to finish', started.exited);
+      expect({ code, signal }).toEqual({ code: 0, signal: null });
+      expect(started.output()).toBe('finished\n');
+    },
+  );
+
+  // High tier (kills processes). Bug caught: the live incident, a call stuck on a hung foreground
+  // command never returned because a server it started with setsid kept working and counted as the
+  // call's activity; the detached process must also survive the return.
+  test('a busy process the call detached with setsid does not keep a call stuck on a silent foreground command alive', async () => {
+    const pidFile = join(rigDir, 'detached.pid');
+    const script = join(rigDir, 'detached-busy.js');
+    writeFileSync(
+      script,
+      `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+while (true) {}`,
+    );
+    const started = startCall(
+      `setsid bun ${shellQuote(script)} > /dev/null 2>&1 < /dev/null &\nsleep 60`,
+      true,
+    );
+
+    const { signal } = await within('the call to return', started.exited, 4000);
+    expect(signal).toBe('SIGKILL');
+    expect(started.output()).toContain('THE COMMAND IS STILL RUNNING');
+    const detachedPid = Number(readFileSync(pidFile, 'utf8'));
+    startedGroups.push(detachedPid);
+    expect(() => process.kill(detachedPid, 0)).not.toThrow();
   });
 
   // High tier (kills processes). Bug caught: an old idle report outliving the process's activity, so

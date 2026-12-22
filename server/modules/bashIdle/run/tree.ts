@@ -16,6 +16,7 @@ export interface ProcessInfo {
   pid: number;
   parentPid: number;
   groupId: number;
+  sessionId: number;
   // the kernel's process state letter: R, S, D, T, Z (zombie) and so on
   state: string;
   // when the process started, in ticks after boot: tells a pid's reuse from the same process
@@ -29,18 +30,26 @@ export interface ProcessInfo {
 // One /proc/<pid>/stat line; null when the process is gone or the line is not one.
 export const parseStat = (pid: number, line: string): ProcessInfo | null => {
   const afterName = line.slice(line.lastIndexOf(')') + 2).split(' ');
-  const [state, parentPid, groupId] = afterName;
+  const [state, parentPid, groupId, sessionId] = afterName;
   const numeric = (index: number): number => Number(afterName[index]);
   const info = {
     pid,
     state: state ?? '',
     parentPid: Number(parentPid),
     groupId: Number(groupId),
+    sessionId: Number(sessionId),
     startTicks: numeric(19),
     cpuMs: (numeric(11) + numeric(12)) * MS_PER_TICK,
     childCpuMs: (numeric(13) + numeric(14)) * MS_PER_TICK,
   };
-  const fields = [info.parentPid, info.groupId, info.startTicks, info.cpuMs, info.childCpuMs];
+  const fields = [
+    info.parentPid,
+    info.groupId,
+    info.sessionId,
+    info.startTicks,
+    info.cpuMs,
+    info.childCpuMs,
+  ];
   return info.state === '' || fields.some((field) => !Number.isFinite(field)) ? null : info;
 };
 
@@ -80,14 +89,20 @@ export const treeOf = (
   rootPid: number,
   all: ReadonlyArray<ProcessInfo>,
   exclude: ReadonlyArray<number> = [],
+  sessionId: number | null = null,
 ): Array<ProcessInfo> => {
+  const inSession = (info: ProcessInfo): boolean =>
+    sessionId === null || info.sessionId === sessionId;
   const inTree = new Set<number>(
-    all.filter((info) => info.pid === rootPid || info.groupId === rootPid).map((info) => info.pid),
+    all
+      .filter((info) => info.pid === rootPid || info.groupId === rootPid)
+      .filter(inSession)
+      .map((info) => info.pid),
   );
   for (let grew = true; grew;) {
     grew = false;
     for (const info of all) {
-      if (!inTree.has(info.pid) && inTree.has(info.parentPid)) {
+      if (!inTree.has(info.pid) && inSession(info) && inTree.has(info.parentPid)) {
         inTree.add(info.pid);
         grew = true;
       }
