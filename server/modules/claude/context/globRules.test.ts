@@ -76,3 +76,9 @@ test.each([
   writeFileSync(join(projectFolder, 'server', 'a.ts'), 'a');
   expect(await sentForCall(projectFolder, 'Bash', { command })).toBe(sent);
 });
+
+test('Medium: GLOB hook not registered for Bash, so a Bash-made edit never reaches it', () => {
+  const matcher = globRules([marketingRule], worktree, async () => new Set())?.PostToolUse?.[0]
+    ?.matcher;
+  expect(matcher?.split('|').sort()).toEqual(['Bash', 'Edit', 'Read', 'Write']);
+});
