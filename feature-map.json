@@ -1034,7 +1034,7 @@
       "client/src/features/pauseAll/api/**",
       "client/src/features/pauseAll/components/{PaneRunBadges.tsx,PauseAllBar.tsx,glyphs.tsx}",
       "client/src/features/pauseAll/logic/{barPhase.ts,pauseView.ts,useKeepBarFocus.ts}",
-      "client/src/features/pulls/api/{pullListQueries.ts,pullVerdictCache.ts,queries.ts,sessionPullsQueries.ts,usePullVerdictSocket.ts}",
+      "client/src/features/pulls/api/{pullListQueries.ts,pullVerdictCache.ts,queries.ts,sessionPullsQueries.ts,useMergeSetting.ts,usePullVerdictSocket.ts}",
       "client/src/features/pulls/components/verdictLook.ts",
       "client/src/features/pulls/list/{PinnedAllPulls.tsx,VerdictChip.tsx}",
       "client/src/features/pulls/logic/{proofModel.ts,pullListModel.ts}",

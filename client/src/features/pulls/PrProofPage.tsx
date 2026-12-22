@@ -57,6 +57,7 @@ const PrProof = ({ projectId, prNumber }: PrProofProps): ReactElement => {
       choice={proof.shown.choice}
       projectName={projectName}
       githubUrl={project?.githubUrl ?? null}
+      merge={project?.gitApprovals.merge ?? null}
       agentNameOf={agentNameOf}
     />
   );
