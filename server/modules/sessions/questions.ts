@@ -34,7 +34,6 @@ export interface Question {
   answer: Promise<string>;
   // aborted when the question is withdrawn, so an asker withdrawn by someone else stops waiting
   withdrawn: AbortSignal;
-  // set before `withdrawn` aborts when the owner took the asker back from the answerer
   takenBack: boolean;
 }
 
