@@ -280,7 +280,9 @@ describe('High: a mark badge shows the hub’s number, and never a guessed one',
 });
 
 describe('High: the guest id and name a visitor keeps in the browser', () => {
-  const fillWithOnes = (bytes: Uint8Array<ArrayBuffer>): void => bytes.fill(1);
+  const fillWithOnes = (bytes: Uint8Array<ArrayBuffer>): void => {
+    bytes.fill(1);
+  };
   const memoryStorage = (
     start: Record<string, string> = {},
   ): StorageLike & { held: Map<string, string> } => {

@@ -1,7 +1,16 @@
 import { makeElement } from './dom';
-import { browserStorage, openGuestKeeper } from './guestStorage';
+import { openGuestKeeper } from './guestStorage';
+import type { StorageLike } from './guestStorage';
 import type { PagePoint } from './geometry';
 import type { LayerContext, LayerFrames, MarksSetting } from './types';
+
+const browserStorage = (): StorageLike | null => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
 
 const must = <Wanted extends Element>(selector: string): Wanted => {
   const found = document.querySelector<Wanted>(selector);

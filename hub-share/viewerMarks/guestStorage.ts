@@ -19,7 +19,7 @@ export interface GuestKeeper {
 export const cleanName = (typed: string): string =>
   [...typed.trim().replaceAll(/\s+/gu, ' ')].slice(0, GUEST_NAME_MAX).join('');
 
-export const newGuestId = (fillRandom: (bytes: Uint8Array<ArrayBuffer>) => void): string => {
+const newGuestId = (fillRandom: (bytes: Uint8Array<ArrayBuffer>) => void): string => {
   const bytes = new Uint8Array(GUEST_ID_BYTES);
   fillRandom(bytes);
   return btoa(String.fromCodePoint(...bytes))
@@ -75,5 +75,3 @@ export const openGuestKeeper = (
     keepsAcrossPages: () => kept,
   };
 };
-
-export const browserStorage = (): StorageLike | null => attempt(() => window.localStorage);

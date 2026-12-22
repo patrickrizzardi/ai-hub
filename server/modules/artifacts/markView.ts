@@ -6,7 +6,7 @@ import { markChange } from './markChange';
 
 const BROWSER_CODE_LENGTH = 4;
 
-export const browserCodeOf = (guestId: string | null): string | null =>
+const browserCodeOf = (guestId: string | null): string | null =>
   guestId === null
     ? null
     : createHash('sha256').update(guestId).digest('hex').slice(0, BROWSER_CODE_LENGTH);

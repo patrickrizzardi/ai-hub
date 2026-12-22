@@ -2,7 +2,7 @@ import { makeElement } from './dom';
 import { makeIcon } from './icons';
 import { GUEST_NAME_MAX } from './guestStorage';
 
-export const NAME_PROBLEM =
+const NAME_PROBLEM =
   "Type a name so the owner knows who left this mark. Any name works; it isn't checked.";
 
 export interface NameField {

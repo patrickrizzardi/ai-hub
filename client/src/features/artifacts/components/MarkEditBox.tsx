@@ -8,7 +8,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useAfterDelay } from '@/lib/useAfterDelay';
 
 import type { ArtifactMark } from '../api/types';
-import { isOutside, shapeNames } from '../logic/marks';
+import { isGuest, isOutside, shapeNames } from '../logic/marks';
 import { MarkBadge } from './Atoms';
 import type { MarkEditing } from '../useMarkEditing';
 
@@ -60,8 +60,10 @@ const OutsideNote = ({ mark }: { readonly mark: ArtifactMark }): ReactElement =>
   <div className="flex items-start gap-2 rounded-control bg-surface px-2.5 py-2 text-small text-prose ring-1 ring-line ring-inset">
     <Icon name="userPlus" size={13} className="mt-px flex-none text-mark-ext" />
     <span className="break-words">
-      {mark.authorEmail} wrote this. Everyone on the link sees your edit, labelled “Edited by
-      Owner”.
+      {isGuest(mark)
+        ? `A guest who typed the name ${mark.authorName} wrote this.`
+        : `${mark.authorEmail} wrote this.`}{' '}
+      Everyone on the link sees your edit, labelled “Edited by Owner”.
     </span>
   </div>
 );

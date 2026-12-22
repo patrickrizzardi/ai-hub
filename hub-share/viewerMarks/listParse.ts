@@ -2,7 +2,7 @@ import type { PagePoint, PageShape } from './geometry';
 
 export type MarksSetting = 'hidden' | 'read' | 'write';
 
-export type MarkAuthor = 'owner' | 'verified' | 'guest';
+type MarkAuthor = 'owner' | 'verified' | 'guest';
 
 export interface ListedMark {
   source: 'owner' | 'external';

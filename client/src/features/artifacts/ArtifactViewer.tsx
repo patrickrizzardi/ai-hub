@@ -218,6 +218,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
             earlierCount={standing.earlier}
             total={standing.live.length}
             outside={standing.outside}
+            guests={standing.guests}
             unsent={standing.unsent}
             redrawing={editing.redrawHint}
             disabled={activeFrame === undefined}

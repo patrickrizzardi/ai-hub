@@ -439,7 +439,7 @@ test('outside marks: the tab counts them, the row is tagged Outside with the ful
   ).toContain('1 outside');
 
   await user.click(marksTab);
-  expect(screen.getByText(/Outside: people you shared the link with/)).toBeDefined();
+  expect(screen.getByText(/Outside: people on the link/)).toBeDefined();
   const row = screen.getByText(/change per project\?/).closest('button');
   expect(row?.textContent).toContain('Outside');
   expect(row?.textContent).toContain('dana.kowalski@northwind-legal.com');
@@ -448,13 +448,45 @@ test('outside marks: the tab counts them, the row is tagged Outside with the ful
   expect(screen.getByRole('status').textContent).toContain('2 new marks');
 });
 
+test('High: a guest mark reads as an outside mark with its typed name, a not-checked tag and a browser code, and the toolbar counts guests', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub(true);
+  hub.detail.marks.push({
+    ...outsideMark(),
+    id: 3,
+    number: 3,
+    comment: 'Could the hold time be shorter?',
+    authorEmail: null,
+    authorName: 'Ross',
+    browserCode: '7f3a',
+  });
+  render(<Harness transport={hub.transport} />);
+
+  const marksTab = await screen.findByRole('tab', { name: /^Marks/ });
+  expect(marksTab.textContent).toContain('2 out');
+  expect(
+    screen.getByRole('toolbar', { name: 'Markup tools' }).parentElement?.textContent,
+  ).toContain('2 outside (1 guest)');
+
+  await user.click(marksTab);
+  const guestRow = screen.getByText(/hold time be shorter/).closest('button');
+  expect(guestRow?.textContent).toContain('Outside');
+  expect(guestRow?.textContent).toContain('Ross');
+  expect(guestRow?.textContent).toContain('Guest · name not checked');
+  expect(guestRow?.textContent).toContain('browser 7f3a');
+  const verifiedRow = screen.getByText(/change per project\?/).closest('button');
+  expect(verifiedRow?.textContent).toContain('dana.kowalski@northwind-legal.com');
+  expect(verifiedRow?.textContent).not.toContain('Guest');
+  expect(screen.getByText('verified email')).toBeDefined();
+});
+
 test('no outside marks: no out count, no legend', async () => {
   const user = userEvent.setup({ delay: null });
   render(<Harness transport={fakeHub().transport} />);
   const marksTab = await screen.findByRole('tab', { name: /^Marks/ });
   expect(marksTab.textContent).not.toContain('out');
   await user.click(marksTab);
-  expect(screen.queryByText(/Outside: people you shared the link with/)).toBeNull();
+  expect(screen.queryByText(/Outside: people on the link/)).toBeNull();
 });
 
 const sentMark = (over: Partial<Detail['marks'][number]> = {}): Detail['marks'][number] =>
