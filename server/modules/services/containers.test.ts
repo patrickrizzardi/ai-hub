@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { fakeClock } from '../../test/fakeClock';
 import type { ContainerState, Daemon } from './daemon';
 import { hasStaleHealthCheck, waitHealthy } from './containers';
+import { STARTING_CEILING_MS } from './definition';
 import { registry } from './registry';
 
 /*
@@ -17,7 +18,7 @@ const container = (over: Partial<ContainerState>): ContainerState => ({
   name: 'hub-svc-postgres-key',
   status: 'running',
   health: 'starting',
-  healthStartPeriodMs: 600_000,
+  healthStartPeriodMs: STARTING_CEILING_MS,
   healthTest: null,
   dataInVolume: false,
   startedAt: 0,
