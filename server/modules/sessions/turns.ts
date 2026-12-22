@@ -135,6 +135,7 @@ export interface TurnEnded {
   interrupted: boolean;
   // stopped by the hub's stall watchdog (claude/runWatch.ts), whether it wound down or was killed
   stalled: boolean;
+  failedUndeliveredIds: Array<string>;
 }
 
 type EndListener = (ended: TurnEnded) => void;
@@ -334,14 +335,15 @@ export const register = (
           );
         }
       }
-      ended({ result, failure: null }, result.stalled);
+      ended({ result, failure: null, failedUndeliveredIds: [] }, result.stalled);
     },
     (error: unknown) => {
+      const failedUndeliveredIds = [...said].filter((id) => words.has(id));
       settle();
       for (const id of noted) forgetSender(id);
       // the same detail the run's error event carried
       const failure = classifyRunError({ thrown: error });
-      ended({ result: null, failure }, failure.kind === 'stall');
+      ended({ result: null, failure, failedUndeliveredIds }, failure.kind === 'stall');
     },
   );
 };

@@ -99,6 +99,7 @@ const stubEvents = (
 // undelivered. Any other turn ends on its own a moment after it starts.
 const HOLD = 'HOLD';
 const IGNORES_CANCEL = 'ignores cancel';
+const FAILS_WHEN_RELEASED = 'fails when released';
 interface HeldTurn {
   sent: Array<string>;
   // the ids send() gave the messages in `sent`
@@ -145,6 +146,7 @@ const stubRunner: typeof startTurn = (
     await Bun.sleep(5);
     const cancelled = await released.promise;
     finished = true;
+    if (text.includes(FAILS_WHEN_RELEASED)) throw new Error('the run failed');
     const undelivered = cancelled || text.includes(IGNORES_CANCEL) ? ids : [];
     for (const event of stubEvents(session.id, { cancelled, undelivered })) emit(event);
     return {
@@ -1589,6 +1591,49 @@ describe('relevance-triggered rules', () => {
       const prompt = runsOf(sessionId).at(-1)?.prompt;
       expect(prompt).toContain('relevanceloginword');
       expect(prompt).toContain('cancellednoteword');
+    } finally {
+      await socket.close();
+    }
+  });
+
+  test('Medium: a rule and note dropped with a failed turn are sent again by the next message', async () => {
+    const u = await setUpAgent();
+    const note = await h.api(u.user, 'POST', '/api/v1/notes', {
+      agentId: u.agentId,
+      title: 'Failed note',
+      readWhen: 'Read when building the login endpoint',
+      body: 'failednoteword',
+      trigger: 'RELEVANCE',
+    });
+    expect(note.status).toBe(201);
+    const socket = await opened(h.connect(u.user));
+    try {
+      const { sessionId, turn } = await heldSession(
+        socket,
+        u,
+        `${HOLD} on, ${FAILS_WHEN_RELEASED}`,
+      );
+      pickWith = picking(u.login);
+      pickNoteIds = [note.json.id as number];
+      socket.send({ type: 'send', sessionId, text: 'build the login endpoint' });
+      await eventually(async () => turn.sent.length === 1);
+      expect(turn.sent[0]).toContain('relevanceloginword');
+      expect(turn.sent[0]).toContain('failednoteword');
+
+      turn.release();
+      const { sequelize } = await import('../database/models');
+      await eventually(async () => {
+        const [recorded] = await sequelize.query(
+          `SELECT (SELECT count(*) FROM "sessionRuleInjections" WHERE "sessionId" = '${sessionId}')
+                + (SELECT count(*) FROM "sessionNoteInjections" WHERE "sessionId" = '${sessionId}') AS n`,
+        );
+        return Number((recorded[0] as { n: string }).n) === 0;
+      });
+
+      await sendTurn(socket, { sessionId, text: 'build the login endpoint again' });
+      const prompt = runsOf(sessionId).at(-1)?.prompt;
+      expect(prompt).toContain('relevanceloginword');
+      expect(prompt).toContain('failednoteword');
     } finally {
       await socket.close();
     }
