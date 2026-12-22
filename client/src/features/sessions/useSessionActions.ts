@@ -4,6 +4,7 @@ import type { SessionTreeEntry } from './api/types';
 import type { StartInput } from './api/useSessionSocket';
 import { useSessionSocket } from './api/useSessionSocket';
 import type { QueuedItem } from './logic/live';
+import { clientIdOfSend } from './logic/liveSends';
 import type { LiveStore } from './logic/liveStore';
 import type { Sendable } from './logic/upload';
 
@@ -166,7 +167,9 @@ export const useSessionActions = ({
         ...(fileIds.length === 0 ? {} : { fileIds }),
         ...marksFrom,
       };
-      if (!socket.send({ type: 'send', sessionId, text, ...frame })) {
+      const order = store.nextOrder();
+      const clientId = clientIdOfSend(order);
+      if (!socket.send({ type: 'send', sessionId, text, clientId, ...frame })) {
         setProblem(notConnected);
         return false;
       }
@@ -179,13 +182,15 @@ export const useSessionActions = ({
         ...(files.length === 0 ? {} : { files }),
         busy: waiting,
         at: Date.now(),
-        order: store.nextOrder(),
+        order,
+        clientId,
       });
       return true;
     },
     forceSend: (sessionId, item) => {
-      if (socket.send({ type: 'send', sessionId, interrupt: true })) {
-        store.dispatch({ type: 'forceSend', sessionId, key: item.key });
+      const clientId = clientIdOfSend(store.nextOrder());
+      if (socket.send({ type: 'send', sessionId, interrupt: true, clientId })) {
+        store.dispatch({ type: 'forceSend', sessionId, key: item.key, clientId });
       } else {
         setProblem(notConnected);
       }
@@ -210,6 +215,8 @@ export const useSessionActions = ({
       setStart({ owner, pending: true, problem: null });
       const sent = socket.start(input, {
         onStarted: (sessionId, id) => {
+          const order = store.nextOrder();
+          const clientId = clientIdOfSend(order);
           // the first message starts the session's turn, so it shows as sent, as any send to an
           // idle agent does, and the ack stamps the id the hub gave it
           store.dispatch({
@@ -218,9 +225,10 @@ export const useSessionActions = ({
             text: input.text,
             busy: false,
             at: Date.now(),
-            order: store.nextOrder(),
+            order,
+            clientId,
           });
-          store.dispatch({ type: 'acked', sessionId, id });
+          store.dispatch({ type: 'acked', sessionId, id, clientId });
           setStart({ owner, pending: false, problem: null });
           if (openDraft.current === owner) {
             onStarted(sessionId);

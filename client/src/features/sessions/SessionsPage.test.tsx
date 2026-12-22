@@ -102,7 +102,7 @@ test('a message sent mid-turn queues, Force send interrupts with no text, and a 
   );
   await server.socket.open();
   await user.keyboard('{Control>}{Enter}{/Control}');
-  expect(server.socket.sent.at(-1)).toEqual({
+  expect(server.socket.sent.at(-1)).toMatchObject({
     type: 'send',
     sessionId: rootId,
     text: 'skip the e2e suite',
@@ -122,7 +122,7 @@ test('a message sent mid-turn queues, Force send interrupts with no text, and a 
     startedAt: '2026-10-30T12:00:00.000Z',
   });
   await user.click(await screen.findByRole('button', { name: 'Force send' }));
-  expect(server.socket.sent.at(-1)).toEqual({
+  expect(server.socket.sent.at(-1)).toMatchObject({
     type: 'send',
     sessionId: rootId,
     interrupt: true,
@@ -347,7 +347,7 @@ const startOnNoProject = async (
   });
   await user.paste('Run the release');
   await user.keyboard('{Control>}{Enter}{/Control}');
-  expect(lastSend(server)).toEqual({ type: 'send', agentId: 3, text: 'Run the release' });
+  expect(lastSend(server)).toMatchObject({ type: 'send', agentId: 3, text: 'Run the release' });
   await server.socket.acked();
   expect(await screen.findByRole('textbox', { name: 'Message planner' })).toBeDefined();
   expect(screen.getAllByText('no project').length).toBeGreaterThan(0);
@@ -387,7 +387,7 @@ test('a session starts from the panel, a refusal keeps what was typed, and the a
   await user.paste('Finish the Org page');
   await user.click(screen.getByRole('radio', { name: /^recon/ }));
   await user.click(screen.getByRole('button', { name: 'Start session' }));
-  expect(lastSend(server)).toEqual({
+  expect(lastSend(server)).toMatchObject({
     type: 'send',
     agentId: refusedAgentId,
     projectId: 1,
@@ -404,7 +404,7 @@ test('a session starts from the panel, a refusal keeps what was typed, and the a
     first.focus();
   });
   await user.keyboard('{Control>}{Enter}{/Control}');
-  expect(lastSend(server)).toEqual({
+  expect(lastSend(server)).toMatchObject({
     type: 'send',
     agentId: 3,
     projectId: 1,

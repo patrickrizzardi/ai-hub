@@ -780,6 +780,57 @@ describe('a conversation over the session socket', () => {
     });
     await socket.close();
   });
+
+  // Medium tier (the socket's send contract). Bugs caught: replies that carry no label of their
+  // send, so a client pairs them by order and a refused send nothing is awaiting (an interrupt with
+  // no text, a frame that fails the schema) takes the place of an older send; a label echoed on a
+  // frame that carried none or an invalid one.
+  test('echoes the clientId of a send on its sent and on its error, and nothing when it has none', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    const answerTo = async (label: string): Promise<Record<string, unknown>> =>
+      socket.next((m) => (m.type === 'sent' || m.type === 'error') && m.clientId === label);
+    const nextTurnEnd = async (index: number) =>
+      socket.next(
+        (m) =>
+          m.type === 'turnEnd' &&
+          socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === index,
+      );
+
+    socket.send({
+      type: 'send',
+      agentId: u.agentId,
+      projectId: u.projectId,
+      text: 'hello',
+      clientId: 'start',
+    });
+    const started = await answerTo('start');
+    expect(started).toMatchObject({ type: 'sent', clientId: 'start' });
+    const sessionId = started['sessionId'] as string;
+    await nextTurnEnd(0);
+    socket.send({ type: 'send', sessionId, text: 'again', clientId: 'second' });
+    expect(await answerTo('second')).toMatchObject({ type: 'sent', sessionId, clientId: 'second' });
+    await nextTurnEnd(1);
+
+    const unknown = crypto.randomUUID();
+    socket.send({ type: 'send', sessionId: unknown, interrupt: true, clientId: 'force' });
+    expect(await answerTo('force')).toMatchObject({ type: 'error', message: 'No such session' });
+    socket.send({ type: 'send', sessionId, text: 5, clientId: 'broken' });
+    expect(await answerTo('broken')).toMatchObject({ type: 'error', message: 'Invalid message' });
+
+    const before = socket.received.length;
+    socket.send({ type: 'send', sessionId: unknown, text: 'no label' });
+    socket.send({ type: 'send', sessionId: unknown, text: 'too long', clientId: 'x'.repeat(101) });
+    await socket.next(
+      (m) =>
+        m.type === 'error' &&
+        socket.received.indexOf(m) >= before &&
+        socket.received.slice(before).filter((x) => x.type === 'error').length === 2,
+    );
+    const errors = socket.received.slice(before).filter((m) => m.type === 'error');
+    expect(errors.map((m) => 'clientId' in m)).toEqual([false, false]);
+    await socket.close();
+  });
 });
 
 describe("an agent's live status", () => {
