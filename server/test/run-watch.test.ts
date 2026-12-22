@@ -203,12 +203,12 @@ const SECOND = 1000;
 // Every feature off but the ones named, so each test sees only its own.
 const only = async (values: {
   runNudgeSeconds?: number;
-  contextNudgeTokens?: number;
+  contextNudgeLevels?: Array<number>;
   stallSeconds?: number;
 }): Promise<void> => {
   await settings.updateHubSettings({
     runNudgeSeconds: 0,
-    contextNudgeTokens: 0,
+    contextNudgeLevels: [],
     stallSeconds: 0,
     ...values,
   });
@@ -364,20 +364,25 @@ describe('the run time nudge', () => {
 
 describe('the context size nudge', () => {
   // Medium tier. Bug caught: the nudge never sent because the context is read only at the end of
-  // a run, sent below the threshold, sent at every step past it, not sent early in a run that
-  // starts over the threshold, or sent again at the first step of every later run of a session that
-  // stays large (the Research Writer a lead kept resuming was told to stop and reply with a
-  // checklist 8 times, and its closing reply was never the answer).
-  test('fires once per session, at the first step at or over the threshold', async () => {
-    await only({ contextNudgeTokens: 1000 });
+  // a run, sent below the threshold, sent at every step past it, or sent again at the first step of
+  // every later run of a session that stays large (the Research Writer a lead kept resuming was told
+  // to stop and reply with a checklist 8 times, and its closing reply was never the answer); and,
+  // seen live, a lead that drifted past the threshold across many short runs reached 707k and 560k
+  // tokens with no nudge because each run wanted 30k more than it started with.
+  test('fires once per level: the setting, 500k, then every 100k, across runs and a legacy row', async () => {
+    await only({ contextNudgeLevels: [1000, 500_000] });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const nudge = hubMessages.CONTEXT_NUDGE_MESSAGE;
+      const later = hubMessages.LATER_CONTEXT_NUDGE_MESSAGE;
       // it asks for the hand_off fields in this order: state, remaining, traps
       const headings = ['1. state:', '2. remaining:', '3. traps:'];
       const headingPositions = headings.map((heading) => nudge.indexOf(heading));
       expect(headingPositions.every((position) => position > -1)).toBe(true);
       expect(headingPositions).toEqual(headingPositions.toSorted((left, right) => left - right));
+      const { default: Session } = await import('../database/models/Session');
+      const levelOf = async (sessionId: string) =>
+        (await Session.findByPk(sessionId))?.contextNudgedLevel;
       const first = await startRun();
       // 300 + 300 + 100 + 10 output = 710, the run's start
       first.fake.feed(...step(300, 300, 100));
@@ -394,28 +399,47 @@ describe('the context size nudge', () => {
       await first.fake.idle();
       await finish(first);
       expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
-
-      // the session is marked once the model began the nudge, before its run reports as ended
-      const { default: Session } = await import('../database/models/Session');
       expect((await Session.findByPk(first.sessionId))?.contextNudgedAt).toBeInstanceOf(Date);
+      expect(await levelOf(first.sessionId)).toBe(1000);
 
-      // a later run of the same session, over the threshold from its first step, is not asked again
+      // a later run over the first level from its first step is not asked again
       const second = await startRun(first.sessionId);
       second.fake.feed(...step(10, 1200, 0));
       await second.fake.idle();
       await db.sequelize.query('SELECT 1');
       expect(texts(second.fake)).toEqual(['hello']);
+      const reached = second.fake.nextPrompt();
+      second.fake.feed(...step(10, 499_990, 0));
+      const secondLevel = await reached;
+      expect(secondLevel.message.content).toBe(later);
+      second.fake.feed(lifecycle(secondLevel.uuid ?? ''));
+      second.fake.feed(...step(10, 520_000, 0));
+      await second.fake.idle();
       await finish(second);
+      expect(await levelOf(first.sessionId)).toBe(500_000);
 
-      // another session is its own: it starts over the threshold, is not asked at its first step,
-      // and is asked once it has grown by a tenth of the setting past where it started
+      const third = await startRun(first.sessionId);
+      third.fake.feed(...step(10, 560_000, 0));
+      await third.fake.idle();
+      await db.sequelize.query('SELECT 1');
+      expect(texts(third.fake)).toEqual(['hello']);
+      const reachedThird = third.fake.nextPrompt();
+      third.fake.feed(...step(10, 600_000, 0));
+      expect((await reachedThird).message.content).toBe(later);
+      await finish(third);
+
+      const legacy = crypto.randomUUID();
+      await Session.create({ id: legacy, accountId, userId, contextNudgedAt: new Date() });
+      const fourth = await startRun(legacy);
+      const legacyPushed = fourth.fake.nextPrompt();
+      fourth.fake.feed(...step(10, 560_000, 0));
+      expect((await legacyPushed).message.content).toBe(later);
+      await finish(fourth);
+
       const other = await startRun();
+      const otherPushed = other.fake.nextPrompt();
       other.fake.feed(...step(10, 1200, 0));
-      await other.fake.idle();
-      expect(texts(other.fake)).toEqual(['hello']);
-      const grown = other.fake.nextPrompt();
-      other.fake.feed(...step(10, 1300, 0));
-      expect((await grown).message.content).toBe(nudge);
+      expect((await otherPushed).message.content).toBe(nudge);
       await finish(other);
     } finally {
       log.mockRestore();
@@ -431,7 +455,7 @@ describe('the context nudge at the end of a run', () => {
   // no later run asks again: the agent is never told. Whatever the fix does (carry the nudge into the
   // drain, or leave the session unmarked), a session marked nudged must be one whose model began it.
   test('a session is marked nudged only when its model began the nudge', async () => {
-    await only({ contextNudgeTokens: 1000 });
+    await only({ contextNudgeLevels: [1000, 500_000] });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const nudge = hubMessages.CONTEXT_NUDGE_MESSAGE;
@@ -502,7 +526,7 @@ describe("the dispatcher's note on a large context", () => {
   // session it should replace; the checklist claim made for a reply no nudge produced; or a note
   // on a session under the threshold, or with the setting off.
   test('gives the figure on every report at or over the threshold and names the checklist only when the nudge ran', async () => {
-    await only({ contextNudgeTokens: 1000 });
+    await only({ contextNudgeLevels: [1000, 500_000] });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const { reportText } = await import('../modules/claude/tools/agentReportText');
@@ -553,7 +577,7 @@ describe("the dispatcher's note on a large context", () => {
       expect(reportText(small.report)).not.toContain('Hub note');
 
       // the setting off: no note, however large the context
-      await only({ contextNudgeTokens: 0 });
+      await only({ contextNudgeLevels: [] });
       const off = await runAndReport(sessionId, async ({ fake }) => {
         fake.feed(...step(10, 5000, 0));
         await fake.idle();

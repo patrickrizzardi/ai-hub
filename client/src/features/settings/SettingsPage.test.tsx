@@ -128,8 +128,8 @@ test('the refuse-workers row is Off by default, picking On changes nothing until
   const { inForce, source } = cellsOf(row);
   expect(within(inForce).getByText('Off')).toBeDefined();
   expect(within(source).getByText('Default')).toBeDefined();
-  // the page's counts include the toggle: 12 settings, all default
-  expect(screen.getByRole('status').textContent).toBe('0 stored · 12 default');
+  // the page's counts include the toggle: 13 settings, all default
+  expect(screen.getByRole('status').textContent).toBe('0 stored · 13 default');
 
   await user.click(within(row).getByRole('button', { name: `Edit ${label}` }));
   await user.click(within(row).getByRole('radio', { name: 'On' }));
@@ -142,9 +142,59 @@ test('the refuse-workers row is Off by default, picking On changes nothing until
   await within(source).findByText('Stored');
   expect(server.requests.at(-1)?.body).toEqual({ refuseContextLimitWorkers: true });
   expect(within(inForce).getByText('On')).toBeDefined();
-  expect(screen.getByRole('status').textContent).toBe('1 stored · 11 default');
+  expect(screen.getByRole('status').textContent).toBe('1 stored · 12 default');
 
   await user.click(within(row).getByRole('button', { name: `Use default for ${label}` }));
   await within(source).findByText('Default');
   expect(server.requests.at(-1)?.body).toEqual({ refuseContextLimitWorkers: null });
+});
+
+test('Medium: the Nudge at list is edited one size at a time (a size lost or sent as text, a repeated size refused with no reason, no way to turn reminders off),  a repeated size is refused with the hub reason, and an empty list turns reminders off', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeSettingsServer();
+  render(<SettingsHarness transport={server.transport} />);
+
+  expect(
+    await screen.findByText(
+      "As an agent's conversation grows, it starts forgetting details. The hub reminds the agent to hand its work to a fresh copy of itself, which starts clean. Each reminder is sent once per session.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByText(/reminders go out at/).textContent).toBe(
+    'With these settings, reminders go out at 300k, 500k, 600k, 700k, 800k… tokens.',
+  );
+  const row = screen.getByRole('row', { name: 'Nudge at' });
+  const { inForce, source } = cellsOf(row);
+  expect(within(inForce).getByText('300k, 500k')).toBeDefined();
+
+  await user.click(within(row).getByRole('button', { name: 'Edit Nudge at' }));
+  await user.click(within(row).getByRole('button', { name: 'Add size' }));
+  await user.type(within(row).getByRole('textbox', { name: 'Size 3' }), '500000');
+  await user.click(within(row).getByRole('button', { name: 'Save' }));
+  const reason = await within(row).findByRole('alert');
+  expect(reason.textContent).toBe('500,000 is listed twice');
+  expect(within(inForce).getByText('300k, 500k')).toBeDefined();
+
+  const third = within(row).getByRole('textbox', { name: 'Size 3' });
+  await user.clear(third);
+  await user.type(third, '1.5M');
+  expect(
+    within(row).getByText('With this: type each size as a whole number, like 300000 or 300k'),
+  ).toBeDefined();
+  await user.clear(third);
+  await user.type(third, '400k');
+  expect(within(row).getByText('With this: 300k, 400k, 500k, 600k, 700k, 800k…')).toBeDefined();
+  await user.click(within(row).getByRole('button', { name: 'Save' }));
+  await within(source).findByText('Stored');
+  expect(server.requests.at(-1)?.body).toEqual({ contextNudgeLevels: [300_000, 500_000, 400_000] });
+  expect(within(inForce).getByText('300k, 400k, 500k')).toBeDefined();
+
+  await user.click(within(row).getByRole('button', { name: 'Edit Nudge at' }));
+  for (const position of [3, 2, 1]) {
+    await user.click(within(row).getByRole('button', { name: `Remove size ${position}` }));
+  }
+  expect(within(row).getByText(/reminders are off/)).toBeDefined();
+  await user.click(within(row).getByRole('button', { name: 'Save' }));
+  await within(inForce).findByText('Off');
+  expect(server.requests.at(-1)?.body).toEqual({ contextNudgeLevels: [] });
+  expect(screen.getByText(/reminders go out at/).textContent).toContain('no reminders are sent');
 });

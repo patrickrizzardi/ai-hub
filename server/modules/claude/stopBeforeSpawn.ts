@@ -4,6 +4,7 @@ import type { ProjectCacheLaunch } from '../sandbox/projectCache';
 import { NO_TOOLCHAINS, prepareLaunchToolchains } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
 import type { SessionEventBody } from '../../../shared/validation/SessionEvent';
+import { firstContextNudgeTokens } from './contextNudgeLevels';
 import type { TurnResult } from './execute';
 import type { Message } from './turnInput';
 import type { PromptPart } from './platformPrompt';
@@ -83,7 +84,7 @@ export const stoppedBeforeSpawn = (
   }: {
     max: number;
     system: { parts: Array<PromptPart> };
-    limits: { contextNudgeTokens: number };
+    limits: { contextNudgeLevels: ReadonlyArray<number> };
   },
   { control, pending, opening }: Unspent,
 ): TurnResult => {
@@ -108,7 +109,7 @@ export const stoppedBeforeSpawn = (
     undelivered,
     systemPrompt: system.parts,
     stalled: false,
-    contextNudgeTokens: limits.contextNudgeTokens,
+    contextNudgeTokens: firstContextNudgeTokens(limits.contextNudgeLevels),
     contextNudged: false,
   };
   emit({

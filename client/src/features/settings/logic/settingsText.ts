@@ -1,5 +1,10 @@
-import type { HubChoiceName, HubSettingName, HubToggleName } from '@shared/validation/HubSettings';
-import { hubSettingSpecs } from '@shared/validation/HubSettings';
+import type {
+  HubChoiceName,
+  HubListName,
+  HubSettingName,
+  HubToggleName,
+} from '@shared/validation/HubSettings';
+import { hubListSpecs, hubSettingSpecs } from '@shared/validation/HubSettings';
 
 import type { ApiError } from '../../library/api/http';
 
@@ -43,13 +48,13 @@ export const settingTexts: Readonly<Record<HubSettingName, SettingText>> = {
     fieldLabel: 'Nudge after',
     offPhrase: 'Off saves 0, so a long run is never nudged',
   },
-  contextNudgeTokens: {
-    label: 'Nudge a large context',
+  contextNudgeEveryTokens: {
+    label: 'Then every',
     description:
-      'At this context size, the hub asks the agent, once per session, to finish its step and report.',
+      'After the last size above, keep reminding every this many tokens. 0 stops after the last one.',
     unit: 'tokens',
-    fieldLabel: 'Nudge at',
-    offPhrase: 'Off saves 0, so a large context is never nudged',
+    fieldLabel: 'Remind every',
+    offPhrase: 'Off saves 0, so reminders stop after the last size',
   },
   stallSeconds: {
     label: 'Stop a stalled run',
@@ -92,6 +97,24 @@ export const settingTexts: Readonly<Record<HubSettingName, SettingText>> = {
   },
 };
 
+const REFUSE_WORKERS_LABEL = 'Refuse continuing workers past the context limit';
+
+export interface ListText {
+  readonly label: string;
+  readonly description: string;
+  readonly unit: string;
+  readonly fieldLabel: string;
+}
+
+export const listTexts: Readonly<Record<HubListName, ListText>> = {
+  contextNudgeLevels: {
+    label: 'Nudge at',
+    description: `Send a reminder when an agent's conversation reaches each of these sizes (in tokens; a token is about three-quarters of a word). If "${REFUSE_WORKERS_LABEL}" is on, workers stop at the highest size here.`,
+    unit: 'tokens',
+    fieldLabel: 'Size',
+  },
+};
+
 export interface ChoiceText {
   readonly label: string;
   readonly description: string;
@@ -112,9 +135,9 @@ export interface ToggleText extends ChoiceText {
 
 export const toggleTexts: Readonly<Record<HubToggleName, ToggleText>> = {
   refuseContextLimitWorkers: {
-    label: 'Refuse continuing workers past the context limit',
+    label: REFUSE_WORKERS_LABEL,
     description:
-      "When on, a worker's session (its agent dispatches no one) that has passed the Nudge a large context size can't be continued: a dispatch to it is refused, and the dispatcher is told to start a fresh agent instead. A lead's session (its agent has delegate lines in the org chart) still continues. When off, both continue.",
+      "When on, a worker's session (its agent dispatches no one) that has been reminded at the highest size in Nudge at can't be continued: a dispatch to it is refused, and the dispatcher is told to start a fresh agent instead. A lead's session (its agent has delegate lines in the org chart) still continues. When off, both continue.",
     ruleLine: 'On refuses workers only; leads still continue',
   },
   autoNameSessions: {
@@ -127,23 +150,30 @@ export const toggleTexts: Readonly<Record<HubToggleName, ToggleText>> = {
 
 export interface SettingGroup {
   readonly title: string;
+  readonly description?: string;
+  readonly lists?: ReadonlyArray<HubListName>;
   readonly numbers: ReadonlyArray<HubSettingName>;
   readonly choices: ReadonlyArray<HubChoiceName>;
   readonly toggles: ReadonlyArray<HubToggleName>;
 }
+
+const HAND_OFF_REMINDERS_DESCRIPTION =
+  "As an agent's conversation grows, it starts forgetting details. The hub reminds the agent to hand its work to a fresh copy of itself, which starts clean. Each reminder is sent once per session.";
 
 /** The groups the ledger is split into, top to bottom; every setting sits in exactly one. */
 export const settingGroups: ReadonlyArray<SettingGroup> = [
   { title: 'Capacity', numbers: ['maxRunningSessions'], choices: [], toggles: [] },
   {
     title: 'Timeouts and nudges',
-    numbers: [
-      'waitTimeoutSeconds',
-      'runNudgeSeconds',
-      'stallSeconds',
-      'maxTurns',
-      'contextNudgeTokens',
-    ],
+    numbers: ['waitTimeoutSeconds', 'runNudgeSeconds', 'stallSeconds', 'maxTurns'],
+    choices: [],
+    toggles: [],
+  },
+  {
+    title: 'Hand-off reminders',
+    description: HAND_OFF_REMINDERS_DESCRIPTION,
+    lists: ['contextNudgeLevels'],
+    numbers: ['contextNudgeEveryTokens'],
     choices: [],
     toggles: ['refuseContextLimitWorkers'],
   },
@@ -156,6 +186,11 @@ export const settingGroups: ReadonlyArray<SettingGroup> = [
 
 /** A number with thousands separators: 86400 as "86,400". */
 export const grouped = (value: number): string => value.toLocaleString('en-US');
+
+export const allowedListRange = (name: HubListName): string => {
+  const { min, max } = hubListSpecs[name];
+  return `Allowed ${grouped(min)} to ${grouped(max)}`;
+};
 
 /** What the spec allows, as the editor says it: "Allowed 5 to 86,400". 0 is the switch's, not the field's. */
 export const allowedRange = (name: HubSettingName): string => {

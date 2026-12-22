@@ -2,7 +2,12 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
 import type { HubSetting, HubSettingsView } from '@shared/validation/HubSettings';
-import { hubChoiceNames, hubSettingNames, hubToggleNames } from '@shared/validation/HubSettings';
+import {
+  hubChoiceNames,
+  hubListNames,
+  hubSettingNames,
+  hubToggleNames,
+} from '@shared/validation/HubSettings';
 
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -10,9 +15,11 @@ import { Spinner } from '@/components/ui/Spinner';
 
 import { useSettings } from './api/queries';
 import { ChoiceSetting } from './components/ChoiceSetting';
+import { ListSetting } from './components/ListSetting';
 import { ledgerColumns, ledgerTable, ledgerWide, sourceTones } from './components/LedgerRow';
 import { NumberSetting } from './components/NumberSetting';
 import { ToggleSetting } from './components/ToggleSetting';
+import { reminderExample } from './logic/reminders';
 import { settingGroups } from './logic/settingsText';
 import { isUnsaved, useSettingDrafts } from './useSettingEditor';
 
@@ -47,7 +54,10 @@ const SourceKey = (): ReactElement => (
   </div>
 );
 
-const everySetting = [...hubSettingNames, ...hubChoiceNames, ...hubToggleNames];
+const everySetting = [...hubSettingNames, ...hubListNames, ...hubChoiceNames, ...hubToggleNames];
+
+const textOf = (setting: HubSettingsView[(typeof everySetting)[number]]): string =>
+  Array.isArray(setting.value) ? setting.value.join(',') : String(setting.value);
 
 /** How many settings each source supplies. */
 const sourceCounts = (view: HubSettingsView): Record<HubSetting['source'], number> => {
@@ -87,7 +97,7 @@ export const SettingsPage = (): ReactElement => {
   // an open editor that holds a change; one just opened, or put back, is not an edit yet
   const unsaved = everySetting.filter((name) => {
     const draft = drafts.drafts[name];
-    return draft !== undefined && isUnsaved(draft, String(view[name].value));
+    return draft !== undefined && isUnsaved(draft, textOf(view[name]));
   }).length;
   const counts = sourceCounts(view);
   return (
@@ -136,6 +146,25 @@ export const SettingsPage = (): ReactElement => {
             >
               <span role="rowheader">{group.title}</span>
             </div>
+            {group.description === undefined ? null : (
+              <div role="row">
+                <div
+                  role="cell"
+                  className="px-3.5 pt-2.5 pb-1 text-label leading-normal text-dim @3xl:px-4"
+                >
+                  {group.description}
+                </div>
+              </div>
+            )}
+            {(group.lists ?? []).map((name) => (
+              <ListSetting
+                key={name}
+                name={name}
+                setting={view[name]}
+                everyTokens={view.contextNudgeEveryTokens.value}
+                drafts={drafts}
+              />
+            ))}
             {group.numbers.map((name) => (
               <NumberSetting key={name} name={name} setting={view[name]} drafts={drafts} />
             ))}
@@ -145,6 +174,23 @@ export const SettingsPage = (): ReactElement => {
             {group.toggles.map((name) => (
               <ToggleSetting key={name} name={name} setting={view[name]} drafts={drafts} />
             ))}
+            {group.lists?.includes('contextNudgeLevels') === true ? (
+              <div role="row">
+                <div
+                  role="cell"
+                  className="border-t border-line px-3.5 py-2.5 text-label leading-normal text-dim @3xl:px-4"
+                >
+                  With these settings, reminders go out at{' '}
+                  <span className="font-mono text-prose">
+                    {reminderExample(
+                      view.contextNudgeLevels.value,
+                      view.contextNudgeEveryTokens.value,
+                    )}
+                  </span>{' '}
+                  tokens.
+                </div>
+              </div>
+            ) : null}
           </div>
         ))}
       </div>

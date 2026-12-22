@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import type {
   HubChoiceName,
+  HubListName,
   HubSettingName,
   HubSettingsPatch,
   HubToggleName,
@@ -10,18 +11,24 @@ import type {
 import { useUpdateSettings } from './api/queries';
 import { refusalText } from './logic/settingsText';
 
-export type SettingKey = HubSettingName | HubChoiceName | HubToggleName;
+export type SettingKey = HubSettingName | HubListName | HubChoiceName | HubToggleName;
 
 /** An editor that is open: the text in its field, and for a setting that has one, whether Off is picked. */
 export interface Draft {
   readonly draft: string;
   readonly off: boolean;
+  readonly items?: ReadonlyArray<string>;
 }
 
 export type Drafts = Partial<Record<SettingKey, Draft>>;
 
 /** What the editor would save, as the text the setting's value is compared with. */
-const proposed = ({ draft, off }: Draft): string => (off ? '0' : draft.trim());
+const proposed = ({ draft, off, items }: Draft): string => {
+  if (items !== undefined) {
+    return items.map((item) => item.trim()).join(',');
+  }
+  return off ? '0' : draft.trim();
+};
 
 /** Whether an open editor holds something other than the value in force. */
 export const isUnsaved = (draft: Draft, current: string): boolean => proposed(draft) !== current;
@@ -55,7 +62,7 @@ export interface SettingEditor {
   /** Closes the editor and drops what was typed. */
   readonly cancel: () => void;
   /** Sends a PATCH naming only this setting; the editor closes once the hub has taken it. */
-  readonly save: (value: number | string | boolean) => void;
+  readonly save: (value: number | string | boolean | ReadonlyArray<number>) => void;
   /** Sends null for this setting at once: the stored value goes and the fallback applies. */
   readonly useDefault: () => void;
   /** The hub's reason when it refused the last request for this setting, else undefined. */
@@ -72,7 +79,10 @@ export interface SettingEditor {
 export const useSettingEditor = (name: SettingKey, shared: SettingDrafts): SettingEditor => {
   const update = useUpdateSettings();
 
-  const send = (value: number | string | boolean | null, onDone: () => void): void => {
+  const send = (
+    value: number | string | boolean | ReadonlyArray<number> | null,
+    onDone: () => void,
+  ): void => {
     // the one key is this setting's name, which the union of names makes too wide for the patch type
     const patch = { [name]: value } as HubSettingsPatch;
     update.mutate(patch, { onSuccess: onDone });
