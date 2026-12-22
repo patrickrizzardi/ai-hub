@@ -116,8 +116,11 @@ export type DoorReason = v.InferOutput<typeof DoorReasonSchema>;
 
 export const driveStatuses = ['finished', 'abandoned', 'failed'] as const;
 
+const driveKinds = ['script', 'manual'] as const;
+
 export const DriveProofSchema = v.object({
   id: v.string(),
+  kind: v.picklist(driveKinds),
   // finished is the only status that proves a route; abandoned and failed are shown, never counted
   status: v.picklist(driveStatuses),
   sessionId: v.nullable(v.string()),

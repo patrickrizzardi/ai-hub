@@ -87,7 +87,11 @@ const readPending = async (
     skip(key, 'its id or link does not match its file');
     return null;
   }
-  if (!share.emails.includes(value.email)) {
+  if (value.email === null && share.access !== 'public') {
+    skip(key, 'a guest can mark only a public share');
+    return null;
+  }
+  if (value.email !== null && share.access === 'email' && !share.emails.includes(value.email)) {
     skip(key, `${value.email} is not on the share's list`);
     return null;
   }
@@ -104,6 +108,8 @@ const takeInMark = async (share: ArtifactShare, value: Submission): Promise<void
     shareId: share.id,
     submissionId: value.id,
     authorEmail: value.email,
+    authorName: value.guestName,
+    guestId: value.guestId,
     frameId: value.frameId,
     version: value.version,
     shape: value.shape,
@@ -189,7 +195,6 @@ const intakeNow = async (scope: IntakeScope): Promise<Array<string>> => {
   if (scope.artifactId !== undefined && !UUID.test(scope.artifactId)) return [];
   const shares = await ArtifactShare.findAll({
     where: {
-      access: 'email',
       ...(scope.shareId === undefined ? { revokedAt: { [Op.is]: null } } : { id: scope.shareId }),
       ...(scope.artifactId === undefined ? {} : { artifactId: scope.artifactId }),
       ...(scope.userId === undefined ? {} : { userId: scope.userId }),

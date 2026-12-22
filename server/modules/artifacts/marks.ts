@@ -232,7 +232,9 @@ export interface OutsideMarkInput {
   artifactId: string;
   shareId: string;
   submissionId: string;
-  authorEmail: string;
+  authorEmail: string | null;
+  authorName: string | null;
+  guestId: string | null;
   frameId: string;
   version: number;
   shape: MarkShape;
@@ -278,6 +280,8 @@ export const createOutsideMark = async (
           createdAt: input.createdAt,
           source: 'external',
           authorEmail: input.authorEmail,
+          authorName: input.authorName,
+          guestId: input.guestId,
           shareId: input.shareId,
           submissionId: input.submissionId,
         },
