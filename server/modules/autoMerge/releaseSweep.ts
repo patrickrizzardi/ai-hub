@@ -352,11 +352,7 @@ const releaseGated = async (
     project.id,
     waiting.map(({ number }) => number),
   );
-  const driveEnds = await lastFinishedDriveEnds(
-    project.userId,
-    project.id,
-    waiting.map(({ number }) => number),
-  );
+  const driveEnds = await lastFinishedDriveEnds(project.userId, project.id, waiting);
   forgetClosedRefusals(project, pulls);
   for (const pull of waiting) {
     const verdict = verdicts.get(pull.number);

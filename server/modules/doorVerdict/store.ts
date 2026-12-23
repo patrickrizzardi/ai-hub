@@ -137,8 +137,8 @@ export const drivesAt = async (
   }>(
     `SELECT "id", "kind", "status", "sessionId", "startedAt", "endedAt", "artifactId", "routes"
        FROM "browserDrives"
-      WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = $3 AND "status" <> 'open'
-        AND "prHeadSha" IS NOT NULL AND starts_with($4, "prHeadSha")
+      WHERE "userId" = $1 AND "projectId" = $2 AND ("prNumber" = $3 OR "prNumber" IS NULL)
+        AND "status" <> 'open' AND "prHeadSha" IS NOT NULL AND starts_with($4, "prHeadSha")
       ORDER BY "startedAt"`,
     { bind: [userId, projectId, prNumber, headSha], type: QueryTypes.SELECT },
   );
@@ -192,22 +192,75 @@ export interface FinishedDriveEnd {
   endedAt: Date;
 }
 
-export const lastFinishedDriveEnds = async (
+interface PullHead {
+  number: number;
+  headSha: string;
+}
+
+interface FinishedDriveGroup {
+  prNumber: number | null;
+  prHeadSha: string | null;
+  driveCount: number;
+  endedAt: Date;
+}
+
+const finishedDriveGroups = async (
   userId: number,
   projectId: number,
   prNumbers: ReadonlyArray<number>,
-): Promise<Map<number, Array<FinishedDriveEnd>>> => {
-  const rows = await sequelize.query<{ prNumber: number } & FinishedDriveEnd>(
-    `SELECT "prNumber", "prHeadSha", max("endedAt") AS "endedAt"
+): Promise<Array<FinishedDriveGroup>> =>
+  sequelize.query<FinishedDriveGroup>(
+    `SELECT "prNumber", "prHeadSha", count(*)::int AS "driveCount", max("endedAt") AS "endedAt"
        FROM "browserDrives"
-      WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = ANY($3::int[])
-        AND "status" = 'finished' AND "prHeadSha" IS NOT NULL
+      WHERE "userId" = $1 AND "projectId" = $2 AND "status" = 'finished'
+        AND ("prNumber" = ANY($3::int[]) OR ("prNumber" IS NULL AND "prHeadSha" IS NOT NULL))
       GROUP BY "prNumber", "prHeadSha"`,
     { bind: [userId, projectId, [...prNumbers]], type: QueryTypes.SELECT },
   );
-  const byPull = new Map<number, Array<FinishedDriveEnd>>();
-  for (const { prNumber, ...end } of rows) {
-    byPull.set(prNumber, [...(byPull.get(prNumber) ?? []), end]);
-  }
-  return byPull;
+
+const countsForPull = (group: FinishedDriveGroup, pull: PullHead): boolean =>
+  group.prNumber === null
+    ? group.prHeadSha !== null && pull.headSha.startsWith(group.prHeadSha)
+    : group.prNumber === pull.number;
+
+export const finishedDriveCounts = async (
+  userId: number,
+  projectId: number,
+  pulls: ReadonlyArray<PullHead>,
+): Promise<Map<number, number>> => {
+  const groups = await finishedDriveGroups(
+    userId,
+    projectId,
+    pulls.map(({ number }) => number),
+  );
+  return new Map(
+    pulls.map((pull) => [
+      pull.number,
+      groups
+        .filter((group) => countsForPull(group, pull))
+        .reduce((total, group) => total + group.driveCount, 0),
+    ]),
+  );
+};
+
+export const lastFinishedDriveEnds = async (
+  userId: number,
+  projectId: number,
+  pulls: ReadonlyArray<PullHead>,
+): Promise<Map<number, Array<FinishedDriveEnd>>> => {
+  const groups = await finishedDriveGroups(
+    userId,
+    projectId,
+    pulls.map(({ number }) => number),
+  );
+  return new Map(
+    pulls.map((pull) => [
+      pull.number,
+      groups.flatMap((group) =>
+        group.prHeadSha !== null && countsForPull(group, pull)
+          ? [{ prHeadSha: group.prHeadSha, endedAt: group.endedAt }]
+          : [],
+      ),
+    ]),
+  );
 };

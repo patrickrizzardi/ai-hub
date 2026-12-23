@@ -134,7 +134,7 @@ const verdictOf = async (number: number) =>
   h.api(world.user, 'GET', `/api/v1/projects/${world.project}/pulls/${number}/door-verdict`);
 
 const insertDrive = async (fields: {
-  number: number;
+  number: number | null;
   sha: string;
   routes: Array<string>;
   status?: string;
@@ -222,6 +222,26 @@ describe('the door verdict of a pull request', () => {
         [second, 'noProof'],
       ].toSorted(),
     );
+  });
+
+  test('High: proof matched by commit counting a drive of an older head or of another pull request; a drive naming no pull request clears the pull request at its head and not at the next head, and a drive naming another pull request still does not count', async () => {
+    const first = await commit({
+      'feature-map.json': MAP,
+      ...readyRepositoryFiles(),
+      'client/src/cart/Cart.vue': 'by-commit-1',
+    });
+    routePull({ number: 71, sha: first, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    await insertDrive({ number: 72, sha: first, routes: ['/cart'] });
+    expect((await verdictOf(71)).json.verdict).toBe('noProof');
+
+    const unnamedId = await insertDrive({ number: null, sha: first, routes: ['/cart'] });
+    const cleared = await verdictOf(71);
+    expect(cleared.json.verdict).toBe('wouldAutoMerge');
+    expect(cleared.json.drives).toMatchObject([{ id: unnamedId }]);
+
+    const second = await commit({ 'client/src/cart/Cart.vue': 'by-commit-2' });
+    routePull({ number: 71, sha: second, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    expect((await verdictOf(71)).json.verdict).toBe('noProof');
   });
 
   test('High: a drive made with the per-action tools counted as proof; shows noProof with the drive listed as manual and covering nothing, while the scripted drive of the same route clears it', async () => {

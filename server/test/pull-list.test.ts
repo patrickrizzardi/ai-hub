@@ -127,7 +127,7 @@ const storeVerdict = async (number: number, sha: string, verdict: 'needsChief' |
     },
   });
 
-const insertDrive = async (number: number, sha: string, status: string): Promise<void> => {
+const insertDrive = async (number: number | null, sha: string, status: string): Promise<void> => {
   await sequelize.query(
     `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "kind")
      VALUES ($1, $2, $3, $4, $5, $6, ${status === 'open' ? 'NULL' : 'now()'}, 'script')`,
@@ -164,6 +164,8 @@ describe('the pull request list of a project', () => {
     await insertDrive(1, SHA('1'), 'failed');
     await insertDrive(1, SHA('1'), 'open');
     await insertDrive(4, SHA('4'), 'finished');
+    await insertDrive(null, SHA('2'), 'finished');
+    await insertDrive(null, SHA('9'), 'finished');
     const requestsBefore = api.requests.length;
 
     const answer = await readPulls();
@@ -199,7 +201,7 @@ describe('the pull request list of a project', () => {
       driveCount: 2,
       ruleSync: null,
     });
-    expect(rowOf(view, 2)).toMatchObject({ verdict: null, driveCount: 0 });
+    expect(rowOf(view, 2)).toMatchObject({ verdict: null, driveCount: 1 });
     expect(rowOf(view, 3)).toMatchObject({
       endedAt: '2026-12-08T09:00:00Z',
       verdict: { kind: 'noProof', onOlderHead: false },

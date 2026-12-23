@@ -1,4 +1,5 @@
 import type { ProjectPulls, PullRow, PullVerdict } from '../../../shared/validation/PullList';
+import { finishedDriveCounts } from '../doorVerdict';
 import { GithubError } from '../github/client';
 import { findProject } from '../projects/projects';
 import { isRulesSyncHead, pathsListedIn, ruleNameOf } from '../rulesSync/syncPullRequest';
@@ -6,7 +7,7 @@ import { WorktreeError } from '../worktrees/errors';
 import { gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { listPulls } from './githubPulls';
 import type { ListedPull } from './githubPulls';
-import { finishedDriveCounts, verdictsByPull } from './store';
+import { verdictsByPull } from './store';
 import type { StoredVerdictSummary } from './store';
 
 const verdictOf = (
@@ -48,7 +49,7 @@ export const pullRowsOf = async (
   const numbers = pulls.map((pull) => pull.number);
   const [verdicts, drives] = await Promise.all([
     verdictsByPull(userId, projectId, numbers),
-    finishedDriveCounts(userId, projectId, numbers),
+    finishedDriveCounts(userId, projectId, pulls),
   ]);
   return pulls.map((pull): PullRow => {
     const ruleSync = ruleSyncOf(pull, slug);

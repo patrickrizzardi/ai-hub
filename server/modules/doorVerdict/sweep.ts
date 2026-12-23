@@ -171,11 +171,7 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
         project.id,
         pulls.map((pull) => pull.number),
       );
-      const driveEnds = await lastFinishedDriveEnds(
-        project.userId,
-        project.id,
-        pulls.map((pull) => pull.number),
-      );
+      const driveEnds = await lastFinishedDriveEnds(project.userId, project.id, pulls);
       for (const pull of pulls) {
         if (isRulesSyncHead({ ref: pull.headRef, repoSlug: pull.headRepoSlug }, slug)) continue;
         if (
