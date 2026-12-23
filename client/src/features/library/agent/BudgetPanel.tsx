@@ -10,7 +10,7 @@ import type { AgentDetailView } from '../api/types';
 import { PanelFigure, PanelSection } from '../components/PanelFigure';
 import { BudgetItems } from './BudgetItems';
 import { PromptDialog } from './PromptDialog';
-import { usePromptTexts } from './usePromptTexts';
+import { upFrontParts, usePromptTexts } from './usePromptTexts';
 
 /**
  * The agent's prompt budget, as saved: what it sends the model before the first message, split
@@ -47,10 +47,7 @@ export const BudgetPanel = ({ agent }: { readonly agent: AgentDetailView }): Rea
         note={`${atLeast}tokens before the first message`}
       />
       <div className="grid gap-3.5">
-        <BudgetStrip
-          label="Prompt budget"
-          parts={breakdown.items.map((item) => ({ label: item.label, tokens: item.tokens }))}
-        />
+        <BudgetStrip label="Prompt budget" parts={upFrontParts(breakdown.items)} />
         <BudgetItems items={breakdown.items} texts={texts} open={open} onToggle={toggle} />
       </div>
       <Button
