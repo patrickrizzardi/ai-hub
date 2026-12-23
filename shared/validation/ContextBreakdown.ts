@@ -49,6 +49,7 @@ export const ContextItemSchema = v.object({
   entries: v.optional(v.array(ContextEntrySchema)),
   // what an estimate in this item assumes
   note: v.optional(v.string()),
+  deferred: v.optional(v.boolean()),
 });
 
 // A rule that is sent only when it is triggered, so it is not in `upFrontTokens`.

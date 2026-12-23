@@ -9,6 +9,7 @@ import type { RunOptions } from '../claude/execute';
 import { bashIdleHooks } from '../bashIdle/hook';
 import { proofSetupHooks } from '../proofSetup';
 import { modeHooks } from '../claude/modeHook';
+import { toolSearchHooks } from '../claude';
 import type { HubToolSet } from '../claude/tools';
 import { findMcpServers } from '../mcp/servers';
 import { isWorkspacePath } from '../projects/workspace';
@@ -108,8 +109,12 @@ export const buildRunOptions = async (
   // sessions have Bash denied by the mode hook, which has the only PreToolUse entry there
   const hooks =
     mode === 'work'
-      ? mergedHooks(globHooks ?? {}, bashIdleHooks(), proofSetupHooks(sessionId))
-      : { ...globHooks, ...modeHooks(() => mode) };
+      ? mergedHooks(globHooks ?? {}, bashIdleHooks(), proofSetupHooks(sessionId), toolSearchHooks())
+      : mergedHooks(
+          globHooks ?? {},
+          modeHooks(() => mode),
+          toolSearchHooks(),
+        );
   return {
     model: agent.defaultModel,
     effort: agent.defaultEffort,

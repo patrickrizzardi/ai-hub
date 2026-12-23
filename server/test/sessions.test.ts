@@ -604,7 +604,10 @@ describe("one user's session, reached by another", () => {
     // guard and the proof setup marker, and its only post-call hooks are the proof setup ones
     expect(forged.hooks?.PreToolUse?.map((entry) => entry.matcher)).toEqual(['Bash', 'Bash']);
     expect(forged.hooks?.PreToolUse?.[0]).toEqual(bashIdleHooks().PreToolUse?.[0]);
-    expect(forged.hooks?.PostToolUse?.map((entry) => entry.matcher)).toEqual(['Bash']);
+    expect(forged.hooks?.PostToolUse?.map((entry) => entry.matcher)).toEqual([
+      'Bash',
+      'ToolSearch',
+    ]);
     // the same ids are injected for their owner, so the empty list above is the filter's doing
     const ownAgent = { ...agent.json, userId: a.user, ruleIds, runbookIds };
     const own = await buildRunOptions(ownAgent, h.workspaceRoot, 't', {
@@ -1127,14 +1130,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       'tools',
       'hubTools',
       'cli',
-      // the hub's blocks: mid-turn messages, writing for the owner, verification, the agent, note, artifact, file
-      // and library and lesson tools' shared text, the owner-decision text, the tool map
-      'hub',
-      'hub',
-      'hub',
-      'hub',
-      'hub',
-      'hub',
+      // the hub's blocks: mid-turn messages, writing for the owner, verification, the tool map
       'hub',
       'hub',
       'hub',
@@ -1145,7 +1141,9 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       'environment',
     ]);
     expect(b.complete).toBe(true);
-    const counts = b.items.map((item) => item.tokens ?? Number.NaN);
+    const counts = b.items.map((item) =>
+      item.deferred === true ? 0 : (item.tokens ?? Number.NaN),
+    );
     expect(b.upFrontTokens).toBe(counts.reduce((sum, n) => sum + n, 0));
     expect(b.items.map((item) => item.runningTokens)).toEqual(
       counts.map((_n, i) => counts.slice(0, i + 1).reduce((sum, n) => sum + n, 0)),
@@ -1221,7 +1219,10 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     expect(rules?.tokens).toBeNull();
     expect(rules?.entries?.[0]?.tokens).toBeNull();
     // a pending item adds nothing to the total, which is then the measured items only
-    const known = pending.items.reduce((sum, item) => sum + (item.tokens ?? 0), 0);
+    const known = pending.items.reduce(
+      (sum, item) => sum + (item.deferred === true ? 0 : (item.tokens ?? 0)),
+      0,
+    );
     expect(pending.upFrontTokens).toBe(known);
 
     const { measureAgent, measureRow } = await import('../modules/library/tokenCounts');

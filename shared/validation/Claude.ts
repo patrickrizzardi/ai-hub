@@ -473,6 +473,15 @@ export const READ_TOOL_NAME = 'Read';
 
 export const isAlwaysOnClaudeTool = (name: string): boolean => name === READ_TOOL_NAME;
 
+export const TOOL_SEARCH_NAME = 'ToolSearch';
+
+const MCP_TOOL_PREFIX = 'mcp__';
+
+export const withToolSearch = (tools: ReadonlyArray<string>): Array<string> =>
+  tools.some((name) => name.startsWith(MCP_TOOL_PREFIX)) && !tools.includes(TOOL_SEARCH_NAME)
+    ? [...tools, TOOL_SEARCH_NAME]
+    : [...tools];
+
 export const withAlwaysOnClaudeTools = (
   tools: ReadonlyArray<string>,
   holdsRemoteTools: boolean,

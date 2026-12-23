@@ -48,6 +48,10 @@ describe('a remote server offered as an in-process one', () => {
     await cli.connect(agentSide);
 
     const { tools } = await cli.listTools();
+    // a tool marked always-loaded is never deferred, so the first request would carry its schema
+    expect(tools.map((tool) => tool._meta?.['anthropic/alwaysLoad'])).toEqual(
+      tools.map(() => undefined),
+    );
     expect(
       tools.map(({ inputSchema, name, description }) => ({ inputSchema, name, description })),
     ).toEqual(

@@ -166,8 +166,9 @@ import {
  * CLI runs only names in the run's allowedTools, which carries the same names (HubToolSet.names).
  *
  * One timeout covers every call of every hub tool, fixed for the run when its tools are built
- * (settings.ts), and it travels with the tools (HubToolSet) to the server that enforces it. alwaysLoad keeps the tools in the
- * first request rather than behind tool search, should the CLI turn tool search on.
+ * (settings.ts), and it travels with the tools (HubToolSet) to the server that enforces it. Every
+ * tool is deferred: the first request carries none of their definitions, and the agent loads the
+ * ones it needs with ToolSearch (shared/validation/Claude.ts withToolSearch).
  */
 
 export const HUB_SERVER_NAME = 'hub';
@@ -513,6 +514,5 @@ export const hubServer = ({
     name: HUB_SERVER_NAME,
     tools,
     timeout: timeoutMs,
-    alwaysLoad: true,
   }),
 });

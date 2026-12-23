@@ -71,12 +71,20 @@ export interface ToolBlockText {
   body: string;
 }
 
-export const toolBlocksFor = (tools: ReadonlyArray<string>): Array<ToolBlockText> => {
+export const toolBlocksFor = (
+  tools: ReadonlyArray<string>,
+  alreadySent = new Set<string>(),
+): Array<ToolBlockText> => {
   const hubNames = tools
     .filter((name) => name.startsWith(HUB_TOOL_PREFIX))
     .map((name) => name.slice(HUB_TOOL_PREFIX.length));
   return TOOL_BLOCKS.flatMap(({ id, version, sections }) => {
-    const held = sections.filter((section) => holdsOneOf(section, hubNames));
-    return held.length === 0 ? [] : [{ id, version, body: held.map(sectionText).join('\n\n') }];
+    const unsent = sections.filter((section, index) => {
+      const key = `${id}#${index}`;
+      if (alreadySent.has(key) || !holdsOneOf(section, hubNames)) return false;
+      alreadySent.add(key);
+      return true;
+    });
+    return unsent.length === 0 ? [] : [{ id, version, body: unsent.map(sectionText).join('\n\n') }];
   });
 };

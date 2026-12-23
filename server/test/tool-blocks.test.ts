@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { hubTools } from '../../shared/validation/Claude';
-import { launchBlocks } from '../modules/claude/platformPrompt';
+import { loadedBlocks } from './loadedBlocks';
 import { hubToolsToMeasure } from '../modules/claude/tools';
+import { toolBlocksFor } from '../modules/claude/toolGroups/toolBlocks';
 import { agentsBlock } from '../modules/claude/toolGroups/agentsBlock';
 import { artifactBlock } from '../modules/claude/toolGroups/artifactBlock';
 import { fileBlock } from '../modules/claude/toolGroups/fileBlock';
@@ -18,6 +19,22 @@ import { planningBlock } from '../modules/claude/toolGroups/planningBlock';
 import { OWNER_READS } from '../../shared/ownerText';
 
 const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp__hub__${name}`);
+
+describe('a tool group shares its text once per run', () => {
+  // Medium tier. Bug caught: a section repeated each time the agent loads another tool of its
+  // group (the agent pays for it again), or never sent for a tool loaded later, whose section
+  // the first load did not carry.
+  test('a section reaches the run with the first tool it names, and again for no other', () => {
+    const sent = new Set<string>();
+    const first = toolBlocksFor(hub('git_status', 'git_push'), sent);
+    const second = toolBlocksFor(hub('git_commit', 'git_push', 'ssh'), sent);
+    const bodies = (blocks: typeof first): string => blocks.map((block) => block.body).join('\n');
+    expect(bodies(first)).toContain(PROJECT_TEXT);
+    expect(bodies(second)).not.toContain(PROJECT_TEXT);
+    expect(bodies(second)).toContain(LEVELS_TEXT);
+    expect(toolBlocksFor(hub('git_status'), new Set())).toHaveLength(1);
+  });
+});
 
 // Text of the GitHub sections and of the local ones, by a phrase only that section has.
 const GITHUB_TEXT = "When it asks GitHub it uses the owner's GitHub token";
@@ -241,7 +258,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       absent: [SCRUBBED_TEXT, APPROVAL_TEXT, BASE_CHOICE_TEXT],
     },
   ])('$held gets the sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'gitTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -276,7 +293,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       absent: [],
     },
   ])('$held gets the SSH sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'sshTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -329,7 +346,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       absent: [],
     },
   ])('$held gets the agents sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'agentTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -407,7 +424,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
     { held: hub('read_tools'), present: [], absent: [READ_ONLY_TEXT] },
     { held: hub('mark_lesson_applied', 'record_lesson'), present: [], absent: [READ_ONLY_TEXT] },
   ])('$held gets the library sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'libraryTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -448,7 +465,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       absent: [],
     },
   ])('$held gets the owner-decision sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'ownerDecisionTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -498,7 +515,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       absent: [OWN_ONLY_TEXT, CLEANUP_TEXT, COUNTED_TEXT, SHOWN_TEXT],
     },
   ])('$held gets the note sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'noteTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -549,7 +566,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       absent: [OWN_SESSION_TEXT, CLOSED_SESSION_TEXT, PLAN_WAITING_TEXT, ASKING_TEXT],
     },
   ])('$held gets the planning sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'planningTools',
     );
     const text = blocks[0]?.text ?? '';
@@ -627,7 +644,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       ],
     },
   ])('$held gets the agent-control sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'agentTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -811,9 +828,7 @@ describe('the artifact and file blocks, keyed to the tools each sentence is true
       absent: [FRAME_TEXT],
     },
   ])('$held gets the $block sections it holds a tool of', ({ held, block, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
-      (part) => part.source === 'hub' && part.id === block,
-    );
+    const blocks = loadedBlocks(held).filter((part) => part.source === 'hub' && part.id === block);
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
     const text = blocks[0]?.text ?? '';
     for (const sentence of present) expect(text).toContain(sentence);
@@ -851,7 +866,7 @@ describe('the artifact and file blocks, keyed to the tools each sentence is true
       absent: [SHARE_SOURCE_TEXT],
     },
   ])('$held gets the fileTools sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'fileTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -968,7 +983,7 @@ describe('the board tools share their text once, sent only for the tools a run h
       absent: [ADMIN_EDITS_TEXT],
     },
   ])('$held gets the sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'boardTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
@@ -1010,7 +1025,7 @@ describe('the browser tools share their text once, sent only for the tools a run
       absent: [],
     },
   ])('holding $held', ({ held, present, absent }) => {
-    const body = launchBlocks({ toolchains: null, tools: held })
+    const body = loadedBlocks(held)
       .filter((part) => part.source === 'hub' && part.id === browserBlock.id)
       .map((part) => part.text)
       .join('\n');

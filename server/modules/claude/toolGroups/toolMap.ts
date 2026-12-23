@@ -3,9 +3,10 @@ import { toolMapEntries } from '../../library/toolCatalog';
 import type { LookAlike, ToolMapEntry } from '../../library/toolCatalog';
 import { HUB_TOOL_PREFIX } from './toolBlocks';
 
-export const TOOL_MAP_VERSION = 2;
+export const TOOL_MAP_VERSION = 3;
 
 export const TOOL_MAP_HEADER = [
+  'Your hub and MCP tools are deferred: only their names and the lines below are loaded. Load a tool before its first call with ToolSearch (query "select:<full name>[,<full name>…]"; a hub tool\'s full name is mcp__hub__<name>). Loading a hub tool also shows the notes its tool group shares.',
   'One line per tool you hold, grouped.',
   '"not … (use …)" names a tool that could be mistaken for it; a line without it needs no such choice, or had no room to name one.',
   '"(use …)" is left out for a tool you don\'t hold.',
@@ -38,8 +39,15 @@ export const toolMapLine = (
   return clauses.length === 0 ? useFor : `${useFor}; not ${clauses.join(', ')}`;
 };
 
-export const toolMapBlockFor = (tools: ReadonlyArray<string>): Array<ToolMapBlockText> => {
-  if (!tools.some((name) => name.startsWith(HUB_TOOL_PREFIX))) return [];
+const REMOTE_TOOLS_LABEL = 'MCP server tools';
+
+export const toolMapBlockFor = (
+  tools: ReadonlyArray<string>,
+  remoteToolLines: ReadonlyArray<string> = [],
+): Array<ToolMapBlockText> => {
+  if (!tools.some((name) => name.startsWith(HUB_TOOL_PREFIX)) && remoteToolLines.length === 0) {
+    return [];
+  }
   const held = new Set(tools);
   const isHeld = (name: string): boolean => held.has(name) || held.has(`${HUB_TOOL_PREFIX}${name}`);
   const mine = toolMapEntries().filter(({ name }) => held.has(name));
@@ -59,7 +67,13 @@ export const toolMapBlockFor = (tools: ReadonlyArray<string>): Array<ToolMapBloc
           ].join('\n'),
         ];
   });
+  const remote =
+    remoteToolLines.length === 0 ? [] : [[REMOTE_TOOLS_LABEL, ...remoteToolLines].join('\n')];
   return [
-    { id: 'toolMap', version: TOOL_MAP_VERSION, body: [TOOL_MAP_HEADER, ...sections].join('\n\n') },
+    {
+      id: 'toolMap',
+      version: TOOL_MAP_VERSION,
+      body: [TOOL_MAP_HEADER, ...sections, ...remote].join('\n\n'),
+    },
   ];
 };
