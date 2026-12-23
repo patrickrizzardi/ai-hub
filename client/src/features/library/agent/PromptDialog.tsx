@@ -11,7 +11,7 @@ import { formatTokens } from '@/lib/tokens';
 
 import type { AgentDetailView } from '../api/types';
 import type { BudgetItem, PromptTexts } from './usePromptTexts';
-import { isCliOwned, itemKey } from './usePromptTexts';
+import { isCliOwned, itemKey, upFrontParts } from './usePromptTexts';
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
@@ -148,10 +148,7 @@ const DialogBody = ({
           </span>
         </div>
         <div aria-hidden="true" className="max-[760px]:hidden">
-          <BudgetStrip
-            label="Prompt budget"
-            parts={items.map((item) => ({ label: item.label, tokens: item.tokens }))}
-          />
+          <BudgetStrip label="Prompt budget" parts={upFrontParts(items)} />
         </div>
         <p className="m-0 max-w-[70ch] text-small leading-normal text-dim">
           Copy all takes the pieces the hub holds, as written. The Claude Code CLI owns the tool

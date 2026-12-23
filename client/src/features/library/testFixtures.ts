@@ -6,8 +6,8 @@ import type { Agent, AgentDetailView } from './api/types';
  */
 
 /**
- * An agent's prompt budget as the server measures it: four items in request order, of which the
- * CLI writes two. `promptOf` serves the text behind the same items, so the two reads agree.
+ * An agent's prompt budget as the server measures it: five items in request order, of which the
+ * CLI writes two and one is deferred. `promptOf` serves the text behind the same items, so the two reads agree.
  */
 export const breakdownItems = (row: Agent): AgentDetailView['contextBreakdown']['items'] => [
   { kind: 'tools', label: 'Tools', tokens: 900, runningTokens: 900, note: 'The tool schemas.' },
@@ -31,6 +31,14 @@ export const breakdownItems = (row: Agent): AgentDetailView['contextBreakdown'][
     runningTokens: 1628,
     note: 'Counted for the default model; the real block differs by a few tokens.',
   },
+  {
+    kind: 'hubTools',
+    label: 'Hub tools',
+    tokens: 600,
+    runningTokens: 1628,
+    deferred: true,
+    note: 'Deferred: not in the up-front total.',
+  },
 ];
 
 /** The text behind each of `breakdownItems`, as GET /agents/:id/prompt answers it. */
@@ -44,7 +52,8 @@ export const promptOf = (row: Agent): unknown => ({
       cli: null,
       agent: `<agent-definition>\n${row.definition}\n</agent-definition>`,
       environment: null,
-    }[kind as 'tools' | 'cli' | 'agent' | 'environment'],
+      hubTools: 'dispatch',
+    }[kind as 'tools' | 'cli' | 'agent' | 'environment' | 'hubTools'],
     ...(note === undefined ? {} : { note: kind === 'tools' ? 'Only the names are shown.' : note }),
   })),
 });

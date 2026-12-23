@@ -659,6 +659,7 @@ test('the prompt budget opens item by item, reads the text on demand, and shows 
     'false',
     'false',
     'false',
+    'false',
   ]);
   expect(server.requests.some((request) => request.path.endsWith('/prompt'))).toBe(false);
 
@@ -681,7 +682,13 @@ test('the prompt budget opens item by item, reads the text on demand, and shows 
   const opener = screen.getByRole('button', { name: 'View entire prompt' });
   await user.click(opener);
   const dialog = await screen.findByRole('dialog', { name: 'Entire prompt' });
-  const labels = ['Tools', 'Claude Code system line', 'Agent definition', 'Environment'];
+  const labels = [
+    'Tools',
+    'Claude Code system line',
+    'Agent definition',
+    'Environment',
+    'Hub tools',
+  ];
   const order = (names: Array<string>): Array<number> =>
     names.map((name) => labels.findIndex((label) => name.includes(label)));
   const pieces = within(dialog).getByRole('list', { name: 'Pieces of the prompt' });
@@ -691,7 +698,7 @@ test('the prompt budget opens item by item, reads the text on demand, and shows 
         .getAllByRole('button')
         .map((piece) => piece.textContent),
     ),
-  ).toEqual([0, 1, 2, 3]);
+  ).toEqual([0, 1, 2, 3, 4]);
   const reader = await within(dialog).findByRole('region', { name: 'Prompt text' });
   expect(
     order(
@@ -699,7 +706,7 @@ test('the prompt budget opens item by item, reads the text on demand, and shows 
         .getAllByRole('heading')
         .map((heading) => heading.textContent),
     ),
-  ).toEqual([0, 1, 2, 3]);
+  ).toEqual([0, 1, 2, 3, 4]);
   expect(reader.textContent).toContain(
     '<agent-definition>\nYou are executor.\n</agent-definition>',
   );

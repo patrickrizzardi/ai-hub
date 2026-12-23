@@ -13,7 +13,7 @@ import { formatTokens } from '@/lib/tokens';
 
 import type { PromptItem } from '../api/types';
 import type { BudgetItem, PromptTexts } from './usePromptTexts';
-import { isCliOwned, itemKey } from './usePromptTexts';
+import { isCliOwned, isDeferred, itemKey } from './usePromptTexts';
 
 const wellBody =
   'm-0 max-h-[232px] overflow-auto px-3 py-2.5 font-mono text-small leading-[1.6] text-prose [overflow-wrap:anywhere]';
@@ -180,6 +180,8 @@ export const BudgetItems = ({
   return (
     <ul aria-label="Prompt budget items" className="m-0 grid list-none gap-0.5 p-0 text-label">
       {items.map((item, index) => {
+        const deferred = isDeferred(item);
+        const toneIndex = items.slice(0, index).filter((earlier) => !isDeferred(earlier)).length;
         const key = itemKey(item);
         const isOpen = open.has(key);
         const peekId = `${prefix}-peek-${index}`;
@@ -199,11 +201,21 @@ export const BudgetItems = ({
                 aria-hidden="true"
                 className={cx(
                   'inline-block size-2 flex-none rounded-chip',
-                  swatchClass(budgetTone(index)),
+                  deferred
+                    ? 'ring-1 ring-line-strong ring-inset'
+                    : swatchClass(budgetTone(toneIndex)),
                 )}
               />
               <span className="min-w-0">{item.label}</span>
               {isCliOwned(item) ? <NoteTag tone="neutral">CLI</NoteTag> : null}
+              {deferred ? (
+                <NoteTag
+                  tone="neutral"
+                  tip="Loaded when the agent asks for it, so not in the figure above"
+                >
+                  On demand
+                </NoteTag>
+              ) : null}
               <span className="flex-1" />
               <span className="font-mono text-fg">{formatTokens(item.tokens)}</span>
               <Icon

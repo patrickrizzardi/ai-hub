@@ -12,6 +12,15 @@ export type BudgetItem = AgentDetailView['contextBreakdown']['items'][number];
 export const isCliOwned = (item: BudgetItem): boolean =>
   item.kind === 'cli' || item.kind === 'environment';
 
+export const isDeferred = (item: BudgetItem): boolean => item.deferred === true;
+
+export const upFrontParts = (
+  items: ReadonlyArray<BudgetItem>,
+): ReadonlyArray<{ readonly label: string; readonly tokens: number | null }> =>
+  items
+    .filter((item) => !isDeferred(item))
+    .map((item) => ({ label: item.label, tokens: item.tokens }));
+
 /** Which item a text belongs to: the breakdown and the text list name their items alike. */
 export const itemKey = (item: { readonly kind: string; readonly label: string }): string =>
   `${item.kind}:${item.label}`;
