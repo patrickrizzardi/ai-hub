@@ -45,6 +45,8 @@ import {
 } from './contextConstants';
 import type { MeasuredTexts, MeasureMode } from './contextConstants';
 import { isGlobRule } from './globRules';
+import { remoteMcpOf } from './remoteMcpCost';
+import type { RemoteMcpCost } from './remoteMcpCost';
 import { hubToolsText } from './hubToolsText';
 import { buildLineContext, buildLineContexts } from './lineContext';
 import { effectiveProjectIds } from '../../projects/agentAccess';
@@ -393,6 +395,7 @@ interface Assembly {
   granted: Array<HubToolName>;
   // what the granted hub tools cost; null when that could not be measured
   hubToolTokens: number | null;
+  remoteMcp: Array<RemoteMcpCost>;
   settings: HubSettingValues;
 }
 
@@ -412,6 +415,7 @@ const assemble = (
     measured,
     granted,
     hubToolTokens,
+    remoteMcp,
     settings,
   }: Assembly,
 ): Assembled => {
@@ -443,6 +447,22 @@ const assemble = (
               note: "The hub's own tools the agent is granted, by its org chart lines (dispatching, consulting or asking other agents) or by attaching them (reading the org chart), their descriptions and input schemas. They are deferred: a run carries none of them until the agent loads a tool with ToolSearch, so this count is not in the up-front total; the tool map holds each tool's line.",
             },
             text: hubToolsText(granted, hubToolLimits(settings)),
+          },
+        ]),
+    ...(remoteMcp.length === 0
+      ? []
+      : [
+          {
+            draft: {
+              kind: 'mcpTools' as const,
+              label: 'Remote MCP tools',
+              tokens: total(remoteMcp.map(({ schemaTokens }) => schemaTokens)),
+              deferred: true,
+              note: "The tool schemas of the agent's remote MCP servers, from each server's last Test; a server not tested since this count was added shows as not measured. They are deferred: a run carries none of them until the agent loads a tool with ToolSearch, so this count is not in the up-front total.",
+            },
+            text: remoteMcp
+              .map(({ name, toolNames }) => `${name}: ${toolNames.join(', ')}`)
+              .join('\n'),
           },
         ]),
   ];
@@ -535,12 +555,21 @@ const buildAssembled = async (
   };
   const composed = compose(agent, sources, granted);
   const settings = await hubSettings();
-  const [measured, hubToolTokens] = await Promise.all([
+  const [measured, hubToolTokens, remoteMcpOfAgent] = await Promise.all([
     measureFixed(composed.texts, agent.userId),
     measureHubTools(granted, hubToolLimits(settings), agent.userId),
+    remoteMcpOf(agent.userId, [agent]),
   ]);
   return succeed(
-    assemble(agent, { sources, composed, measured, granted, hubToolTokens, settings }),
+    assemble(agent, {
+      sources,
+      composed,
+      measured,
+      granted,
+      hubToolTokens,
+      remoteMcp: remoteMcpOfAgent.get(agent.id) ?? [],
+      settings,
+    }),
   );
 };
 
@@ -657,7 +686,7 @@ export const promptTotals = async (
       composed: compose(agent, sources, seat.granted),
     };
   });
-  const [measured, hubTools] = await Promise.all([
+  const [measured, hubTools, remoteMcpOfAgent] = await Promise.all([
     measureFixed(
       prepared.flatMap(({ composed }) => composed.texts),
       userId,
@@ -668,6 +697,7 @@ export const promptTotals = async (
         measureHubTools(granted, hubToolLimits(settings), userId, mode),
       ),
     ),
+    remoteMcpOf(userId, agents),
   ]);
   return succeed(
     new Map(
@@ -678,6 +708,7 @@ export const promptTotals = async (
           measured,
           granted,
           hubToolTokens: hubTools[i] ?? null,
+          remoteMcp: remoteMcpOfAgent.get(agent.id) ?? [],
           settings,
         });
         return [agent.id, { tokens: breakdown.upFrontTokens, complete: breakdown.complete }];

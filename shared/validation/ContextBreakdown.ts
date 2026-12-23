@@ -20,6 +20,7 @@ import * as v from 'valibot';
 export const contextItemKind = [
   'tools',
   'hubTools',
+  'mcpTools',
   'cli',
   'hub',
   'agent',

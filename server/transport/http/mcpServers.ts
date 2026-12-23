@@ -7,6 +7,7 @@ import {
   testMcpServer,
   updateMcpServer,
 } from '../../modules/mcp/servers';
+import { measureRemoteMcpTokens } from '../../modules/claude/tokenMeter';
 import type { McpServerView, McpTestResult } from '../../../shared/validation/McpServer';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
@@ -37,6 +38,6 @@ export const registerMcpServerRoutes = (api: RouteGroup): void => {
   });
 
   api.post('/mcp-servers/:id/test', async (ctx: AuthedContext): Promise<McpTestResult> =>
-    testMcpServer(ctx.state.userId, idParam(ctx)),
+    testMcpServer(ctx.state.userId, idParam(ctx), measureRemoteMcpTokens),
   );
 };

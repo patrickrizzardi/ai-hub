@@ -204,6 +204,7 @@ describe('an MCP server', () => {
   // result for a key since replaced.
   test('is tested with its key as a bearer token, and the stored test is cleared by a new key', async () => {
     const user = await harness.newUser();
+    await harness.newAccount(user);
     const created = await addServer(user);
     const tested = await harness.api(user, 'POST', `${api}/mcp-servers/${created.id}/test`);
     expect(tested.status).toBe(200);
@@ -213,6 +214,7 @@ describe('an MCP server', () => {
         { name: 'make_model', description: 'Makes a model from a prompt' },
         { name: 'broken', description: 'Always fails' },
       ],
+      schemaTokens: 1,
     });
     expect(fake.authorizations.at(-1)).toBe(`Bearer ${KEY}`);
     const stored = view((await harness.api(user, 'GET', `${api}/mcp-servers`)).json[0]);
@@ -228,6 +230,38 @@ describe('an MCP server', () => {
     expect(refused.json.ok).toBe(false);
     expect(refused.json.tools).toEqual([]);
     expect(JSON.stringify(refused.json)).not.toContain(OTHER_KEY);
+  });
+
+  test("Medium: the remote MCP tool schemas every run is sent are counted in the agent's context breakdown from its last Test, not as free before one", async () => {
+    const user = await harness.newUser();
+    await harness.newAccount(user);
+    const server = await addServer(user);
+    const agentId = await harness.newAgent(user, { name: 'Counted', tools: ['Read'] });
+    const attach = async (): Promise<{ kind: string; tokens: number | null }> => {
+      const response = await harness.api(user, 'PUT', `${api}/agents/${agentId}`, {
+        name: 'Counted',
+        definition: 'You count.',
+        defaultModel: 'haiku',
+        defaultEffort: 'low',
+        tools: ['Read'],
+        ruleIds: [],
+        runbookIds: [],
+        roleIds: [],
+        excludedRuleIds: [],
+        excludedRunbookIds: [],
+        projectIds: [],
+        mcpServerIds: [server.id],
+      });
+      expect(response.status).toBe(200);
+      const breakdown = (await harness.api(user, 'GET', `${api}/agents/${agentId}`)).json
+        .contextBreakdown as { items: Array<{ kind: string; tokens: number | null }> };
+      const item = breakdown.items.find(({ kind }) => kind === 'mcpTools');
+      if (item === undefined) throw new Error('No mcpTools item in the breakdown');
+      return item;
+    };
+    expect((await attach()).tokens).toBeNull();
+    await harness.api(user, 'POST', `${api}/mcp-servers/${server.id}/test`);
+    expect((await attach()).tokens).toBe(1);
   });
 
   // Medium tier. Bug caught: a server's push missing its attached agents, or an agent update that

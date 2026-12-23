@@ -1,5 +1,6 @@
 import { BaseError, UniqueConstraintError } from 'sequelize';
 import type { Transaction } from 'sequelize';
+import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import AgentMcpServer from '../../database/models/AgentMcpServer';
@@ -29,6 +30,8 @@ import {
 import { SecretOpenError } from '../secrets/crypto';
 import { McpConnectError } from './errors';
 import { connectServer } from './connectServer';
+import { proxyServer } from './proxyServer';
+import type { RemoteConnection } from './remoteClient';
 import { addressColumns, assertTunnelable, placeOf, releaseTunnel } from './sshPlace';
 import { readState, sealableState } from './oauthState';
 import { summarizeSignIns, summaryOf } from './oauthSummary';
@@ -500,6 +503,25 @@ export const deleteMcpServer = async (userId: number, id: number): Promise<void>
   await releaseTunnel(userId, place);
 };
 
+export type SchemaTokenCounter = (
+  server: McpSdkServerConfigWithInstance,
+  userId: number,
+) => Promise<number>;
+
+const measuredSchemaTokens = async (
+  server: McpServer,
+  connection: RemoteConnection,
+  countSchemaTokens: SchemaTokenCounter,
+): Promise<number | null> => {
+  if (connection.tools.length === 0) return 0;
+  try {
+    return await countSchemaTokens(proxyServer(server.name, connection), server.userId);
+  } catch (error) {
+    console.error(`Counting the tool schemas of MCP server ${server.id} failed`, error);
+    return null;
+  }
+};
+
 /*
  * The Test: connects with the stored key (or, for an OAuth server, an access token renewed first
  * when the cached one is missing or about to expire), lists the tools, and stores the outcome (testedAt, and
@@ -509,7 +531,11 @@ export const deleteMcpServer = async (userId: number, id: number): Promise<void>
  * cleared Test of its edit. One Test at a time per server: a second while one runs is a 'conflict'.
  * Costs one connection and one request per page of the server's tools.
  */
-export const testMcpServer = async (userId: number, id: number): Promise<McpTestResult> => {
+export const testMcpServer = async (
+  userId: number,
+  id: number,
+  countSchemaTokens: SchemaTokenCounter,
+): Promise<McpTestResult> => {
   const server = await ownServerOrThrow(userId, id);
   const result = await oneTestAtATime(
     `mcp:${server.id}`,
@@ -518,10 +544,16 @@ export const testMcpServer = async (userId: number, id: number): Promise<McpTest
       const connected = await connectServer(server);
       if (!connected.ok) return { ok: false, tools: [], error: connected.error };
       const { tools } = connected.connection;
+      const schemaTokens = await measuredSchemaTokens(
+        server,
+        connected.connection,
+        countSchemaTokens,
+      );
       await connected.connection.close();
       return {
         ok: true,
         tools: tools.map(({ name, description }) => ({ name, description: description ?? '' })),
+        ...(schemaTokens === null ? {} : { schemaTokens }),
       };
     },
   );

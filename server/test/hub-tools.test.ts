@@ -800,6 +800,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__agent_status',
       'mcp__hub__answer_agent',
       'mcp__hub__dispatch_agent',
+      'mcp__hub__find_holders',
       'mcp__hub__kill_agent',
       'mcp__hub__list_agents',
       'mcp__hub__pause_agent',
@@ -1785,6 +1786,63 @@ describe('which hub tools an agent is served', () => {
     expect(listed.join('\n')).not.toContain('turn cap');
     expect(entry('Bare')).toStartWith(`- Bare (agentId `);
     expect(entry('Bare')).not.toContain('null');
+  });
+});
+
+describe('find_holders', () => {
+  test('Medium: a lead that lacks a tool, MCP server or SSH level finds the agent it may dispatch that has it, from live grants (not a holder out of reach or a revoked grant)', async () => {
+    const w = await setUp();
+    const { createMcpServer } = await import('../modules/mcp/servers');
+    const mcp = await createMcpServer(w.user, {
+      name: 'linear',
+      url: 'https://mcp.example.com/mcp',
+    });
+    const make = async (name: string, tools: Array<string>, mcpServerIds: Array<number> = []) => {
+      const created = await h.api(w.user, 'POST', '/api/v1/agents', {
+        ...agentBody(name, tools, []),
+        mcpServerIds,
+      });
+      expect(created.status).toBe(201);
+      return created.json.id as number;
+    };
+    const tooled = await make('Tooled', ['Read', 'Bash'], [mcp.id]);
+    await make('Plain', ['Read']);
+    const outside = await make('Outside', ['Read', 'Bash'], [mcp.id]);
+    await line(w.user, w.managerSeat, await seat(w.user, tooled));
+    expect(
+      (
+        await h.api(w.user, 'PUT', `/api/v1/agents/${tooled}/ssh-access`, {
+          hours: 1,
+          level: 'observe',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await h.api(w.user, 'PUT', `/api/v1/agents/${outside}/ssh-access`, {
+          hours: 1,
+          level: 'admin',
+        })
+      ).status,
+    ).toBe(200);
+
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'find holders');
+    const find = async (input: Record<string, unknown>): Promise<string> =>
+      textOf(await toolsOf(manager)('find_holders', input));
+
+    expect(await find({ tool: 'Bash' })).toBe(
+      `Agents you may dispatch that have the tool Bash:\n- Tooled (agentId ${tooled})`,
+    );
+    expect(await find({ tool: 'mcp__hub__dispatch_agent' })).toContain('None of the agents');
+    expect(await find({ mcpServer: 'Linear' })).toContain(`- Tooled (agentId ${tooled})`);
+    expect(await find({ sshLevel: 'observe' })).toContain(`- Tooled (agentId ${tooled})`);
+    expect(await find({ sshLevel: 'admin' })).toContain('None of the agents');
+    expect(await find({ tool: 'no_such_tool' })).toContain('No tool named "no_such_tool"');
+    expect(await find({ tool: 'Bash', mcpServer: 'linear' })).toContain('exactly one');
+    expect(await find({})).toContain('exactly one');
+
+    expect((await h.api(w.user, 'DELETE', `/api/v1/agents/${tooled}/ssh-access`)).status).toBe(200);
+    expect(await find({ sshLevel: 'observe' })).toContain('None of the agents');
   });
 });
 
@@ -5410,13 +5468,13 @@ describe("the hub tools in an agent's context breakdown", () => {
       tokens: 777 + HUB_TOOLS_REQUEST_TOKENS,
       deferred: true,
     });
-    // each set is measured once per process, so the dispatcher's nine and the always-on tools,
+    // each set is measured once per process, so the dispatcher's ten and the always-on tools,
     // which every agent has, may have been measured by an earlier test, beside other sets of the
     // same size
     expect(
       measuredHubTools.some(
         (set) =>
-          set.length === 9 + alwaysOnHubTools.length && set.includes(DISPATCH_AGENT_DESCRIPTION),
+          set.length === 10 + alwaysOnHubTools.length && set.includes(DISPATCH_AGENT_DESCRIPTION),
       ),
     ).toBe(true);
     expect(perUse.map((item) => item.kind)).toEqual([

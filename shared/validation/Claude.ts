@@ -115,6 +115,7 @@ export const hubTools = [
   'mcp__hub__delete_scheduled_job',
   'mcp__hub__dispatch_agent',
   'mcp__hub__edit_plan',
+  'mcp__hub__find_holders',
   'mcp__hub__forward_file',
   'mcp__hub__forward_image',
   'mcp__hub__git_attach_github',
