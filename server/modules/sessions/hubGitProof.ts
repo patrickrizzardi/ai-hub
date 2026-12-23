@@ -54,7 +54,7 @@ const proofText = (
       : [
           'Undriven:',
           ...undriven.map((entry) => entryLine(entry, fence)),
-          'Drive each at this exact head with one browser_run_script call giving prNumber and headSha, its steps visiting a route of each (drives made with the per-action browser tools do not count).',
+          'Drive each at this exact head with one browser_run_script call from your worktree on that commit, its steps visiting a route of each (drives made with the per-action browser tools do not count).',
         ]),
     ...(proof.entries.length === undriven.length
       ? []
@@ -65,6 +65,48 @@ const proofText = (
             .map((entry) => entryLine(entry, fence)),
         ]),
   ].join('\n');
+};
+
+const UNDRIVEN_LIMIT = 8;
+
+interface ProofProject {
+  userId: number;
+  id: number;
+  slug: string;
+}
+
+const heldProofWarning = async (
+  project: ProofProject,
+  token: string,
+  pull: { number: number; baseRef: string; headSha: string },
+  fence: Fence,
+): Promise<string | null> => {
+  const proof = await readFrontEndProof({
+    userId: project.userId,
+    projectId: project.id,
+    token,
+    slug: project.slug,
+    baseRef: pull.baseRef,
+    headSha: pull.headSha,
+    prNumber: pull.number,
+  });
+  if (!proofHolds(proof)) return null;
+  if (proof.kind !== 'judged') return `Warning: ${verdictLine(proof)}`;
+  const undriven = proof.entries.filter((entry) => entry.drivenBy.length === 0);
+  const named = undriven.slice(0, UNDRIVEN_LIMIT).map((entry) => fence(entry.id));
+  const more = undriven.length - named.length;
+  return `Warning: the front-end proof is HELD at head ${pull.headSha}: not driven: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}. The hub does not merge until each is driven at this commit (browser_run_script from your worktree; pr_proof lists the routes).`;
+};
+
+export const heldProofSuffix = async (
+  project: ProofProject,
+  token: string,
+  pull: { number: number; baseRef: string; headSha: string; state: string; merged: boolean },
+  { markedReady, fence }: { markedReady: boolean; fence: Fence },
+): Promise<string> => {
+  if (!markedReady || pull.merged || pull.state !== 'open') return '';
+  const warning = await heldProofWarning(project, token, pull, fence);
+  return warning === null ? '' : `\n${warning}`;
 };
 
 interface PullChoice {

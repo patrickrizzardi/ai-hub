@@ -1354,6 +1354,80 @@ describe("a 'never ask' project's pr_merge still checks CI before it merges", ()
     expect(merges(w, 81)).toBe(1);
   });
 
+  const driveWithNoPull = async (w: World, sha: string, route: string): Promise<string> => {
+    const {
+      appendRoute,
+      finishDrive: finish,
+      insertOpenDrive,
+    } = await import('../modules/browserDriver/driveLog');
+    const driveId = await insertOpenDrive({
+      userId: w.user,
+      sessionId: null,
+      projectId: w.project,
+      prNumber: null,
+      prHeadSha: sha,
+      kind: 'script',
+    });
+    await appendRoute(driveId, { route, at: new Date().toISOString() });
+    await finish(driveId, { status: 'finished', endReason: 'done', artifactId: null });
+    return driveId;
+  };
+
+  test('High: a drive made at the head before any pull request existed leaving pr_proof and the merge gate HELD, or pr_update readyForReview going out with no word that the proof is held', async () => {
+    const { w, session } = await neverPull(87, [checkRun('ci', 'completed', 'success')], [], true, {
+      map: CART_MAP,
+      changed: ['client/src/cart/Cart.vue'],
+    });
+    routeUnshownProtection(w);
+    const held = await session.call('mcp__hub__pr_update', { readyForReview: true });
+    expect(held.error).toBe(false);
+    expect(held.text).toContain('front-end proof is HELD');
+    expect(held.text).toContain('cart');
+    const sha = (await session.call('mcp__hub__pr_proof', {})).text.match(
+      /at head ([0-9a-f]{40})/u,
+    )?.[1];
+    const driveId = await driveWithNoPull(w, sha ?? '', '/cart');
+    const clear = await session.call('mcp__hub__pr_proof', {});
+    expect(clear.text).toContain('CLEAR: every touched feature was driven at this head.');
+    expect(clear.text).toContain(`driven by drive ${driveId}`);
+    const quiet = await session.call('mcp__hub__pr_update', { readyForReview: true });
+    expect(quiet.text).not.toContain('HELD');
+    expect((await session.call('mcp__hub__pr_merge', { deleteBranch: false })).error).toBe(false);
+  });
+
+  test("High: a drive recording a head other than the commit its worktree is on, or a pull request that is not its branch's open one; and a drive from a worktree recording no commit", async () => {
+    const { w, session } = await neverPull(88, [checkRun('ci', 'completed', 'success')], [], true);
+    const { pullRequestOfDrive } = await import('../modules/sessions/driveCommit');
+    const { default: Session } = await import('../database/models/Session');
+    const tip = await headOf(w, (await rowOf(session.sessionId)).path);
+    expect(await pullRequestOfDrive(w.user, session.sessionId, {})).toEqual({
+      prHeadSha: tip,
+      prNumber: 88,
+    });
+    expect(
+      await pullRequestOfDrive(w.user, session.sessionId, {
+        prNumber: 88,
+        prHeadSha: tip.slice(0, 9),
+      }),
+    ).toEqual({ prHeadSha: tip, prNumber: 88 });
+    await expect(
+      pullRequestOfDrive(w.user, session.sessionId, { prHeadSha: 'f'.repeat(40) }),
+    ).rejects.toThrow('is not the commit your worktree is on');
+    await expect(pullRequestOfDrive(w.user, session.sessionId, { prNumber: 999 })).rejects.toThrow(
+      "is not the open pull request of your worktree's branch",
+    );
+
+    const bare = crypto.randomUUID();
+    await Session.create({
+      id: bare,
+      accountId: w.account,
+      userId: w.user,
+      agentId: w.agent,
+      projectId: w.project,
+    });
+    expect(await pullRequestOfDrive(w.user, bare, { prNumber: 5 })).toEqual({ prNumber: 5 });
+  });
+
   test.each([
     ['always', 84, 'Merge setting: Always ask me. Every merge of this pull request waits for'],
     [
