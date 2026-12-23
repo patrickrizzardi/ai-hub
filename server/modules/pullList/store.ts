@@ -25,18 +25,3 @@ export const verdictsByPull = async (
   }
   return byPull;
 };
-
-export const finishedDriveCounts = async (
-  userId: number,
-  projectId: number,
-  prNumbers: ReadonlyArray<number>,
-): Promise<Map<number, number>> => {
-  const rows = await sequelize.query<{ prNumber: number; driveCount: number }>(
-    `SELECT "prNumber", count(*)::int AS "driveCount" FROM "browserDrives"
-      WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = ANY($3::int[])
-        AND "status" = 'finished'
-      GROUP BY "prNumber"`,
-    { bind: [userId, projectId, [...prNumbers]], type: QueryTypes.SELECT },
-  );
-  return new Map(rows.map(({ prNumber, driveCount }) => [prNumber, driveCount]));
-};

@@ -10,7 +10,7 @@ import { isRulesSyncHead } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
-import { wakeOpenersOfRedPulls } from '../ciWake/ciWake';
+import { messageOpenersOfPulls } from '../ciWake/ciWake';
 import { keepRequiredChecks } from '../requiredChecks/keep';
 import { asBackground } from '../github/callContext';
 import { DoorVerdictError } from './errors';
@@ -171,11 +171,7 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
         project.id,
         pulls.map((pull) => pull.number),
       );
-      const driveEnds = await lastFinishedDriveEnds(
-        project.userId,
-        project.id,
-        pulls.map((pull) => pull.number),
-      );
+      const driveEnds = await lastFinishedDriveEnds(project.userId, project.id, pulls);
       for (const pull of pulls) {
         if (isRulesSyncHead({ ref: pull.headRef, repoSlug: pull.headRepoSlug }, slug)) continue;
         if (
@@ -201,7 +197,7 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
         );
       }
       await asBackground('ciWake', async () =>
-        wakeOpenersOfRedPulls(asGithub(project), token, pulls),
+        messageOpenersOfPulls(asGithub(project), token, pulls),
       );
       noteProblem(project.id, comments.problem);
     } catch (error) {

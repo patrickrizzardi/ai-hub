@@ -13,3 +13,4 @@ export {
   SCRIPT_MAX_LATENCY_MS,
   SCRIPT_MAX_STEPS,
 } from './limits';
+export type { PullRequestGiven } from './drives';

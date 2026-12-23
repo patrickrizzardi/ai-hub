@@ -16,7 +16,7 @@ import { gitTokenOf } from '../worktrees/project';
 import { pickPull, siblingOpenPull } from '../worktrees/pull';
 import { ciOps } from './hubGitCi';
 import { pullReadOps } from './hubGitPulls';
-import { proofOps } from './hubGitProof';
+import { heldProofSuffix, proofOps } from './hubGitProof';
 import { runWatchGitOps } from './runWatchWiring';
 import { workflowOps } from './hubGitWorkflows';
 import { markReadyForReview, openForBranch } from './hubGitBranchPull';
@@ -272,7 +272,8 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         if (readyForReview === true && pull.draft) {
           await markReadyForReview(token, project.slug, pull.number, fence);
         }
-        return `Updated pull request #${pull.number}. Now: ${pullLine(await readPull(token, project.slug, updated?.number ?? pull.number), fence)}`;
+        const now = await readPull(token, project.slug, updated?.number ?? pull.number);
+        return `Updated pull request #${pull.number}. Now: ${pullLine(now, fence)}${await heldProofSuffix(project, token, now, { markedReady: readyForReview === true, fence })}`;
       }),
 
     prMerge: async ({ method, deleteBranch = true, base, reason }) =>

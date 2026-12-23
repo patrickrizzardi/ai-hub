@@ -62,7 +62,7 @@ const scriptInput = {
     .string()
     .regex(/^[0-9a-f]{7,64}$/)
     .optional()
-    .describe('Its head commit, as pr_read gives it'),
+    .describe("The worktree's commit, as git_log gives it"),
   latencyMs: z
     .number()
     .int()
@@ -81,13 +81,16 @@ const scriptInput = {
     ),
 };
 
+const warningLine = (warning: string | null): string =>
+  warning === null ? '' : `\nWarning: ${warning}`;
+
 const scriptSuccessText = (answer: Extract<ScriptAnswer, { ok: true }>): string =>
-  `Script ran: ${answer.steps} steps in ${answer.seconds} s.\n${endText(answer.outcome)}`;
+  `Script ran: ${answer.steps} steps in ${answer.seconds} s.\n${endText(answer.outcome)}${warningLine(answer.warning)}`;
 
 const scriptFailureText = (answer: Extract<ScriptAnswer, { ok: false }>): string =>
   `Script failed at step ${answer.step} (${answer.stepText}): ${answer.reason}\nNothing was stored; the run is discarded.\nRoutes visited: ${answer.routes.length === 0 ? 'none' : answer.routes.join(' -> ')}.\n${answer.snapshot}${
     answer.png === null ? '\n[no screenshot could be taken]' : ''
-  }`;
+  }${warningLine(answer.warning)}`;
 
 interface ScriptToolResult {
   [field: string]: unknown;
