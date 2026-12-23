@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os';
 import { startup } from '@anthropic-ai/claude-agent-sdk';
-import type { Options } from '@anthropic-ai/claude-agent-sdk';
+import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk';
 import { defaultAccountToken } from '../sessions/account';
 import { withMeasurementSlot } from './measurementSlots';
 import { defaultSettings, withToken } from './settings';
@@ -110,6 +110,16 @@ export const measureToolTokens = async (tools: Array<string>, userId: number): P
   if (tools.length === 0) return 0;
   return rowTokens({ systemPrompt: '', tools }, 'system_tools', await defaultAccountToken(userId));
 };
+
+export const measureRemoteMcpTokens = async (
+  server: McpSdkServerConfigWithInstance,
+  userId: number,
+): Promise<number> =>
+  rowTokens(
+    { systemPrompt: '', tools: [], mcpServers: { [server.name]: server } },
+    'mcp_tools',
+    await defaultAccountToken(userId),
+  );
 
 // The schemas, descriptions included, of these hub tools as a run's CLI is sent them.
 export const measureHubToolTokens = async (

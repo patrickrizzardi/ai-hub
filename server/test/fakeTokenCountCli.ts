@@ -9,8 +9,17 @@ export interface TokenCounters {
   hubTools?: (descriptions: Array<string>) => number | Promise<number>;
 }
 
+interface ListedTools {
+  tools: Array<{ description?: string }>;
+}
+
 interface RegisteredTools {
-  instance?: { _registeredTools?: Record<string, { description?: string }> };
+  instance?: {
+    _registeredTools?: Record<string, { description?: string }>;
+    server?: {
+      _requestHandlers?: Map<string, (request: unknown, extra: unknown) => Promise<ListedTools>>;
+    };
+  };
 }
 
 const oneTokenPerCharacter = (text: string): number => text.length;
@@ -19,11 +28,18 @@ const oneTokenPerTool = (tools: Array<string>): number => tools.length;
 
 const oneTokenForTheHubTools = (): number => 1;
 
-const hubToolDescriptions = (mcpServers: unknown): Array<string> => {
+const hubToolDescriptions = async (mcpServers: unknown): Promise<Array<string>> => {
   if (typeof mcpServers !== 'object' || mcpServers === null) return [];
-  return Object.values(mcpServers as Record<string, RegisteredTools>).flatMap((server) =>
-    Object.values(server.instance?._registeredTools ?? {}).map((tool) => tool.description ?? ''),
+  const descriptions = await Promise.all(
+    Object.values(mcpServers as Record<string, RegisteredTools>).map(async (server) => {
+      const registered = Object.values(server.instance?._registeredTools ?? {});
+      if (registered.length > 0) return registered.map((tool) => tool.description ?? '');
+      const list = server.instance?.server?._requestHandlers?.get('tools/list');
+      if (list === undefined) return [];
+      return (await list({ method: 'tools/list' }, {})).tools.map((tool) => tool.description ?? '');
+    }),
   );
+  return descriptions.flat();
 };
 
 interface MeteredSession {
@@ -48,7 +64,7 @@ const rowsOf = async (
       tokens: await (counters.tools ?? oneTokenPerTool)(names),
     });
   }
-  const hubDescriptions = hubToolDescriptions(session.mcpServers);
+  const hubDescriptions = await hubToolDescriptions(session.mcpServers);
   if (hubDescriptions.length > 0) {
     rows.push({
       id: 'mcp_tools',

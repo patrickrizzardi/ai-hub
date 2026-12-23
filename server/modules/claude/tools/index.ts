@@ -65,6 +65,7 @@ import {
 import { gitOpNames, HubToolError } from './contract';
 import type { GitOps, HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
+import { findHoldersTool } from './findHolders';
 import { listAgentsTool } from './listAgents';
 import {
   createNoteTool,
@@ -242,6 +243,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__update_scheduled_job: (ops) => asMember(updateScheduledJobTool(ops)),
   mcp__hub__suggest: (ops) => asMember(suggestTool(ops)),
   mcp__hub__kill_agent: (ops) => asMember(killAgentTool(ops)),
+  mcp__hub__find_holders: (ops) => asMember(findHoldersTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
   mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
   mcp__hub__move_task: (ops) => asMember(moveTaskTool(ops)),
@@ -397,6 +399,7 @@ const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits)
       wait: notForUse,
       status: notForUse,
       agents: notForUse,
+      holders: notForUse,
       kill: notForUse,
       stop: notForUse,
       pause: notForUse,

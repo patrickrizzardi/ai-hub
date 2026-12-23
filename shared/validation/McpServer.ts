@@ -505,6 +505,7 @@ export const McpTestResultSchema = v.object({
   ok: v.boolean(),
   tools: v.array(McpToolSummarySchema),
   error: v.optional(v.string()),
+  schemaTokens: v.optional(v.number()),
 });
 export type McpTestResult = v.InferOutput<typeof McpTestResultSchema>;
 

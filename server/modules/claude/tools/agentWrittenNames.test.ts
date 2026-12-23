@@ -7,6 +7,7 @@ import { changeProjectTool } from './changeProject';
 import type { HubOps, ToolText } from './contract';
 import { forwardImageTool } from './forwardImage';
 import { listLibraryChangesTool, readLibraryChangeTool } from './libraryChanges';
+import { findHoldersTool } from './findHolders';
 import { listAgentsTool } from './listAgents';
 import { listProjectsTool } from './listProjects';
 import { resumeAgentTool } from './pauseAgent';
@@ -135,6 +136,7 @@ const ops = {
       maxRunning: null,
     },
   ],
+  holders: async () => ({ ok: true as const, agents: [{ agentId: 1, name: HOSTILE }] }),
   listLibraryChanges: async () => ({ entries: [change], more: false }),
   readLibraryChange: async () => [change],
   resume: async () => ({
@@ -216,6 +218,7 @@ describe('agent-written names and reasons reach another agent with the hub tags 
     ['view_org chart', () => callWith(viewOrgTool(ops), {})],
     ['view_org agent', () => callWith(viewOrgTool(ops), { agentId: 1 })],
     ['list_agents', () => callWith(listAgentsTool(ops), {})],
+    ['find_holders', () => callWith(findHoldersTool(ops), { tool: 'Bash' })],
     ['list_library_changes', () => callWith(listLibraryChangesTool(ops), {})],
     ['read_library_change', () => callWith(readLibraryChangeTool(ops), { changeId: 4 })],
     ['resume_agent', () => callWith(resumeAgentTool(ops), { sessionId: 's1' })],
