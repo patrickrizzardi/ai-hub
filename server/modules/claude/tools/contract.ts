@@ -41,6 +41,7 @@ import type { SessionImage } from '../../../../shared/validation/SessionImage';
 import type { TurnTokens } from '../usage';
 import type { CreatedHeld, PauseOutcome, ResumeOutcome } from './pauseOutcome';
 import type { LibraryMcpServerEntry } from './libraryMcp';
+import type { HolderQuery, HoldersAnswer } from '../../../../shared/validation/Holders';
 
 export type { PausedBelow, PauseOutcome, ResumedBelow, ResumeOutcome } from './pauseOutcome';
 
@@ -455,6 +456,7 @@ export interface HubOps
   status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
   // the agents the caller's seat may dispatch, by name, with their projects
   agents: () => Promise<Array<DispatchTargetEntry>>;
+  holders: (query: HolderQuery) => Promise<HoldersAnswer>;
   // kill_agent: cancels the session's run and those below it, dropping what they had unread (sessions/kill.ts)
   kill: (sessionId: string, signal: AbortSignal | undefined) => Promise<KillOutcome>;
   // stop_agent: interrupts the session's run and those below it now and holds them (sessions/pause.ts)
@@ -610,6 +612,7 @@ export interface HubOps
 // git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its servers over SSH (hubSsh.ts), its toolchain requests (toolchainRequests.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
 export type OpsMadeElsewhere =
   | 'agents'
+  | 'holders'
   | 'pause'
   | 'resume'
   | 'stop'

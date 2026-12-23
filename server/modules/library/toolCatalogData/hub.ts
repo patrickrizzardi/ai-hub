@@ -22,6 +22,14 @@ export const HUB_TOOLS = {
       { notFor: 'the org chart', instead: ['view_org'] },
     ],
   },
+  mcp__hub__find_holders: {
+    category: 'hub',
+    label: 'Org Find Holders',
+    description:
+      'Finds the agents this one may dispatch that have a tool, MCP server or SSH access',
+    useFor: 'use for who has a tool, MCP server or SSH access you lack',
+    lookAlikes: [],
+  },
   mcp__hub__wait_for_agents: {
     category: 'hub',
     label: 'Org Wait',

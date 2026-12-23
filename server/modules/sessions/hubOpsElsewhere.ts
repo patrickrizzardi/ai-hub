@@ -2,6 +2,7 @@ import type { SharedEmit } from './hubImages';
 import type { HubCaller, HubOps, OpsMadeElsewhere } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { agentsOps } from './hubAgents';
+import { holdersOps } from './hubHolders';
 import { artifactOps } from './hubArtifacts';
 import { boardOps } from './hubBoard';
 import { apiDriveOps } from './hubApiDrive';
@@ -43,6 +44,7 @@ export const opsMadeElsewhere = (
   withOpenStepsNudge(
     {
       ...agentsOps(caller),
+      ...holdersOps(caller),
       ...pauseOps(caller),
       ...killOps(caller, limits),
       ...orgOps(caller),
