@@ -237,3 +237,85 @@ describe('the red-CI wake', () => {
     expect(await wokenHead(76)).toBeNull();
   });
 });
+
+const CART_MAP = JSON.stringify([
+  { id: 'cart', title: 'Cart', routes: ['/cart'], paths: ['client/src/cart/**'] },
+]);
+
+const nudgedHead = async (prNumber: number): Promise<string | null> =>
+  (
+    await sequelize.query<{ proofNudgedHeadSha: string | null }>(
+      `SELECT "proofNudgedHeadSha" FROM "sessionPulls" WHERE "projectId" = $1 AND "prNumber" = $2`,
+      { bind: [world.project, prNumber], type: QueryTypes.SELECT },
+    )
+  )[0]?.proofNudgedHeadSha ?? null;
+
+const commitWithMap = async (content: string): Promise<string> => {
+  await commitToBranch(world.repoDir, 'main', {
+    'feature-map.json': CART_MAP,
+    ...readyRepositoryFiles(),
+    'client/src/cart/Cart.vue': content,
+  });
+  routeRequiredChecks(api, SLUG, [READY_CHECK], {
+    base: 'main',
+    tip: mainTipOf(world.repoDir),
+  });
+  return git(world.repoDir, ['rev-parse', 'refs/heads/main']);
+};
+
+const driveAt = async (sha: string, route: string): Promise<void> => {
+  const { appendRoute, finishDrive, insertOpenDrive } =
+    await import('../modules/browserDriver/driveLog');
+  const driveId = await insertOpenDrive({
+    userId: world.user,
+    sessionId: null,
+    projectId: world.project,
+    prNumber: null,
+    prHeadSha: sha,
+    kind: 'script',
+  });
+  await appendRoute(driveId, { route, at: new Date().toISOString() });
+  await finishDrive(driveId, { status: 'finished', endReason: 'done', artifactId: null });
+};
+
+describe('the green-but-undriven proof nudge', () => {
+  // Bug caught: a builder whose checks are green waits for a merge the hub is holding for a drive
+  // it never made, and drives only after the PR sat HELD (the second drive Chief does not want);
+  // the nudge repeating on every sweep; a drive made before the PR counting too little to stop it.
+  test('Medium: green checks with a held proof message the opener once per head, naming the undriven feature; a drive at the head, or red checks, send none', async () => {
+    const opener = await newSession('Backend Engineer');
+    await Promise.all([openedBy(opener, 81), openedBy(opener, 82)]);
+    const first = await commitWithMap('nudge one');
+    open({ number: 81, sha: first, runs: [ok(11, 'ci')] });
+
+    await sweepVerdicts();
+    expect(received.get(opener)).toHaveLength(1);
+    const [message = ''] = received.get(opener) ?? [];
+    expect(message).toContain('#81');
+    expect(message).toContain(first);
+    expect(message).toContain('cart');
+    expect(message).toContain('/cart');
+    expect(await nudgedHead(81)).toBe(first);
+
+    await sweepVerdicts();
+    expect(received.get(opener)).toHaveLength(1);
+
+    const second = await commitWithMap('nudge two');
+    open({ number: 81, sha: second, runs: [ok(12, 'ci')] });
+    await sweepVerdicts();
+    expect(received.get(opener)).toHaveLength(2);
+    expect(received.get(opener)?.[1]).toContain(second);
+
+    const driven = await commitWithMap('nudge three');
+    await driveAt(driven, '/cart');
+    open({ number: 81, sha: driven, runs: [ok(13, 'ci')] });
+    await sweepVerdicts();
+    expect(received.get(opener)).toHaveLength(2);
+
+    const failing = await commitWithMap('nudge four');
+    open({ number: 82, sha: failing, runs: [red(14, 'ci')] });
+    await sweepVerdicts();
+    expect(received.get(opener)?.filter((text) => text.includes('are green'))).toHaveLength(2);
+    expect(await nudgedHead(82)).toBeNull();
+  });
+});

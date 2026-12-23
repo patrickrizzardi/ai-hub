@@ -1,3 +1,4 @@
+import { proofHolds, readFrontEndProof } from '../doorVerdict';
 import { GithubError } from '../github/client';
 import type { ListedPull } from '../pullList/githubPulls';
 import { sendHubMessage } from '../sessions/dispatch';
@@ -7,7 +8,9 @@ import type { Fence } from '../sessions/hubGitContext';
 import { snapshotOf } from '../sessions/hubGitCi';
 import type { Snapshot } from '../sessions/hubGitCi';
 import type { GitProject } from '../worktrees/project';
-import { markWokenAtHead, openersOfPulls } from './store';
+import { markNudgedAtHead, markWokenAtHead, openersOfPulls } from './store';
+import type { PullOpener } from './store';
+import { proofNudgeMessage } from './proofNudge';
 
 type FailedCheck = Snapshot['checks'][number];
 
@@ -55,7 +58,12 @@ const noteProblem = (key: string, problem: string | null): void => {
   }
 };
 
-export const wakeOpenersOfRedPulls = async (
+const checksAllPassed = (snapshot: Snapshot): boolean =>
+  snapshot.checks.length > 0 &&
+  snapshot.running === 0 &&
+  snapshot.checks.every((check) => check.verdict === 'pass' || check.verdict === 'skipped');
+
+export const messageOpenersOfPulls = async (
   project: GitProject,
   token: string,
   pulls: ReadonlyArray<ListedPull>,
@@ -67,25 +75,62 @@ export const wakeOpenersOfRedPulls = async (
   );
   for (const pull of pulls) {
     const opener = openers.get(pull.number);
-    if (opener === undefined || opener.ciWokenHeadSha === pull.headSha) continue;
+    if (opener === undefined) continue;
+    const wakeable = opener.ciWokenHeadSha !== pull.headSha;
+    const nudgeable = opener.proofNudgedHeadSha !== pull.headSha;
+    if (!wakeable && !nudgeable) continue;
     const key = `${project.id}:${pull.number}`;
     try {
       const snapshot = await snapshotOf(token, project.slug, pull.headSha);
       const failed = failedChecksOfFinishedRun(snapshot);
-      if (failed.length === 0) continue;
-      const { fence, note } = boundary();
-      const live = await liveEndStored(opener.openedBySessionId);
-      await sendHubMessage(project.userId, live, redCiMessage(pull, failed, fence, note), null);
-      await markWokenAtHead(project.userId, project.id, pull.number, pull.headSha);
+      if (failed.length > 0) {
+        if (wakeable) await wakeOpener(project, pull, opener, failed);
+      } else if (nudgeable && checksAllPassed(snapshot)) {
+        await nudgeOpener(project, token, pull, opener);
+      }
       noteProblem(key, null);
     } catch (error) {
       if (stopsUser(error)) throw error;
       const problem = error instanceof Error ? error.message : String(error);
       noteProblem(
         key,
-        `The hub could not wake the opener of pull request #${pull.number} of project ${project.id} about its red CI: ${problem}`,
+        `The hub could not message the opener of pull request #${pull.number} of project ${project.id} about its checks or front-end proof: ${problem}`,
       );
       if (!(error instanceof GithubError)) console.error(error);
     }
   }
+};
+
+const wakeOpener = async (
+  project: GitProject,
+  pull: ListedPull,
+  opener: PullOpener,
+  failed: ReadonlyArray<FailedCheck>,
+): Promise<void> => {
+  const { fence, note } = boundary();
+  const live = await liveEndStored(opener.openedBySessionId);
+  await sendHubMessage(project.userId, live, redCiMessage(pull, failed, fence, note), null);
+  await markWokenAtHead(project.userId, project.id, pull.number, pull.headSha);
+};
+
+const nudgeOpener = async (
+  project: GitProject,
+  token: string,
+  pull: ListedPull,
+  opener: PullOpener,
+): Promise<void> => {
+  const proof = await readFrontEndProof({
+    userId: project.userId,
+    projectId: project.id,
+    token,
+    slug: project.slug,
+    baseRef: pull.baseRef,
+    headSha: pull.headSha,
+    prNumber: pull.number,
+  });
+  if (proof.kind !== 'judged' || !proofHolds(proof)) return;
+  const { fence, note } = boundary();
+  const live = await liveEndStored(opener.openedBySessionId);
+  await sendHubMessage(project.userId, live, proofNudgeMessage(pull, proof, fence, note), null);
+  await markNudgedAtHead(project.userId, project.id, pull.number, pull.headSha);
 };
