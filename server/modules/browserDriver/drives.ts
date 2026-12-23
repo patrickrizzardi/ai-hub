@@ -145,13 +145,18 @@ export const driveOfSession = async (
   if (existing !== undefined && !existing.drive.isEnding()) {
     const current = existing.drive.pullRequestOfDrive();
     if (hasGiven) {
-      if (current.prNumber !== null || current.prHeadSha !== null) {
-        return driveRefused(
-          'This drive already has its pull request. End it with browser_end_drive and start another to record a different one.',
-        );
+      const sameAsCurrent =
+        current.prNumber === (given.prNumber ?? null) &&
+        current.prHeadSha === (given.prHeadSha ?? null);
+      if (!sameAsCurrent) {
+        if (current.prNumber !== null || current.prHeadSha !== null) {
+          return driveRefused(
+            'This drive already has its pull request. End it with browser_end_drive and start another to record a different one.',
+          );
+        }
+        existing.drive.setPullRequest(pullRequest.value);
+        await setDrivePullRequest(existing.drive.id, pullRequest.value);
       }
-      existing.drive.setPullRequest(pullRequest.value);
-      await setDrivePullRequest(existing.drive.id, pullRequest.value);
     }
     clearTimeout(existing.idleTimer);
     existing.idleTimer = armIdle(sessionId);

@@ -7,11 +7,13 @@ const WHAT_A_DRIVE_IS = `A drive is one headless browser tab, with a 1280 by 720
 
 const OPENS_DRIVE = `It opens the session's drive first when there is none, so no start call is needed; with no page loaded the tab is blank.`;
 
+const RECORDS_PULL_REQUEST = `In a session with a worktree the hub records the commit the worktree is on as the drive's head, and the number of the worktree branch's open pull request when it has exactly one, so a drive made before the pull request exists still counts for it: proof is per commit. A session with no worktree records only the prNumber and headSha it gives. The answer warns when the card the session holds has not passed its verification, since later fixes need a new drive. A headSha that is not the worktree's commit, and a prNumber that is not the branch's open pull request, are refused.`;
+
 const ELEMENT = `The element is given by role and name: its accessible role and its exact accessible name, as browser_snapshot shows them. After acting it waits for the page to settle and answers with the page's route. A call is refused, with the number found, when no element or more than one has that role and name.`;
 
 export const browserBlock: ToolBlock = {
   id: 'browserTools',
-  version: 1,
+  version: 2,
   sections: [
     {
       tools: [
@@ -37,5 +39,6 @@ export const browserBlock: ToolBlock = {
       text: OPENS_DRIVE,
     },
     { tools: ['browser_click', 'browser_type'], text: ELEMENT },
+    { tools: ['browser_start_drive', 'browser_run_script'], text: RECORDS_PULL_REQUEST },
   ],
 };

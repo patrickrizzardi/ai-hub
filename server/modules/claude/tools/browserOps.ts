@@ -12,6 +12,7 @@ export interface DriveOpened {
   prNumber: number | null;
   prHeadSha: string | null;
   note: string | null;
+  warning: string | null;
 }
 
 export interface PageAt {
@@ -28,9 +29,10 @@ export interface ScreenshotAnswer {
 }
 
 export type ScriptAnswer =
-  | { ok: true; steps: number; seconds: number; outcome: DriveOutcome }
+  | { ok: true; steps: number; seconds: number; outcome: DriveOutcome; warning: string | null }
   | {
       ok: false;
+      warning: string | null;
       step: number;
       stepText: string;
       reason: string;

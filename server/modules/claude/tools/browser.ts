@@ -13,7 +13,7 @@ import type { DriveOutcome } from '../../browserDriver/drive';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
-export const BROWSER_START_DRIVE_DESCRIPTION = `Open this session's browser drive, or on the drive already open set the pull request it records. A proof for a new head SHA of the same pull request replaces the proofs of its older heads, while drives on the same head all stay. The hub allows ${MAX_DRIVES_HUB_WIDE} drives at once across all sessions and one per session. The pull request is optional and belongs to the session's project; once a drive has one, it cannot be changed. Refused: a pull request number for a session with no project, a second pull request on a drive that has one, no free drive, the browser kit still downloading on the hub's first use (retry shortly) and a browser that cannot start.`;
+export const BROWSER_START_DRIVE_DESCRIPTION = `Open this session's browser drive, or on the drive already open set the pull request it records. A proof for a new head SHA of the same pull request replaces the proofs of its older heads, while drives on the same head all stay. The hub allows ${MAX_DRIVES_HUB_WIDE} drives at once across all sessions and one per session. Refused: a pull request number for a session with no project, a second pull request on a drive that has one, no free drive, the browser kit still downloading on the hub's first use (retry shortly) and a browser that cannot start.`;
 
 export const BROWSER_NAVIGATE_DESCRIPTION = `Open a URL in the drive's tab and answer with the page's route once it settles (the address stays the same for 300 ms after loading, so a redirect is followed). Only http and https URLs are opened; any other host, file or data URL is refused. A page that does not load within ${NAVIGATION_TIMEOUT_MS / 1000} seconds is refused. A new tab a page opens is closed at once, since a drive has one tab.`;
 
@@ -34,14 +34,12 @@ const startInput = {
     .int()
     .min(1)
     .optional()
-    .describe(
-      "The pull request this drive proves, in the session's project; left out, the drive has none, which is fine for a drive that proves nothing",
-    ),
+    .describe("The pull request this drive proves, in the session's project"),
   headSha: z
     .string()
     .regex(/^[0-9a-f]{7,64}$/)
     .optional()
-    .describe("The pull request's head commit, as pr_read gives it; left out, none is recorded"),
+    .describe("The worktree's commit, as git_log gives it"),
 };
 
 const roleInput = {
@@ -83,7 +81,7 @@ export const startText = (answer: Awaited<ReturnType<HubOps['browser']['startDri
     answer.prNumber === null && answer.prHeadSha === null
       ? 'no pull request'
       : `pull request ${answer.prNumber ?? 'unset'}${answer.prHeadSha === null ? '' : ` at ${answer.prHeadSha}`}`;
-  return `${answer.opened ? 'Drive opened' : 'Drive already open'}, with ${pullRequest}.${noteLine(answer.note)}`;
+  return `${answer.opened ? 'Drive opened' : 'Drive already open'}, with ${pullRequest}.${noteLine(answer.note)}${answer.warning === null ? '' : `\nWarning: ${answer.warning}`}`;
 };
 
 export const endText = (outcome: DriveOutcome | null): string => {

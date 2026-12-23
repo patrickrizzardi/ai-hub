@@ -8,6 +8,8 @@ import { MAX_SCREENSHOT_RETURNED_BYTES } from '../browserDriver/limits';
 import type { DriveResult } from '../browserDriver/result';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
+import { driveCardWarning } from './driveCard';
+import { pullRequestOfDrive } from './driveCommit';
 import { stillGranted } from './hubGrant';
 import { ownedSession } from './sessions';
 
@@ -35,11 +37,16 @@ export const browserOps = (caller: HubCaller & { agentId: number }): Pick<HubOps
   return {
     browser: {
       startDrive: async ({ prNumber, headSha }) => {
-        const { drive, opened, note } = await driveFor('mcp__hub__browser_start_drive', {
-          prNumber,
-          prHeadSha: headSha,
-        });
-        return { opened, ...drive.pullRequestOfDrive(), note };
+        const { drive, opened, note } = await driveFor(
+          'mcp__hub__browser_start_drive',
+          await pullRequestOfDrive(userId, sessionId, { prNumber, prHeadSha: headSha }),
+        );
+        return {
+          opened,
+          ...drive.pullRequestOfDrive(),
+          note,
+          warning: await driveCardWarning(userId, sessionId),
+        };
       },
       navigate: async ({ url }) => {
         const { drive, note } = await driveFor('mcp__hub__browser_navigate');
@@ -73,18 +80,23 @@ export const browserOps = (caller: HubCaller & { agentId: number }): Pick<HubOps
       },
       runScript: async ({ steps, prNumber, headSha, latencyMs, dwellMs }) => {
         await stillGranted(caller, 'mcp__hub__browser_run_script');
+        const warning = await driveCardWarning(userId, sessionId);
         const ran = unwrap(
           await runScriptDrive(await ownerOf(), {
             steps,
-            pullRequest: { prNumber, prHeadSha: headSha },
+            pullRequest: await pullRequestOfDrive(userId, sessionId, {
+              prNumber,
+              prHeadSha: headSha,
+            }),
             latencyMs,
             dwellMs,
           }),
         );
-        if (ran.ok) return ran;
+        if (ran.ok) return { ...ran, warning };
         const { failure } = ran;
         return {
           ok: false,
+          warning,
           step: failure.step,
           stepText: failure.stepText,
           reason: failure.reason,
