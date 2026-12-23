@@ -6,10 +6,12 @@ import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { cx } from '@/lib/cx';
+import { emojiChecklist } from '@/lib/emojiChecklist';
 import { htmlAsCode, separateSectionTags } from '@/lib/htmlAsCode';
 import { hubPathLinks, opensInNewTab } from '@/lib/hubPathLinks';
 
 import { CodeBlock } from './CodeBlock';
+import { ChecklistItem, isChecklist, isTaskItem } from './Checklist';
 
 const headingText = 'm-0 font-semibold tracking-[-0.01em]';
 
@@ -95,6 +97,8 @@ const InlineCode = ({ children }: { children: ReactNode }): ReactElement => (
   </code>
 );
 
+const remarkPlugins = [remarkGfm, emojiChecklist, htmlAsCode, hubPathLinks];
+
 const components: Components = {
   h1: ({ children }) => <h1 className={headingText}>{children}</h1>,
   h2: ({ children }) => <h2 className={headingText}>{children}</h2>,
@@ -103,8 +107,18 @@ const components: Components = {
   h5: ({ children }) => <h5 className={cx(headingText, 'text-prose')}>{children}</h5>,
   h6: ({ children }) => <h6 className={cx(headingText, 'text-prose')}>{children}</h6>,
   p: ({ children }) => <p className="m-0">{children}</p>,
-  ul: ({ children }) => <ul className="m-0 grid list-disc gap-1 pl-5">{children}</ul>,
+  ul: ({ children, node }) => (
+    <ul
+      className="m-0 grid list-disc gap-1 pl-5"
+      {...(isChecklist(node) ? { 'data-checklist': '' } : {})}
+    >
+      {children}
+    </ul>
+  ),
   ol: ({ children }) => <ol className="m-0 grid list-decimal gap-1 pl-5">{children}</ol>,
+  li: ({ children, node }) =>
+    isTaskItem(node) ? <ChecklistItem node={node}>{children}</ChecklistItem> : <li>{children}</li>,
+  input: () => null,
   blockquote: ({ children }) => (
     <blockquote className="m-0 grid gap-2.5 border-l-2 border-line-solid pl-3 text-dim">
       {children}
@@ -147,6 +161,9 @@ const inlineComponents: Components = { ...components, p: ({ children }) => <>{ch
 const compactHeadings =
   '[&_h1]:mt-1 [&_h1]:text-title [&_h2]:mt-1 [&_h2]:text-heading [&_h3]:mt-1 [&_h3]:text-heading';
 
+const HANGING_CHECKLIST =
+  '[&>ul[data-checklist]]:pl-0 [&>ul[data-checklist]>li]:-ml-[1.25em] [&>ul[data-checklist]>li]:grid-cols-[1.25em_minmax(0,1fr)] @max-[520px]:[&>ul[data-checklist]]:pl-[1.25em]';
+
 const LINE_CAP = '[&>:is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6)]:max-w-[34em]';
 
 const sectionHeadings =
@@ -154,7 +171,7 @@ const sectionHeadings =
 
 const blockLook = {
   answer: `gap-2.5 text-prose ${compactHeadings}`,
-  chat: `gap-3 text-[clamp(15px,14px+0.25cqi,16px)] leading-[1.6] text-prose ${LINE_CAP} ${sectionHeadings}`,
+  chat: `gap-3 text-[clamp(15px,14px+0.25cqi,16px)] leading-[1.6] text-prose ${LINE_CAP} ${sectionHeadings} ${HANGING_CHECKLIST}`,
   bubble: `gap-1.5 text-body leading-normal ${compactHeadings}`,
   narration: `gap-2 text-body leading-[1.6] text-(--color-prose) ${LINE_CAP} ${compactHeadings} [&_ol]:gap-[3px] [&_strong]:font-semibold [&_strong]:text-fg [&_ul]:gap-[3px]`,
 } as const;
@@ -177,7 +194,7 @@ const MarkdownBlock = ({
   readonly size: Exclude<NonNullable<MarkdownProps['size']>, 'inline'>;
 }): ReactElement => (
   <div className={cx('grid min-w-0 grid-cols-[minmax(0,1fr)]', blockLook[size])}>
-    <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode, hubPathLinks]} components={components}>
+    <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
       {separateSectionTags(source)}
     </ReactMarkdown>
   </div>
@@ -187,10 +204,7 @@ export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactEleme
   if (size === 'inline') {
     return (
       <span>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm, htmlAsCode, hubPathLinks]}
-          components={inlineComponents}
-        >
+        <ReactMarkdown remarkPlugins={remarkPlugins} components={inlineComponents}>
           {separateSectionTags(source)}
         </ReactMarkdown>
       </span>

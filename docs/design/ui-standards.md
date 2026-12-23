@@ -416,6 +416,14 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Focus and announcements: after a press focus moves to the new step's title, and a polite live region reads "Step 5 of 7: title". The hint line beside the buttons is `aria-live=polite`.
 - Motion: a new step fades in and rises 4px in 120ms (decelerate); a fold is instant; a station's fill changes in 120ms; the waiting ring spins 0.8s; all instant or static under reduced motion. `WaitPulse` marks the live card as it does an unanswered question card.
 
+## Checklists in session markdown
+
+- Approved design: Chief picked option B, "Hanging ledger ticks": hub artifact `04f15e45-290d-460b-ae30-214f82dc0e4c`, version 2, frame B (`9774100f-5dac-4002-935d-30fe84492146`); Notes frame `1b8f36fc-718e-4cf1-9fce-eab3a95a9776`. Options A and C were not picked.
+- A list item is a checklist item when it starts with `[x]`, `[ ]`, or an emoji an agent typed: done ☑ ☑️ ✅ ✔ ✔️ ✓, open ☐ ⬜ ◻ ◻️ □. The emoji is removed and the item has no bullet; plain bullets in the same list keep their dot, aligned to the same text edge. ❌, ✗ and ⚠️ are not "not done yet", so they stay emoji, as does any emoji elsewhere in the text.
+- Mark: done is a `ok` ✓ stroke; open is a 9px hollow ring in `control-edge`; no box or fill, so it never reads as a control. The mark sits in a 1.375em column, centred on the first line; wrapped lines and inline code align with the text. Text stays `prose`.
+- Hanging (`size="chat"` only): a top-level list made only of checklist items has its text on the paragraph edge and its marks in the margin. Under 520px of container width the marks move inside the text column. A nested list always indents.
+- Accessibility: the mark is `aria-hidden`, and visually hidden "Done: " or "Not done: " comes before the item. The two states differ in shape, never in colour alone. The marks are read-only; they have no hover, focus or active state.
+
 ## Still open
 
 - Per-turn plan share: a turn in a session shows tokens and dollars only. The SDK reports no plan share per turn; the Usage page's shares of the week are estimates from each account's newest weekly plan-limit report, so a per-turn "% of weekly" would be that same estimate, which no session view shows.

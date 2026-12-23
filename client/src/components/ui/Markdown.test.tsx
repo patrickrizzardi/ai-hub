@@ -196,3 +196,47 @@ test('a double-click on inline code selects the whole span and leaves other clic
   expect(fireEvent.mouseDown(span, { detail: 2 })).toBe(false);
   expect(window.getSelection()?.toString()).toBe('reviewline-ghcr-read');
 });
+
+test('a tick or box emoji and a real task item become checklist items with no bullet, plain bullets keep theirs', () => {
+  const { container } = render(
+    <Markdown
+      size="chat"
+      source={[
+        '- ☑️ Dev restored: `one_sign_in` off',
+        '- ✅ Admin sign-in once',
+        '- ⬜ Seed run on dev',
+        '- [x] Real task item',
+        '- [ ] Real open item',
+        '- ❌ Failed stays emoji',
+        '- A plain bullet',
+      ].join('\n')}
+    />,
+  );
+
+  const items = screen.getAllByRole('listitem');
+  expect(items.map((item) => item.textContent.replace(/\s+/g, ' '))).toEqual([
+    'Done: Dev restored: one_sign_in off',
+    'Done: Admin sign-in once',
+    'Not done: Seed run on dev',
+    'Done: Real task item',
+    'Not done: Real open item',
+    '❌ Failed stays emoji',
+    'A plain bullet',
+  ]);
+  expect(container.querySelector('input')).toBeNull();
+  expect(items[0]?.className).toContain('list-none');
+  expect(items[6]?.className).not.toContain('list-none');
+  expect(container.querySelector('ul[data-checklist]')).toBeNull();
+});
+
+test('a list of only checklist items hangs its marks, a nested one stays inside', () => {
+  const { container } = render(
+    <Markdown
+      size="chat"
+      source={['- ✅ One', '- ⬜ Two', '', 'Prose', '', '- Plain', '  - ✅ Nested'].join('\n')}
+    />,
+  );
+
+  expect(container.querySelectorAll('ul[data-checklist]')).toHaveLength(2);
+  expect(screen.getByText('Plain').closest('ul')?.hasAttribute('data-checklist')).toBe(false);
+});
