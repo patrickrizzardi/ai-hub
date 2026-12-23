@@ -623,6 +623,64 @@ test('live, the turn’s figures go to the answer once the turn has ended, and n
   ]);
 });
 
+// Bug: an answer a run closed turns back into quoted narration while the agent resumes the same turn with a new call or text (no message of yours between), and stays narration once more text follows. Tier: High (which block of a turn is its answer, over runs the stored transcript cannot tell apart).
+test('live, an answer a finished run closed stays the answer when the agent resumes the turn', () => {
+  const sent: LiveAction = {
+    type: 'sent',
+    sessionId: 's1',
+    text: 'Go',
+    busy: false,
+    at: 0,
+    order: 1,
+    clientId: 'send-1',
+  };
+  const firstRun = [
+    sent,
+    streamed({ type: 'answer', block: 0, text: 'Looking **now**.' }, 1_000),
+    streamed({ type: 'answer', block: 1, text: 'All **done**.' }, 2_000),
+    turnEnd,
+  ];
+  const resumedCall = streamed(
+    {
+      type: 'toolUse',
+      id: 'u2',
+      name: 'Bash',
+      label: 'Bash',
+      startedAt: '2026-10-30T12:00:40Z',
+    },
+    7_000,
+  );
+  const resumedText = streamed({ type: 'answer', block: 0, text: 'One more thing.' }, 8_000);
+  const settled: LiveAction = {
+    type: 'settle',
+    sessionId: 's1',
+    through: 1,
+    total: 3,
+    generation: 0,
+  };
+  const storedFirstRun = [
+    message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+    message(1, 'assistant', 'Looking **now**.', '2026-10-30T12:00:10Z'),
+    message(2, 'assistant', 'All **done**.', '2026-10-30T12:00:20Z'),
+  ];
+  const kinds = (live: LiveSession, messages: Array<TranscriptEntry>, active: boolean) =>
+    partKinds(messages, live, active);
+  expect(kinds(liveAfter(...firstRun, resumedCall), [], true)).toEqual([
+    'interim',
+    'final',
+    'tool',
+  ]);
+  expect(kinds(liveAfter(...firstRun, resumedCall, resumedText), [], true)).toEqual([
+    'interim',
+    'final',
+    'tool',
+    'interim',
+  ]);
+  expect(
+    kinds(liveAfter(...firstRun, settled, resumedCall, resumedText), storedFirstRun, true),
+  ).toEqual(['interim', 'final', 'tool', 'interim']);
+});
+
 // Bug: the frame's streaming caret is missing, or it stays on text a call has already followed, or on an ended turn. Tier: Low (look), kept small: which block of a running turn is still being written.
 test('only the text a running turn is still writing is marked for the caret', () => {
   const written = (live: LiveSession, active: boolean): Array<boolean> =>
