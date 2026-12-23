@@ -47,6 +47,9 @@ const cases: Array<[string, () => SessionMode, string, string]> = [
   // brief shares consult's tool list, so one row each way catches it mapped to the wrong list
   ['brief reads', () => 'brief', 'Read', 'none'],
   ['brief runs a command', () => 'brief', 'Bash', 'deny'],
+  ['brief loads a deferred tool', () => 'brief', 'ToolSearch', 'none'],
+  ['observe loads a deferred tool', () => 'observe', 'ToolSearch', 'none'],
+  ['consult cannot load a deferred tool', () => 'consult', 'ToolSearch', 'deny'],
   ['work runs a command', () => 'work', 'Bash', 'none'],
   ['observe suggests', () => 'observe', OBSERVER_TOOL, 'none'],
   ['observe reads', () => 'observe', 'Read', 'deny'],

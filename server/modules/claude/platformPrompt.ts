@@ -35,7 +35,6 @@ import { OWNER_KIT, OWNER_NOT, OWNER_PROPERTIES } from '../../../shared/ownerTex
  */
 
 import { PROMPT_TAGS } from '../../../shared/utils/promptTags';
-import { toolBlocksFor } from './toolGroups/toolBlocks';
 import { toolMapBlockFor } from './toolGroups/toolMap';
 
 // A part's markdown body inside the tag that names it.
@@ -143,43 +142,53 @@ export const SHELL_WAITING_NOTE = [
   'A Bash call whose command has been idle for 5 minutes (its processes under 1% of a core, no new output) is returned to you with the command still running, its PID and its output so far. Keep waiting with `hub-wait --pid PID`, or stop it with `hub-run --stop PID`, which kills the whole process group. A second idle report on the same process kills it.',
 ].join('\n');
 
-// The blocks about the hub tools a run (or an agent) holds: the text they share (toolGroups/) and
-// the map of what each tool is for (toolGroups/toolMap.ts).
+// The tool map of what a run (or an agent) holds (toolGroups/toolMap.ts), remote MCP tools included.
 const toolPromptBlocksByTools = new Map<string, ReadonlyArray<PromptPart>>();
 
-export const toolPromptBlocks = (tools: ReadonlyArray<string>): Array<PromptPart> => {
+const toolMapParts = (
+  tools: ReadonlyArray<string>,
+  remoteToolLines: ReadonlyArray<string>,
+): Array<PromptPart> =>
+  toolMapBlockFor(tools, remoteToolLines).map(({ id, version, body }) =>
+    hubBlock(id, version, body),
+  );
+
+export const toolPromptBlocks = (
+  tools: ReadonlyArray<string>,
+  remoteToolLines: ReadonlyArray<string> = [],
+): Array<PromptPart> => {
+  if (remoteToolLines.length > 0) return toolMapParts(tools, remoteToolLines);
   const key = JSON.stringify(tools);
   const kept = toolPromptBlocksByTools.get(key);
   if (kept !== undefined) return [...kept];
-  const built = [...toolBlocksFor(tools), ...toolMapBlockFor(tools)].map(({ id, version, body }) =>
-    hubBlock(id, version, body),
-  );
+  const built = toolMapParts(tools, []);
   toolPromptBlocksByTools.set(key, built);
   return [...built];
 };
 
 /*
  * The hub's blocks for one launch: its toolchains (toolchains/prompt.ts), when its project picks
- * any, how to wait, when the agent has the Bash tool, the text its hub tools share (toolGroups/,
- * each block only when the agent holds a tool the block is about), the map of the tools it holds,
- * and one line for each attached
+ * any, how to wait, when the agent has the Bash tool, the map of the tools it holds (its hub tools
+ * and its remote MCP tools), and one line for each attached
  * remote MCP server that could not be connected for this turn (mcp/turnServers.ts). The agent's
  * context breakdown (context/contextBreakdown.ts) is worked out per agent, not per launch, so it
- * counts the tool blocks, which depend on the agent's tools alone (toolPromptBlocks), and none of
- * the others.
+ * counts the hub tools' part of the tool map, which depends on the agent's tools alone
+ * (toolPromptBlocks), and none of the others.
  */
 export const launchBlocks = ({
   toolchains,
   tools,
+  remoteToolLines = [],
   mcpFailures = [],
 }: {
   toolchains: string | null;
   tools: ReadonlyArray<string>;
+  remoteToolLines?: ReadonlyArray<string>;
   mcpFailures?: ReadonlyArray<string>;
 }): Array<PromptPart> => [
   ...(toolchains === null ? [] : [hubBlock('toolchains', 1, toolchains)]),
   ...(tools.includes('Bash') ? [hubBlock('shellWaiting', 2, SHELL_WAITING_NOTE)] : []),
-  ...toolPromptBlocks(tools),
+  ...toolPromptBlocks(tools, remoteToolLines),
   ...(mcpFailures.length === 0 ? [] : [hubBlock('mcpServers', 1, mcpFailures.join('\n'))]),
 ];
 

@@ -17,11 +17,9 @@ import type { RemoteConnection } from './remoteClient';
  *
  * A result whose JSON text holds an image gets it as an image block (imageBlocks.ts).
  *
- * alwaysLoad: the run's tool list is a plain list with no tool-search tool, so a tool the CLI
- * deferred behind tool search could never be reached (the hub's own tools carry it for the same reason).
+ * The tools are deferred: the first request carries none of their definitions, and the agent loads
+ * the ones it needs with ToolSearch (shared/validation/Claude.ts withToolSearch).
  */
-
-const ALWAYS_LOAD = 'anthropic/alwaysLoad';
 
 // How the CLI names a tool of an MCP server: characters outside [A-Za-z0-9_-] become `_`.
 export const listedToolName = (serverName: string, toolName: string): string =>
@@ -40,10 +38,7 @@ export const proxyServer = (
     },
   );
   instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: connection.tools.map((tool) => ({
-      ...tool,
-      _meta: { ...tool._meta, [ALWAYS_LOAD]: true },
-    })),
+    tools: connection.tools,
   }));
   instance.server.setRequestHandler(CallToolRequestSchema, async (request) =>
     liftImages(await connection.call(request.params.name, request.params.arguments)),

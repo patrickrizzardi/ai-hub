@@ -5461,12 +5461,13 @@ describe("the hub tools in an agent's context breakdown", () => {
     const w = await setUp();
     const manager = await h.api(w.user, 'GET', `/api/v1/agents/${w.manager}`);
     const { items, perUse } = manager.json.contextBreakdown as {
-      items: Array<{ kind: string; tokens: number | null }>;
+      items: Array<{ kind: string; tokens: number | null; deferred?: boolean }>;
       perUse: Array<{ kind: string; tokens: number | null }>;
     };
-    expect(items.find((item) => item.kind === 'hubTools')?.tokens).toBe(
-      777 + HUB_TOOLS_REQUEST_TOKENS,
-    );
+    expect(items.find((item) => item.kind === 'hubTools')).toMatchObject({
+      tokens: 777 + HUB_TOOLS_REQUEST_TOKENS,
+      deferred: true,
+    });
     // each set is measured once per process, so the dispatcher's ten and the always-on tools,
     // which every agent has, may have been measured by an earlier test, beside other sets of the
     // same size
@@ -5515,26 +5516,24 @@ describe("the hub tools in an agent's context breakdown", () => {
     ]);
   });
 
-  // Medium tier. Bug caught: the text hub tools share (the git block) sent in a run's system prompt
-  // but missing from the agent's breakdown and prompt read, so the owner's figure falls short of
-  // what the model is sent; or shown for an agent that holds no tool of the group.
-  test('counts the git block for an agent that holds a git tool, and for no other', async () => {
+  // Medium tier. Bug caught: a tool group's shared text (the git block) back in the system prompt,
+  // where every run pays for it whether or not the agent loads a tool of the group, and where the
+  // breakdown would count it up front.
+  test('counts no tool group block up front, for an agent that holds a git tool or not', async () => {
     const w = await setUp();
     const gitter = await extraAgent(w, 'Gitter', ['Read', 'mcp__hub__git_status']);
-    const plain = await extraAgent(w, 'Plain', ['Read']);
-    const hubItems = async (agentId: number) =>
+    const hubLabels = async (agentId: number) =>
       (
         (await h.api(w.user, 'GET', `/api/v1/agents/${agentId}/prompt`)).json.items as Array<{
           label: string;
-          text: string | null;
         }>
-      ).filter((item) => item.label === 'Hub: gitTools');
-    expect((await hubItems(gitter)).map((item) => item.text)).toEqual(
-      toolPromptBlocks(['mcp__hub__git_status'])
-        .filter((part) => part.source === 'hub' && part.id === 'gitTools')
-        .map((part) => part.text),
-    );
-    expect(await hubItems(plain)).toEqual([]);
+      )
+        .map((item) => item.label)
+        .filter((label) => label.startsWith('Hub: '));
+    const labels = await hubLabels(gitter);
+    expect(labels).toContain('Hub: toolMap');
+    expect(labels).not.toContain('Hub: gitTools');
+    expect(labels.filter((label) => label.endsWith('Tools'))).toEqual([]);
   });
 
   // Medium tier. Bug caught: the tool map sent in a run's system prompt but missing from the
@@ -5607,14 +5606,7 @@ describe("the hub tools in an agent's context breakdown", () => {
       'tools',
       'hubTools',
       'cli',
-      // the hub's blocks: mid-turn messages, writing for the owner, verification, the agent, note, artifact, file
-      // library and lesson, and agent-control tools' shared text, the tool map
-      'hub',
-      'hub',
-      'hub',
-      'hub',
-      'hub',
-      'hub',
+      // the hub's blocks: mid-turn messages, writing for the owner, verification, the tool map
       'hub',
       'hub',
       'hub',
@@ -5731,7 +5723,10 @@ describe("the hub tools in an agent's context breakdown", () => {
     const item = before.items.find((candidate) => candidate.kind === 'lineContext');
     expect(item?.tokens).toBe(original.length + PROMPT_SEPARATOR.length);
     expect(before.upFrontTokens).toBe(
-      before.items.reduce((sum, candidate) => sum + (candidate.tokens ?? 0), 0),
+      before.items.reduce(
+        (sum, candidate) => sum + (candidate.deferred === true ? 0 : (candidate.tokens ?? 0)),
+        0,
+      ),
     );
 
     // a second delegate line and a consult line, then a new session and a resumed one

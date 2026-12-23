@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { hubTools } from '../../shared/validation/Claude';
-import { launchBlocks } from '../modules/claude/platformPrompt';
+import { loadedBlocks } from './loadedBlocks';
 import { hubToolsToMeasure } from '../modules/claude/tools';
 import { lessonBlock } from '../modules/claude/toolGroups/lessonBlock';
 
@@ -48,7 +48,7 @@ describe('the text the lesson, review and suggestion tools share', () => {
       absent: [LIFECYCLE_TEXT, LEADER_TEXT],
     },
   ])('$held gets the sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+    const blocks = loadedBlocks(held).filter(
       (part) => part.source === 'hub' && part.id === 'lessonTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);

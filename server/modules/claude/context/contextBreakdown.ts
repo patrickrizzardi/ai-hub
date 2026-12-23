@@ -166,7 +166,7 @@ const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemCo
 const withRunningTotals = (drafts: Array<Draft>): Array<ContextItem> => {
   let running = 0;
   return drafts.map((draft) => {
-    running += draft.tokens ?? 0;
+    running += draft.deferred === true ? 0 : (draft.tokens ?? 0);
     return { ...draft, runningTokens: running };
   });
 };
@@ -443,7 +443,8 @@ const assemble = (
               kind: 'hubTools' as const,
               label: 'Hub tools',
               tokens: total([hubToolTokens, HUB_TOOLS_REQUEST_TOKENS]),
-              note: "The hub's own tools the agent is granted, by its org chart lines (dispatching, consulting or asking other agents) or by attaching them (reading the org chart), their descriptions and input schemas.",
+              deferred: true,
+              note: "The hub's own tools the agent is granted, by its org chart lines (dispatching, consulting or asking other agents) or by attaching them (reading the org chart), their descriptions and input schemas. They are deferred: a run carries none of them until the agent loads a tool with ToolSearch, so this count is not in the up-front total; the tool map holds each tool's line.",
             },
             text: hubToolsText(granted, hubToolLimits(settings)),
           },
@@ -456,7 +457,8 @@ const assemble = (
               kind: 'mcpTools' as const,
               label: 'Remote MCP tools',
               tokens: total(remoteMcp.map(({ schemaTokens }) => schemaTokens)),
-              note: "The tool schemas of the agent's remote MCP servers, sent every turn, from each server's last Test; a server not tested since this count was added shows as not measured.",
+              deferred: true,
+              note: "The tool schemas of the agent's remote MCP servers, from each server's last Test; a server not tested since this count was added shows as not measured. They are deferred: a run carries none of them until the agent loads a tool with ToolSearch, so this count is not in the up-front total.",
             },
             text: remoteMcp
               .map(({ name, toolNames }) => `${name}: ${toolNames.join(', ')}`)
@@ -505,7 +507,7 @@ const assemble = (
   return {
     breakdown: {
       upFrontTokens: items.at(-1)?.runningTokens ?? 0,
-      complete: items.every((item) => item.tokens !== null),
+      complete: items.every((item) => item.deferred === true || item.tokens !== null),
       items,
       onDemand: {
         tokens: onDemand.reduce((sum, rule) => sum + (rule.tokens ?? 0), 0),

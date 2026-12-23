@@ -3,6 +3,7 @@ import { escapePromptText } from '../notes/promptText';
 import { connectServer } from './connectServer';
 import type { RemoteConnection } from './remoteClient';
 import { listedToolName, proxyServer } from './proxyServer';
+import { remoteToolLine } from './toolIndexLine';
 
 /*
  * The remote MCP servers one turn of a work session runs with (migration 129, McpServer.ts). Each
@@ -33,6 +34,7 @@ export interface TurnMcpServers {
   servers: Record<string, McpSdkServerConfigWithInstance>;
   // every tool of those servers as the CLI names it (what the run's tool list must hold)
   toolNames: Array<string>;
+  toolLines: Array<string>;
   // one line per server that failed, naming it and why
   failures: Array<string>;
   // ends every connection; safe to call twice
@@ -73,6 +75,11 @@ export const connectTurnServers = async (
     ),
     toolNames: connected.flatMap(({ ref, connection }) =>
       connection.tools.map((tool) => listedToolName(ref.name, tool.name)),
+    ),
+    toolLines: connected.flatMap(({ ref, connection }) =>
+      connection.tools.map((tool) =>
+        remoteToolLine(listedToolName(ref.name, tool.name), tool.description),
+      ),
     ),
     failures,
     close: async () => {

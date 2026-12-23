@@ -245,6 +245,7 @@ describe('a work turn with an MCP server on an SSH server', () => {
       'Read',
       'mcp__unreal_a__place_actor',
       'mcp__unreal_a__capture',
+      'ToolSearch',
     ]);
     expect(started['allowedTools']).toEqual(started['tools']);
     expect(service.calls.at(-1)).toEqual({ tool: 'place_actor', args: { name: 'cube' } });

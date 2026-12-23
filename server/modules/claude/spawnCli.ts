@@ -1,4 +1,5 @@
 import { startup } from '@anthropic-ai/claude-agent-sdk';
+import { withToolSearch } from '../../../shared/validation/Claude';
 import type { Options, SessionStore, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
 import { confinedSpawn } from './confine';
 import type { RunOptions, SessionRef } from './execute';
@@ -32,12 +33,13 @@ export const spawnCli = async (
       ...settings,
       env: access.env,
       ...options,
+      tools: withToolSearch(options.tools),
       cwd: sandboxCwdOf(options.cwd),
       ...(hubTools === undefined || hubTools.tools.length === 0
         ? {}
         : { mcpServers: { ...options.mcpServers, ...hubServer(hubTools) } }),
       // allowedTools mirrors tools: what the session can see is also what runs without a prompt
-      allowedTools: options.tools,
+      allowedTools: withToolSearch(options.tools),
       abortController,
       // resume replays the transcript from the store; otherwise the hub's id names the new one
       ...(session.resume ? { resume: session.id } : { sessionId: session.id }),

@@ -7738,7 +7738,7 @@
   },
   "server/modules/claude/platformPrompt.ts": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 18
     }
   },
   "server/modules/claude/requestLog.ts": {

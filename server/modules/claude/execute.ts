@@ -597,6 +597,7 @@ export const startTurn = (
         launchBlocks({
           toolchains: toolchainsBlock(toolchains, cliEnv()['HOME'] ?? ''),
           tools: options.tools,
+          remoteToolLines: remoteServers.toolLines,
           mcpFailures: remoteServers.failures,
         }),
       );

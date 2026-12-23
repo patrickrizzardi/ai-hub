@@ -169,8 +169,11 @@ describe('a work turn with an MCP server attached', () => {
     }
 
     const expected = ['mcp__meshy__make_model', 'mcp__meshy__broken'];
-    expect(started['tools']).toEqual(['Read', ...expected]);
-    expect(started['allowedTools']).toEqual(['Read', ...expected]);
+    expect(started['tools']).toEqual(['Read', ...expected, 'ToolSearch']);
+    expect(started['allowedTools']).toEqual(['Read', ...expected, 'ToolSearch']);
+    expect(String(started['systemPrompt'])).toContain(
+      '\nMCP server tools\n- mcp__meshy__make_model:',
+    );
     expect(seenTools.map(({ name, inputSchema }) => ({ name, inputSchema }))).toEqual(
       REMOTE_TOOLS.map(({ name, inputSchema }) => ({ name, inputSchema })),
     );
@@ -210,6 +213,7 @@ describe('a work turn with an MCP server attached', () => {
       'Read',
       'mcp__meshy_good__make_model',
       'mcp__meshy_good__broken',
+      'ToolSearch',
     ]);
     const prompt = String(started['systemPrompt']);
     const lines = prompt.split('\n').filter((line) => line.includes('"meshy_bad"'));
