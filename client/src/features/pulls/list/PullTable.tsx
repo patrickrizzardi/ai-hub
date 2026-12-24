@@ -129,7 +129,7 @@ const TableRow = ({
       {wide ? (
         <>
           <td className={cx(cellClass, 'font-mono text-small whitespace-nowrap text-dim')}>
-            {whenText(pull, now).text}
+            {whenText(pull, now).text.replace(/^updated /, '')}
           </td>
           <td className={cx(cellClass, 'text-small text-dim')}>{pull.openedBy ?? '—'}</td>
         </>
