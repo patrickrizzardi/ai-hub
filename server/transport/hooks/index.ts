@@ -34,6 +34,7 @@ export const publicRoutes: Array<string> = [
   '/api/v1/auth/signup',
   '/api/v1/auth/login',
   '/api/v1/mcp-oauth/callback',
+  '/api/v1/webhooks/github',
 ];
 
 export const registerHooks = (app: YinzerFlow, allowedOrigins: ReadonlyArray<string>): void => {

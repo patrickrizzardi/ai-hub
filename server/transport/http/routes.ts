@@ -1,4 +1,4 @@
-import type { YinzerFlow } from 'yinzerflow';
+import type { RouteGroup, YinzerFlow } from 'yinzerflow';
 import { registerAccountRoutes } from './accounts';
 import { registerAgentControlRoutes } from './agentControls';
 import { registerAgentRoutes } from './agents';
@@ -7,6 +7,7 @@ import { registerAuthRoutes } from './auth';
 import type { AuthRouteOptions } from './auth';
 import { registerBoardRoutes } from './board';
 import { registerEditorRoutes } from './editor';
+import { registerGithubWebhookRoutes } from './githubWebhook';
 import { registerHealthRoutes } from './health';
 import { registerHostRoutes } from './host';
 import { registerHubSuggestionRoutes } from './hubSuggestions';
@@ -41,13 +42,18 @@ import { registerResourceUsageRoutes } from './resourceUsage';
 import { registerUsageStatsRoutes } from './usageStats';
 import { registerWorktreeRoutes } from './worktrees';
 
+const registerPublicRoutes = (api: RouteGroup, auth: AuthRouteOptions): void => {
+  registerHealthRoutes(api);
+  registerGithubWebhookRoutes(api);
+  registerAuthRoutes(api, auth);
+};
+
 // Every resource mounts under one group so the API shares a prefix. Authentication is not the
 // group's job: requireUser is a global hook (hooks/index.ts) that covers every route but the ones
 // it names as public.
 export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void => {
   app.group('/api/v1', (api) => {
-    registerHealthRoutes(api);
-    registerAuthRoutes(api, auth);
+    registerPublicRoutes(api, auth);
     registerRuleRoutes(api);
     registerRuleSyncRoutes(api);
     registerMcpServerRoutes(api);

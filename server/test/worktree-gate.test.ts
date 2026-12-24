@@ -2498,5 +2498,179 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect([101, 102, 103, 104].map((number) => mergesOf(w, number))).toEqual([1, 0, 1, 1]);
       expect(await pendingFor(w)).toEqual([]);
     });
+
+    const settleEvents = async (): Promise<void> => {
+      const { whenEvaluationsSettle } = await import('../modules/autoMerge');
+      await whenEvaluationsSettle();
+    };
+
+    test('High: a pull request whose last missing proof is a drive waiting for the next 2-minute pass to merge, a drive that did not reach the path merging it, or a drive finishing with nothing else missing leaving it unmerged', async () => {
+      const w = await world('gated');
+      const pull = await hubPull(w, 140, ['client/src/cart/Cart.vue'], {
+        manifest: READY_MANIFEST,
+      });
+      routeChecks(w);
+      routeOpen(w, [pull]);
+      expect((await verdictOf(w, 140)).verdict).toBe('noProof');
+
+      await finishDriveOf(w, pull, '/cart', 'manual');
+      await settleEvents();
+      expect(mergesOf(w, 140)).toBe(0);
+
+      await finishDriveOf(w, pull, '/cart');
+      await settleEvents();
+      expect(mergesOf(w, 140)).toBe(1);
+    });
+
+    test('High: pr_update readyForReview on a draft whose checks and proof are green waiting for the next 2-minute pass to merge it, or merging a draft whose CI is still running', async () => {
+      const w = await world('gated');
+      routeChecks(w);
+      const green = await hubPull(w, 141, ['src/lib.rs']);
+      const running = await hubPull(w, 142, ['src/main.rs']);
+      routeCiOutcome(w, running.sha, null);
+      const draftBody = (pull: HubPull, draft: boolean): Record<string, unknown> => ({
+        number: pull.number,
+        state: 'open',
+        draft,
+        node_id: `PR_${pull.number}`,
+        title: 'Work',
+        html_url: `https://github.com/${w.slug}/pull/${pull.number}`,
+        head: { ref: pull.branch, sha: pull.sha },
+        base: { ref: 'main' },
+      });
+      const pulls = [green, running];
+      let draft = true;
+      for (const pull of pulls) {
+        api.route('GET', `/repos/${w.slug}/pulls/${pull.number}`, () => ({
+          body: draftBody(pull, draft),
+        }));
+      }
+      routeOpen(
+        w,
+        pulls.map((pull) => ({ ...pull, draft: true })),
+      );
+      api.route('POST', '/graphql', () => {
+        draft = false;
+        routeOpen(w, pulls);
+        return { body: { data: {} } };
+      });
+      await sweepOnce();
+      expect([141, 142].map((number) => mergesOf(w, number))).toEqual([0, 0]);
+
+      expect(
+        (await green.session.call('mcp__hub__pr_update', { readyForReview: true })).error,
+      ).toBe(false);
+      await settleEvents();
+      expect(mergesOf(w, 141)).toBe(1);
+
+      expect(
+        (await running.session.call('mcp__hub__pr_update', { readyForReview: true })).error,
+      ).toBe(false);
+      await settleEvents();
+      expect(mergesOf(w, 142)).toBe(0);
+    });
+
+    const deliverCiFinished = async (
+      w: World,
+      sha: string,
+      secret: string,
+    ): Promise<{ status: number }> => {
+      const { receiveDelivery } = await import('../modules/githubWebhook/receive');
+      const { signatureOf } = await import('../modules/githubWebhook/signature');
+      const rawBody = JSON.stringify({
+        action: 'completed',
+        repository: { full_name: w.slug },
+        check_suite: { head_sha: sha },
+      });
+      return receiveDelivery({
+        event: 'check_suite',
+        signature: signatureOf(secret, rawBody),
+        rawBody,
+      });
+    };
+
+    test('High: a pull request whose CI just turned green waiting for the next 2-minute pass to merge, a delivery GitHub did not sign merging it, or a delivery while a check still runs merging it', async () => {
+      const w = await world('gated');
+      routeChecks(w);
+      const pull = await hubPull(w, 143, ['src/lib.rs']);
+      routeOpen(w, [pull]);
+      const { ensureWebhookSecret } = await import('../modules/secrets/webhookSecret');
+      const secret = await ensureWebhookSecret(w.user);
+
+      routeCiOutcome(w, pull.sha, null);
+      expect((await deliverCiFinished(w, pull.sha, secret)).status).toBe(202);
+      await settleEvents();
+      expect(mergesOf(w, 143)).toBe(0);
+
+      routeCiOutcome(w, pull.sha, 'success');
+      expect((await deliverCiFinished(w, pull.sha, 'not-the-secret')).status).toBe(401);
+      await settleEvents();
+      expect(mergesOf(w, 143)).toBe(0);
+
+      expect((await deliverCiFinished(w, pull.sha, secret)).status).toBe(202);
+      await settleEvents();
+      expect(mergesOf(w, 143)).toBe(1);
+    });
+
+    test('High: a sweep pass working from a pull request list that is a moment old merging a pull request an event run already merged, or one that went back to draft', async () => {
+      const w = await world('gated');
+      routeChecks(w);
+      const merged = await hubPull(w, 144, ['src/lib.rs']);
+      const redrafted = await hubPull(w, 146, ['src/main.rs']);
+      routeOpen(w, [merged, redrafted]);
+      api.route('GET', `/repos/${w.slug}/pulls`, () => ({
+        body: [merged, redrafted].map((pull) => ({
+          number: pull.number,
+          state: 'open',
+          draft: false,
+          title: 'Work',
+          html_url: `https://github.com/${w.slug}/pull/${pull.number}`,
+          updated_at: '2026-12-24T10:00:00Z',
+          labels: [],
+          head: { sha: pull.sha, ref: pull.branch, repo: { full_name: w.slug } },
+          base: { ref: 'main' },
+        })),
+      }));
+      const nowOnGithub = (pull: HubPull, fields: Record<string, unknown>): void =>
+        api.route('GET', `/repos/${w.slug}/pulls/${pull.number}`, {
+          body: {
+            number: pull.number,
+            state: 'open',
+            title: 'Work',
+            html_url: `https://github.com/${w.slug}/pull/${pull.number}`,
+            head: { ref: pull.branch, sha: pull.sha },
+            base: { ref: 'main' },
+            ...fields,
+          },
+        });
+      nowOnGithub(merged, { state: 'closed', merged: true });
+      nowOnGithub(redrafted, { draft: true });
+      await sweepOnce();
+      expect([144, 146].map((number) => mergesOf(w, number))).toEqual([0, 0]);
+    });
+
+    test('High: a closed pull request leaving the owner a request to approve its merge', async () => {
+      const w = await world('gated');
+      routeChecks(w);
+      const pull = await hubPull(w, 145, ['db/migrations/20261224_add_orders.sql']);
+      routeOpen(w, [pull]);
+      await sweepOnce();
+      expect(await pendingFor(w)).toHaveLength(1);
+      const { receiveDelivery } = await import('../modules/githubWebhook/receive');
+      const { signatureOf } = await import('../modules/githubWebhook/signature');
+      const { ensureWebhookSecret } = await import('../modules/secrets/webhookSecret');
+      const rawBody = JSON.stringify({
+        action: 'closed',
+        repository: { full_name: w.slug },
+        pull_request: { number: 145, merged: false },
+      });
+      const answer = await receiveDelivery({
+        event: 'pull_request',
+        signature: signatureOf(await ensureWebhookSecret(w.user), rawBody),
+        rawBody,
+      });
+      expect(answer.status).toBe(202);
+      expect(await pendingFor(w)).toEqual([]);
+    });
   });
 });
