@@ -5,44 +5,38 @@ interface Named {
   readonly name: string;
 }
 
-/** The target kind as the Lessons page words it: a planning question, every other by its lowercase word. */
-export const targetWord = (kind: ChangeTargetKind): string =>
+const targetWord = (kind: ChangeTargetKind): string =>
   kind === 'planQuestion' ? 'planning question' : kind;
 
-const agentNamed = (agents: ReadonlyArray<Named> | undefined, id: number | null): string | null =>
-  id === null ? null : (agents?.find((agent) => agent.id === id)?.name ?? null);
+export const targetLabel = (kind: ChangeTargetKind): string => {
+  const word = targetWord(kind);
+  return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+};
 
-/** Who wrote the lesson: the agent's name, or "a deleted agent". */
 export const lessonWriter = (
   lesson: LessonView,
   agents: ReadonlyArray<Named> | undefined,
-): string => agentNamed(agents, lesson.writtenByAgentId) ?? 'a deleted agent';
-
-/** Who reviewed it: "you" for the owner, else the reviewing agent's name. */
-export const lessonReviewer = (
-  lesson: LessonView,
-  agents: ReadonlyArray<Named> | undefined,
 ): string =>
-  lesson.reviewedByKind === 'owner'
-    ? 'you'
-    : (agentNamed(agents, lesson.reviewedByAgentId) ?? 'a deleted agent');
+  lesson.writtenByAgentId === null
+    ? 'a deleted agent'
+    : (agents?.find((agent) => agent.id === lesson.writtenByAgentId)?.name ?? 'a deleted agent');
 
-/** "1 lesson", "3 lessons". */
-export const lessonsWord = (n: number): string => `${n} lesson${n === 1 ? '' : 's'}`;
+export const lessonsWord = (count: number): string => `${count} lesson${count === 1 ? '' : 's'}`;
 
-/**
- * How many of a plan's lessons need the owner, said after "N lessons": "none need you", "needs
- * you" (the one lesson there is), "1 needs you", "2 need you".
- */
-export const needsWord = (needs: number, total: number): string => {
-  if (needs === 0) {
-    return 'none need you';
-  }
-  if (needs === 1) {
-    return total === 1 ? 'needs you' : '1 needs you';
-  }
-  return `${needs} need you`;
-};
+export const cardsWord = (count: number): string => `${count} card${count === 1 ? '' : 's'}`;
 
-/** The reason an archived lesson or suggestion was archived, in the one form the page shows it: "Archived: why". */
+export const daysWord = (days: number): string => `${days} day${days === 1 ? '' : 's'}`;
+
 export const archivedReason = (reason: string): string => `Archived: ${reason}`;
+
+export const agoWords = (iso: string, nowMs: number): string => {
+  const minutes = Math.floor((nowMs - Date.parse(iso)) / 60_000);
+  if (minutes < 1) {
+    return 'just now';
+  }
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : `${daysWord(Math.floor(hours / 24))} ago`;
+};

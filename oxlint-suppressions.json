@@ -1864,26 +1864,6 @@
       "count": 20
     }
   },
-  "client/src/features/lessons/LessonsPage.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 26
-    }
-  },
-  "client/src/features/lessons/LessonsPage.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
-  "client/src/features/lessons/api/cache.ts": {
-    "local/no-prose-comments": {
-      "count": 7
-    }
-  },
-  "client/src/features/lessons/api/queries.ts": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
   "client/src/features/lessons/api/suggestionCache.ts": {
     "local/no-prose-comments": {
       "count": 5
@@ -1894,14 +1874,9 @@
       "count": 6
     }
   },
-  "client/src/features/lessons/components/AllLessons.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/features/lessons/components/Atoms.tsx": {
     "local/no-prose-comments": {
-      "count": 13
+      "count": 3
     }
   },
   "client/src/features/lessons/components/CardParts.tsx": {
@@ -1919,34 +1894,9 @@
       "count": 1
     }
   },
-  "client/src/features/lessons/components/LessonCard.tsx": {
-    "local/no-prose-comments": {
-      "count": 11
-    }
-  },
-  "client/src/features/lessons/components/LessonsTab.tsx": {
-    "local/no-prose-comments": {
-      "count": 9
-    }
-  },
-  "client/src/features/lessons/components/PlanList.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
-  "client/src/features/lessons/components/PlanReview.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
   "client/src/features/lessons/components/Receipt.tsx": {
     "local/no-prose-comments": {
       "count": 2
-    }
-  },
-  "client/src/features/lessons/components/SendPanel.tsx": {
-    "local/no-prose-comments": {
-      "count": 10
     }
   },
   "client/src/features/lessons/components/SuggestionCard.tsx": {
@@ -1959,29 +1909,9 @@
       "count": 4
     }
   },
-  "client/src/features/lessons/logic/review.ts": {
-    "local/no-prose-comments": {
-      "count": 19
-    }
-  },
-  "client/src/features/lessons/logic/send.ts": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
   "client/src/features/lessons/logic/suggestions.ts": {
     "local/no-prose-comments": {
       "count": 6
-    }
-  },
-  "client/src/features/lessons/logic/words.ts": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
-  "client/src/features/lessons/testServer.tsx": {
-    "local/no-prose-comments": {
-      "count": 17
     }
   },
   "client/src/features/library/AgentGroupItems.test.tsx": {

@@ -4,7 +4,7 @@ import { Outlet } from 'react-router';
 import { useAccountMenu } from '../features/auth/useAccountMenu';
 import { usePendingCount } from '../features/inbox/api/queries';
 import { useInboxSocket } from '../features/inbox/api/useInboxSocket';
-import { useNeedsYouCount } from '../features/lessons/api/queries';
+import { useToDecideCount } from '../features/lessons/api/queries';
 import { useSecretsSocket } from '../features/secrets/api/useSecretsSocket';
 import { useServicesSocket } from '../features/services/api/useServicesSocket';
 import { heldMessagesOf } from '../features/pauseAll/logic/pauseView';
@@ -35,7 +35,7 @@ export const AppShell = (): ReactElement => {
   const { data: pauseAll } = usePauseAll();
   const account = useAccountMenu();
   const waiting = usePendingCount();
-  const lessons = useNeedsYouCount();
+  const lessons = useToDecideCount();
   return (
     <div
       className={`@container grid h-full grid-cols-[minmax(0,1fr)] gap-px bg-line-solid ${

@@ -45,9 +45,6 @@ exports client/src/features/inbox/logic/wordDiff.ts MAX_WORD_CELLS
 exports client/src/features/inbox/testServer.tsx authorOf
 exports client/src/features/inbox/testServer.tsx docReviewer
 exports client/src/features/inbox/testServer.tsx runbookFields
-exports client/src/features/lessons/logic/review.ts inProject
-exports client/src/features/lessons/logic/review.ts lessonFilters
-exports client/src/features/lessons/logic/send.ts RECENT_SESSIONS
 exports client/src/features/library/logic/boardAccess.ts inBoardOrder
 exports client/src/features/mcpServers/logic/mcpDraft.ts oauthSettingsOf
 exports client/src/features/notes/api/cleanups.ts useDecidedCleanups
@@ -966,7 +963,6 @@ types client/src/features/inbox/logic/changedFields.ts ListFieldChange
 types client/src/features/inbox/logic/changedFields.ts TextFieldChange
 types client/src/features/inbox/logic/lineDiff.ts LineOpType
 types client/src/features/inbox/testServer.tsx Recorded
-types client/src/features/lessons/components/PlanList.tsx PlanLessons
 types client/src/features/library/bulk/BulkList.tsx GroupChip
 types client/src/features/library/components/ListParts.tsx ChipOption
 types client/src/features/library/logic/agentDraft.ts Scope

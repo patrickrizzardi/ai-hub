@@ -4,7 +4,7 @@ import { LessonViewSchema } from './Lesson';
 import { PlanReviewRowSchema } from './PlanReview';
 
 export const AAR_STUCK_AFTER_MS = 24 * 60 * 60 * 1000;
-const BULK_MAX = 100;
+export const BULK_MAX = 100;
 
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
@@ -36,7 +36,7 @@ export const PlanIdsSchema = v.strictObject({
 });
 
 const reviewStates = ['running', 'reviewed', 'beingWritten', 'stuck', 'neverReviewed'] as const;
-const reviewGroups = [
+export const reviewGroups = [
   'toDecide',
   'reviewStuck',
   'reviewBeingWritten',
