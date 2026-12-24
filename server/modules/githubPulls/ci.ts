@@ -1,12 +1,15 @@
 import { asBackground } from '../github';
 import { coalesceSoon } from '../githubEvents';
-import { snapshotOf } from '../sessions';
-import { gitTokenOf } from '../worktrees';
 import { publishPullNumbers } from './publish';
 import { storedPullsAtHead, writeCiAtHead } from './store';
 import type { CiCounts } from './store';
 
-type CiSnapshot = Awaited<ReturnType<typeof snapshotOf>>;
+interface CiSnapshot {
+  checks: ReadonlyArray<{ name: string; verdict: 'pass' | 'fail' | 'pending' | 'skipped' }>;
+  running: number;
+}
+
+export type ReadCiSnapshot = (headSha: string) => Promise<CiSnapshot>;
 
 const ciCountsOf = (snapshot: CiSnapshot): CiCounts => {
   const count = (verdict: CiSnapshot['checks'][number]['verdict']): number =>
@@ -33,13 +36,11 @@ const ciCountsOf = (snapshot: CiSnapshot): CiCounts => {
 export const refreshCiAtHead = async (
   userId: number,
   projectId: number,
-  slug: string,
   headSha: string,
+  readCiSnapshot: ReadCiSnapshot,
 ): Promise<CiCounts | null> => {
   if ((await storedPullsAtHead(userId, projectId, headSha)).length === 0) return null;
-  const snapshot = await asBackground('githubPullSync', async () =>
-    snapshotOf(await gitTokenOf(userId), slug, headSha),
-  );
+  const snapshot = await asBackground('githubPullSync', async () => readCiSnapshot(headSha));
   const counts = ciCountsOf(snapshot);
   await publishPullNumbers(
     userId,
@@ -56,16 +57,16 @@ const DEBOUNCE_MS = 2_000;
 export const refreshCiAtHeadSoon = (target: {
   userId: number;
   projectId: number;
-  slug: string;
   headSha: string;
+  readCiSnapshot: ReadCiSnapshot;
   after?: AfterCiRefresh;
 }): void => {
   coalesceSoon(`ci:${target.projectId}:${target.headSha}`, DEBOUNCE_MS, async () => {
     const counts = await refreshCiAtHead(
       target.userId,
       target.projectId,
-      target.slug,
       target.headSha,
+      target.readCiSnapshot,
     );
     if (counts !== null) await target.after?.(counts);
   });

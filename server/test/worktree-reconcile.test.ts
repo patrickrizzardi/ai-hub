@@ -947,6 +947,68 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     });
   });
 
+  // Bug caught: the owner's "open a pull request" asking GitHub for the branch's pull request
+  // although the stored table holds it, or opening a second one when GitHub's list lags. Tier:
+  // High (a second pull request from one branch, written to GitHub with the owner's token).
+  test('High: the owner opening a pull request of a verified project reading GitHub for the branch, or opening a second one', async () => {
+    const project = await ownProject('stored-publish');
+    const made = await h.api(world.user, 'POST', `/api/v1/projects/${project.id}/worktrees`, {});
+    expect(made.status).toBe(201);
+    const { id, path, branch } = made.json;
+    await writeFile(join(path, 'owner.ts'), 'export const owner = 1;\n');
+    await git(path, ['add', 'owner.ts']);
+    await git(path, ['commit', '--quiet', '-m', 'Add owner.ts']);
+    expect((await h.api(world.user, 'POST', `/api/v1/worktrees/${id}/push`)).status).toBe(200);
+    await deliverPull(project.slug, 'opened', pullPayload(project.slug, branch, 51));
+    await whileVerified(project.id, async () => {
+      const asked = pullRequestsAsked(project.slug);
+      const opened = await h.api(world.user, 'POST', `/api/v1/worktrees/${id}/pull-request`, {
+        title: 'Owner work',
+      });
+      expect([opened.status, opened.json.number, opened.json.alreadyOpen]).toEqual([200, 51, true]);
+      expect(pullRequestsAsked(project.slug) - asked).toBe(0);
+    });
+  });
+
+  // Bug caught: a merge request naming a base with no open pull request, because the merge already
+  // landed, finding no pull request (and answering "no pull request to merge") when only GitHub's
+  // read of the merged one was missing, for a project whose table holds it. Tier: High.
+  test('High: a merge request whose pull request already merged reading GitHub, not the stored table, for a verified project', async () => {
+    const { project, branch, row } = await verifiedWorktree('stored-landed');
+    const { pullToMerge } = await import('../modules/worktrees/pullToMerge');
+    const { gitProjectOf } = await import('../modules/worktrees/project');
+    await deliverPull(
+      project.slug,
+      'edited',
+      endedPayload(project.slug, branch, 41, new Date().toISOString(), true),
+    );
+    await whileVerified(project.id, async () => {
+      const found = await pullToMerge(
+        { token: TEST_GITHUB_TOKEN, project: await gitProjectOf(world.user, project.id) },
+        row,
+        {
+          name: 'Merge',
+          action: 'prMerge',
+          project: project.slug,
+          projectId: project.id,
+          worktreeId: row.id,
+          branch,
+          commit: null,
+          base: 'main',
+          title: null,
+          content: null,
+          method: null,
+          deleteBranch: null,
+          prNumber: null,
+          draft: null,
+          labels: [],
+          detail: '',
+        },
+      );
+      expect([found?.number, found?.merged]).toEqual([41, true]);
+    });
+  });
+
   const rowMadeAt = new Date('2026-06-01T00:00:00Z');
   const before = '2026-05-01T00:00:00Z';
   const after = '2026-07-01T00:00:00Z';

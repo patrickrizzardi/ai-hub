@@ -2391,6 +2391,74 @@ describe('one open pull request per base', () => {
     ]);
   });
 
+  const deliverOpened = async (pull: Record<string, unknown>): Promise<void> => {
+    const { deliverSigned } = await import('./webhookDelivery');
+    await deliverSigned(world.user, 'pull_request', {
+      action: 'opened',
+      repository: { full_name: SLUG },
+      pull_request: {
+        ...pull,
+        updated_at: new Date().toISOString(),
+        head: { ...(pull['head'] as object), repo: { full_name: SLUG } },
+      },
+    });
+  };
+
+  const whileVerified = async (work: () => Promise<void>): Promise<void> => {
+    const { setWebhookVerified } = await import('../modules/githubEvents');
+    setWebhookVerified(world.project, true);
+    try {
+      await work();
+    } finally {
+      setWebhookVerified(world.project, false);
+    }
+  };
+
+  const pullReads = (): number =>
+    api.requests.filter(
+      ({ method, path }) => method === 'GET' && path.startsWith(`/repos/${SLUG}/pulls`),
+    ).length;
+
+  // Bug caught: a verified project's worktree_status asking GitHub for the worktree's pull request
+  // although a signed delivery already stored it. Tier: High (the hub's GitHub budget, and a stored
+  // table the hub trusts everywhere else).
+  test('High: worktree_status of a verified project reading the pull request from GitHub, not the stored table', async () => {
+    const { session } = await pushed('agent/cart');
+    await deliverOpened(pullInto(7, 'main', MAIN_SHA));
+    await whileVerified(async () => {
+      const reads = pullReads();
+      const status = await session.call('mcp__hub__worktree_status');
+      expect(status.text).toContain('#7 open');
+      expect(pullReads() - reads).toBe(0);
+    });
+  });
+
+  // Bug caught: a merge deleting the branch, and with it the other pull request, because a verified
+  // project's sibling check asked GitHub (whose list here holds only the merged one) instead of the
+  // stored table that holds both. The pull request being asked about is read from GitHub on purpose
+  // (pr_merge's fresh read before merging). Tier: High (lost work).
+  test('High: an approved merge of a verified project deleting the branch while the stored table holds another open pull request from it', async () => {
+    const { session, path } = await withTwoPulls();
+    await deliverOpened(pullInto(7, 'main', MAIN_SHA));
+    await deliverOpened(pullInto(8, 'development', DEV_SHA));
+    listed(pullInto(8, 'development', DEV_SHA));
+    await setApproval('ask');
+    api.route('PUT', `/repos/${SLUG}/pulls/8/merge`, { body: { merged: true } });
+    api.route('DELETE', `/repos/${SLUG}/git/refs/heads/agent/cart`, { status: 204 });
+    await whileVerified(async () => {
+      const asked = await session.call('mcp__hub__pr_merge', { base: 'development' });
+      expect(asked.text).toContain('pull request #7 (into main) is open from agent/cart');
+      await endRun(session);
+      expect((await approveChange(changeOf(asked.text))).status).toBe(200);
+      expect(merges()).toEqual([`/repos/${SLUG}/pulls/8/merge`]);
+      expect(deletes()).toBe(0);
+      expect([(await worktreeOf(session.sessionId)).status, existsSync(path)]).toEqual([
+        'active',
+        true,
+      ]);
+    });
+  });
+
   // A request filed before pull requests were chosen by number carries none: it must merge the
   // pull request of its base, or refuse when it names none of several, never the recorded one.
   const askedWithoutNumber = async (

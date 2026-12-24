@@ -14,7 +14,7 @@ import { assertPushable } from './gated';
 import { workable } from './ownerChanges';
 import { withProjectLock } from './lock';
 import { repoPath } from './paths';
-import { pullOfWorktree } from './pull';
+import { reconcilePullOf } from './reconcilePulls';
 import { assertOpenableHead, createPull } from './pullOpen';
 import {
   asGithub,
@@ -183,7 +183,7 @@ export const openPullByOwner = async (
       );
     }
     await assertOpenableHead(token, project, row.branch);
-    const already = await pullOfWorktree(token, project.slug, row);
+    const already = await reconcilePullOf({ token, project }, row);
     const found =
       already !== null && already.state === 'open'
         ? { number: already.number, url: already.url }

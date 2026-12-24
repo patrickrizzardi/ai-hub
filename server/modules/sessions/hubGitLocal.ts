@@ -16,7 +16,7 @@ import { fetchProject, fetchRepo } from '../worktrees/fetch';
 import { withProjectLock } from '../worktrees/lock';
 import { baseRefOf, gitTokenOf, unpublishedDefault } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
-import { pullOfWorktree } from '../worktrees/pull';
+import { reconcilePullOf } from '../worktrees/reconcilePulls';
 import type Worktree from '../../database/models/Worktree';
 import { checkPath, OUTPUT_CAP, pullLine, short, statusLine, TRAILER } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
@@ -252,7 +252,10 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         } else {
           try {
             const token = await gitTokenOf(userId);
-            const pull = await pullOfWorktree(token, github.slug, row);
+            const pull = await reconcilePullOf(
+              { token, project: { userId: project.userId, id: project.id, slug: github.slug } },
+              row,
+            );
             pullText =
               pull === null ? 'Pull request: none yet' : `Pull request: ${pullLine(pull, fence)}`;
           } catch (error) {

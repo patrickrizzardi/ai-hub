@@ -5,6 +5,7 @@ import { sequelize } from '../database/models';
 import { saveVerdict } from '../modules/doorVerdict/store';
 import { markProjectSyncFailed, syncOpenPulls } from '../modules/githubPulls';
 import { setPullHold } from '../modules/githubPulls/holds';
+import { snapshotOf } from '../modules/sessions';
 import { gitTokenOf } from '../modules/worktrees/project';
 import { rulesSyncBody } from '../modules/rulesSync/syncPullRequest';
 import { ProjectPullsSchema } from '../../shared/validation/PullList';
@@ -76,6 +77,7 @@ const fillFromGithub = async (): Promise<void> => {
     projectId: world.project,
     slug: SLUG,
     token: await gitTokenOf(world.user),
+    readCiSnapshot: async (headSha) => snapshotOf(await gitTokenOf(world.user), SLUG, headSha),
   });
 };
 
