@@ -302,7 +302,7 @@ describe('the board tools', () => {
     const skippedSteps = [{ stepId, reason: 'a decision, kept in the notes' }];
     const claims = [{ criterion: 'it runs', evidence: 'bun run test: green' }];
     const finished = await w.worker('move_task', { id, to: 'needsReview', skippedSteps, claims });
-    expect(textOf(finished)).toContain('now needsReview');
+    expect(textOf(finished)).toContain('now done');
     expect(textOf(await w.lead('read_task', { id }))).toContain('a decision, kept in the notes');
   });
 
