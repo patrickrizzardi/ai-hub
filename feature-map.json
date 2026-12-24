@@ -629,7 +629,7 @@
       "client/src/features/usage/api/{machineQueries.ts,queries.ts,useAccountInView.ts,useExpansion.ts}",
       "client/src/features/usage/components/**",
       "client/src/features/usage/logic/{account.ts,agentInfos.ts,agents.ts,bars.ts,buckets.ts,cards.ts,efficiency.ts,estimate.ts,expansion.ts,format.ts,haikuPurpose.ts,lenses.ts,machine.ts,machineHistory.ts,perRun.ts,places.ts,quality.ts,reliability.ts,rules.ts,shares.ts,tableColumns.ts,tabs.ts,tools.ts,trends.ts,useEscape.ts,useLensViews.ts,usePickedRow.ts,useSideFocus.ts,useTableViews.ts,useUsageAddress.ts,waiting.ts,weekly.ts}",
-      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,duration.ts,socketGate.ts,sort.ts,useElementSize.ts,useMediaQuery.ts}",
+      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,duration.ts,socketGate.ts,sort.ts,useDocumentVisible.ts,useElementSize.ts,useMediaQuery.ts}",
       "shared/planning/sequences.ts",
       "shared/utils/weeklyWindow.ts",
       "shared/validation/{Agent.ts,Board.ts,Claude.ts,HubSettings.ts,ModelCall.ts,PlanLimits.ts,Project.ts,ResourceUsage.ts,Rule.ts,Run.ts,SessionRequest.ts,UsageCards.ts,UsagePicker.ts,UsageStats.ts,UsageTabs.ts,UsageTools.ts,Verification.ts}"

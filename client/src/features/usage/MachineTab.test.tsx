@@ -261,8 +261,13 @@ const settle = async (): Promise<void> =>
     setTimeout(resolve, 0);
   });
 
-test('Medium: no pushed reading without a client timer, history re-read when a minute closes, both re-read after a reconnect (card #3828)', async () => {
-  const server = fakeMachine();
+const recordingSockets = (
+  server: Setup,
+): {
+  readonly sockets: Array<SocketLike>;
+  readonly sent: Array<unknown>;
+  readonly transport: Setup['transport'];
+} => {
   const sockets: Array<SocketLike> = [];
   const sent: Array<unknown> = [];
   const transport = {
@@ -283,6 +288,22 @@ test('Medium: no pushed reading without a client timer, history re-read when a m
       return socket;
     },
   };
+  return { sockets, sent, transport };
+};
+
+const showBrowserTab = async (shown: boolean): Promise<void> =>
+  act(async () => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (shown ? 'visible' : 'hidden'),
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+  });
+
+test('Medium: no pushed reading without a client timer, history re-read when a minute closes, both re-read after a reconnect (card #3828)', async () => {
+  const server = fakeMachine();
+  const { sockets, sent, transport } = recordingSockets(server);
   const push = async (row: ResourceUsageLive, minuteClosed: boolean): Promise<void> =>
     act(async () => {
       for (const socket of sockets) {
@@ -318,4 +339,29 @@ test('Medium: no pushed reading without a client timer, history re-read when a m
   });
   await waitFor(() => expect(server.liveReads()).toBeGreaterThan(liveReadsBefore));
   await waitFor(() => expect(readsOf(server, '/resource-usage/history').length).toBeGreaterThan(2));
+});
+
+test('Medium: the hub keeps pushing resourceUsage to a closed or hidden Machine tab; both stop the watch and showing it again watches and re-reads (card #3846)', async () => {
+  const server = fakeMachine();
+  const { sent, transport } = recordingSockets(server);
+  const user = userEvent.setup();
+  const frames = (type: string): number =>
+    sent.filter((frame) => (frame as { type: string }).type === type).length;
+  render(<Harness transport={transport} at="/usage?tab=machine" />);
+  await waitFor(() => expect(frames('resourceWatch')).toBe(1));
+
+  const liveReadsWhenWatching = server.liveReads();
+  await showBrowserTab(false);
+  expect(frames('resourceUnwatch')).toBe(1);
+
+  await showBrowserTab(true);
+  await waitFor(() => expect(frames('resourceWatch')).toBe(2));
+  await waitFor(() => expect(server.liveReads()).toBeGreaterThan(liveReadsWhenWatching));
+
+  await user.click(screen.getByRole('tab', { name: 'Spend' }));
+  await waitFor(() => expect(frames('resourceUnwatch')).toBe(2));
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(document, 'visibilityState');
 });
