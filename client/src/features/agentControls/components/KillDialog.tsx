@@ -61,7 +61,7 @@ const DropsNotice = ({
 };
 
 /**
- * Kill all, or Kill on one agent and those below it (frame 4 of the approved mockup): the live list of
+ * Kill all, or Kill on one agent (frame 4 of the approved mockup): the live list of
  * what would be dropped, a red total, and one click to confirm: no typing, since Kill is for "I need
  * this now". Focus opens on Cancel, so a stray Enter does nothing. "Let this finish" lets a call end
  * and keeps its output before the step and unread messages are dropped.

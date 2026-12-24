@@ -1,43 +1,37 @@
 import * as v from 'valibot';
 import { ControlRequestSchema } from '../../../shared/validation/AgentControls';
 import type { ControlResult, ControlVerb } from '../../../shared/validation/AgentControls';
-import Session from '../../database/models/Session';
+import type Session from '../../database/models/Session';
 import { interruptAndHold, pauseAtToolBoundary } from './holdInterrupt';
 import { killAtToolBoundary, killForOwner } from './kill';
 import { pauseSession, resumeSession } from './pause';
-import { ownedSession, sessionsAtAndBelow } from './sessions';
+import { ownedSession } from './sessions';
 import { hasToolCall } from './toolCalls';
 import { pausedAll } from './allHold';
 import { isPaused, runningTurn, unreadCount } from './turns';
 
 /*
- * The owner's per-agent Pause, Stop, Kill and Resume (POST /api/v1/agent-controls/:sessionId/<verb>,
- * shared/validation/AgentControls.ts says what each does). Each acts on the session and every session
- * below it, at any depth (sessions.ts sessionsAtAndBelow), the retired ones left out, since a retired
- * session holds nothing. The holds it places are the owner's (holdRules.ts), so a lead's message or
- * resume_agent never starts what it holds; only the owner's Resume releases them, and it releases the
- * agents' holds too. The answer lists what each session of the set did.
+ * The owner's per-session Pause, Stop, Kill and Resume (POST /api/v1/agent-controls/:sessionId/<verb>,
+ * shared/validation/AgentControls.ts says what each does). Each acts on that one session and no other:
+ * the sessions it dispatched keep running and their reports wait for it behind its hold (a hold keeps
+ * every message and hub message for the session, holdRules.ts). A retired session holds nothing, so a
+ * verb on it does nothing. What acts on a whole tree is the "all" verbs (pauseAll.ts) and the agents'
+ * own pause_agent, stop_agent and kill_agent (pauseBelow). The holds it places are the owner's
+ * (holdRules.ts), so a lead's message or resume_agent never starts what it holds; only the owner's
+ * Resume releases them, and it releases the agent's hold too. The answer lists the session and what
+ * the verb did to it.
  *
- * Pause and Stop hold every session of the set first, so nothing new starts in them, and then end the
- * running steps: Pause at the running tool call's end (holdInterrupt.ts pauseAtToolBoundary), Stop now
- * (interruptAndHold). `letFinish` names sessions of the set that Stop spares: they are paused instead,
- * and Kill spares them until their running tool call ends. A listed session with no tool call open is
- * treated now. A name outside the set is a 400, so a dialog that lists sessions the set no longer
- * holds does not silently act on fewer than the owner chose.
+ * Pause and Stop hold the session first, so nothing new starts in it, and then end its running step:
+ * Pause at the running tool call's end (holdInterrupt.ts pauseAtToolBoundary), Stop now
+ * (interruptAndHold). `letFinish` may name the session itself: Stop pauses it instead, and Kill spares
+ * it until its running tool call ends. A session with no tool call open is treated now. A name other
+ * than the session is a 400, so a dialog that lists a session the verb does not act on does not
+ * silently act on something else.
  */
 
-const targetSet = async (userId: number, rootId: string): Promise<Array<string>> => {
-  const ids = await sessionsAtAndBelow(userId, [rootId]);
-  const live = await Session.findAll({
-    attributes: ['id'],
-    where: { userId, id: ids, retired: false },
-  });
-  const liveIds = new Set(live.map(({ id }) => id));
-  // the root first, then the ones below it, as the walk found them
-  return [rootId, ...ids.filter((id) => id !== rootId)].filter((id) => liveIds.has(id));
-};
+const targetSet = (root: Session): Array<string> => (root.retired ? [] : [root.id]);
 
-// The body of Stop and Kill, with `letFinish` held to the target set.
+// The body of Stop and Kill, with `letFinish` held to the session itself.
 const letFinishOf = (input: unknown, targets: ReadonlyArray<string>): Set<string> => {
   const inSet = new Set(targets);
   const body = v.parse(
@@ -45,7 +39,7 @@ const letFinishOf = (input: unknown, targets: ReadonlyArray<string>): Set<string
       ControlRequestSchema,
       v.check(
         ({ letFinish = [] }) => letFinish.every((id) => inSet.has(id)),
-        'letFinish must name sessions of the target set',
+        'letFinish may only name the session itself',
       ),
     ),
     input ?? {},
@@ -146,10 +140,9 @@ const resumeBranch = async (
 };
 
 /*
- * Runs a verb on the session and every session below it. `input` is the request body (ignored by
- * pause and resume). Throws LibraryError notFound for a session that is not the user's, ValiError for
- * a body that fails ControlRequestSchema or names a session outside the set. O(sessions in the set)
- * queries and time.
+ * Runs a verb on the session alone. `input` is the request body (ignored by pause and resume). Throws
+ * LibraryError notFound for a session that is not the user's, ValiError for a body that fails
+ * ControlRequestSchema or names another session. One query and constant time.
  */
 export const controlAgent = async (
   userId: number,
@@ -158,7 +151,7 @@ export const controlAgent = async (
   input: unknown,
 ): Promise<ControlResult> => {
   const root = await ownedSession(userId, sessionId);
-  const targets = await targetSet(userId, root.id);
+  const targets = targetSet(root);
   const letFinish =
     verb === 'stop' || verb === 'kill' ? letFinishOf(input, targets) : new Set<string>();
   switch (verb) {

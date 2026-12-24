@@ -43,10 +43,11 @@ import { ensureHeldStarter } from './heldRestore';
  * the resume is under way (resumeHeldBy). The marker is stored because the hub restarts to be
  * redeployed, and a held hierarchy must come back held and resumable.
  *
- * A session a held session dispatches or consults while it finishes its last run is created held
- * (heldByPausedParent), under the same root and with the same owner's hold, with its first message
- * waiting; the release starts it. The parent's hold write and the child's insert serialize on the
- * parent's row lock, so no child is created without it after the cascade has read its parent's children.
+ * A session an agent-held session dispatches or consults while it finishes its last run is created held
+ * (heldByPausedParent), under the same root, with its first message waiting; the release starts it.
+ * The parent's hold write and the child's insert serialize on the parent's row lock, so no child is
+ * created without it after the cascade has read its parent's children. A session the owner's own
+ * per-session hold stands on is not inherited: its dispatched sessions run.
  * A hand-off's successor inherits the holds and the markers that named its predecessor (handOff.ts).
  *
  * The holds are the session's stored flags (migrations 43 and 126), mirrored in process memory where
@@ -234,12 +235,13 @@ export interface InheritedHold extends StoredHold {
 }
 
 /*
- * The holds a session created now under `parentId` carries, or null when the parent is not held:
- * the parent's owner's hold as it is, and its agent's hold under the parent's own root when a
- * cascade holds it, else the parent itself. The new session is written held with them
- * (newSession.ts) and holds its first message (dispatch.ts). The parent's row is read FOR UPDATE
- * inside the transaction that inserts the child, which serializes the child's creation with the
- * parent's hold write (pauseBelow).
+ * The holds a session created now under `parentId` carries, or null when the parent carries no
+ * agent hold: the parent's agent's hold under the parent's own root when a cascade holds it, else
+ * the parent itself. The owner's per-session hold is not inherited: it holds that one session, so
+ * the session it dispatches runs and its report waits for the lead (the owner-wide hold covers new
+ * sessions through allHold.ts). The new session is written held with them (newSession.ts) and holds
+ * its first message (dispatch.ts). The parent's row is read FOR UPDATE inside the transaction that
+ * inserts the child, which serializes the child's creation with the parent's hold write (pauseBelow).
  */
 export const heldByPausedParent = async (
   userId: number,
@@ -252,12 +254,13 @@ export const heldByPausedParent = async (
     transaction,
     lock: transaction.LOCK.UPDATE,
   });
-  if (parent === null || !parent.paused) return null;
+  if (parent === null || !parent.agentHold) return null;
   const stored = storedHoldOf(parent);
   return {
     ...stored,
+    flags: { owner: false, agent: true },
     paused: true,
-    root: stored.flags.agent ? (stored.root ?? parent.id) : null,
+    root: stored.root ?? parent.id,
   };
 };
 
