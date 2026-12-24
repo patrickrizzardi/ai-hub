@@ -10512,7 +10512,7 @@
   },
   "server/modules/sessions/controls.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 5
     }
   },
   "server/modules/sessions/controlsPreview.ts": {

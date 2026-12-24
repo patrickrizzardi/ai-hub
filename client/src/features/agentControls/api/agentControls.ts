@@ -22,7 +22,7 @@ import { pauseAllKey } from '../../pauseAll/api/pauseAll';
 /*
  * The owner's Pause, Stop, Kill and Resume (server/transport/http/agentControls.ts and pauseAll.ts;
  * shared/validation/AgentControls.ts has the shapes). A per-agent verb answers a ControlResult and
- * acts on that agent and every agent below it; an "all" verb answers the fresh PauseAllState, which
+ * acts on that session alone; an "all" verb answers the fresh PauseAllState, which
  * the bar reads. The live dialogs read ControlsPreview: once over GET, then pushed over the socket
  * after a `controlsWatch`.
  */
@@ -33,7 +33,7 @@ export interface AgentControlInput {
   readonly request?: ControlRequest;
 }
 
-/** Pause, Stop, Kill or Resume of one agent and those below it. */
+/** Pause, Stop, Kill or Resume of one session, and no other. */
 export const useAgentControl = (
   verb: ControlVerb | 'resume',
 ): UseMutationResult<ControlResult, ApiError, AgentControlInput> => {

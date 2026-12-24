@@ -340,6 +340,7 @@ describe('owner verbs, per agent', () => {
     const w = await setUp();
     const run = await ownerStart(w, w.worker, 'TOOL sp1');
     const id = run.sessionId;
+    await toolCallsOpen([id]);
     await control(w, id, 'pause');
     release('sp1');
     await until(() => (run.finished ? true : undefined));
@@ -397,57 +398,85 @@ describe('owner verbs, per agent', () => {
     finish('k-lead');
   });
 
-  test('per-agent verbs reach agents it dispatched; letFinish works', async () => {
-    const w = await setUp();
-    const leadRun = await ownerStart(w, w.lead, 'TOOL d-lead');
+  const leadWithWorker = async (w: World, tag: string) => {
+    const leadRun = await ownerStart(w, w.lead, `TOOL ${tag}-lead`);
     const out = await toolsOf(leadRun)('dispatch_agent', {
       agentId: w.worker,
       projectId: w.project,
-      text: 'TOOL d-worker',
+      text: `TOOL ${tag}-worker`,
     });
     const workerId = /sessionId: (\S+)/.exec(out)?.[1] as string;
     const workerRun = await until(() => runsOf(workerId)[0]);
-    const leadId = leadRun.sessionId;
-    await toolCallsOpen([leadId, workerId]);
-    // preview lists both, with their tool call
+    await toolCallsOpen([leadRun.sessionId, workerId]);
+    return { leadRun, leadId: leadRun.sessionId, workerRun, workerId };
+  };
+
+  test('High: a verb on a lead also held, stopped or killed its dispatched agents; letFinish names only the session itself', async () => {
+    const w = await setUp();
+    const { leadRun, leadId, workerRun, workerId } = await leadWithWorker(w, 'd');
     const preview = await h.api(
       w.user,
       'GET',
       `/api/v1/agent-controls/preview?sessionId=${leadId}`,
     );
-    expect(preview.json.sessions).toHaveLength(2);
-    // a letFinish outside the set is refused
-    const bad = await control(w, leadId, 'stop', { letFinish: [crypto.randomUUID()] });
-    expect(bad.status).toBe(400);
-    const res = await control(w, leadId, 'stop', { letFinish: [workerId] });
-    expect(res.status).toBe(200);
-    expect(outcomesOf(res.json)).toEqual({ [leadId]: 'applied', [workerId]: 'deferred' });
+    expect(preview.json.sessions.map((entry: any) => entry.sessionId)).toEqual([leadId]);
+    // a letFinish naming another session, one it dispatched included, is refused
+    for (const letFinish of [[crypto.randomUUID()], [workerId]]) {
+      expect((await control(w, leadId, 'stop', { letFinish })).status).toBe(400);
+      expect((await control(w, leadId, 'kill', { letFinish })).status).toBe(400);
+    }
+    expect(leadRun.cancelled).toBe(false);
+    const pause = await control(w, leadId, 'pause');
+    expect(outcomesOf(pause.json)).toEqual({ [leadId]: 'deferred' });
+    const stop = await control(w, leadId, 'stop');
+    expect(outcomesOf(stop.json)).toEqual({ [leadId]: 'applied' });
     expect(leadRun.cancelled).toBe(true);
     await settle();
     expect(workerRun.cancelled).toBe(false);
-    release('d-worker');
-    await until(() => (workerRun.finished ? true : undefined), 'worker to end at tool boundary');
-    expect(workerRun.toolResults).toEqual(['d-worker']);
-    const workerView = await session(w, workerId);
-    expect(workerView.hold).toMatchObject({ owner: true });
-    // a kill with letFinish
-    const lead2 = await ownerStart(w, w.lead, 'TOOL d2-lead');
-    const out2 = await toolsOf(lead2)('dispatch_agent', {
-      agentId: w.worker,
-      projectId: w.project,
-      text: 'TOOL d2-worker',
-    });
-    const worker2 = /sessionId: (\S+)/.exec(out2)?.[1] as string;
-    const w2run = await until(() => runsOf(worker2)[0]);
-    await toolCallsOpen([lead2.sessionId, worker2]);
-    const kill = await control(w, lead2.sessionId, 'kill', { letFinish: [worker2] });
-    expect(outcomesOf(kill.json)).toEqual({ [lead2.sessionId]: 'applied', [worker2]: 'deferred' });
+    expect((await session(w, workerId)).hold).toBeNull();
+    // Resume of the lead releases the lead only: a hold on the worker stands
+    await control(w, workerId, 'pause');
+    const resumed = await control(w, leadId, 'resume');
+    expect(outcomesOf(resumed.json)).toEqual({ [leadId]: 'applied' });
+    expect((await session(w, workerId)).hold).toMatchObject({ owner: true });
+    finish('d-lead');
+  });
+
+  test('High: Kill and letFinish on a lead act on it alone', async () => {
+    const w = await setUp();
+    const { leadRun, leadId, workerRun, workerId } = await leadWithWorker(w, 'dk');
+    const kill = await control(w, leadId, 'kill', { letFinish: [leadId] });
+    expect(outcomesOf(kill.json)).toEqual({ [leadId]: 'deferred' });
     await settle();
-    expect(w2run.cancelled).toBe(false);
-    release('d2-worker');
-    await until(() => (w2run.finished ? true : undefined), 'worker killed at boundary');
-    expect(w2run.toolResults).toEqual(['d2-worker']);
-    expect(w2run.cancelled).toBe(true);
+    expect(leadRun.cancelled).toBe(false);
+    release('dk-lead');
+    await until(() => (leadRun.finished ? true : undefined), 'lead killed at its boundary');
+    expect(leadRun.toolResults).toEqual(['dk-lead']);
+    expect(workerRun.cancelled).toBe(false);
+    expect((await session(w, workerId)).hold).toBeNull();
+    const killNow = await control(w, workerId, 'kill');
+    expect(outcomesOf(killNow.json)).toEqual({ [workerId]: 'applied' });
+    finish('dk-worker');
+    finish('dk-lead');
+  });
+
+  test("High: a held lead's dispatched agent reports, and the report waits for the lead's Resume", async () => {
+    const w = await setUp();
+    const { leadRun, leadId, workerRun, workerId } = await leadWithWorker(w, 'hl');
+    await control(w, leadId, 'stop');
+    expect(leadRun.cancelled).toBe(true);
+    release('hl-worker');
+    await until(() => (workerRun.toolResults.length > 0 ? true : undefined), 'worker tool result');
+    finish('hl-worker');
+    await until(() => (workerRun.finished ? true : undefined), 'worker to finish');
+    await settle();
+    await settle();
+    expect(runsOf(leadId)).toHaveLength(1);
+    expect(runsOf(workerId)).toHaveLength(1);
+    await control(w, leadId, 'resume');
+    const next = await until(() => runsOf(leadId)[1], 'lead run after Resume');
+    expect(next.blocks.join('|')).toContain('done: TOOL hl-worker');
+    finish('hl-lead');
   });
 });
 
@@ -634,7 +663,7 @@ describe('reports up', () => {
 });
 
 describe('hold release', () => {
-  test("an owner hold blocks a lead's message, dispatch and resume_agent; Resume releases", async () => {
+  test("an owner hold blocks a lead's message, dispatch and resume_agent; Resume releases; a session dispatched by a held lead runs", async () => {
     const w = await setUp();
     const leadRun = await ownerStart(w, w.lead, 'TOOL h-lead');
     const call = toolsOf(leadRun);
@@ -663,19 +692,15 @@ describe('hold release', () => {
     await settle();
     expect(runsOf(workerId)).toHaveLength(1);
     expect((await session(w, workerId)).hold).toMatchObject({ owner: true, agentHold: false });
-    // a new dispatch to a worker with a different agent session below an owner-held lead
+    // the owner's hold on the lead holds that one session: what it dispatches runs
     await control(w, leadRun.sessionId, 'pause');
     const afterHold = await call('dispatch_agent', {
       agentId: w.worker,
       projectId: w.project,
       text: 'child-of-held',
     });
-    expect(afterHold).toContain('created held');
-    // bug caught (#698 item 2): the note named resume_agent, which never releases the owner's hold
-    expect(afterHold).toContain("the owner's Resume releases it");
-    expect(afterHold).not.toContain('resume_agent');
-    await settle();
-    expect(runs.find((r) => r.prompt === 'child-of-held')).toBeUndefined();
+    expect(afterHold).not.toContain('created held');
+    await until(() => runs.find((r) => r.prompt === 'child-of-held'), 'child of the held lead');
     await control(w, leadRun.sessionId, 'resume');
     await control(w, workerId, 'resume');
     await until(() => runsOf(workerId)[1], 'worker run after owner resume');

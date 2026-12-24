@@ -37,7 +37,7 @@ interface StopDialogProps {
 }
 
 /**
- * Stop all, or Stop on one agent and those below it (frame 3 of the approved mockup): the live list
+ * Stop all, or Stop on one agent (frame 3 of the approved mockup): the live list
  * of what it would interrupt, with "Let this finish" per agent. The primary, amber and focused, stops
  * now; "Pause instead" is the way out that loses nothing. Esc and Cancel close with nothing done.
  */

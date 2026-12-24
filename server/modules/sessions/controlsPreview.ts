@@ -8,7 +8,6 @@ import Session from '../../database/models/Session';
 import { pausedAll } from './allHold';
 import { reportReceiverOf } from './reports';
 import { holdOf, liveStateOf } from './runState';
-import { sessionsAtAndBelow } from './sessions';
 import { currentToolCall } from './toolCalls';
 import { busyFor, heldSessionIds, runningSessionIds, runningTurn, unreadCount } from './turns';
 
@@ -16,8 +15,8 @@ import { busyFor, heldSessionIds, runningSessionIds, runningTurn, unreadCount } 
  * The live data of the Stop and Kill dialogs (shared/validation/AgentControls.ts ControlsPreview):
  * for a target set, every session that runs, is held, or has something unread, with what it is
  * doing now. Read from process memory (turns, tool calls, holds) and one query for the rows, so a
- * push costs a few milliseconds; nothing is stored. The set is the user's sessions, or one session
- * and the ones below it (sessions.ts sessionsAtAndBelow), the retired ones left out.
+ * push costs a few milliseconds; nothing is stored. The set is the user's sessions, or one session,
+ * the retired ones left out.
  */
 
 const HOLD_ATTRIBUTES = [
@@ -75,22 +74,20 @@ const sessionOf = async (
 /*
  * The preview of `scope` for the user. A session of the scope that is not the user's is not in the
  * result: the caller checks ownership first (controls.ts ownedSession). O(sessions in the set)
- * time and memory, one query for the set and one for the rows.
+ * time and memory, one query for the rows.
  */
 export const controlsPreview = async (
   userId: number,
   scope: ControlsScope,
 ): Promise<ControlsPreview> => {
   const live = [...new Set([...runningSessionIds(userId), ...heldSessionIds(userId)])];
-  const inScope =
-    scope.kind === 'agent' ? await sessionsAtAndBelow(userId, [scope.sessionId]) : null;
   const rows = await Session.findAll({
     attributes: [...HOLD_ATTRIBUTES],
     where: {
       userId,
       retired: false,
       [Op.or]: [{ paused: true }, { id: { [Op.in]: live } }],
-      ...(inScope === null ? {} : { id: { [Op.in]: inScope } }),
+      ...(scope.kind === 'agent' ? { id: scope.sessionId } : {}),
     },
     order: [['createdAt', 'ASC']],
   });
