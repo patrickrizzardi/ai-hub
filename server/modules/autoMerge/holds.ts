@@ -21,3 +21,14 @@ export const holdOfPull = (
   const hold = holdsByProject.get(projectId)?.get(pull.number);
   return hold !== undefined && hold.headSha === pull.headSha ? hold : null;
 };
+
+export const setPullHold = (
+  projectId: number,
+  prNumber: number,
+  hold: AutoMergeHold | null,
+): void => {
+  const holds = new Map(holdsByProject.get(projectId) ?? []);
+  if (hold === null) holds.delete(prNumber);
+  else holds.set(prNumber, hold);
+  replaceProjectHolds(projectId, holds);
+};

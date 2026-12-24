@@ -7,7 +7,9 @@ export type BackgroundCaller =
   | 'proofComment'
   | 'worktreeReconcile'
   | 'proofCleanup'
-  | 'requiredChecks';
+  | 'requiredChecks'
+  | 'mergeEvent'
+  | 'webhookRegistration';
 
 export type GithubCaller = BackgroundCaller | 'interactive';
 

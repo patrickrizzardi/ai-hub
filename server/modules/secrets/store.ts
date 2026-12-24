@@ -82,10 +82,10 @@ export type SecretRow = Omit<SecretAttributes, 'ciphertext' | 'nonce' | 'keyVers
 
 const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
-// A service, server or mcp secret is never listed or shown (Secret.ts); a view of one is a bug,
-// refused here.
+// A service, server, mcp or webhook secret is never listed or shown (Secret.ts); a view of one is a
+// bug, refused here.
 const listedKind = (kind: SecretKind): ListedSecretKind => {
-  if (kind === 'service' || kind === 'server' || kind === 'mcp') {
+  if (kind === 'service' || kind === 'server' || kind === 'mcp' || kind === 'webhook') {
     throw new Error(`A ${kind} secret has no view`);
   }
   return kind;
@@ -223,7 +223,7 @@ export interface NewSecret {
 }
 
 // The kinds no list shows: their owner (an attachment, a server) holds them.
-const UNLISTED_KINDS: ReadonlyArray<SecretKind> = ['service', 'server', 'mcp'];
+const UNLISTED_KINDS: ReadonlyArray<SecretKind> = ['service', 'server', 'mcp', 'webhook'];
 
 const isMultiline = (value: string): boolean => /[\r\n]/.test(value);
 
@@ -373,10 +373,7 @@ export const createSecret = async (userId: number, input: unknown): Promise<Secr
 const renameRefusal = (kind: SecretKind): string | null => {
   if (kind === 'git') return "The GitHub token's name is fixed";
   if (kind === 'model') return "A Claude token takes its account's name: rename the account";
-  if (kind === 'service') return SERVICE_REFUSAL;
-  if (kind === 'server') return SERVER_REFUSAL;
-  if (kind === 'mcp') return MCP_REFUSAL;
-  return null;
+  return OWNED_KIND_REFUSALS[kind] ?? null;
 };
 
 const SERVER_REFUSAL =
@@ -387,6 +384,13 @@ const MCP_REFUSAL =
 
 const SERVICE_REFUSAL =
   "A service's password is made by the hub and belongs to its attachment: it cannot be renamed, replaced or deleted here. Remove the attachment on the project's Credentials tab instead.";
+
+const OWNED_KIND_REFUSALS: Partial<Record<SecretKind, string>> = {
+  service: SERVICE_REFUSAL,
+  server: SERVER_REFUSAL,
+  mcp: MCP_REFUSAL,
+  webhook: 'The hub makes this secret itself: it cannot be renamed, replaced or deleted here.',
+};
 
 const MODEL_VALUE_REFUSAL =
   'A Claude token is replaced on its account (PATCH /api/v1/accounts/:id with token), or removed there (DELETE /api/v1/accounts/:id/token)';
@@ -414,9 +418,8 @@ export const updateSecret = async (
         await row.update({ name: patch.name }, { transaction });
         events.push(eventOf(plainRow(row), 'renamed', previous));
       }
-      if (row.kind === 'service') throw new SecretsError(SERVICE_REFUSAL, 'invalid');
-      if (row.kind === 'server') throw new SecretsError(SERVER_REFUSAL, 'invalid');
-      if (row.kind === 'mcp') throw new SecretsError(MCP_REFUSAL, 'invalid');
+      const owned = OWNED_KIND_REFUSALS[row.kind];
+      if (owned !== undefined) throw new SecretsError(owned, 'invalid');
       if (patch.value !== undefined) {
         if (row.kind === 'model') throw new SecretsError(MODEL_VALUE_REFUSAL, 'invalid');
         // a token is one word (TokenValueSchema); a project secret's value is kept as given
@@ -468,8 +471,8 @@ const inUseReasons = async (secret: Secret, transaction: Transaction): Promise<A
           `The ${attachment.service} ${attachment.version} attachment of project ${attachment.projectId} logs in with it. Remove the attachment instead.`,
         ];
   }
-  if (secret.kind === 'server') return [SERVER_REFUSAL];
-  if (secret.kind === 'mcp') return [MCP_REFUSAL];
+  const owned = OWNED_KIND_REFUSALS[secret.kind];
+  if (owned !== undefined) return [owned];
   if (secret.kind === 'git') {
     const projects = await githubProjects(secret.userId, transaction);
     return projects.length === 0

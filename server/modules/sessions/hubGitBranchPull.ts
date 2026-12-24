@@ -8,6 +8,7 @@ import type { GitProject } from '../worktrees/project';
 import { pickPull } from '../worktrees/pull';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { pullLine, short } from './hubGitContext';
+import { pullMarkedReady } from './pullReadyListener';
 import type { Fence, GitContext } from './hubGitContext';
 import { notReadyNote } from '../autoMerge/notReadyNote';
 
@@ -80,7 +81,7 @@ export const openForBranch = async (
  * markPullRequestReadyForReview can, by the pull request's node id. GraphQL answers 200 with an
  * `errors` list when it refuses, so that is read as a refusal too.
  */
-export const markReadyForReview = async (
+const markReadyForReview = async (
   token: string,
   slug: string,
   number: number,
@@ -109,4 +110,13 @@ export const markReadyForReview = async (
       `GitHub refused to mark pull request #${number} ready for review: ${fence((answer?.errors ?? []).map((error) => error.message ?? '?').join('; '))}`,
     );
   }
+};
+
+export const markReadyAndTell = async (
+  by: { userId: number; project: GitProject; token: string },
+  number: number,
+  fence: Fence,
+): Promise<void> => {
+  await markReadyForReview(by.token, by.project.slug, number, fence);
+  pullMarkedReady(by.userId, by.project.id, number);
 };

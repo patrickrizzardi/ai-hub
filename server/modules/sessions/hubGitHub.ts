@@ -6,7 +6,7 @@ import { repoGit } from '../git/repoGit';
 import { githubApi } from '../github/client';
 import { isBranchName } from '../../../shared/validation/Worktree';
 import { heldNote, mergeGate } from '../autoMerge/autoMerge';
-import { mergeSettingLine } from '../autoMerge';
+import { mergeSettingLine } from './mergeSettingLine';
 import { notReadyNote } from '../autoMerge/notReadyNote';
 import { requestFields } from '../worktrees/gated';
 import { readPull, repoInfo } from '../worktrees/github';
@@ -19,7 +19,7 @@ import { pullReadOps } from './hubGitPulls';
 import { heldProofSuffix, proofOps } from './hubGitProof';
 import { runWatchGitOps } from './runWatchWiring';
 import { workflowOps } from './hubGitWorkflows';
-import { markReadyForReview, openForBranch } from './hubGitBranchPull';
+import { markReadyAndTell, openForBranch } from './hubGitBranchPull';
 import { pullLine, short } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
 import type { LocalOps } from './hubGitLocal';
@@ -270,7 +270,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
             )
           : null;
         if (readyForReview === true && pull.draft) {
-          await markReadyForReview(token, project.slug, pull.number, fence);
+          await markReadyAndTell({ userId, project, token }, pull.number, fence);
         }
         const now = await readPull(token, project.slug, updated?.number ?? pull.number);
         return `Updated pull request #${pull.number}. Now: ${pullLine(now, fence)}${await heldProofSuffix(project, token, now, { markedReady: readyForReview === true, fence })}`;

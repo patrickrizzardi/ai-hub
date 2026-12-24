@@ -64,3 +64,26 @@ test('a sandbox write stores its valid change and none of its hostile values', a
   );
   expect(row).toEqual({ ...STORED, 'editor.tabSize': 4 });
 });
+
+// Medium tier. Bug caught: a change the owner made in the editor reaching his stored row only at the
+// next 60 s tick, or only when the editor stops. The write to the settings file is the event; the
+// test stops the sync (finish) only after the row has the change.
+test('a write to the settings file is saved while the editor runs, with no timer tick', async () => {
+  const { default: EditorSettings } = await import('../database/models/EditorSettings');
+  const { seedSettings } = await import('../modules/editor/settings');
+  const userId = await h.newUser();
+  await EditorSettings.create({ userId, settings: STORED });
+  const scratch = await mkdtemp(join(scratchRoot, 'launch-'));
+  const sync = await seedSettings(userId, scratch);
+  sync.startWatching();
+  await writeFile(
+    join(machineDir(scratch), 'settings.json'),
+    JSON.stringify({ ...STORED, 'editor.tabSize': 8 }),
+  );
+  for (;;) {
+    const row = await EditorSettings.findByPk(userId);
+    if (row?.settings['editor.tabSize'] === 8) break;
+    await Bun.sleep(10);
+  }
+  await sync.finish();
+});

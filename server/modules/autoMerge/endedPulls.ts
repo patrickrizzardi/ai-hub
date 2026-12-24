@@ -1,10 +1,26 @@
 import type { ListedPull } from '../pullList/githubPulls';
 import { readPull } from '../worktrees/github';
+import { setPullHold } from './holds';
 import {
   pendingMergePullNumbers,
   pendingMergeRequests,
   withdrawMergeRequests,
 } from './mergeRequests';
+
+export const withdrawForEndedPull = async (
+  userId: number,
+  projectId: number,
+  prNumber: number,
+  how: 'merged' | 'closed',
+): Promise<void> => {
+  const pending = await pendingMergeRequests(userId, projectId, prNumber);
+  await withdrawMergeRequests(
+    userId,
+    pending.map(({ id }) => id),
+    `Pull request #${prNumber} was ${how} on GitHub, so nothing here needs your decision.`,
+  );
+  setPullHold(projectId, prNumber, null);
+};
 
 interface EndedPullProject {
   userId: number;
@@ -39,12 +55,11 @@ export const withdrawForEndedPulls = async (
         lastProbedAt.set(key, now.getTime());
         continue;
       }
-      const how = pull.merged ? 'merged' : 'closed';
-      const pending = await pendingMergeRequests(project.userId, project.id, prNumber);
-      await withdrawMergeRequests(
+      await withdrawForEndedPull(
         project.userId,
-        pending.map(({ id }) => id),
-        `Pull request #${prNumber} was ${how} on GitHub, so nothing here needs your decision.`,
+        project.id,
+        prNumber,
+        pull.merged ? 'merged' : 'closed',
       );
     } catch (error) {
       lastProbedAt.set(key, now.getTime());

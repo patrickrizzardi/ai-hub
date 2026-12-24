@@ -3,6 +3,7 @@ import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sequelize } from '../../database/models';
 import EditorSettings from '../../database/models/EditorSettings';
+import { keepWatching, oneAtATime, watchFolder } from '../eventWork';
 import { isAllowedSetting } from './settingsSchema';
 
 // cspell:words openvscode JSONC
@@ -71,8 +72,7 @@ export const seededSettings = (stored: Settings): Settings => ({
 
 export const MAX_KEYS = 60;
 export const MAX_FILE_BYTES = 256 * 1024;
-// how often a running editor's file is read back
-export const SYNC_EVERY_MS = 60_000;
+const SETTLE_MS = 300;
 
 // The share of `raw` the hub keeps (see the header); anything that is not an object keeps nothing.
 export const filterSettings = (raw: unknown): Record<string, SettingValue> => {
@@ -178,8 +178,7 @@ export const machineDir = (scratch: string): string => join(userDataDir(scratch)
 const settingsFile = (scratch: string): string => join(machineDir(scratch), 'settings.json');
 
 export interface SettingsSync {
-  // reads the file back every SYNC_EVERY_MS from now until finish
-  startTimer: () => void;
+  startWatching: () => void;
   // the last read back, once the server has exited and before its scratch goes; never throws
   finish: () => Promise<void>;
 }
@@ -203,8 +202,8 @@ export const seedSettings = async (userId: number, scratch: string): Promise<Set
   const file = settingsFile(scratch);
   await writeFile(file, `${JSON.stringify(seededSettings(stored), null, 2)}\n`, { mode: 0o600 });
 
-  let running: Promise<void> | null = null;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopWatching: (() => void) | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
   let finished = false;
 
   const syncOnce = async (): Promise<void> => {
@@ -216,32 +215,39 @@ export const seedSettings = async (userId: number, scratch: string): Promise<Set
     snapshot = current;
   };
 
-  // one sync at a time: a tick while one runs is skipped
-  const sync = async (): Promise<void> => {
-    running ??= syncOnce()
-      .catch((error: unknown) => {
-        console.error(`Saving the Editor settings of user ${userId} failed`, error);
-      })
-      .finally(() => {
-        running = null;
-      });
-    return running;
+  const sync = oneAtATime<'sync'>(async () => {
+    try {
+      await syncOnce();
+    } catch (error) {
+      console.error(`Saving the Editor settings of user ${userId} failed`, error);
+    }
+  });
+
+  const syncSoon = (): void => {
+    if (finished || settleTimer !== null) return;
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      sync('sync').catch(() => undefined);
+    }, SETTLE_MS);
+    settleTimer.unref();
   };
 
   return {
-    startTimer: () => {
+    startWatching: () => {
       if (finished) return;
-      // sync logs its own failures and never rejects
-      timer ??= setInterval(() => {
-        sync().catch(() => undefined);
-      }, SYNC_EVERY_MS);
+      stopWatching ??= keepWatching(
+        `The Editor settings sync of user ${userId}`,
+        watchFolder(machineDir(scratch)),
+        syncSoon,
+      );
     },
     finish: async () => {
       finished = true;
-      if (timer !== null) clearInterval(timer);
-      timer = null;
-      await running;
-      await sync();
+      stopWatching?.();
+      stopWatching = null;
+      if (settleTimer !== null) clearTimeout(settleTimer);
+      settleTimer = null;
+      await sync('sync');
     },
   };
 };

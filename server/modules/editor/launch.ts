@@ -502,7 +502,7 @@ export const launchEditor = async (launch: EditorLaunch): Promise<RunningEditor>
       giveBack(taken);
     });
     await untilReady(launch, prepared.socket, server);
-    taken.settings?.startTimer();
+    taken.settings?.startWatching();
     return { socket: prepared.socket, ended: server.ended, stop: server.stop };
   } catch (error) {
     // nothing of a failed launch runs on: its process is stopped, and what it took given back

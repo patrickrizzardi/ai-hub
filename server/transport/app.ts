@@ -3,6 +3,8 @@ import type { Context } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { watchProjectRules } from '../modules/rulesSync/trigger';
+import { evaluateAfterDriveSoon, evaluatePullSoon } from '../modules/autoMerge';
+import { setDriveFinishedListener } from '../modules/browserDriver/driveLog';
 import { setCardReplacedListener } from '../modules/library/cardReplaced';
 import { setCardReturnedListener } from '../modules/library/cardReturned';
 import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/library/rowUpdated';
@@ -11,6 +13,7 @@ import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { watchSshAccessEnds } from '../modules/sessions/sshAccessBoardEnds';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
 import { handOffSession } from '../modules/sessions/handOff';
+import { setPullReadyListener } from '../modules/sessions/pullReadyListener';
 import { setHandOffSession } from '../modules/sessions/hubHandOff';
 import { setRunScheduledJobNow } from '../modules/sessions/hubScheduler';
 import { runNow } from '../modules/scheduler/runNow';
@@ -22,6 +25,7 @@ import { registerRoutes } from './http/routes';
 import { log, logLevel } from './log';
 import { createRateLimitClient } from './redis';
 import { publishLiveOn } from './ws/liveWatch';
+import { publishResourceOn } from './ws/resourceWatch';
 import { readAllowedOrigins, websocketOptions } from './ws/options';
 import {
   followDispatched,
@@ -165,10 +169,15 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   );
   // a project's live work data (presence, worktree changes, collisions) goes to whoever watches it
   publishLiveOn(app);
+  publishResourceOn(app);
   // a Library change request the item changed under goes back to its authors' sessions
   setCardReturnedListener(askAuthorsToRedo);
   // and one a revision from the same job replaced tells the authors which request took its place
   setCardReplacedListener(tellReplaced);
+  setPullReadyListener(evaluatePullSoon);
+  setDriveFinishedListener(({ userId, projectId, prNumber, prHeadSha }) => {
+    if (projectId !== null) evaluateAfterDriveSoon(userId, projectId, { prNumber, prHeadSha });
+  });
   // and what is the hub's rather than one user's (the services' rows) to every connection
   setHubRowUpdatePublisher((message) => {
     app.publish(HUB_CHANNEL, JSON.stringify(message));
