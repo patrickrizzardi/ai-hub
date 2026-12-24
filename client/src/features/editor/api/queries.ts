@@ -29,12 +29,6 @@ import { editorKeys, openAnswer, swapChanges, swapPublish } from './cache';
  * refetch.
  */
 
-/**
- * How often a project's publish status is read again while the editor shows: the hub answers it
- * from its own repository and nothing pushes it.
- */
-export const CHANGES_POLL_MS = 10_000;
-
 /** The user's live worktrees, every project's, newest first; pushed rows keep it current. */
 export const useLiveWorktrees = (): UseQueryResult<Array<WorktreeView>, ApiError> => {
   const request = useRequest();
@@ -281,20 +275,19 @@ export const useDiscardChanges = (
 /**
  * Where an owner worktree's branch stands against GitHub: how many commits are not there, whether
  * its copy is at HEAD, and the pull request the hub recorded. The hub answers from its own
- * repository and never calls GitHub, so it is read again every CHANGES_POLL_MS while `live`. A
- * project with no GitHub repository answers `github: false`.
+ * repository and never calls GitHub. It is read on load and after a reconnect; the hub's
+ * `worktreePublish` pushes keep it current (library/api/cache.ts). A project with no GitHub
+ * repository answers `github: false`.
  */
 export const usePublishStatus = (
   worktreeId: number,
   enabled: boolean,
-  live: boolean,
 ): UseQueryResult<WorktreePublishView, ApiError> => {
   const request = useRequest();
   return useQuery({
     queryKey: editorKeys.publish(worktreeId),
     queryFn: async () => request('GET', `/worktrees/${worktreeId}/publish`),
     enabled,
-    refetchInterval: live ? CHANGES_POLL_MS : false,
   });
 };
 

@@ -8,7 +8,6 @@ interface HeaderCountButtonProps extends Omit<ComponentPropsWithRef<'button'>, '
   readonly icon: IconName;
   readonly label: string;
   readonly count: number | string;
-  /** The count in `dim` instead of cyan: nothing to look at yet (PRs 0). */
   readonly quiet?: boolean;
   /** A cyan edge: some of what it counts is not yet opened. */
   readonly edged?: boolean;

@@ -9,7 +9,18 @@ import * as v from 'valibot';
  *   GET /api/v1/resource-usage                                       ResourceUsageLive
  *   GET /api/v1/resource-usage/history?projectId=&from=&to=          ResourceUsageHistory
  *
- * The client polls the live answer every 5 s (RESOURCE_SAMPLE_INTERVAL_MS, the sampler's interval).
+ * Websocket (/api/v1/ws, Socket.ts). The client sends `resourceWatch` and is answered with
+ * `resourceWatching`; from then on it receives, after each finished sampler cycle (every
+ * RESOURCE_SAMPLE_INTERVAL_MS), a `resourceUsage` message: `{ type: 'rowUpdated', kind:
+ * 'resourceUsage', row: ResourceUsageLive, minuteClosed }`, the row being what GET
+ * /api/v1/resource-usage answers with for that user at that moment. `minuteClosed` is true when
+ * that cycle closed a minute and wrote its history rows: the client then reads
+ * GET /api/v1/resource-usage/history again. `resourceUnwatch`, or the connection closing, ends it;
+ * a connection that never sent `resourceWatch` receives none, and watching twice is one watch.
+ * Messages can be missed; the GET answers are the truth, read on page load and after a reconnect.
+ * Neither message is in RowUpdated.ts's union: they go to the watching connections, not the owner's
+ * channel. The client sends `{ type: 'resourceWatch' }` and `{ type: 'resourceUnwatch' }`, the
+ * server answers `{ type: 'resourceWatching' }`.
  *
  * What is measured, where, and how:
  *  - a session: the processes of its run (the sandbox, the Claude CLI, every tool and test it
@@ -228,3 +239,19 @@ export const ResourceHistorySchema = v.object({
 
 export type ResourceSeries = v.InferOutput<typeof ResourceSeriesSchema>;
 export type ResourceHistory = v.InferOutput<typeof ResourceHistorySchema>;
+
+export const ResourceWatchSchema = v.object({ type: v.literal('resourceWatch') });
+export const ResourceUnwatchSchema = v.object({ type: v.literal('resourceUnwatch') });
+
+const ResourceWatchingMessageSchema = v.object({ type: v.literal('resourceWatching') });
+
+export type ResourceWatchingMessage = v.InferOutput<typeof ResourceWatchingMessageSchema>;
+
+export const ResourceUsageMessageSchema = v.object({
+  type: v.literal('rowUpdated'),
+  kind: v.literal('resourceUsage'),
+  row: ResourceUsageLiveSchema,
+  minuteClosed: v.boolean(),
+});
+
+export type ResourceUsageMessage = v.InferOutput<typeof ResourceUsageMessageSchema>;

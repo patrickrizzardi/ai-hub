@@ -183,8 +183,6 @@ const pullPush = (overrides: Record<string, unknown>): string => {
   });
 };
 
-// Bug: a webhook-fed pull update replaces the whole row and drops the verdict and drive count the
-// client holds, or a pull the list does not know yet never appears.
 test('Medium: a pushed pull update swapping the row loses its verdict, or paints the old head’s verdict as the new head’s: the verdict stays, marked for an older head once the head moves, and an unknown pull reads the list again', async () => {
   const known = pullRow({
     ci: {

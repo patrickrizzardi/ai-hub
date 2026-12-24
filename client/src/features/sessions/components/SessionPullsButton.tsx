@@ -251,9 +251,7 @@ export const SessionPullsButton = ({ sessionId }: { readonly sessionId: string }
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2 px-3 py-[9px] max-sm:py-0">
-            <span>
-              {footnoteOf(pulls.length, filter)}
-            </span>
+            <span>{footnoteOf(pulls.length, filter)}</span>
             <Link
               to={link.to}
               role="menuitem"

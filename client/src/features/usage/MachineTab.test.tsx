@@ -1,8 +1,9 @@
 import type { ResourceHistory, ResourceUsageLive } from '@shared/validation/ResourceUsage';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
+import type { SocketLike } from '../library/api/http';
 import { Harness, json, usageTransport } from './usageTestKit';
 
 afterEach(cleanup);
@@ -253,4 +254,68 @@ test('with nothing running the tab says so and history is still there', async ()
   expect(await screen.findByText('Nothing is running.')).toBeTruthy();
   expect(screen.queryByRole('table', { name: 'Projects' })).toBeNull();
   expect(await screen.findByRole('slider', { name: 'Minute shown in the readout' })).toBeTruthy();
+});
+
+const settle = async (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+test('Medium: no pushed reading without a client timer, history re-read when a minute closes, both re-read after a reconnect (card #3828)', async () => {
+  const server = fakeMachine();
+  const sockets: Array<SocketLike> = [];
+  const sent: Array<unknown> = [];
+  const transport = {
+    ...server.transport,
+    openSocket: (): SocketLike => {
+      const socket: SocketLike = {
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        readyState: 1,
+        send: (frame) => {
+          sent.push(JSON.parse(frame));
+        },
+        close: () => undefined,
+      };
+      sockets.push(socket);
+      queueMicrotask(() => socket.onopen?.(new Event('open')));
+      return socket;
+    },
+  };
+  const push = async (row: ResourceUsageLive, minuteClosed: boolean): Promise<void> =>
+    act(async () => {
+      for (const socket of sockets) {
+        socket.onmessage?.({
+          data: JSON.stringify({ type: 'rowUpdated', kind: 'resourceUsage', row, minuteClosed }),
+        } as MessageEvent);
+      }
+      await settle();
+    });
+  render(<Harness transport={transport} at="/usage?tab=machine" />);
+
+  const cpu = within(await screen.findByRole('region', { name: 'CPU, everything the hub runs' }));
+  expect(cpu.getByText('50')).toBeTruthy();
+  await waitFor(() => expect(sent).toContainEqual({ type: 'resourceWatch' }));
+  await waitFor(() => expect(readsOf(server, '/resource-usage/history').length).toBe(1));
+  const liveReadsBefore = server.liveReads();
+
+  await push({ ...live, hub: { ...live.hub, cpuCores: 12 } }, false);
+  await waitFor(() => expect(cpu.getByText('75')).toBeTruthy());
+  expect(readsOf(server, '/resource-usage/history')).toHaveLength(1);
+
+  await push({ ...live, hub: { ...live.hub, cpuCores: 12 } }, true);
+  await waitFor(() => expect(readsOf(server, '/resource-usage/history')).toHaveLength(2));
+  expect(server.liveReads()).toBe(liveReadsBefore);
+
+  await act(async () => {
+    for (const socket of sockets) socket.onclose?.({ code: 1006 } as CloseEvent);
+    await settle();
+  });
+  await act(async () => {
+    for (const socket of sockets) socket.onopen?.(new Event('open'));
+    await settle();
+  });
+  await waitFor(() => expect(server.liveReads()).toBeGreaterThan(liveReadsBefore));
+  await waitFor(() => expect(readsOf(server, '/resource-usage/history').length).toBeGreaterThan(2));
 });

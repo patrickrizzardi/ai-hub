@@ -113,7 +113,7 @@ const TableRow = ({
     <tr
       onClick={(event) => {
         if (pull.ruleSync === null && !(event.target as HTMLElement).closest('a')) {
-          inBackground(navigate(`/projects/${projectId}/pulls/${pull.number}`));
+          inBackground(Promise.resolve(navigate(`/projects/${projectId}/pulls/${pull.number}`)));
         }
       }}
       className="cursor-pointer hover:bg-hover [&:hover>td]:bg-hover"

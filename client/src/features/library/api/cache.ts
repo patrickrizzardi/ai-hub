@@ -3,7 +3,7 @@ import type { WorktreeView } from '@shared/validation/Worktree';
 
 import { swapArtifact } from '../../artifacts/api/cache';
 import { applyBoardPush } from '../../board/api/cache';
-import { swapEditor } from '../../editor/api/cache';
+import { swapEditor, swapPublish } from '../../editor/api/cache';
 import { applyPushedEntry } from '../../inbox/api/cache';
 import { swapNote } from '../../notes/api/cache';
 import type { Agent, AgentDetailView, Project, Role, RowUpdated, Rule, Runbook } from './types';
@@ -292,6 +292,9 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'worktree':
       // the Projects page's Git section lists the ones the hub kept, its Editor the live ones
       swapWorktree(client, message.row);
+      break;
+    case 'worktreePublish':
+      swapPublish(client, message.row);
       break;
     case 'editor':
       // the Projects page's Editor section; its page holds this socket, so no socket of its own

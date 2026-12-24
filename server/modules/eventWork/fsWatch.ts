@@ -14,10 +14,17 @@ const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 export const watchFolder =
-  (path: string, { recursive = false }: { recursive?: boolean } = {}): ArmWatch =>
+  (
+    path: string,
+    {
+      recursive = false,
+      onlyNamed = () => true,
+    }: { recursive?: boolean; onlyNamed?: (name: string) => boolean } = {},
+  ): ArmWatch =>
   ({ onChange, onTrouble }) => {
     try {
-      const watcher = watch(path, { recursive, persistent: false }, () => {
+      const watcher = watch(path, { recursive, persistent: false }, (_kind, name) => {
+        if (typeof name === 'string' && !onlyNamed(name)) return;
         onChange();
       });
       watcher.on('error', (error) => {

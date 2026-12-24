@@ -24,7 +24,6 @@ exports client/src/features/board/logic/model.ts dependentsOf
 exports client/src/features/board/logic/model.ts orderedStatuses
 exports client/src/features/board/logic/panel.ts isMoveScope
 exports client/src/features/editor/api/liveWork.ts liveWorkKeys
-exports client/src/features/editor/api/queries.ts CHANGES_POLL_MS
 exports client/src/features/editor/components/UnlockBanner.tsx UnlockBanner
 exports client/src/features/editor/logic/lanes.ts AGENT_LANE_TONES
 exports client/src/features/editor/logic/lanes.ts monogramCandidates
@@ -935,7 +934,6 @@ exports shared/validation/Worktree.ts WorktreeChangedFileSchema
 exports shared/validation/Worktree.ts WorktreeChangesViewSchema
 exports shared/validation/Worktree.ts WorktreeCommitResultSchema
 exports shared/validation/Worktree.ts WorktreeDiscardResultSchema
-exports shared/validation/Worktree.ts WorktreePublishViewSchema
 exports shared/validation/Worktree.ts WorktreePullRequestRefSchema
 exports shared/validation/Worktree.ts WorktreePullRequestResultSchema
 exports shared/validation/Worktree.ts WorktreePushResultSchema
