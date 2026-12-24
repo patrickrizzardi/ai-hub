@@ -18,7 +18,9 @@ loopback only. One compose service, `caddy`, is published on the LAN: port 443 o
 
 Its certificate is a real Let's Encrypt one, for `hub.redact.digital` and `*.edit.redact.digital`.
 Caddy proves the names with the DNS-01 challenge, writing a TXT record through Cloudflare's API, so
-nothing on the internet ever connects to this machine and port 80 stays closed. The image is Caddy
+nothing on the internet connects to this machine directly and port 80 stays closed. The one thing
+that reaches the hub from the internet is the owner's own visit and GitHub's webhook deliveries,
+both through the Cloudflare tunnel (below). The image is Caddy
 built with the `caddy-dns/cloudflare` module (`docker/caddy/Dockerfile`), and the configuration is
 `docker/caddy/Caddyfile`.
 
@@ -212,6 +214,59 @@ network never loses it.
    hub's own sign-in after your email's code, and live sessions must update without a reload. On
    the home network the same name goes to `10.1.4.4` through the gateway's record, with no Access
    page.
+
+### The one inbound path: GitHub's webhook
+
+GitHub cannot sign in to Access, so one path is open to the internet: **`POST
+https://hub.redact.digital/api/v1/webhooks/github`**. The hub verifies GitHub's HMAC signature on
+every delivery and refuses an unsigned or wrongly signed one; the edge only lets the request
+through. Every other path and method on `hub.redact.digital` keeps the Access sign-in and Cloudflare's
+protections. Three objects in Cloudflare make the exception, and `scripts/cloudflare-webhook-ingress.ts`
+declares and applies them:
+
+| Object                                         | What it does                                                                                                                                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access app `ai-hub-main`, public path override | `/api/v1/webhooks/github` on the destination `hub.redact.digital` is public. The override is an exact match: no trailing slash and no subpaths. The app's policy and every other field stay as they are. |
+| WAF custom rule (zone `redact.digital`)        | For host `hub.redact.digital`, path `/api/v1/webhooks/github`, method POST: skip the managed rules, Security Level and Browser Integrity Check, which would otherwise challenge a non-browser POST.      |
+| Caddy, the tunnel                              | No change: Caddy already forwards `/api/*` to the hub, and the tunnel route is the existing one.                                                                                                         |
+
+The hub itself answers 405 to any method but POST on that path. There is no allow-list of GitHub's
+addresses: the list (`https://api.github.com/meta`, `hooks`) changes several times a year, a stale
+list silently drops real deliveries, and the signature is what authenticates the sender.
+
+The script needs a Cloudflare API token of its own (not the Caddy DNS token), created at My Profile ›
+API Tokens › Create custom token, with permissions Account › Access: Apps and Policies › Edit, Zone ›
+Zone WAF › Edit and Zone › Zone › Read, limited to this account and the zone `redact.digital`. Keep
+it in a file only you can read and run, from a checkout of this repository:
+
+```sh
+export CLOUDFLARE_INGRESS_TOKEN_FILE=~/.config/ai-hub/cloudflare-ingress-token
+bun scripts/cloudflare-webhook-ingress.ts           # the plan: reads Cloudflare, prints, writes nothing
+bun scripts/cloudflare-webhook-ingress.ts --apply   # applies it, then reads Cloudflare back and fails on any mismatch
+```
+
+It is idempotent: a second run plans nothing, and a hand edit to the rule is put back. It rewrites
+the Access app as it read it, with only the override added, and the read-back fails if any other
+field of the app changed. It refuses to run if the app has a policy that is not reusable, if more
+than one app has the destination `hub.redact.digital`, or if two WAF rules carry its description.
+
+**Check from outside.** The home network resolves `hub.redact.digital` to `10.1.4.4` and skips
+Cloudflare, so a plain `curl` from the LAN proves nothing. Send the request to a Cloudflare edge
+address instead, which reaches the hub the way GitHub does:
+
+```sh
+EDGE_IP=$(dig +short hub.redact.digital @1.1.1.1 | head -n 1)
+curl -si --resolve hub.redact.digital:443:$EDGE_IP -X POST https://hub.redact.digital/api/v1/webhooks/github
+curl -si --resolve hub.redact.digital:443:$EDGE_IP https://hub.redact.digital/api/v1/health
+```
+
+The first must answer with the hub's own response (a 4xx JSON error, or 404 before the receiver is
+deployed), with no `cf-mitigated` header and no Cloudflare page. The second must answer 302 to
+`cloudflareaccess.com`.
+
+**Rolling back the webhook path.** `bun scripts/cloudflare-webhook-ingress.ts --remove --apply`
+deletes the override and the WAF rule and reads Cloudflare back. GitHub's deliveries then fail at
+the Access sign-in; nothing on the hub changes.
 
 ### Rolling back the tunnel
 
