@@ -3,7 +3,8 @@ import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../database/models';
 import { saveVerdict } from '../modules/doorVerdict/store';
-import { syncOpenPulls } from '../modules/githubPulls';
+import { markProjectSyncFailed, syncOpenPulls } from '../modules/githubPulls';
+import { setPullHold } from '../modules/githubPulls/holds';
 import { gitTokenOf } from '../modules/worktrees/project';
 import { rulesSyncBody } from '../modules/rulesSync/syncPullRequest';
 import { ProjectPullsSchema } from '../../shared/validation/PullList';
@@ -56,6 +57,9 @@ beforeEach(async () => {
     bind: [world.project],
   });
   await sequelize.query(`DELETE FROM "githubPullSyncs" WHERE "projectId" = $1`, {
+    bind: [world.project],
+  });
+  await sequelize.query(`DELETE FROM "githubPullSyncFailures" WHERE "projectId" = $1`, {
     bind: [world.project],
   });
   for (const digit of '0123456789abcdef') {
@@ -354,12 +358,77 @@ describe('the pull request list of a project', () => {
     expect(view.closedTruncated).toBe(true);
   });
 
+  test('Medium: a failed sync shown as stale-but-fine, or the last good time lost: syncFailing is true while the last attempt failed and syncedAt stays the last good sync', async () => {
+    routeList([{ number: 1 }]);
+    await fillFromGithub();
+    const good = v.parse(ProjectPullsSchema, (await readPulls()).json);
+    expect(good).toMatchObject({ syncFailing: false });
+    expect(good.syncedAt).not.toBeNull();
+
+    await markProjectSyncFailed(world.user, world.project);
+    const failing = v.parse(ProjectPullsSchema, (await readPulls()).json);
+
+    expect(failing.syncFailing).toBe(true);
+    expect(failing.syncedAt).toBe(good.syncedAt);
+    await fillFromGithub();
+    expect(v.parse(ProjectPullsSchema, (await readPulls()).json).syncFailing).toBe(false);
+  });
+
+  test('Medium: a hold, failed check names, proof counts or opener missing from a row: carries them from storage with no GitHub read', async () => {
+    routeList([{ number: 1, sha: SHA('1') }]);
+    api.route('GET', `/repos/${SLUG}/commits/${SHA('1')}/check-runs`, {
+      body: {
+        check_runs: [
+          { id: 1, name: 'lint', status: 'completed', conclusion: 'failure' },
+          { id: 2, name: 'build', status: 'completed', conclusion: 'success' },
+          { id: 3, name: 'tests', status: 'completed', conclusion: 'failure' },
+        ],
+      },
+    });
+    await fillFromGithub();
+    await setPullHold(world.user, world.project, 1, {
+      headSha: SHA('1'),
+      reason: 'GitHub refused the merge',
+      recordedAt: new Date(),
+    });
+    await setPullHold(world.user, world.project, 1, {
+      headSha: SHA('9'),
+      reason: 'a hold on an older head',
+      recordedAt: new Date(),
+    });
+    const requestsBefore = api.requests.length;
+
+    const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
+
+    expect(rowOf(view, 1)).toMatchObject({
+      holdReason: null,
+      proof: null,
+      openedBy: null,
+      ci: { status: 'fail', failed: 2, failedChecks: ['lint', 'tests'] },
+    });
+    await setPullHold(world.user, world.project, 1, {
+      headSha: SHA('1'),
+      reason: 'GitHub refused the merge',
+      recordedAt: new Date(),
+    });
+    expect(rowOf(v.parse(ProjectPullsSchema, (await readPulls()).json), 1)?.holdReason).toBe(
+      'GitHub refused the merge',
+    );
+    expect(api.requests.length).toBe(requestsBefore);
+  });
+
   test('Medium: a project the hub has not synced yet shown as having no pull requests: answers ok with syncedAt null, and no GitHub read', async () => {
     const requestsBefore = api.requests.length;
 
     const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
 
-    expect(view).toMatchObject({ state: 'ok', syncedAt: null, pulls: [], closedTruncated: false });
+    expect(view).toMatchObject({
+      state: 'ok',
+      syncedAt: null,
+      syncFailing: false,
+      pulls: [],
+      closedTruncated: false,
+    });
     expect(api.requests.length).toBe(requestsBefore);
   });
 

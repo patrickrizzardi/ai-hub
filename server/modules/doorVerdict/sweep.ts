@@ -11,7 +11,7 @@ import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { withPullLock } from '../autoMerge';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
-import { syncProjectPulls } from '../githubPulls';
+import { markProjectSyncFailed, syncProjectPulls } from '../githubPulls';
 import { keepWebhookRegistered } from '../githubWebhook';
 import { messageOpenersOfPulls } from '../ciWake/ciWake';
 import { keepRequiredChecks } from '../requiredChecks/keep';
@@ -142,6 +142,19 @@ const releaseNeverAskProjects = async (rows: ReadonlyArray<Project>, now: Date):
   }
 };
 
+const listOpenPullsOrMarkFailed = async (
+  project: { userId: number; id: number },
+  token: string,
+  slug: string,
+): Promise<Awaited<ReturnType<typeof listOpenPulls>>> => {
+  try {
+    return await listOpenPulls(token, slug);
+  } catch (error) {
+    await markProjectSyncFailed(project.userId, project.id);
+    throw error;
+  }
+};
+
 const syncStoredPulls = async (
   target: { userId: number; projectId: number; slug: string; token: string },
   pulls: Parameters<typeof syncProjectPulls>[1],
@@ -150,6 +163,7 @@ const syncStoredPulls = async (
     await syncProjectPulls(target, pulls);
     return null;
   } catch (error) {
+    await markProjectSyncFailed(target.userId, target.projectId);
     if (stopsUser(error)) throw error;
     return `Storing the pull requests of ${target.slug} failed: ${problemOf(error)}`;
   }
@@ -181,7 +195,7 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
         token,
       );
       await keepWebhookRegistered(asGithub(project), token);
-      const pulls = await listOpenPulls(token, slug);
+      const pulls = await listOpenPullsOrMarkFailed(project, token, slug);
       summary.listed += pulls.length;
       const stored = await verdictStatesByPull(
         project.userId,

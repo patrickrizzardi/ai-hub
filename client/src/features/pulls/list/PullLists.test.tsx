@@ -25,8 +25,19 @@ const pullRow = (overrides: Partial<PullRow> & { number: number }): PullRow => (
   htmlUrl: `https://github.com/acme/orchard/pull/${overrides.number}`,
   headRef: 'feature',
   baseRef: 'main',
-  ci: { status: 'none', passed: 0, failed: 0, pending: 0, skipped: 0, headSha: '' },
+  ci: {
+    status: 'none',
+    passed: 0,
+    failed: 0,
+    pending: 0,
+    skipped: 0,
+    headSha: '',
+    failedChecks: [],
+  },
   syncedAt: '2026-12-24T10:00:00.000Z',
+  proof: null,
+  holdReason: null,
+  openedBy: null,
   verdict: null,
   driveCount: 0,
   ruleSync: null,
@@ -44,6 +55,7 @@ const orchardPulls: ProjectPulls = {
   error: null,
   closedTruncated: false,
   syncedAt: '2026-12-24T10:00:00.000Z',
+  syncFailing: false,
   pulls: [
     pullRow({
       number: 42,
@@ -82,6 +94,7 @@ const kettlePulls: ProjectPulls = {
   error: null,
   closedTruncated: false,
   syncedAt: '2026-12-24T10:00:00.000Z',
+  syncFailing: false,
   pulls: [pullRow({ number: 5, title: 'Boil faster' })],
 };
 
@@ -215,12 +228,12 @@ test("Medium: a project's Git tab opens a rules sync as a pull request proof, li
     </Harness>,
   );
 
-  const merged = await screen.findByRole('list', { name: 'Merged pull requests' });
-  expect(within(merged).getAllByRole('listitem')).toHaveLength(1);
+  const merged = await screen.findByRole('table', { name: 'Merged pull requests' });
+  expect(within(merged).getAllByRole('row')).toHaveLength(2);
 
   await user.click(screen.getByRole('radio', { name: /Open/ }));
-  const open = screen.getByRole('list', { name: 'Open pull requests' });
-  expect(within(open).getAllByRole('listitem')).toHaveLength(3);
+  const open = screen.getByRole('table', { name: 'Open pull requests' });
+  expect(within(open).getAllByRole('row')).toHaveLength(4);
   expect(within(open).getByText('Draft')).toBeDefined();
   expect(
     within(open)
@@ -233,9 +246,30 @@ test("Medium: a project's Git tab opens a rules sync as a pull request proof, li
   expect(screen.getByLabelText('Address').textContent).toBe('');
 });
 
-test('Medium: a pull list chip labelled Needs Chief under never ask, where the hub merges the door itself: reads Merges itself there and Needs Chief under gated and always ask', async () => {
+const greenPull = pullRow({
+  number: 42,
+  title: 'Streak freeze',
+  ci: {
+    status: 'pass',
+    passed: 7,
+    failed: 0,
+    pending: 0,
+    skipped: 0,
+    headSha: 'a'.repeat(40),
+    failedChecks: [],
+  },
+  proof: { driven: 2, total: 2 },
+  verdict: {
+    kind: 'needsChief',
+    headSha: 'a'.repeat(40),
+    computedAt: '2026-12-09T10:05:00.000Z',
+    onOlderHead: false,
+  },
+});
+
+test('Medium: a hub chip reading Needs you under never ask, where the hub merges the door itself: reads Merging there and Needs you under gated and always ask', async () => {
   const chipUnder = async (merge: MergeApproval): Promise<string> => {
-    const pulls = fakeHub({ 7: [orchardPulls] });
+    const pulls = fakeHub({ 7: [{ ...orchardPulls, pulls: [greenPull] }] });
     const transport: Transport = {
       openSocket: null,
       fetch: async (input, init) =>
@@ -251,16 +285,16 @@ test('Medium: a pull list chip labelled Needs Chief under never ask, where the h
         <ProjectPullList project={orchard} />
       </Harness>,
     );
-    const row = await screen.findByRole('link', { name: /Streak freeze/ });
-    const expected = merge === 'never' ? 'Merges itself' : 'Needs Chief';
-    const chip = await within(row).findByText(expected);
+    const table = await screen.findByRole('table', { name: 'Open pull requests' });
+    const expected = merge === 'never' ? 'Merging' : 'Needs you';
+    const chip = await within(table).findByText(expected);
     const label = chip.textContent;
     cleanup();
     return label;
   };
-  expect(await chipUnder('never')).toBe('Merges itself');
-  expect(await chipUnder('gated')).toBe('Needs Chief');
-  expect(await chipUnder('always')).toBe('Needs Chief');
+  expect(await chipUnder('never')).toBe('Merging');
+  expect(await chipUnder('gated')).toBe('Needs you');
+  expect(await chipUnder('always')).toBe('Needs you');
 });
 
 test('Medium: a failed read of one project shows as an empty list instead of a failure with a way to retry', async () => {
@@ -275,7 +309,7 @@ test('Medium: a failed read of one project shows as an empty list instead of a f
   const alert = await screen.findByRole('alert');
   expect(within(alert).getByText(/Orchard.s pull requests could not be loaded/)).toBeDefined();
   await user.click(screen.getByRole('button', { name: 'Try again' }));
-  expect(await screen.findByRole('list', { name: 'Open pull requests' })).toBeDefined();
+  expect(await screen.findByRole('table', { name: 'Open pull requests' })).toBeDefined();
 });
 
 const CUT_WORDS = /more merged and closed pull requests than GitHub lists at once/;
@@ -289,7 +323,7 @@ test('Blocker: a cut merged and closed list shown without a word, or the notice 
     </Harness>,
   );
 
-  await screen.findByRole('list', { name: 'Open pull requests' });
+  await screen.findByRole('table', { name: 'Open pull requests' });
   expect(screen.queryByText(CUT_WORDS)).toBeNull();
 
   await user.click(screen.getByRole('radio', { name: /Merged/ }));
@@ -331,10 +365,45 @@ test('Blocker: the project list showing only the first 10 open pull requests wit
     </Harness>,
   );
 
-  await screen.findByRole('list', { name: 'Open pull requests' });
+  await screen.findByRole('table', { name: 'Open pull requests' });
   expect(screen.queryByText(/Rework the checkout totals/)).toBeNull();
 
   await user.click(screen.getByRole('button', { name: 'Next page' }));
   await user.click(screen.getByRole('button', { name: 'Next page' }));
   expect(screen.getByText(/Rework the checkout totals/)).toBeDefined();
+});
+
+test('Medium: the Git tab listing a held pull request as ready, or opening on a tab other than Open, or hiding that the sync failed: Ready to merge holds only the green one, Open stays the default, rows keep their state under a quiet cue', async () => {
+  const user = userEvent.setup({ delay: null });
+  const held = pullRow({
+    number: 45,
+    title: 'Weekly digest',
+    ci: { ...greenPull.ci, status: 'fail', passed: 5, failed: 2, failedChecks: ['typecheck'] },
+  });
+  const transport = fakeHub({
+    7: [
+      {
+        ...orchardPulls,
+        syncFailing: true,
+        pulls: [greenPull, held],
+      },
+    ],
+  });
+  render(
+    <Harness transport={transport} address="/projects/7">
+      <ProjectPullList project={orchard} />
+    </Harness>,
+  );
+
+  const open = await screen.findByRole('table', { name: 'Open pull requests' });
+  expect(within(open).getAllByRole('row')).toHaveLength(3);
+  expect(within(open).getByText('Held · CI failed')).toBeDefined();
+  expect(within(open).getByRole('link', { name: 'View #45 in GitHub' })).toBeDefined();
+  expect(screen.getByText(/Can.t reach GitHub, showing last known state/)).toBeDefined();
+
+  await user.click(screen.getByRole('radio', { name: /Ready to merge/ }));
+  const ready = screen.getByRole('table', { name: 'Pull requests ready to merge' });
+  expect(within(ready).getAllByRole('row')).toHaveLength(2);
+  expect(within(ready).getByText('Needs you')).toBeDefined();
+  expect(screen.getByLabelText('Address').textContent).toBe('?prs=ready');
 });

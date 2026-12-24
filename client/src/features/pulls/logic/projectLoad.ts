@@ -14,6 +14,8 @@ export type ProjectLoad =
       readonly kind: 'ok';
       readonly project: Project;
       readonly closedTruncated: boolean;
+      readonly syncedAt: string | null;
+      readonly syncFailing: boolean;
       readonly listed: Array<ListedPull>;
     };
 
@@ -37,6 +39,8 @@ export const loadOf = (
     kind: 'ok',
     project,
     closedTruncated: data.closedTruncated,
+    syncedAt: data.syncedAt,
+    syncFailing: data.syncFailing,
     listed: data.pulls.map((pull) => ({
       projectId: project.id,
       projectName: project.name,
