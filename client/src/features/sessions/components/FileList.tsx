@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import type { SessionFile } from '@shared/validation/SessionFile';
 
 import { Icon } from '@/components/ui/Icon';
+import { cx } from '@/lib/cx';
 
 import { useFileGone } from '../api/files';
 import { fileUrl } from '../api/uploads';
@@ -19,18 +20,23 @@ import { VideoPlayer } from './VideoPlayer';
  * inline); a Word, Excel or PowerPoint file has no browser view, so its row downloads it. Download
  * sits on every row.
  */
-const FileRow = ({
+export const FileRow = ({
   file,
   checkStored = false,
+  placement = 'chat',
+  onOpened,
 }: {
   readonly file: SessionFile;
   readonly checkStored?: boolean;
+  readonly placement?: 'chat' | 'media';
+  readonly onOpened?: (file: SessionFile) => void;
 }): ReactElement => {
   const url = fileUrl(file.id);
   const inTab = opensInTab(file.kind);
   const gone = useFileGone(file, checkStored);
+  const inMedia = placement === 'media';
   if (gone) {
-    return <GoneRow file={file} />;
+    return <GoneRow file={file} placement={placement} />;
   }
   return (
     <li className="group/file grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-control bg-file-row py-[5px] pr-[5px] pl-1.5 ring-1 ring-acc-hair transition-[background-color,box-shadow] duration-150 ease-out ring-inset hover:bg-file-row-hover hover:ring-acc-edge has-[.open:active]:bg-file-row-press has-[.open:focus-visible]:outline-2 has-[.open:focus-visible]:outline-offset-2 has-[.open:focus-visible]:outline-acc @max-[620px]/pane:py-1.5">
@@ -38,6 +44,7 @@ const FileRow = ({
         href={url}
         title={inTab ? `Open ${file.name} in a new tab` : `Download ${file.name}`}
         {...(inTab ? { target: '_blank', rel: 'noopener noreferrer' } : { download: file.name })}
+        onClick={() => onOpened?.(file)}
         className="open grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2.5 text-inherit no-underline outline-none"
       >
         <TypeTile name={file.name} size="row" />
@@ -45,7 +52,10 @@ const FileRow = ({
           <span className="flex items-center gap-[5px] text-ui leading-[1.2] font-medium">
             <span
               title={file.name}
-              className="truncate decoration-acc-dash underline-offset-[3px] group-hover/file:underline"
+              className={cx(
+                'decoration-acc-dash underline-offset-[3px] group-hover/file:underline',
+                inMedia ? 'leading-[1.25] [overflow-wrap:anywhere]' : 'truncate',
+              )}
             >
               {file.name}
             </span>
@@ -66,7 +76,11 @@ const FileRow = ({
         href={url}
         download={file.name}
         aria-label={`Download ${file.name}`}
-        className="grid size-[30px] place-items-center rounded-chip text-dim hover:bg-hover hover:text-fg @max-[620px]/pane:size-10"
+        onClick={() => onOpened?.(file)}
+        className={cx(
+          'grid place-items-center rounded-chip text-dim hover:bg-hover hover:text-fg @max-[620px]/pane:size-10',
+          inMedia ? 'size-10' : 'size-[30px]',
+        )}
       >
         <Icon name="download" size={16} />
       </a>

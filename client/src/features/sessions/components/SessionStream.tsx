@@ -9,7 +9,6 @@ import {
 } from 'react';
 
 import type { ReactionView } from '@shared/validation/Reaction';
-import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { QueuedMessage } from '@/components/ui/QueuedMessage';
@@ -26,6 +25,7 @@ import { useSessionWalkthroughs } from '../api/walkthroughs';
 import { useSessionReactions } from '../api/reactions';
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveSession, QueuedItem } from '../logic/live';
+import type { JumpTarget } from '../logic/media';
 import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
@@ -62,7 +62,7 @@ interface SessionStreamProps {
    * Set to what scrolls the chat to the message that carries an image and flashes it ("Jump to
    * message" in the image viewer); it answers false when no message shown carries it.
    */
-  readonly jumpRef?: RefObject<((image: SessionImage) => boolean) | null>;
+  readonly jumpRef?: RefObject<((target: JumpTarget) => boolean) | null>;
   /**
    * Set to be told the session's table of contents: your messages and the headings in the agent's
    * replies, with where the reader is among them and a jump. Told null when there are too few
@@ -234,15 +234,16 @@ export const SessionStream = ({
     if (jumpRef === undefined) {
       return undefined;
     }
-    jumpRef.current = (image): boolean => {
-      const holds = (images: ReadonlyArray<SessionImage>): boolean =>
-        images.some((held) => held.id === image.id);
+    jumpRef.current = (target): boolean => {
+      const holds = (held: ReadonlyArray<{ readonly id: string }>): boolean =>
+        held.some((one) => one.id === target.id);
       const row = rows.find(
         (candidate) =>
-          (candidate.kind === 'user' && holds(candidate.entry.images)) ||
+          (candidate.kind === 'user' &&
+            (holds(candidate.entry.images) || holds(candidate.entry.files))) ||
           (candidate.kind === 'part' &&
-            candidate.part.kind === 'images' &&
-            holds(candidate.part.images)),
+            ((candidate.part.kind === 'images' && holds(candidate.part.images)) ||
+              (candidate.part.kind === 'files' && holds(candidate.part.files)))),
       );
       return row === undefined ? false : reveal(row.key);
     };
