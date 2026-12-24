@@ -204,8 +204,8 @@ const follow = async (user: number, sessionId: string): Promise<SocketClient> =>
 describe('a file the agent shared', () => {
   // High tier (data integrity: the owner's message flow must not take or lose an agent's file) with
   // the Medium-tier tool flow. Bug caught, one each: no fileAdded before the result, or the
-  // result's _meta missing the id (a reload never shows the file); the file in the chat's list
-  // (GET /files) or taken by a message's claim as an owner upload; the owner deleting it through
+  // result's _meta missing the id (a reload never shows the file); the file missing from GET /files
+  // (the Media viewer's list) or taken by a message's claim as an owner upload; the owner deleting it through
   // DELETE /files; the hourly sweep deleting it as an abandoned upload; the owner unable to open it.
   test('is reported and marked, in no message, and kept by the sweep and the owner’s routes', async () => {
     const { user, asker } = await chainOf(h, 'sf1');
@@ -218,7 +218,7 @@ describe('a file the agent shared', () => {
     expect(v.parse(SessionFileSchema, event.file).forwardedByAgentName).toBeNull();
 
     const listed = await h.api(user, 'GET', `/api/v1/sessions/${asker.sessionId}/files`);
-    expect(listed.json['files']).toEqual([]);
+    expect(listed.json['files']).toEqual([event.file]);
     const deleted = await h.api(user, 'DELETE', `/api/v1/files/${shared.id}`);
     expect(deleted.status).toBe(409);
     const { claimAttachments } = await import('../modules/images/send');
