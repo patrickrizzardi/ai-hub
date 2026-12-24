@@ -4,7 +4,8 @@
   "jsPlugins": [
     "./tools/oxlint/no-rule-bypass.mjs",
     "./tools/oxlint/module-boundaries.mjs",
-    "./tools/oxlint/no-prose-comments.mjs"
+    "./tools/oxlint/no-prose-comments.mjs",
+    "./tools/oxlint/no-unlisted-timers.mjs"
   ],
   "categories": {
     "correctness": "off"
@@ -189,6 +190,7 @@
     "no-restricted-imports": "error",
     "guard/no-rule-bypass": "error",
     "local/no-prose-comments": "error",
+    "events/no-unlisted-timers": "error",
     "boundaries/module-boundaries": [
       "error",
       {
