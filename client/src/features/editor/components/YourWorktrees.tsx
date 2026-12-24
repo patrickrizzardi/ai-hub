@@ -21,7 +21,7 @@ export type CreateOwn = UseMutationResult<WorktreeView, ApiError, string | null>
 /** "2 uncommitted · 1 commit not on GitHub" for one worktree of yours; the GitHub half only with a remote. */
 const RowCounts = ({ row }: { readonly row: WorktreeRow }): ReactElement => {
   const changes = useWorktreeChanges(row.worktree.id, undefined);
-  const publish = usePublishStatus(row.worktree.id, true, false);
+  const publish = usePublishStatus(row.worktree.id, true);
   const uncommitted = changes.data === undefined ? '…' : `${changes.data.files.length} uncommitted`;
   const ahead =
     publish.data?.github === true
