@@ -10,14 +10,19 @@ import {
   useState,
 } from 'react';
 
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { cx } from '@/lib/cx';
 
+import type { JumpTarget, MediaItem, MediaSender } from '../../logic/media';
+import { lightboxItems, mediaSenderName, mergeMedia } from '../../logic/media';
 import type { ViewerAction, ViewerState } from '../../logic/viewer';
 import { keyAction, viewerStep, withImage } from '../../logic/viewer';
 import { GridView } from './Grid';
-import { ImageView } from './Lightbox';
+import { Lightbox } from './Lightbox';
+import { useFullscreenControls } from './useFullscreenControls';
+import type { FilesLoad } from './parts';
 
 export interface MediaViewerApi {
   readonly open: (image: SessionImage, from?: HTMLElement) => void;
@@ -28,22 +33,51 @@ const ViewerContext = createContext<MediaViewerApi | null>(null);
 
 export const useMediaViewer = (): MediaViewerApi | null => useContext(ViewerContext);
 
-const fullscreenNow = (): Element | null =>
-  (document as { fullscreenElement?: Element | null }).fullscreenElement ?? null;
+const isVideoElement = (target: EventTarget): boolean =>
+  (target as { tagName?: string }).tagName === 'VIDEO';
 
-const idleAfterMs = 2_000;
+const viewerLabel = (state: ViewerState | null, lightbox: ReadonlyArray<MediaItem>): string => {
+  if (state?.view === 'grid') {
+    return 'Media in this session';
+  }
+  const place = state?.index ?? 0;
+  return `${lightbox[place]?.kind === 'video' ? 'Video' : 'Image'} ${place + 1} of ${lightbox.length}`;
+};
+
+const useReportSeen = (
+  state: ViewerState | null,
+  lightbox: ReadonlyArray<MediaItem>,
+  onSeen: (ids: ReadonlyArray<string>) => void,
+): void => {
+  const shownId =
+    state === null || state.view === 'grid' ? null : (lightbox[state.index]?.id ?? null);
+  const gridOpen = state?.view === 'grid';
+  useEffect(() => {
+    if (gridOpen) {
+      onSeen(lightbox.map((item) => item.id));
+    } else if (shownId !== null) {
+      onSeen([shownId]);
+    }
+  }, [gridOpen, shownId, lightbox, onSeen]);
+};
 
 interface ProviderProps {
   readonly images: ReadonlyArray<SessionImage>;
+  readonly files: ReadonlyArray<SessionFile>;
+  readonly filesLoad: FilesLoad;
   readonly agentName: string;
-  readonly onJump: (image: SessionImage) => void;
+  readonly sessionName: (sessionId: string) => string | null;
+  readonly onJump: (target: JumpTarget) => void;
   readonly onSeen: (ids: ReadonlyArray<string>) => void;
   readonly children: ReactNode;
 }
 
 export const MediaViewerProvider = ({
   images: listed,
+  files,
+  filesLoad,
   agentName,
+  sessionName,
   onJump,
   onSeen,
   children,
@@ -56,12 +90,17 @@ export const MediaViewerProvider = ({
     );
     return merged.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   }, [listed, extra]);
+  const items = useMemo(() => mergeMedia(images, files), [images, files]);
+  const senderName = useCallback(
+    (sender: MediaSender): string => mediaSenderName(sender, agentName, sessionName),
+    [agentName, sessionName],
+  );
+  const lightbox = useMemo(() => lightboxItems(items), [items]);
   const [state, setState] = useState<ViewerState | null>(null);
-  const [idle, setIdle] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const count = useRef(images.length);
-  count.current = images.length;
+  const count = useRef(lightbox.length);
+  count.current = lightbox.length;
 
   const act = useCallback((action: ViewerAction): void => {
     setState((held) => viewerStep(held, action, count.current));
@@ -98,77 +137,29 @@ export const MediaViewerProvider = ({
     if (id === null) {
       return;
     }
-    const index = images.findIndex((image) => image.id === id);
+    const index = lightbox.findIndex((item) => item.id === id);
     if (index !== -1) {
       pendingOpen.current = null;
-      setState(viewerStep(null, { type: 'open', index }, images.length));
+      setState(viewerStep(null, { type: 'open', index }, lightbox.length));
     }
-  }, [images, openTick]);
+  }, [lightbox, openTick]);
 
-  const shownId =
-    state === null || state.view === 'grid' ? null : (images[state.index]?.id ?? null);
-  useEffect(() => {
-    if (state?.view === 'grid') {
-      onSeen(images.map((image) => image.id));
-    } else if (shownId !== null) {
-      onSeen([shownId]);
-    }
-  }, [state?.view, shownId, images, onSeen]);
+  useReportSeen(state, lightbox, onSeen);
 
   const view = state?.view ?? null;
-  useEffect(() => {
-    const element = content.current;
-    if (view === 'full') {
-      if (
-        element !== null &&
-        fullscreenNow() === null &&
-        typeof (element as Partial<Element>).requestFullscreen === 'function'
-      ) {
-        element.requestFullscreen().catch(() => undefined);
-      }
-      return undefined;
-    }
-    if (fullscreenNow() !== null) {
-      document.exitFullscreen().catch(() => undefined);
-    }
-    return undefined;
-  }, [view]);
-  useEffect(() => {
-    const left = (): void => {
-      if (fullscreenNow() === null) {
-        act({ type: 'leftFull' });
-      }
-    };
-    document.addEventListener('fullscreenchange', left);
-    return (): void => document.removeEventListener('fullscreenchange', left);
-  }, [act]);
-
-  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const wake = useCallback((): void => {
-    if (idleTimer.current !== null) {
-      clearTimeout(idleTimer.current);
-    }
-    setIdle(false);
-    idleTimer.current = setTimeout(() => setIdle(true), idleAfterMs);
-  }, []);
-  useEffect(() => {
-    if (view === 'full') {
-      wake();
-    }
-    return (): void => {
-      if (idleTimer.current !== null) {
-        clearTimeout(idleTimer.current);
-        idleTimer.current = null;
-      }
-      setIdle(false);
-    };
-  }, [view, wake]);
+  const { idle, wake } = useFullscreenControls(view, content, act);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (view === 'full') {
       wake();
     }
-    if (event.key === 'Escape' || event.altKey || event.ctrlKey || event.metaKey) {
+    if (
+      event.key === 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      isVideoElement(event.target)
+    ) {
       return;
     }
     const action = keyAction(event.key);
@@ -178,16 +169,13 @@ export const MediaViewerProvider = ({
     }
   };
 
-  const jump = (image: SessionImage): void => {
+  const jump = (target: JumpTarget): void => {
     jumping.current = true;
     act({ type: 'close' });
-    onJump(image);
+    onJump(target);
   };
 
-  const label =
-    state?.view === 'grid'
-      ? 'Images in this session'
-      : `Image ${(state?.index ?? 0) + 1} of ${images.length}`;
+  const label = viewerLabel(state, lightbox);
 
   return (
     <ViewerContext value={api}>
@@ -246,16 +234,19 @@ export const MediaViewerProvider = ({
                 {state.view === 'grid' ? (
                   <GridView
                     state={state}
-                    images={images}
-                    agentName={agentName}
+                    items={items}
+                    senderName={senderName}
                     act={act}
                     closeRef={closeRef}
+                    filesLoad={filesLoad}
+                    onFileOpened={(file) => onSeen([file.id])}
                   />
                 ) : (
-                  <ImageView
+                  <Lightbox
                     state={state}
-                    images={images}
-                    agentName={agentName}
+                    items={items}
+                    lightbox={lightbox}
+                    senderName={senderName}
                     act={act}
                     onJump={jump}
                     idle={idle}

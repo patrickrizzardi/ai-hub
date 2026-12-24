@@ -6,6 +6,7 @@ export type FromFilter = 'all' | 'you' | 'agents';
 
 interface MediaBase {
   readonly id: string;
+  readonly sessionId: string;
   readonly createdAt: string;
   readonly source: SessionImage['source'];
   readonly forwardedByAgentName: string | null;
@@ -23,6 +24,7 @@ export interface PlacedMedia {
 
 export interface MediaGroup {
   readonly key: string;
+  readonly sessionId: string;
   readonly source: MediaItem['source'];
   readonly forwardedByAgentName: string | null;
   readonly createdAt: string;
@@ -46,6 +48,7 @@ const kindNouns: Readonly<Record<KindFilter, string>> = {
 const mediaOfImage = (image: SessionImage): MediaItem => ({
   kind: 'image',
   id: image.id,
+  sessionId: image.sessionId,
   createdAt: image.createdAt,
   source: image.source,
   forwardedByAgentName: image.forwardedByAgentName,
@@ -56,6 +59,7 @@ const mediaOfImage = (image: SessionImage): MediaItem => ({
 const mediaOfFile = (file: SessionFile): MediaItem => ({
   kind: file.kind === 'video' ? 'video' : 'file',
   id: file.id,
+  sessionId: file.sessionId,
   createdAt: file.createdAt,
   source: file.source,
   forwardedByAgentName: file.forwardedByAgentName,
@@ -105,6 +109,7 @@ const sameMinute = (a: string, b: string): boolean =>
 
 const belongTogether = (previous: MediaItem, item: MediaItem): boolean =>
   previous.source === item.source &&
+  previous.sessionId === item.sessionId &&
   previous.forwardedByAgentName === item.forwardedByAgentName &&
   ((item.messageId !== null && previous.messageId === item.messageId) ||
     sameMinute(previous.createdAt, item.createdAt));
@@ -129,6 +134,7 @@ export const groupMedia = (
     } else {
       groups.push({
         key: item.id,
+        sessionId: item.sessionId,
         source: item.source,
         forwardedByAgentName: item.forwardedByAgentName,
         createdAt: item.createdAt,
@@ -140,10 +146,16 @@ export const groupMedia = (
   return groups;
 };
 
+export type MediaSender = Pick<MediaItem, 'source' | 'forwardedByAgentName' | 'sessionId'>;
+
 export const mediaSenderName = (
-  sender: Pick<MediaItem, 'source' | 'forwardedByAgentName'>,
+  sender: MediaSender,
   agentName: string,
-): string => (sender.source === 'forward' ? (sender.forwardedByAgentName ?? 'Agent') : agentName);
+  nameOfSession: (sessionId: string) => string | null,
+): string =>
+  sender.source === 'forward'
+    ? (sender.forwardedByAgentName ?? 'Agent')
+    : (nameOfSession(sender.sessionId) ?? agentName);
 
 export const emptyWords = (kind: KindFilter, from: FromFilter): string => {
   const noun = kindNouns[kind];
@@ -157,3 +169,5 @@ export const emptyWords = (kind: KindFilter, from: FromFilter): string => {
 
 export const showEveryoneWords = (kind: KindFilter): string =>
   `Show ${kindNouns[kind]} from everyone`;
+
+export type JumpTarget = Pick<MediaItem, 'id'>;

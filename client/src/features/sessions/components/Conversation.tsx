@@ -1,15 +1,13 @@
 import type { DragEvent, ReactElement } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { SessionImage } from '@shared/validation/SessionImage';
-
 import { Badge } from '@/components/ui/Badge';
 import { Composer } from '@/components/ui/Composer';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 
 import type { Agent } from '../../library/api/types';
-import { useSeenImages, useSessionImages } from '../api/images';
 import type { SessionTreeEntry, SessionView } from '../api/types';
+import type { JumpTarget } from '../logic/media';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { contextLabel, contextOf } from '../logic/present';
@@ -28,6 +26,7 @@ import { ChecklistTray } from '../checklist/ChecklistTray';
 import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
 import { MediaButton } from './MediaButton';
 import { MediaViewerProvider } from './MediaViewer/Provider';
+import { useSessionMedia } from './MediaViewer/useSessionMedia';
 import { SessionArtifactsButton } from './SessionArtifactsButton';
 import { SessionPullsButton } from './SessionPullsButton';
 import { SessionHeader } from './SessionHeader';
@@ -125,15 +124,18 @@ export const Conversation = ({
     }
   }, [waiting, session.id, takeReturned, restore]);
 
-  const images = useSessionImages(session.id);
-  const [seen, markSeen] = useSeenImages(session.id);
-  const listed = images.data ?? [];
-  // your own images are seen as you post them; an agent's or a forward's wait for you to open them
-  const unseen = listed.some((image) => image.source !== 'user' && !seen.has(image.id));
+  const media = useSessionMedia(session.id);
+  const sessionName = useCallback(
+    (sessionId: string): string | null => {
+      const entry = tree.find((held) => held.id === sessionId);
+      return entry === undefined ? null : agentName(entry);
+    },
+    [tree, agentName],
+  );
   const [contents, setContents] = useState<ContentsModel | null>(null);
-  const jumpRef = useRef<((image: SessionImage) => boolean) | null>(null);
-  const onJump = useCallback((image: SessionImage) => {
-    jumpRef.current?.(image);
+  const jumpRef = useRef<((target: JumpTarget) => boolean) | null>(null);
+  const onJump = useCallback((target: JumpTarget) => {
+    jumpRef.current?.(target);
   }, []);
 
   // the whole column takes a drop; the box shows where the files will go
@@ -178,7 +180,15 @@ export const Conversation = ({
   }
 
   return (
-    <MediaViewerProvider images={listed} agentName={name} onJump={onJump} onSeen={markSeen}>
+    <MediaViewerProvider
+      images={media.images}
+      files={media.files}
+      filesLoad={media.filesLoad}
+      agentName={name}
+      sessionName={sessionName}
+      onJump={onJump}
+      onSeen={media.markSeen}
+    >
       <div className="@container/pane flex min-h-0 flex-1 flex-col" {...dropHandlers}>
         {bare ? null : (
           <SessionHeader
@@ -193,9 +203,9 @@ export const Conversation = ({
             contextText={contextText}
             openToolName={openToolName}
             {...(contents === null ? {} : { contents: <ContentsMenu model={contents} /> })}
-            {...(listed.length === 0
+            {...(media.count === 0
               ? {}
-              : { media: <MediaButton count={listed.length} unseen={unseen} /> })}
+              : { media: <MediaButton count={media.count} unseen={media.unseen} /> })}
             pulls={<SessionPullsButton sessionId={session.id} />}
             artifacts={<SessionArtifactsButton sessionId={session.id} />}
           />

@@ -3711,7 +3711,7 @@
   },
   "client/src/features/sessions/SessionImages.test.tsx": {
     "local/no-prose-comments": {
-      "count": 17
+      "count": 11
     }
   },
   "client/src/features/sessions/SessionListDots.test.tsx": {
@@ -3757,11 +3757,6 @@
   "client/src/features/sessions/api/cache.ts": {
     "local/no-prose-comments": {
       "count": 6
-    }
-  },
-  "client/src/features/sessions/api/files.ts": {
-    "local/no-prose-comments": {
-      "count": 2
     }
   },
   "client/src/features/sessions/api/images.ts": {
@@ -3821,7 +3816,7 @@
   },
   "client/src/features/sessions/components/Conversation.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 9
     }
   },
   "client/src/features/sessions/components/FileList.tsx": {
@@ -3852,11 +3847,6 @@
   "client/src/features/sessions/components/ImageSet.tsx": {
     "local/no-prose-comments": {
       "count": 9
-    }
-  },
-  "client/src/features/sessions/components/ImagesButton.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/features/sessions/components/MessageAttachments.tsx": {
@@ -3932,11 +3922,6 @@
   "client/src/features/sessions/components/SuggestionBlock.tsx": {
     "local/no-prose-comments": {
       "count": 4
-    }
-  },
-  "client/src/features/sessions/components/TypeTile.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/features/sessions/contents/Contents.test.tsx": {
@@ -4096,7 +4081,7 @@
   },
   "client/src/features/sessions/logic/viewer.ts": {
     "local/no-prose-comments": {
-      "count": 14
+      "count": 9
     }
   },
   "client/src/features/sessions/logic/window.ts": {

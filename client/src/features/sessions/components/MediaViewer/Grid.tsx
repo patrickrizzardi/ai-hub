@@ -1,124 +1,258 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
 import type { ReactElement } from 'react';
 
+import type { SessionFile } from '@shared/validation/SessionFile';
+
 import { Icon } from '@/components/ui/Icon';
-import { cx } from '@/lib/cx';
+import { Spinner } from '@/components/ui/Spinner';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 
-import { imageUrl } from '../../api/uploads';
-import type { ImageFilter } from '../../logic/viewer';
-import { groupImages, groupSenderName } from '../../logic/viewer';
-import { clockOf, fileName, Ring } from './parts';
-import type { ViewProps } from './parts';
+import {
+  emptyWords,
+  groupMedia,
+  kindCounts,
+  kindFilters,
+  showEveryoneWords,
+} from '../../logic/media';
+import type {
+  FromFilter,
+  KindFilter,
+  MediaGroup,
+  MediaSender,
+  PlacedMedia,
+} from '../../logic/media';
+import { FileRow } from '../FileList';
+import { FileCell } from './FileCell';
+import { ImageCell } from './ImageCell';
+import { clockOf, Ring } from './parts';
+import type { FilesLoad, ViewProps } from './parts';
+import { Segments } from './Segments';
+import type { SegmentOption } from './Segments';
+import { VideoCell } from './VideoCell';
 
-const filters: ReadonlyArray<{ readonly value: ImageFilter; readonly label: string }> = [
+const fromFilters: ReadonlyArray<SegmentOption<FromFilter>> = [
   { value: 'all', label: 'All' },
   { value: 'you', label: 'You' },
   { value: 'agents', label: 'Agents' },
 ];
 
+const phoneQuery = '(max-width: 600px)';
+
+type GridProps = Omit<ViewProps, 'onJump' | 'idle' | 'lightbox'> & {
+  readonly filesLoad: FilesLoad;
+  readonly onFileOpened: (file: SessionFile) => void;
+};
+
+const filesPending = (kind: KindFilter): boolean => kind === 'video' || kind === 'file';
+
+const countOf = (
+  kind: KindFilter,
+  counts: Record<KindFilter, number>,
+  filesLoad: FilesLoad,
+): number | string => {
+  if (filesLoad.state === 'ready' || kind === 'all' || kind === 'image') {
+    return counts[kind];
+  }
+  return filesLoad.state === 'loading' ? '…' : '?';
+};
+
+const FilesNotice = ({ retry }: { readonly retry: () => void }): ReactElement => (
+  <div className="flex flex-wrap items-center gap-2 rounded-control bg-warn-soft px-3 py-2.5 text-ui text-fg ring-1 ring-warn-hair ring-inset">
+    <span className="inline-flex text-warn">
+      <Icon name="warn" size={16} />
+    </span>
+    Couldn’t load this session’s videos and files. Images are all here.
+    <button
+      type="button"
+      onClick={retry}
+      className="inline-flex h-7 items-center gap-1.5 rounded-control border-0 bg-surface-2 px-2.5 text-small leading-none font-medium text-fg ring-1 ring-control-edge ring-inset"
+    >
+      <Icon name="retry" size={14} />
+      Retry
+    </button>
+  </div>
+);
+
+const Cell = ({
+  placed,
+  onOpen,
+  onFileOpened,
+}: {
+  readonly placed: PlacedMedia;
+  readonly onOpen: (lightboxIndex: number) => void;
+  readonly onFileOpened: (file: SessionFile) => void;
+}): ReactElement => {
+  const { item, lightboxIndex } = placed;
+  if (item.kind === 'file') {
+    return <FileCell file={item.file} onOpened={onFileOpened} />;
+  }
+  const open = (): void => onOpen(lightboxIndex ?? 0);
+  return item.kind === 'image' ? (
+    <ImageCell image={item.image} onOpen={open} />
+  ) : (
+    <VideoCell file={item.file} onOpen={open} />
+  );
+};
+
+const Group = ({
+  group,
+  senderName,
+  phone,
+  onOpen,
+  onFileOpened,
+}: {
+  readonly group: MediaGroup;
+  readonly senderName: (sender: MediaSender) => string;
+  readonly phone: boolean;
+  readonly onOpen: (lightboxIndex: number) => void;
+  readonly onFileOpened: (file: SessionFile) => void;
+}): ReactElement => {
+  const sender = group.source === 'user' ? 'you' : senderName(group);
+  const files = group.items.flatMap(({ item }) => (item.kind === 'file' ? [item.file] : []));
+  const cells = phone ? group.items.filter(({ item }) => item.kind !== 'file') : group.items;
+  return (
+    <section className="grid gap-2" aria-label={`Media from ${sender}`}>
+      <div className="flex items-center gap-2 text-small leading-none font-medium text-dim">
+        {group.source === 'user' ? (
+          'You'
+        ) : (
+          <>
+            <Ring small />
+            {sender}
+          </>
+        )}
+        <time dateTime={group.createdAt} className="font-mono text-micro text-faint">
+          {clockOf(group.createdAt)}
+        </time>
+      </div>
+      {cells.length === 0 ? null : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-1.5 @max-[600px]:grid-cols-3 @max-[600px]:gap-[3px]">
+          {cells.map((placed) => (
+            <Cell
+              key={placed.item.id}
+              placed={placed}
+              onOpen={onOpen}
+              onFileOpened={onFileOpened}
+            />
+          ))}
+        </div>
+      )}
+      {phone && files.length > 0 ? (
+        <ul aria-label="Files" className="m-0 grid list-none gap-0.5 p-0">
+          {files.map((file) => (
+            <FileRow key={file.id} file={file} checkStored touch onOpened={onFileOpened} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+};
+
+const Empty = ({
+  kind,
+  from,
+  onShowEveryone,
+}: {
+  readonly kind: KindFilter;
+  readonly from: FromFilter;
+  readonly onShowEveryone: () => void;
+}): ReactElement => (
+  <div className="grid justify-items-center gap-2 px-4 py-10 text-center text-ui text-dim">
+    <span className="text-body font-medium text-fg">{emptyWords(kind, from)}</span>
+    {from === 'all' ? null : (
+      <button
+        type="button"
+        onClick={onShowEveryone}
+        className="inline-flex items-center border-0 bg-transparent px-0.5 py-1 text-label leading-none font-medium whitespace-nowrap text-acc underline decoration-acc-dash underline-offset-[3px]"
+      >
+        {showEveryoneWords(kind)}
+      </button>
+    )}
+  </div>
+);
+
 export const GridView = ({
   state,
-  images,
-  agentName,
+  items,
+  senderName,
   act,
   closeRef,
-}: Omit<ViewProps, 'onJump' | 'idle'>): ReactElement => {
-  const yours = images.filter((image) => image.source === 'user').length;
-  const counts: Record<ImageFilter, number> = {
-    all: images.length,
-    you: yours,
-    agents: images.length - yours,
-  };
-  const groups = groupImages(images, state.filter);
+  filesLoad,
+  onFileOpened,
+}: GridProps): ReactElement => {
+  const phone = useMediaQuery(phoneQuery);
+  const counts = kindCounts(items, state.filter);
+  const groups = groupMedia(items, state.kind, state.filter);
+  const filesMissing = filesPending(state.kind) && filesLoad.state !== 'ready';
+  const kindOptions = kindFilters.map<SegmentOption<KindFilter>>((filter) => ({
+    value: filter.value,
+    label: filter.label,
+    count: countOf(filter.value, counts, filesLoad),
+    busy: filesPending(filter.value) && filesLoad.state === 'loading',
+  }));
+  const open = (lightboxIndex: number): void => act({ type: 'open', index: lightboxIndex });
   return (
-    <div
-      className={cx(
-        'grid size-full max-h-[820px] max-w-[1100px] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-control bg-surface shadow-float ring-1 ring-line ring-inset',
-        '@max-[600px]:max-h-none @max-[600px]:rounded-none',
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-2.5 border-b border-line py-3 pr-2.5 pl-4">
+    <div className="grid size-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-control bg-surface shadow-float ring-1 ring-line ring-inset @max-[600px]:rounded-none">
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-line py-3 pr-2.5 pl-4 @max-[600px]:gap-1 @max-[600px]:py-1 @max-[600px]:pr-0.5 @max-[600px]:pl-3">
         <h3 className="m-0 flex items-baseline gap-2 text-[15px] leading-[1.2] font-semibold">
-          Images{' '}
-          <span className="font-mono text-small leading-none text-faint">{images.length}</span>
+          Media
+          <span className="font-mono text-small leading-none font-normal text-dim">
+            {items.length}
+          </span>
         </h3>
-        <div
-          role="group"
-          aria-label="Show images from"
-          className="inline-flex rounded-control bg-bg p-0.5 ring-1 ring-line ring-inset"
-        >
-          {filters.map((filter) => (
-            <button
-              type="button"
-              key={filter.value}
-              aria-pressed={state.filter === filter.value}
-              onClick={() => act({ type: 'filter', filter: filter.value })}
-              className={cx(
-                'rounded-chip border-0 px-2.5 py-1.5 text-small leading-none font-medium whitespace-nowrap',
-                state.filter === filter.value
-                  ? 'bg-surface-2 text-fg ring-1 ring-line-strong ring-inset'
-                  : 'bg-transparent text-dim',
-              )}
-            >
-              {filter.label}
-              <span className="ml-1 font-mono text-faint">{counts[filter.value]}</span>
-            </button>
-          ))}
+        <div className="@max-[600px]:order-3 @max-[600px]:basis-full">
+          <Segments
+            label="Show"
+            options={kindOptions}
+            value={state.kind}
+            onChange={(kind) => act({ type: 'kind', kind })}
+            fill
+          />
+        </div>
+        <div className="inline-flex items-center gap-1.5">
+          <span className="text-small text-dim @max-[600px]:hidden">From</span>
+          <Segments
+            label="From"
+            options={fromFilters}
+            value={state.filter}
+            onChange={(filter) => act({ type: 'filter', filter })}
+          />
         </div>
         <div className="ml-auto flex items-center gap-1.5">
           <RadixDialog.Close
             ref={closeRef}
             aria-label="Close"
             title="Close (Esc)"
-            className="grid size-[30px] flex-none place-items-center rounded-control border-0 bg-transparent text-dim hover:bg-surface-2 hover:text-fg"
+            className="grid size-[30px] flex-none place-items-center rounded-control border-0 bg-transparent text-dim hover:bg-surface-2 hover:text-fg @max-[600px]:size-11"
           >
             <Icon name="close" size={16} />
           </RadixDialog.Close>
         </div>
       </div>
       <div className="grid content-start gap-[18px] overflow-y-auto px-4 pt-3.5 pb-[18px] @max-[600px]:p-3">
-        {groups.length === 0 ? <p className="m-0 text-ui text-dim">No images here yet.</p> : null}
+        {filesLoad.state === 'error' ? <FilesNotice retry={filesLoad.retry} /> : null}
+        {filesMissing && filesLoad.state === 'loading' ? (
+          <div className="flex items-center gap-2 text-ui text-dim">
+            <Spinner size={14} label="Loading files" />
+            Loading this session’s videos and files…
+          </div>
+        ) : null}
+        {groups.length === 0 && !filesMissing ? (
+          <Empty
+            kind={state.kind}
+            from={state.filter}
+            onShowEveryone={() => act({ type: 'filter', filter: 'all' })}
+          />
+        ) : null}
         {groups.map((group) => (
-          <section
+          <Group
             key={group.key}
-            className="grid gap-2"
-            aria-label={`Images from ${group.source === 'user' ? 'you' : groupSenderName(group, agentName)}`}
-          >
-            <div className="flex items-center gap-2 text-small leading-none font-medium text-dim">
-              {group.source === 'user' ? (
-                'You'
-              ) : (
-                <>
-                  <Ring small />
-                  {groupSenderName(group, agentName)}
-                </>
-              )}
-              <time dateTime={group.createdAt} className="font-mono text-micro text-faint">
-                {clockOf(group.createdAt)}
-              </time>
-            </div>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5 @max-[600px]:grid-cols-3 @max-[600px]:gap-[3px]">
-              {group.images.map(({ image, index }) => (
-                <button
-                  type="button"
-                  key={image.id}
-                  aria-label={`Open image ${index + 1}: ${image.path ?? image.name}`}
-                  onClick={() => act({ type: 'open', index })}
-                  className="relative aspect-[4/3] max-w-full cursor-zoom-in overflow-hidden rounded-chip border-0 bg-bg p-0 ring-1 ring-line ring-inset hover:ring-line-strong @max-[600px]:aspect-square"
-                >
-                  <img
-                    src={imageUrl(image.id)}
-                    alt=""
-                    loading="lazy"
-                    className="block size-full object-cover object-top"
-                  />
-                  <span className="absolute inset-x-0 bottom-0 truncate bg-linear-to-b from-transparent to-shade px-[7px] pt-3.5 pb-[5px] text-left font-mono text-[10.5px] leading-[1.2] text-fg @max-[600px]:hidden">
-                    {fileName(image.name)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
+            group={group}
+            senderName={senderName}
+            phone={phone}
+            onOpen={open}
+            onFileOpened={onFileOpened}
+          />
         ))}
       </div>
     </div>

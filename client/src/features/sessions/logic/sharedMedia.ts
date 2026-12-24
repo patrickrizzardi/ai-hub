@@ -61,10 +61,11 @@ const CODEC_WORDS: Readonly<Record<string, string>> = {
 const codecWords = (codec: string | null): string | null =>
   codec === null ? null : (CODEC_WORDS[codec] ?? codec.toUpperCase());
 
+export const videoDetails = (file: Pick<SessionFile, 'mime' | 'bytes'>): string =>
+  [VIDEO_FORMATS[file.mime] ?? 'Video', formatBytes(file.bytes)].join(' · ');
+
 export const videoCaption = (file: Pick<SessionFile, 'mime' | 'bytes' | 'path' | 'name'>): string =>
-  [file.path ?? file.name, VIDEO_FORMATS[file.mime] ?? 'Video', formatBytes(file.bytes)].join(
-    ' · ',
-  );
+  [file.path ?? file.name, videoDetails(file)].join(' · ');
 
 export const cannotPlayWords = (file: Pick<SessionFile, 'name' | 'codec'>): string => {
   const codec = codecWords(file.codec);

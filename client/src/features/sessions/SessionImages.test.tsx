@@ -2,11 +2,14 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, jest, test } from 'bun:test';
 
+import type { SessionFile } from '@shared/validation/SessionFile';
+
 import type { Transport } from '../library/api/http';
 import type { TranscriptEntry, TranscriptMessage } from './api/types';
 import {
   fakeSessionsServer,
   rootId,
+  sessionFile,
   sessionImage,
   SessionsHarness,
   stored,
@@ -89,49 +92,145 @@ test('an attached image uploads, rides in the send, and shows in your bubble; a 
   expect(await screen.findByRole('button', { name: 'Open board-desktop.png' })).toBeDefined();
 });
 
-// Bug: the viewer steps through only one message's images, Escape closes from a lightbox opened off the
-// grid, the grid's filter shows the wrong sender's images, or the header's count and unseen edge are
-// missing. Tier: Medium (the viewer's user flow, with the session's images from the hub).
-test('the header opens every image of the session; a tile opens the lightbox, which steps and steps back', async () => {
-  const user = userEvent.setup();
+const withFilesServed = (
+  transport: Transport,
+  listFails: () => boolean = () => false,
+): Transport => ({
+  ...transport,
+  fetch: async (input, init) => {
+    if (/\/media\/files\/[^/?]+/.test(input)) {
+      return new Response(null, { status: 206 });
+    }
+    if (listFails() && input.endsWith(`/sessions/${rootId}/files`)) {
+      return new Response('{}', { status: 500 });
+    }
+    return transport.fetch(input, init);
+  },
+});
+
+const report = sessionFile('88888888-8888-4888-8888-0000000000c1', {
+  source: 'agent',
+  name: 'usage-report.pdf',
+  path: '/tmp/usage-report.pdf',
+  createdAt: '2026-10-30T12:03:00.000Z',
+});
+const walkthrough = sessionFile('88888888-8888-4888-8888-0000000000c2', {
+  source: 'agent',
+  kind: 'video',
+  mime: 'video/mp4',
+  name: 'walkthrough.mp4',
+  path: '/tmp/walkthrough.mp4',
+  pages: null,
+  bytes: 3_400_000,
+  createdAt: '2026-10-30T12:02:00.000Z',
+});
+
+const openMediaViewer = async (
+  user: ReturnType<typeof userEvent.setup>,
+  files: Array<SessionFile>,
+): Promise<HTMLElement> => {
   const server = fakeSessionsServer(
     { [rootId]: transcript },
-    { pageLimit: 10, images: { [rootId]: [yours, before, after] } },
+    {
+      pageLimit: 10,
+      images: { [rootId]: [yours, before, after] },
+      files: { [rootId]: files },
+    },
   );
-  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
-
-  // the agent's images sit in its turn with their folder; yours sit in your bubble
+  render(
+    <SessionsHarness
+      transport={withFilesServed(server.transport)}
+      entry={`/sessions?id=${rootId}`}
+    />,
+  );
   expect(await screen.findByText('2 images in .claude/shots/')).toBeDefined();
-  expect(screen.getByRole('button', { name: 'Open IMG_4471.PNG' })).toBeDefined();
-
   await user.click(
     await screen.findByRole('button', {
-      name: 'All 3 images, videos and files in this session, some not opened yet',
+      name: new RegExp(`^All ${3 + files.length} images, videos and files in this session`),
     }),
   );
-  const grid = await screen.findByRole('dialog', { name: 'Images in this session' });
-  await user.click(within(grid).getByRole('button', { name: /^You/ }));
-  expect(within(grid).queryByRole('button', { name: /^Open image 2/ })).toBeNull();
-  await user.click(within(grid).getByRole('button', { name: /^All/ }));
-  await user.click(within(grid).getByRole('button', { name: /^Open image 2/ }));
+  return screen.findByRole('dialog', { name: 'Media in this session' });
+};
 
-  expect(await screen.findByRole('dialog', { name: 'Image 2 of 3' })).toBeDefined();
-  await user.keyboard('{ArrowRight}');
-  expect(await screen.findByRole('dialog', { name: 'Image 3 of 3' })).toBeDefined();
-  // opened from the grid, Escape goes back to it before it closes
+test('Medium: a video or file missing from its filter, or a filter opening the wrong item: the Media viewer lists every image, video and file, filters narrow it, a video plays and a file opens or downloads', async () => {
+  const user = userEvent.setup();
+  const grid = await openMediaViewer(user, [report, walkthrough]);
+  expect(within(grid).getByRole('button', { name: /^All 5/ })).toBeDefined();
+  expect(within(grid).getByRole('button', { name: /^Files 1/ })).toBeDefined();
+
+  await user.click(within(grid).getByRole('button', { name: /^You/ }));
+  expect(within(grid).queryByRole('button', { name: 'Open board-before-1440.png' })).toBeNull();
+  await user.click(within(grid).getByRole('button', { name: /^Video/ }));
+  expect(within(grid).getByText('No videos from you in this session.')).toBeDefined();
+  await user.click(within(grid).getByRole('button', { name: 'Show videos from everyone' }));
+  await user.click(within(grid).getByRole('button', { name: 'Play walkthrough.mp4' }));
+  expect(await screen.findByRole('dialog', { name: 'Video 4 of 4' })).toBeDefined();
+  expect(screen.getByLabelText('walkthrough.mp4')).toBeDefined();
+
   await user.keyboard('{Escape}');
-  expect(await screen.findByRole('dialog', { name: 'Images in this session' })).toBeDefined();
+  const back = await screen.findByRole('dialog', { name: 'Media in this session' });
+  await user.click(within(back).getByRole('button', { name: /^Files/ }));
+  const pdf = within(back).getByRole('link', { name: 'Open usage-report.pdf in a new tab' });
+  expect(pdf.getAttribute('href')).toBe('/api/v1/media/files/88888888-8888-4888-8888-0000000000c1');
+  expect(pdf.getAttribute('target')).toBe('_blank');
+  const download = within(back).getByRole('link', { name: 'Download usage-report.pdf' });
+  expect(download.getAttribute('download')).toBe('usage-report.pdf');
+  await user.click(download);
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(
-    screen.getByRole('button', { name: 'All 3 images, videos and files in this session' }),
+    screen.getByRole('button', { name: 'All 5 images, videos and files in this session' }),
   ).toBeDefined();
+});
 
-  // an inline image opens the same viewer at its place in the whole session
+test('Medium: the lightbox stepping past a video or stopping at the first message’s images: it steps through every image and video, Escape goes back to the grid, and an inline image opens it at its place', async () => {
+  const user = userEvent.setup();
+  const grid = await openMediaViewer(user, [walkthrough]);
+  await user.click(within(grid).getByRole('button', { name: 'Open board-before-1440.png' }));
+  expect(await screen.findByRole('dialog', { name: 'Image 2 of 4' })).toBeDefined();
+  await user.keyboard('{ArrowRight}');
+  expect(await screen.findByRole('dialog', { name: 'Image 3 of 4' })).toBeDefined();
+  await user.keyboard('{ArrowRight}');
+  expect(await screen.findByRole('dialog', { name: 'Video 4 of 4' })).toBeDefined();
+  await user.keyboard('{Escape}');
+  expect(await screen.findByRole('dialog', { name: 'Media in this session' })).toBeDefined();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
   await user.click(screen.getByRole('button', { name: 'Open IMG_4471.PNG' }));
-  expect(await screen.findByRole('dialog', { name: 'Image 1 of 3' })).toBeDefined();
+  expect(await screen.findByRole('dialog', { name: 'Image 1 of 4' })).toBeDefined();
   await user.click(screen.getByRole('button', { name: 'Jump to message' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test('Medium: a failed files list leaving Video and Files empty with no word why or no retry: the viewer says so, keeps the images, and a retry brings the files', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer(
+    { [rootId]: transcript },
+    {
+      pageLimit: 10,
+      images: { [rootId]: [yours, before, after] },
+      files: { [rootId]: [report] },
+    },
+  );
+  let filesFail = true;
+  const transport = withFilesServed(server.transport, () => filesFail);
+  render(<SessionsHarness transport={transport} entry={`/sessions?id=${rootId}`} />);
+
+  await user.click(
+    await screen.findByRole('button', { name: /^All 3 images, videos and files in this session/ }),
+  );
+  const grid = await screen.findByRole('dialog', { name: 'Media in this session' });
+  expect(
+    await within(grid).findByText(/Couldn’t load this session’s videos and files/),
+  ).toBeDefined();
+  expect(within(grid).getByRole('button', { name: 'Open board-before-1440.png' })).toBeDefined();
+  expect(within(grid).getByRole('button', { name: /^Files \?/ })).toBeDefined();
+
+  filesFail = false;
+  await user.click(within(grid).getByRole('button', { name: 'Retry' }));
+  expect(await within(grid).findByRole('button', { name: /^Files 1/ })).toBeDefined();
+  expect(within(grid).queryByText(/Couldn’t load this session’s videos and files/)).toBeNull();
 });
 
 /** Renders the root session, attaches one PNG, waits for it to finish, and sends it with the hub's reply held. */

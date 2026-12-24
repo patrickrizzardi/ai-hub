@@ -6,10 +6,18 @@ const nextFrame = async (): Promise<void> =>
     requestAnimationFrame(() => resolve());
   });
 
+export interface PreviewSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+const cardPreviewSize: PreviewSize = { width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT };
+
 export const drawFirstPage = async (
   url: string,
   canvas: HTMLCanvasElement,
   cancel: AbortSignal,
+  size: PreviewSize = cardPreviewSize,
 ): Promise<void> => {
   const [pdfjs, worker] = await Promise.all([
     import('pdfjs-dist'),
@@ -25,7 +33,7 @@ export const drawFirstPage = async (
     const document = await loading.promise;
     const page = await document.getPage(1);
     const natural = page.getViewport({ scale: 1 });
-    const fit = Math.min(PREVIEW_WIDTH / natural.width, PREVIEW_HEIGHT / natural.height);
+    const fit = Math.min(size.width / natural.width, size.height / natural.height);
     const density = globalThis.devicePixelRatio || 1;
     const viewport = page.getViewport({ scale: fit * density });
     canvas.width = Math.floor(viewport.width);

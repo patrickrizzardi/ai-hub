@@ -1,40 +1,100 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
 import type { ReactElement, TouchEvent } from 'react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+
+import type { SessionFile } from '@shared/validation/SessionFile';
 
 import { buttonClasses } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
-import { imageUrl } from '../../api/uploads';
+import { fileUrl, imageUrl } from '../../api/uploads';
+import type { MediaItem } from '../../logic/media';
+import { cannotPlayWords, videoDetails } from '../../logic/sharedMedia';
 import { formatBytes } from '../../logic/upload';
+import { MediaFailure } from '../MediaBox';
 import { BarButton, clockOf, fileName, Who } from './parts';
 import type { ViewProps } from './parts';
 
 const swipePx = 50;
 
-export const ImageView = ({
+const sourceUrl = (item: MediaItem): string =>
+  item.kind === 'image' ? imageUrl(item.id) : fileUrl(item.id);
+
+const itemName = (item: MediaItem): string =>
+  fileName(item.kind === 'image' ? item.image.name : item.file.name);
+
+const kindWord = (item: MediaItem): string => (item.kind === 'video' ? 'video' : 'image');
+
+const VideoStage = ({ file }: { readonly file: SessionFile }): ReactElement => {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <div className="relative grid aspect-video w-full max-w-[860px] place-items-center rounded-chip bg-black ring-1 ring-line">
+        <MediaFailure words={cannotPlayWords(file)}>
+          <a
+            href={fileUrl(file.id)}
+            download={file.name}
+            className={cx(buttonClasses('secondary', 'sm'), 'min-h-7')}
+          >
+            <Icon name="download" size={13} />
+            Download
+          </a>
+        </MediaFailure>
+      </div>
+    );
+  }
+  return (
+    <video
+      src={fileUrl(file.id)}
+      aria-label={file.name}
+      controls
+      autoPlay
+      playsInline
+      onError={() => setFailed(true)}
+      className="block aspect-video max-h-full w-full max-w-[860px] rounded-chip bg-black object-contain ring-1 ring-line"
+    />
+  );
+};
+
+const FooterDetails = ({ item }: { readonly item: MediaItem }): ReactElement => (
+  <span className="flex min-w-0 flex-1 font-mono text-small leading-[1.3] whitespace-nowrap text-dim @max-[600px]:order-first @max-[600px]:basis-full">
+    <span className="min-w-0 truncate">
+      {item.kind === 'image'
+        ? (item.image.path ?? item.image.name)
+        : (item.file.path ?? item.file.name)}
+    </span>
+    <span className="flex-none text-faint">
+      &nbsp;·{' '}
+      {item.kind === 'image'
+        ? `${item.image.width} × ${item.image.height} · ${formatBytes(item.image.bytes)}`
+        : videoDetails(item.file)}
+    </span>
+  </span>
+);
+
+export const Lightbox = ({
   state,
-  images,
-  agentName,
+  lightbox,
+  senderName,
   act,
   onJump,
   idle,
   closeRef,
 }: ViewProps): ReactElement | null => {
-  const image = images[state.index];
+  const item = lightbox[state.index];
   const swipe = useRef<number | null>(null);
-  if (image === undefined) {
+  if (item === undefined) {
     return null;
   }
   const full = state.view === 'full';
   const first = state.index === 0;
-  const last = state.index === images.length - 1;
+  const last = state.index === lightbox.length - 1;
   const fade = full && idle ? 'opacity-0' : 'opacity-100';
   const nav = (direction: 'prev' | 'next'): ReactElement => (
     <button
       type="button"
-      aria-label={direction === 'prev' ? 'Previous image' : 'Next image'}
+      aria-label={direction === 'prev' ? 'Previous' : 'Next'}
       disabled={direction === 'prev' ? first : last}
       onClick={() => act({ type: 'step', by: direction === 'prev' ? -1 : 1 })}
       className={cx(
@@ -51,7 +111,7 @@ export const ImageView = ({
   const footNav = (direction: 'prev' | 'next'): ReactElement => (
     <button
       type="button"
-      aria-label={direction === 'prev' ? 'Previous image' : 'Next image'}
+      aria-label={direction === 'prev' ? 'Previous' : 'Next'}
       disabled={direction === 'prev' ? first : last}
       onClick={() => act({ type: 'step', by: direction === 'prev' ? -1 : 1 })}
       className={cx(buttonClasses('secondary', 'sm'), 'h-9 w-11 px-0 py-0 disabled:opacity-35')}
@@ -98,26 +158,26 @@ export const ImageView = ({
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <span className="font-mono text-small leading-none font-medium whitespace-nowrap text-dim tabular-nums">
-            {state.index + 1} / {images.length}
+            {state.index + 1} / {lightbox.length}
           </span>
-          <Who image={image} agentName={agentName} />
+          <Who item={item} senderName={senderName} />
           <time
-            dateTime={image.createdAt}
+            dateTime={item.createdAt}
             className="font-mono text-meta leading-none whitespace-nowrap text-faint @max-[600px]:hidden"
           >
-            {clockOf(image.createdAt)}
+            {clockOf(item.createdAt)}
           </time>
         </div>
         <div className="flex flex-none gap-0.5">
           <BarButton
             icon="grid"
-            label="All images"
-            title="All images (G)"
+            label="All media"
+            title="All media (G)"
             onClick={() => act({ type: 'grid' })}
           />
           <a
-            href={imageUrl(image.id)}
-            download={fileName(image.name)}
+            href={sourceUrl(item)}
+            download={itemName(item)}
             aria-label="Download"
             title="Download"
             className="grid size-[30px] flex-none place-items-center rounded-control text-dim hover:bg-surface-2 hover:text-fg"
@@ -150,17 +210,21 @@ export const ImageView = ({
         onTouchEnd={onTouchEnd}
       >
         {nav('prev')}
-        <img
-          key={image.id}
-          src={imageUrl(image.id)}
-          alt={fileName(image.name)}
-          width={image.width}
-          height={image.height}
-          className={cx(
-            'block size-auto max-h-full min-h-0 max-w-full object-contain',
-            full ? '' : 'rounded-chip ring-1 ring-line',
-          )}
-        />
+        {item.kind === 'image' ? (
+          <img
+            key={item.id}
+            src={imageUrl(item.id)}
+            alt={fileName(item.image.name)}
+            width={item.image.width}
+            height={item.image.height}
+            className={cx(
+              'block size-auto max-h-full min-h-0 max-w-full object-contain',
+              full ? '' : 'rounded-chip ring-1 ring-line',
+            )}
+          />
+        ) : (
+          <VideoStage key={item.id} file={item.file} />
+        )}
         {nav('next')}
       </div>
       <div
@@ -172,15 +236,10 @@ export const ImageView = ({
             : 'border-t border-line',
         )}
       >
-        <span className="flex min-w-0 flex-1 font-mono text-small leading-[1.3] whitespace-nowrap text-dim @max-[600px]:order-first @max-[600px]:basis-full">
-          <span className="min-w-0 truncate">{image.path ?? image.name}</span>
-          <span className="flex-none text-faint">
-            &nbsp;· {image.width} × {image.height} · {formatBytes(image.bytes)}
-          </span>
-        </span>
+        <FooterDetails item={item} />
         <button
           type="button"
-          onClick={() => onJump(image)}
+          onClick={() => onJump(item)}
           className="inline-flex items-center gap-[5px] border-0 bg-transparent px-0.5 py-1 text-label leading-none font-medium whitespace-nowrap text-acc underline decoration-acc-dash underline-offset-[3px]"
         >
           Jump to message
@@ -193,26 +252,43 @@ export const ImageView = ({
       </div>
       {full ? null : (
         <div className="flex gap-1 overflow-x-auto border-t border-line bg-surface px-2.5 py-2 @max-[600px]:hidden">
-          {images.map((other, at) => (
+          {lightbox.map((other, at) => (
             <button
               type="button"
               key={other.id}
-              aria-label={`Image ${at + 1}`}
+              aria-label={`${kindWord(other) === 'video' ? 'Video' : 'Image'} ${at + 1}`}
               aria-current={at === state.index}
               onClick={() => act({ type: 'open', index: at })}
               className={cx(
-                'h-9 w-[52px] flex-none overflow-hidden rounded-chip border-0 bg-bg p-0 ring-1 ring-line ring-inset',
+                'relative h-9 w-[52px] flex-none overflow-hidden rounded-chip border-0 bg-bg p-0 ring-1 ring-line ring-inset',
                 at === state.index
                   ? 'opacity-100 outline-2 -outline-offset-2 outline-acc'
                   : 'opacity-50',
               )}
             >
-              <img
-                src={imageUrl(other.id)}
-                alt=""
-                loading="lazy"
-                className="block size-full object-cover"
-              />
+              {other.kind === 'image' ? (
+                <img
+                  src={imageUrl(other.id)}
+                  alt=""
+                  loading="lazy"
+                  className="block size-full object-cover"
+                />
+              ) : (
+                <>
+                  <video
+                    src={`${fileUrl(other.id)}#t=0.001`}
+                    preload="metadata"
+                    muted
+                    playsInline
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    className="block size-full object-cover"
+                  />
+                  <span className="absolute right-0.5 bottom-0.5 grid size-3.5 place-items-center rounded-full bg-shade text-fg">
+                    <Icon name="play" size={9} />
+                  </span>
+                </>
+              )}
             </button>
           ))}
         </div>

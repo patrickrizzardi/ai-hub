@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import type { SessionFile } from '@shared/validation/SessionFile';
 
 import { Icon } from '@/components/ui/Icon';
+import { cx } from '@/lib/cx';
 
 import { useFileGone } from '../api/files';
 import { fileUrl } from '../api/uploads';
@@ -19,12 +20,16 @@ import { VideoPlayer } from './VideoPlayer';
  * inline); a Word, Excel or PowerPoint file has no browser view, so its row downloads it. Download
  * sits on every row.
  */
-const FileRow = ({
+export const FileRow = ({
   file,
   checkStored = false,
+  touch = false,
+  onOpened,
 }: {
   readonly file: SessionFile;
   readonly checkStored?: boolean;
+  readonly touch?: boolean;
+  readonly onOpened?: (file: SessionFile) => void;
 }): ReactElement => {
   const url = fileUrl(file.id);
   const inTab = opensInTab(file.kind);
@@ -38,6 +43,7 @@ const FileRow = ({
         href={url}
         title={inTab ? `Open ${file.name} in a new tab` : `Download ${file.name}`}
         {...(inTab ? { target: '_blank', rel: 'noopener noreferrer' } : { download: file.name })}
+        onClick={() => onOpened?.(file)}
         className="open grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2.5 text-inherit no-underline outline-none"
       >
         <TypeTile name={file.name} size="row" />
@@ -66,7 +72,11 @@ const FileRow = ({
         href={url}
         download={file.name}
         aria-label={`Download ${file.name}`}
-        className="grid size-[30px] place-items-center rounded-chip text-dim hover:bg-hover hover:text-fg @max-[620px]/pane:size-10"
+        onClick={() => onOpened?.(file)}
+        className={cx(
+          'grid place-items-center rounded-chip text-dim hover:bg-hover hover:text-fg @max-[620px]/pane:size-10',
+          touch ? 'size-10' : 'size-[30px]',
+        )}
       >
         <Icon name="download" size={16} />
       </a>

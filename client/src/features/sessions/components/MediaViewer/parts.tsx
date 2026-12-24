@@ -1,13 +1,11 @@
 import type { ReactElement, RefObject } from 'react';
 
-import type { SessionImage } from '@shared/validation/SessionImage';
-
 import { Icon } from '@/components/ui/Icon';
 import type { IconName } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
+import type { JumpTarget, MediaItem, MediaSender } from '../../logic/media';
 import type { ViewerAction, ViewerState } from '../../logic/viewer';
-import { imageSenderName } from '../../logic/viewer';
 
 const clockWords = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -31,20 +29,20 @@ export const Ring = ({ small = false }: { readonly small?: boolean }): ReactElem
 );
 
 export const Who = ({
-  image,
-  agentName,
+  item,
+  senderName,
 }: {
-  readonly image: SessionImage;
-  readonly agentName: string;
+  readonly item: MediaSender;
+  readonly senderName: (sender: MediaSender) => string;
 }): ReactElement =>
-  image.source === 'user' ? (
+  item.source === 'user' ? (
     <span className="rounded-chip bg-acc-tint px-1.5 py-[3px] text-micro leading-none font-medium text-fg ring-1 ring-acc-hair ring-inset">
       You
     </span>
   ) : (
     <span className="flex items-center gap-2 text-small leading-none font-semibold whitespace-nowrap text-fg">
       <Ring />
-      {imageSenderName(image, agentName)}
+      {senderName(item)}
     </span>
   );
 
@@ -75,12 +73,16 @@ export const BarButton = ({
   </button>
 );
 
+export type FilesLoad =
+  { readonly state: 'loading' | 'ready' } | { readonly state: 'error'; readonly retry: () => void };
+
 export interface ViewProps {
   readonly state: ViewerState;
-  readonly images: ReadonlyArray<SessionImage>;
-  readonly agentName: string;
+  readonly items: ReadonlyArray<MediaItem>;
+  readonly lightbox: ReadonlyArray<MediaItem>;
+  readonly senderName: (sender: MediaSender) => string;
   readonly act: (action: ViewerAction) => void;
-  readonly onJump: (image: SessionImage) => void;
+  readonly onJump: (target: JumpTarget) => void;
   readonly idle: boolean;
   readonly closeRef: RefObject<HTMLButtonElement | null>;
 }

@@ -8,6 +8,9 @@ import { groupMedia, kindCounts, lightboxItems, mediaSenderName, mergeMedia } fr
 
 type Source = 'user' | 'agent' | 'forward';
 
+const sessionId = 's';
+const earlierSessionId = 'earlier';
+
 const image = (
   id: string,
   source: Source,
@@ -16,7 +19,7 @@ const image = (
   forwardedByAgentName: string | null = null,
 ): SessionImage => ({
   id,
-  sessionId: 's',
+  sessionId,
   source,
   name: id,
   mime: 'image/png',
@@ -40,7 +43,7 @@ const file = (
   forwardedByAgentName: string | null = null,
 ): SessionFile => ({
   id,
-  sessionId: 's',
+  sessionId,
   name: id,
   kind,
   mime: kind === 'video' ? 'video/mp4' : 'application/pdf',
@@ -96,14 +99,37 @@ test('a kind or sender filter keeps each item’s place among every image and vi
   expect(shape('all', 'you')).toEqual([['a0', 'b1', 'c-']]);
 });
 
-// Bug: a forwarded file or image is filed under You or the session's own agent, or the counts
-// ignore the From choice so a segment says 3 and shows 0. Tier: High (counts and grouping
-// decide what the viewer shows).
-test('a forward belongs to Agents and is named by its sender; counts follow the From choice', () => {
-  const groups = groupMedia(mergeMedia(images, files), 'all', 'agents');
-  expect(groups.map((group) => mediaSenderName(group, 'Mia'))).toEqual(['Mia', 'Tess']);
-  const merged = mergeMedia(images, files);
-  expect(kindCounts(merged, 'all')).toEqual({ all: 6, image: 3, video: 1, file: 2 });
-  expect(kindCounts(merged, 'you')).toEqual({ all: 3, image: 2, video: 0, file: 1 });
-  expect(kindCounts(merged, 'agents')).toEqual({ all: 3, image: 1, video: 1, file: 1 });
+// Bug: a forwarded file or image is filed under You or the session's own agent, an agent's file
+// from an earlier session of the hand-off chain is named for the current agent or joined to the
+// current agent's heading, or the counts ignore the From choice so a segment says 3 and shows 0.
+// Tier: High (counts and grouping decide what the viewer shows).
+test('a forward belongs to Agents, a chain agent is named by its own session; counts follow the From choice', () => {
+  const earlierShare: SessionFile = {
+    ...file('g', 'pdf', 'agent', null, '2026-11-08T21:50:30Z'),
+    sessionId: earlierSessionId,
+  };
+  const merged = mergeMedia(images, [...files, earlierShare]);
+  const groups = groupMedia(merged, 'all', 'agents');
+  const named = groups.map((group) =>
+    mediaSenderName(group, 'Mia', (id) => (id === earlierSessionId ? 'Rex' : null)),
+  );
+  expect(named).toEqual(['Mia', 'Rex', 'Tess']);
+  expect(kindCounts(mergeMedia(images, files), 'all')).toEqual({
+    all: 6,
+    image: 3,
+    video: 1,
+    file: 2,
+  });
+  expect(kindCounts(mergeMedia(images, files), 'you')).toEqual({
+    all: 3,
+    image: 2,
+    video: 0,
+    file: 1,
+  });
+  expect(kindCounts(mergeMedia(images, files), 'agents')).toEqual({
+    all: 3,
+    image: 1,
+    video: 1,
+    file: 1,
+  });
 });
