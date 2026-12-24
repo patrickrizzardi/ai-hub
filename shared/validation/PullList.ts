@@ -44,9 +44,17 @@ const PullCiSchema = v.object({
   pending: v.number(),
   skipped: v.number(),
   headSha: v.string(),
+  failedChecks: v.array(v.string()),
 });
 
 export type PullCi = v.InferOutput<typeof PullCiSchema>;
+
+const PullProofSchema = v.object({
+  driven: v.number(),
+  total: v.number(),
+});
+
+export type PullProof = v.InferOutput<typeof PullProofSchema>;
 
 const StoredPullSchema = v.object({
   number: v.number(),
@@ -61,6 +69,9 @@ const StoredPullSchema = v.object({
   htmlUrl: v.string(),
   ci: PullCiSchema,
   syncedAt: v.string(),
+  proof: v.nullable(PullProofSchema),
+  holdReason: v.nullable(v.string()),
+  openedBy: v.nullable(v.string()),
 });
 
 export type StoredPull = v.InferOutput<typeof StoredPullSchema>;
@@ -69,6 +80,8 @@ export const PullPushSchema = v.object({
   projectId: v.number(),
   pull: StoredPullSchema,
 });
+
+export type PullPush = v.InferOutput<typeof PullPushSchema>;
 
 export const PullRowSchema = v.object({
   number: v.number(),
@@ -83,6 +96,9 @@ export const PullRowSchema = v.object({
   htmlUrl: v.string(),
   ci: PullCiSchema,
   syncedAt: v.string(),
+  proof: v.nullable(PullProofSchema),
+  holdReason: v.nullable(v.string()),
+  openedBy: v.nullable(v.string()),
   verdict: v.nullable(PullVerdictSchema),
   driveCount: v.number(),
   ruleSync: v.nullable(RuleSyncSchema),
@@ -98,6 +114,7 @@ export const ProjectPullsSchema = v.object({
   error: v.nullable(v.string()),
   closedTruncated: v.boolean(),
   syncedAt: v.nullable(v.string()),
+  syncFailing: v.boolean(),
   pulls: v.array(PullRowSchema),
 });
 

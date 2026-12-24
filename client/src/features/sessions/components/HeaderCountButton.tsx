@@ -7,7 +7,8 @@ import { cx } from '@/lib/cx';
 interface HeaderCountButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'children'> {
   readonly icon: IconName;
   readonly label: string;
-  readonly count: number;
+  readonly count: number | string;
+  readonly quiet?: boolean;
   /** A cyan edge: some of what it counts is not yet opened. */
   readonly edged?: boolean;
 }
@@ -20,6 +21,7 @@ export const HeaderCountButton = ({
   icon,
   label,
   count,
+  quiet = false,
   edged = false,
   className,
   ...rest
@@ -35,6 +37,6 @@ export const HeaderCountButton = ({
   >
     <Icon name={icon} size={16} />
     <span className="max-sm:hidden">{label}</span>
-    <span className="font-mono text-acc">{count}</span>
+    <span className={cx('font-mono', quiet ? 'text-dim' : 'text-acc')}>{count}</span>
   </button>
 );

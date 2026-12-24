@@ -1,6 +1,8 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
-import type { PullCi, StoredPull } from '../../../shared/validation/PullList';
+import { proofCountsOf } from '../../../shared/validation/DoorVerdict';
+import type { TouchedEntry } from '../../../shared/validation/DoorVerdict';
+import type { PullCi, PullProof, StoredPull } from '../../../shared/validation/PullList';
 import type { ListedPull } from '../pullList';
 
 interface PullDbRow {
@@ -23,8 +25,12 @@ interface PullDbRow {
   ciPending: number;
   ciSkipped: number;
   ciHeadSha: string;
+  ciFailedChecks: Array<string>;
   ciCheckedAt: Date | null;
   syncedAt: Date;
+  holdReason: string | null;
+  openedBy: string | null;
+  touchedEntries: Array<TouchedEntry> | null;
 }
 
 export interface StoredPullDetail extends StoredPull {
@@ -34,9 +40,31 @@ export interface StoredPullDetail extends StoredPull {
   labels: Array<string>;
 }
 
-const PULL_COLUMNS = `"number", "state", "draft", "title", "body", "htmlUrl", "headSha", "headRef",
-  "headRepoSlug", "baseRef", "labels", "updatedAt", "endedAt", "ciStatus", "ciPassed", "ciFailed",
-  "ciPending", "ciSkipped", "ciHeadSha", "ciCheckedAt", "syncedAt"`;
+const DETAIL_SELECT = `SELECT "p"."number", "p"."state", "p"."draft", "p"."title", "p"."body",
+    "p"."htmlUrl", "p"."headSha", "p"."headRef", "p"."headRepoSlug", "p"."baseRef", "p"."labels",
+    "p"."updatedAt", "p"."endedAt", "p"."ciStatus", "p"."ciPassed", "p"."ciFailed", "p"."ciPending",
+    "p"."ciSkipped", "p"."ciHeadSha", "p"."ciFailedChecks", "p"."ciCheckedAt", "p"."syncedAt",
+    "hold"."reason" AS "holdReason", "opener"."name" AS "openedBy",
+    "verdict"."touchedEntries" AS "touchedEntries"
+  FROM "githubPulls" AS "p"
+  LEFT JOIN "githubPullHolds" AS "hold"
+    ON "hold"."projectId" = "p"."projectId" AND "hold"."number" = "p"."number"
+   AND "hold"."headSha" = "p"."headSha"
+  LEFT JOIN LATERAL (
+    SELECT "a"."name" FROM "sessionPulls" AS "sp"
+      JOIN "sessions" AS "s" ON "s"."id" = "sp"."sessionId" AND "s"."userId" = "sp"."userId"
+      JOIN "agents" AS "a" ON "a"."id" = "s"."agentId" AND "a"."userId" = "s"."userId"
+     WHERE "sp"."userId" = "p"."userId" AND "sp"."projectId" = "p"."projectId"
+       AND "sp"."prNumber" = "p"."number"
+  ) AS "opener" ON true
+  LEFT JOIN LATERAL (
+    SELECT "d"."inputs"->'touchedEntries' AS "touchedEntries" FROM "prDoorVerdicts" AS "d"
+     WHERE "d"."projectId" = "p"."projectId" AND "d"."prNumber" = "p"."number"
+       AND "d"."headSha" = "p"."headSha"
+  ) AS "verdict" ON true`;
+
+const proofOf = (entries: Array<TouchedEntry> | null): PullProof | null =>
+  entries === null ? null : proofCountsOf(entries);
 
 const detailOf = (row: PullDbRow): StoredPullDetail => ({
   number: Number(row.number),
@@ -60,8 +88,12 @@ const detailOf = (row: PullDbRow): StoredPullDetail => ({
     pending: row.ciPending,
     skipped: row.ciSkipped,
     headSha: row.ciHeadSha,
+    failedChecks: row.ciFailedChecks,
   },
   syncedAt: row.syncedAt.toISOString(),
+  proof: proofOf(row.touchedEntries),
+  holdReason: row.holdReason,
+  openedBy: row.openedBy,
 });
 
 export const storedPullOf = (detail: StoredPullDetail): StoredPull => ({
@@ -77,6 +109,9 @@ export const storedPullOf = (detail: StoredPullDetail): StoredPull => ({
   htmlUrl: detail.htmlUrl,
   ci: detail.ci,
   syncedAt: detail.syncedAt,
+  proof: detail.proof,
+  holdReason: detail.holdReason,
+  openedBy: detail.openedBy,
 });
 
 export const storedPulls = async (
@@ -85,9 +120,10 @@ export const storedPulls = async (
   states?: ReadonlyArray<StoredPull['state']>,
 ): Promise<Array<StoredPullDetail>> => {
   const rows = await sequelize.query<PullDbRow>(
-    `SELECT ${PULL_COLUMNS} FROM "githubPulls"
-      WHERE "userId" = $1 AND "projectId" = $2 AND ($3::text[] IS NULL OR "state" = ANY($3::text[]))
-      ORDER BY "updatedAt" DESC, "number" DESC`,
+    `${DETAIL_SELECT}
+      WHERE "p"."userId" = $1 AND "p"."projectId" = $2
+        AND ($3::text[] IS NULL OR "p"."state" = ANY($3::text[]))
+      ORDER BY "p"."updatedAt" DESC, "p"."number" DESC`,
     {
       bind: [userId, projectId, states === undefined ? null : [...states]],
       type: QueryTypes.SELECT,
@@ -103,14 +139,12 @@ export const storedPullsForList = async (
   projectId: number,
 ): Promise<Array<StoredPullDetail>> => {
   const rows = await sequelize.query<PullDbRow>(
-    `SELECT * FROM (
-       (SELECT ${PULL_COLUMNS} FROM "githubPulls"
-         WHERE "userId" = $1 AND "projectId" = $2 AND "state" = 'open')
-       UNION ALL
-       (SELECT ${PULL_COLUMNS} FROM "githubPulls"
+    `${DETAIL_SELECT}
+      WHERE "p"."userId" = $1 AND "p"."projectId" = $2 AND ("p"."state" = 'open' OR "p"."number" IN (
+        SELECT "number" FROM "githubPulls"
          WHERE "userId" = $1 AND "projectId" = $2 AND "state" <> 'open'
-         ORDER BY "updatedAt" DESC, "number" ASC LIMIT ${CLOSED_ROWS_LISTED})
-     ) AS "listed" ORDER BY ("state" <> 'open'), "updatedAt" DESC, "number" ASC`,
+         ORDER BY "updatedAt" DESC, "number" ASC LIMIT ${CLOSED_ROWS_LISTED}))
+      ORDER BY ("p"."state" <> 'open'), "p"."updatedAt" DESC, "p"."number" ASC`,
     { bind: [userId, projectId], type: QueryTypes.SELECT },
   );
   return rows.map(detailOf);
@@ -122,8 +156,9 @@ export const storedPullsAtHead = async (
   headSha: string,
 ): Promise<Array<StoredPullDetail>> => {
   const rows = await sequelize.query<PullDbRow>(
-    `SELECT ${PULL_COLUMNS} FROM "githubPulls"
-      WHERE "userId" = $1 AND "projectId" = $2 AND "state" = 'open' AND "headSha" = $3`,
+    `${DETAIL_SELECT}
+      WHERE "p"."userId" = $1 AND "p"."projectId" = $2 AND "p"."state" = 'open'
+        AND "p"."headSha" = $3`,
     { bind: [userId, projectId, headSha], type: QueryTypes.SELECT },
   );
   return rows.map(detailOf);
@@ -136,10 +171,30 @@ export const storedPullsOfBranch = async (
   alsoNumber: number | null,
 ): Promise<Array<StoredPullDetail>> => {
   const rows = await sequelize.query<PullDbRow>(
-    `SELECT ${PULL_COLUMNS} FROM "githubPulls"
-      WHERE "userId" = $1 AND "projectId" = $2 AND ("headRef" = $3 OR "number" = $4::integer)
-      ORDER BY "number" DESC`,
+    `${DETAIL_SELECT}
+      WHERE "p"."userId" = $1 AND "p"."projectId" = $2
+        AND ("p"."headRef" = $3 OR "p"."number" = $4::integer)
+      ORDER BY "p"."number" DESC`,
     { bind: [userId, projectId, branch, alsoNumber], type: QueryTypes.SELECT },
+  );
+  return rows.map(detailOf);
+};
+
+export const storedPullsByNumber = async (
+  userId: number,
+  projectId: number,
+  numbers: ReadonlyArray<number>,
+  states?: ReadonlyArray<StoredPull['state']>,
+): Promise<Array<StoredPullDetail>> => {
+  const rows = await sequelize.query<PullDbRow>(
+    `${DETAIL_SELECT}
+      WHERE "p"."userId" = $1 AND "p"."projectId" = $2 AND "p"."number" = ANY($3::int[])
+        AND ($4::text[] IS NULL OR "p"."state" = ANY($4::text[]))
+      ORDER BY "p"."updatedAt" DESC, "p"."number" DESC`,
+    {
+      bind: [userId, projectId, [...numbers], states === undefined ? null : [...states]],
+      type: QueryTypes.SELECT,
+    },
   );
   return rows.map(detailOf);
 };
@@ -162,11 +217,48 @@ export const projectSync = async (
   return rows[0] ?? null;
 };
 
+export interface ProjectSyncState {
+  syncedAt: Date | null;
+  closedTruncated: boolean;
+  syncFailing: boolean;
+}
+
+export const projectSyncState = async (
+  userId: number,
+  projectId: number,
+): Promise<ProjectSyncState> => {
+  const [row] = await sequelize.query<ProjectSyncState>(
+    `SELECT "sync"."syncedAt", COALESCE("sync"."closedTruncated", false) AS "closedTruncated",
+            "failure"."projectId" IS NOT NULL AS "syncFailing"
+       FROM (SELECT $1::bigint AS "userId", $2::bigint AS "projectId") AS "asked"
+       LEFT JOIN "githubPullSyncs" AS "sync"
+         ON "sync"."userId" = "asked"."userId" AND "sync"."projectId" = "asked"."projectId"
+       LEFT JOIN "githubPullSyncFailures" AS "failure"
+         ON "failure"."userId" = "asked"."userId" AND "failure"."projectId" = "asked"."projectId"`,
+    { bind: [userId, projectId], type: QueryTypes.SELECT },
+  );
+  if (row === undefined) throw new Error('The sync state read returned no row');
+  return row;
+};
+
+export const markProjectSyncFailed = async (userId: number, projectId: number): Promise<void> => {
+  await sequelize.query(
+    `INSERT INTO "githubPullSyncFailures" ("projectId", "userId", "failedAt")
+     VALUES ($1, $2, now())
+     ON CONFLICT ("projectId") DO UPDATE SET "failedAt" = now()`,
+    { bind: [projectId, userId], type: QueryTypes.INSERT },
+  );
+};
+
 export const markProjectSynced = async (
   userId: number,
   projectId: number,
   closedListing: { truncated: boolean } | null,
 ): Promise<void> => {
+  await sequelize.query(
+    `DELETE FROM "githubPullSyncFailures" WHERE "userId" = $1 AND "projectId" = $2`,
+    { bind: [userId, projectId], type: QueryTypes.DELETE },
+  );
   await sequelize.query(
     `INSERT INTO "githubPullSyncs" ("projectId", "userId", "syncedAt", "closedListedAt", "closedTruncated")
      VALUES ($1, $2, now(), CASE WHEN $3::boolean THEN now() END, $4::boolean)
@@ -217,11 +309,11 @@ export const upsertPull = async (
   userId: number,
   projectId: number,
   fields: PullFields,
-): Promise<StoredPullDetail | null> => {
+): Promise<boolean> => {
   if (Number.isNaN(Date.parse(fields.updatedAt))) {
     throw new Error(`GitHub gave pull request #${fields.number} no readable updated_at`);
   }
-  const rows = await sequelize.query<PullDbRow & { changed: boolean }>(
+  const rows = await sequelize.query<{ changed: boolean }>(
     `WITH previous AS (
        SELECT "state", "draft", "title", "body", "htmlUrl", "headSha", "headRef", "headRepoSlug",
               "baseRef", "labels", "updatedAt", "endedAt"
@@ -250,12 +342,14 @@ export const upsertPull = async (
                             THEN "githubPulls"."ciSkipped" ELSE 0 END,
          "ciHeadSha" = CASE WHEN "githubPulls"."headSha" = EXCLUDED."headSha"
                             THEN "githubPulls"."ciHeadSha" ELSE '' END,
+         "ciFailedChecks" = CASE WHEN "githubPulls"."headSha" = EXCLUDED."headSha"
+                                 THEN "githubPulls"."ciFailedChecks" ELSE '[]'::jsonb END,
          "ciCheckedAt" = CASE WHEN "githubPulls"."headSha" = EXCLUDED."headSha"
                               THEN "githubPulls"."ciCheckedAt" END
        WHERE "githubPulls"."updatedAt" <= EXCLUDED."updatedAt"
-       RETURNING ${PULL_COLUMNS}
+       RETURNING "githubPulls".*
      )
-     SELECT written.*, (
+     SELECT (
        NOT EXISTS (SELECT 1 FROM previous) OR EXISTS (
          SELECT 1 FROM previous
           WHERE previous."state" <> written."state" OR previous."draft" <> written."draft"
@@ -287,8 +381,7 @@ export const upsertPull = async (
       type: QueryTypes.SELECT,
     },
   );
-  const [row] = rows;
-  return row === undefined || !row.changed ? null : detailOf(row);
+  return rows.some((row) => row.changed);
 };
 
 export interface CiCounts {
@@ -297,6 +390,7 @@ export interface CiCounts {
   failed: number;
   pending: number;
   skipped: number;
+  failedChecks: Array<string>;
 }
 
 export const writeCiAtHead = async (
@@ -304,27 +398,40 @@ export const writeCiAtHead = async (
   projectId: number,
   headSha: string,
   ci: CiCounts,
-): Promise<Array<StoredPullDetail>> => {
-  const rows = await sequelize.query<PullDbRow & { changed: boolean }>(
+): Promise<Array<number>> => {
+  const rows = await sequelize.query<{ number: number; changed: boolean }>(
     `WITH previous AS (
-       SELECT "number", "ciStatus", "ciPassed", "ciFailed", "ciPending", "ciSkipped", "ciHeadSha"
+       SELECT "number", "ciStatus", "ciPassed", "ciFailed", "ciPending", "ciSkipped", "ciHeadSha",
+              "ciFailedChecks"
          FROM "githubPulls"
         WHERE "userId" = $1 AND "projectId" = $2 AND "headSha" = $3 AND "state" = 'open'
      ), written AS (
        UPDATE "githubPulls" SET "ciStatus" = $4, "ciPassed" = $5, "ciFailed" = $6, "ciPending" = $7,
-         "ciSkipped" = $8, "ciHeadSha" = $3, "ciCheckedAt" = now()
+         "ciSkipped" = $8, "ciFailedChecks" = $9::jsonb, "ciHeadSha" = $3, "ciCheckedAt" = now()
         WHERE "userId" = $1 AND "projectId" = $2 AND "headSha" = $3 AND "state" = 'open'
-       RETURNING ${PULL_COLUMNS}
+       RETURNING "number", "ciStatus", "ciPassed", "ciFailed", "ciPending", "ciSkipped", "ciHeadSha",
+         "ciFailedChecks"
      )
-     SELECT written.*, (
+     SELECT written."number", (
        previous."ciStatus" <> written."ciStatus" OR previous."ciPassed" <> written."ciPassed"
        OR previous."ciFailed" <> written."ciFailed" OR previous."ciPending" <> written."ciPending"
        OR previous."ciSkipped" <> written."ciSkipped" OR previous."ciHeadSha" <> written."ciHeadSha"
+       OR previous."ciFailedChecks" <> written."ciFailedChecks"
      ) AS "changed" FROM written JOIN previous ON previous."number" = written."number"`,
     {
-      bind: [userId, projectId, headSha, ci.status, ci.passed, ci.failed, ci.pending, ci.skipped],
+      bind: [
+        userId,
+        projectId,
+        headSha,
+        ci.status,
+        ci.passed,
+        ci.failed,
+        ci.pending,
+        ci.skipped,
+        JSON.stringify(ci.failedChecks),
+      ],
       type: QueryTypes.SELECT,
     },
   );
-  return rows.filter((row) => row.changed).map(detailOf);
+  return rows.filter((row) => row.changed).map((row) => Number(row.number));
 };

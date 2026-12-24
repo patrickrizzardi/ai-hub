@@ -189,12 +189,41 @@ describe('a check delivery', () => {
       failed: 1,
       passed: 0,
       headSha: SHA('b'),
+      failedChecks: ['build'],
     });
     expect(
       api.requests.filter(({ path }) =>
         path.startsWith(`/repos/${SLUG}/commits/${SHA('b')}/check-runs`),
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe('a hold the auto-merge sweep puts on a pull request', () => {
+  test('High: a hold kept only in sweep memory, or one left after it ends, or a change nobody is told of: stores the reason, pushes it, and clears and pushes when the hold ends', async () => {
+    await deliverPull('opened', pullPayload(6));
+    pushed.length = 0;
+    const { setPullHold, replaceProjectHolds } = await import('../modules/githubPulls/holds');
+    const hold = { headSha: SHA('a'), reason: 'GitHub refused the merge', recordedAt: new Date() };
+
+    await setPullHold(world.user, world.project, 6, hold);
+    await setPullHold(world.user, world.project, 6, hold);
+
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0]?.row.pull).toMatchObject({
+      number: 6,
+      holdReason: 'GitHub refused the merge',
+    });
+    const listed = (await h.api(world.user, 'GET', `/api/v1/projects/${world.project}/pulls`))
+      .json as { pulls: Array<{ number: number; holdReason: string | null }> };
+    expect(listed.pulls.find((row) => row.number === 6)?.holdReason).toBe(
+      'GitHub refused the merge',
+    );
+
+    await replaceProjectHolds(world.user, world.project, new Map());
+
+    expect(pushed).toHaveLength(2);
+    expect(pushed[1]?.row.pull.holdReason).toBeNull();
   });
 });
 

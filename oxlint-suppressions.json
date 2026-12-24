@@ -3154,11 +3154,6 @@
       "count": 1
     }
   },
-  "client/src/features/pulls/api/sessionPullsQueries.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/features/pulls/api/usePullVerdictSocket.ts": {
     "local/no-prose-comments": {
       "count": 1
@@ -3892,16 +3887,6 @@
   "client/src/features/sessions/components/SessionList.tsx": {
     "local/no-prose-comments": {
       "count": 10
-    }
-  },
-  "client/src/features/sessions/components/SessionPullItem.tsx": {
-    "local/no-prose-comments": {
-      "count": 2
-    }
-  },
-  "client/src/features/sessions/components/SessionPullsButton.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/features/sessions/components/SessionStream.tsx": {

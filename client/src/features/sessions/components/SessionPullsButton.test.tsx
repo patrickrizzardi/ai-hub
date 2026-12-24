@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import type { ReactElement } from 'react';
@@ -23,9 +23,25 @@ const pullRow = (overrides: Partial<SessionPullRow> & { number: number }): Sessi
   htmlUrl: `https://github.com/acme/orchard/pull/${overrides.number}`,
   headRef: 'feature',
   baseRef: 'main',
-  ci: { status: 'none', passed: 0, failed: 0, pending: 0, skipped: 0, headSha: '' },
+  ci: {
+    status: 'pass',
+    passed: 7,
+    failed: 0,
+    pending: 0,
+    skipped: 0,
+    headSha: 'a'.repeat(40),
+    failedChecks: [],
+  },
   syncedAt: '2026-12-24T10:00:00.000Z',
-  verdict: null,
+  proof: null,
+  holdReason: null,
+  openedBy: null,
+  verdict: {
+    kind: 'wouldAutoMerge',
+    headSha: 'a'.repeat(40),
+    computedAt: '2026-12-09T10:05:00.000Z',
+    onOlderHead: false,
+  },
   driveCount: 0,
   ruleSync: null,
   projectId: 7,
@@ -41,6 +57,8 @@ const okProject = {
   slug: 'acme/orchard',
   state: 'ok',
   error: null,
+  syncedAt: new Date().toISOString(),
+  syncFailing: false,
 } as const;
 
 const withPulls = (pulls: ReadonlyArray<SessionPullRow>): SessionPulls => ({
@@ -49,23 +67,37 @@ const withPulls = (pulls: ReadonlyArray<SessionPullRow>): SessionPulls => ({
 });
 
 const ownPull = pullRow({ number: 42, title: 'Streak freeze', driveCount: 1 });
-const belowPull = pullRow({
+const draftPull = pullRow({
   number: 43,
   title: 'Calendar export',
   draft: true,
-  driveCount: 2,
   openedBySessionId: 'session-child',
   openedByAgent: 'Frontend Engineer',
 });
+const failingPull = pullRow({
+  number: 44,
+  title: 'Weekly digest',
+  ci: {
+    status: 'fail',
+    passed: 5,
+    failed: 2,
+    pending: 0,
+    skipped: 0,
+    headSha: 'a'.repeat(40),
+    failedChecks: ['typecheck', 'e2e (chromium)'],
+  },
+});
+const mergedPull = pullRow({
+  number: 40,
+  title: 'Tidy the tabs',
+  state: 'merged',
+  endedAt: '2026-12-08T09:00:00.000Z',
+});
 
-const githubDown: SessionPulls = {
-  pulls: [ownPull],
-  projects: [{ ...okProject, state: 'failed', error: 'GitHub refused it: Bad Gateway' }],
-};
+const minutesAgo = (minutes: number): string =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
 
-type Answer = SessionPulls | 'network down';
-
-const fakeHub = (answers: ReadonlyArray<Answer>): { transport: Transport; reads: () => number } => {
+const fakeHub = (answer: SessionPulls): { transport: Transport; reads: () => number } => {
   let served = 0;
   return {
     reads: () => served,
@@ -79,17 +111,11 @@ const fakeHub = (answers: ReadonlyArray<Answer>): { transport: Transport; reads:
             headers: { 'content-type': 'application/json' },
           });
         }
-        const answer = answers[Math.min(served, answers.length - 1)];
         served += 1;
-        return answer === 'network down' || answer === undefined
-          ? new Response(JSON.stringify({ error: 'GitHub is not reachable' }), {
-              status: 502,
-              headers: { 'content-type': 'application/json' },
-            })
-          : new Response(JSON.stringify(answer), {
-              status: 200,
-              headers: { 'content-type': 'application/json' },
-            });
+        return new Response(JSON.stringify(answer), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       },
     },
   };
@@ -120,67 +146,93 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
   </QueryClientProvider>
 );
 
-test('Medium: the PRs button shows for a session with no PRs, hides the opener of a PR below the session, or opens a row somewhere else than its proof page: the count, the by-agent line only below, and a row to the proof', async () => {
+test('Medium: the PRs popover opening on every PR, hiding a held one without saying so, or opening a row somewhere else than its proof: Ready to merge by default with the hidden ones named, Open and Merged one click away, a row to the proof and its own GitHub link', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub([withPulls([ownPull, belowPull])]);
+  const hub = fakeHub(withPulls([ownPull, draftPull, failingPull, mergedPull]));
   render(<Harness transport={hub.transport} />);
 
   const button = await screen.findByRole('button', {
-    name: '2 open pull requests this session opened',
+    name: '3 open pull requests this session opened',
   });
   await user.click(button);
 
-  const menu = await screen.findByRole('menu', { name: 'Open pull requests of this session' });
+  const menu = await screen.findByRole('menu', { name: 'Pull requests of this session' });
+  expect(screen.getByRole('radio', { name: /Ready to merge/ }).getAttribute('aria-checked')).toBe(
+    'true',
+  );
   const own = within(menu).getByRole('menuitem', { name: /Streak freeze/ });
-  expect(own.textContent).toContain('1 drive');
+  expect(own.textContent).toContain('Merging');
+  expect(own.textContent).toContain('CI 7/7');
+  expect(own.textContent).not.toContain('drive');
   expect(own.textContent).not.toContain('by Director');
-  const below = within(menu).getByRole('menuitem', { name: /Calendar export/ });
-  expect(within(below).getByText('Draft')).toBeDefined();
-  expect(below.textContent).toContain('2 drives');
-  expect(below.textContent).toContain('by Frontend Engineer');
+  expect(within(menu).queryByRole('menuitem', { name: /Calendar export/ })).toBeNull();
   expect(
-    within(menu)
-      .getByRole('menuitem', { name: /Orchard.s Git tab/ })
-      .getAttribute('href'),
-  ).toBe('/projects/7/git');
+    within(menu).getByText('2 more open, not ready: 1 draft, 1 held or waiting on CI.'),
+  ).toBeDefined();
+
+  await user.click(within(menu).getByRole('menuitem', { name: /Show all open/ }));
+  expect(screen.getByRole('radio', { name: /^Open/ }).getAttribute('aria-checked')).toBe('true');
+  const draft = within(menu).getByRole('menuitem', { name: /Calendar export/ });
+  expect(draft.textContent).toContain('Draft · won’t merge');
+  expect(draft.textContent).toContain('by Frontend Engineer');
+  const failing = within(menu).getByRole('menuitem', { name: /Weekly digest/ });
+  expect(failing.textContent).toContain('Held · CI failed');
+  expect(
+    within(failing).getByTitle('CI failed, 2 checks: typecheck, e2e (chromium)'),
+  ).toBeDefined();
+  expect(within(menu).getByRole('link', { name: 'View #43 in GitHub' }).getAttribute('href')).toBe(
+    'https://github.com/acme/orchard/pull/43',
+  );
+
+  await user.click(screen.getByRole('radio', { name: /^Merged/ }));
+  expect(within(menu).getByRole('menuitem', { name: /Tidy the tabs/ })).toBeDefined();
+  expect(within(menu).queryByRole('menuitem', { name: /Streak freeze/ })).toBeNull();
 
   const opened = spyOn(window, 'open').mockImplementation(() => null);
-  await user.click(below);
-  expect(opened).toHaveBeenCalledWith('/projects/7/pulls/43', '_blank', 'noopener,noreferrer');
+  await user.click(within(menu).getByRole('menuitem', { name: /Tidy the tabs/ }));
+  expect(opened).toHaveBeenCalledWith('/projects/7/pulls/40', '_blank', 'noopener,noreferrer');
   expect(screen.getByLabelText('Address').textContent).toBe('/sessions/session-parent');
   opened.mockRestore();
+  expect(hub.reads()).toBe(1);
 });
 
-test('Medium: the PRs button shows for a session with no PRs, or a menu open shows the last read instead of reading GitHub again: absent with no PRs, and every open reads again', async () => {
+test('Medium: the PRs button hidden for a session with no PRs, or an empty popover reading like a failure: PRs 0 opens a popover that says what shows here', async () => {
   const user = userEvent.setup({ delay: null });
-  const empty = fakeHub([withPulls([])]);
-  const { unmount } = render(<Harness transport={empty.transport} />);
-  await waitFor(() => expect(empty.reads()).toBe(1));
-  expect(screen.queryByRole('button', { name: /pull request/ })).toBeNull();
-  unmount();
-
-  const hub = fakeHub([withPulls([ownPull]), withPulls([ownPull, belowPull])]);
+  const hub = fakeHub(withPulls([]));
   render(<Harness transport={hub.transport} />);
+
+  await user.click(
+    await screen.findByRole('button', { name: '0 open pull requests this session opened' }),
+  );
+  expect(await screen.findByText('No pull requests from this session yet')).toBeDefined();
+  expect(screen.queryByRole('radio')).toBeNull();
+});
+
+test('Medium: a stale or failing sync greying the rows, hiding its age or asking for a retry the hub does by itself: the rows stay as stored under a quiet cue', async () => {
+  const user = userEvent.setup({ delay: null });
+  const failing: SessionPulls = {
+    pulls: [ownPull],
+    projects: [{ ...okProject, syncedAt: minutesAgo(40), syncFailing: true }],
+  };
+  render(<Harness transport={fakeHub(failing).transport} />);
   await user.click(
     await screen.findByRole('button', { name: '1 open pull request this session opened' }),
   );
-  expect(await screen.findByRole('menuitem', { name: /Calendar export/ })).toBeDefined();
-  expect(hub.reads()).toBe(2);
-});
+  const note = (await screen.findByText(/Can.t reach GitHub, showing last known state/)).closest(
+    '[role="status"]',
+  ) as HTMLElement;
+  expect(within(note).queryByRole('button')).toBeNull();
+  expect(screen.getByRole('menuitem', { name: /Streak freeze/ }).textContent).toContain('Merging');
+  cleanup();
 
-test('Medium: a failed GitHub read drops the PRs already shown, or hides the failure: the rows stay under an alert with Try again', async () => {
-  const user = userEvent.setup({ delay: null });
-  const hub = fakeHub([withPulls([ownPull]), githubDown, withPulls([ownPull])]);
-  render(<Harness transport={hub.transport} />);
+  const stale: SessionPulls = {
+    pulls: [ownPull],
+    projects: [{ ...okProject, syncedAt: minutesAgo(40) }],
+  };
+  render(<Harness transport={fakeHub(stale).transport} />);
   await user.click(
     await screen.findByRole('button', { name: '1 open pull request this session opened' }),
   );
-
-  const alert = await screen.findByRole('alert');
-  expect(within(alert).getByText(/GitHub refused it: Bad Gateway/)).toBeDefined();
-  expect(screen.getByRole('menuitem', { name: /Streak freeze/ })).toBeDefined();
-
-  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-  expect(screen.getByRole('menuitem', { name: /Streak freeze/ })).toBeDefined();
+  expect(await screen.findByText('last synced 40 min ago')).toBeDefined();
+  expect(screen.queryByText(/Can.t reach GitHub/)).toBeNull();
 });

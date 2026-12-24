@@ -369,6 +369,40 @@ const paths = {
   fold: (
     <path d="M12 1.5v6M8.25 3.75 12 7.5l3.75-3.75M12 22.5v-6M8.25 20.25 12 16.5l3.75 3.75M4.5 12h15" />
   ),
+  prOpen: (
+    <>
+      <circle cx="12" cy="12" r="3.3" />
+      <path d="M12 2.25v6.45M12 15.3v6.45" />
+    </>
+  ),
+  prDraft: <circle cx="12" cy="12" r="9" strokeDasharray="3.6 3" />,
+  prMerged: (
+    <>
+      <circle cx="6.75" cy="5.25" r="2.4" />
+      <circle cx="6.75" cy="18.75" r="2.4" />
+      <circle cx="17.25" cy="12.75" r="2.4" />
+      <path d="M6.75 7.65v8.7M6.75 8.25c0 3.9 3.6 4.5 8.1 4.5" />
+    </>
+  ),
+  prClosed: (
+    <>
+      <circle cx="6.75" cy="5.25" r="2.4" />
+      <circle cx="6.75" cy="18.75" r="2.4" />
+      <path d="M6.75 7.65v8.7M15 9l4.5 4.5M19.5 9 15 13.5" />
+    </>
+  ),
+  pauseCircle: (
+    <>
+      <circle cx="12" cy="12" r="9.75" />
+      <path d="M9.75 8.25v7.5M14.25 8.25v7.5" />
+    </>
+  ),
+  minusCircle: (
+    <>
+      <circle cx="12" cy="12" r="9.75" />
+      <path d="M8.25 12h7.5" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;

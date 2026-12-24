@@ -1,11 +1,17 @@
-import { publishRowUpdated } from '../library';
-import { storedPullOf } from './store';
-import type { StoredPullDetail } from './store';
+import { hasListener, publishRowUpdated } from '../library';
+import { storedPullOf, storedPullsByNumber } from './store';
 
-export const publishPull = (userId: number, projectId: number, pull: StoredPullDetail): void => {
-  publishRowUpdated(userId, {
-    type: 'rowUpdated',
-    kind: 'pull',
-    row: { projectId, pull: storedPullOf(pull) },
-  });
+export const publishPullNumbers = async (
+  userId: number,
+  projectId: number,
+  numbers: ReadonlyArray<number>,
+): Promise<void> => {
+  if (numbers.length === 0 || !hasListener(userId)) return;
+  for (const pull of await storedPullsByNumber(userId, projectId, numbers)) {
+    publishRowUpdated(userId, {
+      type: 'rowUpdated',
+      kind: 'pull',
+      row: { projectId, pull: storedPullOf(pull) },
+    });
+  }
 };
