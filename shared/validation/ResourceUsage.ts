@@ -247,7 +247,7 @@ const ResourceWatchingMessageSchema = v.object({ type: v.literal('resourceWatchi
 
 export type ResourceWatchingMessage = v.InferOutput<typeof ResourceWatchingMessageSchema>;
 
-const ResourceUsageMessageSchema = v.object({
+export const ResourceUsageMessageSchema = v.object({
   type: v.literal('rowUpdated'),
   kind: v.literal('resourceUsage'),
   row: ResourceUsageLiveSchema,
