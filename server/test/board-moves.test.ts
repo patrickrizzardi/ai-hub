@@ -652,17 +652,38 @@ describe('date and file-change triggers', () => {
     const { user, task, land } = await inWorkspace();
     const armed = await arm(user, task, { kind: 'fileChange', path: 'src' });
     expect(armed).toMatchObject({ status: 'parked', triggerPath: 'src' });
-    await triggers.runTriggerSweep();
+    await triggers.fireFileTriggers();
     expect((await statusOf(user, task.id))?.status).toBe('parked');
     await land({ 'docs/readme.md': 'docs' });
-    await triggers.runTriggerSweep();
+    await triggers.fireFileTriggers();
     expect((await statusOf(user, task.id))?.status).toBe('parked');
     await land({ 'src/new.ts': 'new' });
-    await triggers.runTriggerSweep();
+    await triggers.fireFileTriggers();
     expect(await statusOf(user, task.id)).toMatchObject({ status: 'backlog' });
     const history = await h.api(user, 'GET', `/api/v1/tasks/${task.id}/history`);
     expect(history.json.at(-1)).toMatchObject({
       note: 'A commit on the default branch changed src/new.ts',
+    });
+  });
+
+  // Bug caught: a file trigger waiting for a 30 s timer after the commit that matches it landed. The
+  // hub's refresh of the project's default branch (the event every landing ends in) fires it, and
+  // no sweep is run here.
+  test('a commit landing on the default branch fires its file trigger with no sweep', async () => {
+    const { user, task, land } = await inWorkspace();
+    triggers.watchFileTriggers();
+    const armed = await arm(user, task, { kind: 'fileChange', path: 'src' });
+    await land({ 'src/landed.ts': 'landed' });
+    const { refreshShared } = await import('../modules/worktrees/shared');
+    const { repoProjectOf } = await import('../modules/worktrees/project');
+    await refreshShared(await repoProjectOf(user, armed.projectId ?? 0));
+    for (let tries = 0; (await statusOf(user, task.id))?.status !== 'backlog'; tries += 1) {
+      if (tries > 500) throw new Error('the file trigger did not fire on the refresh event');
+      await Bun.sleep(10);
+    }
+    const history = await h.api(user, 'GET', `/api/v1/tasks/${task.id}/history`);
+    expect(history.json.at(-1)).toMatchObject({
+      note: 'A commit on the default branch changed src/landed.ts',
     });
   });
 
@@ -677,7 +698,7 @@ describe('date and file-change triggers', () => {
     const good = await inWorkspace();
     await arm(good.user, good.task, { kind: 'fileChange', path: 'src' });
     await good.land({ 'src/y.ts': 'y' });
-    await triggers.runTriggerSweep();
+    await triggers.fireFileTriggers();
     expect((await statusOf(broken.user, broken.task.id))?.status).toBe('parked');
     expect((await statusOf(good.user, good.task.id))?.status).toBe('backlog');
   });
@@ -701,7 +722,7 @@ describe('date and file-change triggers', () => {
          FOR EACH ROW WHEN (OLD."id" = ${failing.id}) EXECUTE FUNCTION ${name}();`,
     );
     try {
-      await triggers.runTriggerSweep();
+      await triggers.fireFileTriggers();
     } finally {
       await sequelize.query(`DROP TRIGGER ${name} ON "tasks"; DROP FUNCTION ${name}();`);
     }

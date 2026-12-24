@@ -7,6 +7,8 @@ import { GitError } from '../git/errors';
 import { EMPTY_TREE_SHA, isSha } from '../git/git';
 import type { ChangedPaths } from '../git/git';
 import { repoGit } from '../git/repoGit';
+import { oneAtATime } from '../eventWork';
+import { onDefaultBranchRefreshed } from '../worktrees';
 import { repoPath } from '../worktrees/paths';
 import { defaultTip } from '../worktrees/shared';
 import { BoardError } from './errors';
@@ -17,9 +19,12 @@ import type { Write } from './write';
 /*
  * The parked-card triggers that fire with no move behind them: 'date' and 'fileChange'
  * (shared/validation/Board.ts). A cardDone trigger fires inside the move that finishes its card
- * (write.ts applySideEffects); these two are found by a sweep, one timer in the hub process that
- * runs every 30 seconds (startTriggerSweep, started from main.ts), and a test drives one pass with
- * runTriggerSweep(now). Every firing goes through write.ts fireTrigger, as cardDone's does: the card
+ * (write.ts applySideEffects); these two fire with no move behind them. A date trigger and a spike
+ * time box are time-based, so they are found by a sweep, one timer in the hub process that runs every
+ * 30 seconds (startTriggerSweep, started from main.ts); a test drives one pass with
+ * runTriggerSweep(now). A file trigger waits for no clock: it runs on the event of a commit landing
+ * on the default branch (watchFileTriggers, worktrees/defaultBranchEvents.ts), within the one
+ * project's own pass. Every firing goes through write.ts fireTrigger, as cardDone's does: the card
  * moves to backlog with triggerFiredAt set, the hub writes its history line, its watchers are woken
  * and its row is published.
  *
@@ -40,9 +45,11 @@ import type { Write } from './write';
  * `git diff --name-only <since>..<tip>` (renames counted as both paths), then matches every card's
  * path against those paths.
  *
- * The limit: a commit counts once the hub has it on the default branch: on GitHub, at the hub's next
- * fetch of the project (a worktree's tools, the reconcile pass, the hub's start), not the moment it
- * lands there. And the diff compares two trees, so a change made and then undone between two
+ * The limit: a commit counts once the hub has it on the default branch, which is the event: on GitHub,
+ * at the hub's next fetch of the project (a worktree's tools, the reconcile pass, the hub's start), not
+ * the moment it lands there (a push webhook will bring that moment); with no GitHub repository, the
+ * git_merge that lands it. Every one of them ends in refreshShared (worktrees/shared.ts), which
+ * emits the event, so the 30 second sweep is no backup for files. And the diff compares two trees, so a change made and then undone between two
  * passes, or between the trigger being set and a pass, nets to nothing and does not fire.
  *
  * Matching (pathMatches): the trigger's path is a Bun.Glob pattern, with a trailing slash ignored.
@@ -59,14 +66,14 @@ import type { Write } from './write';
  * Bounds on a pass: each card's glob is compiled once per pass, and a diff is capped (git/hubRepo.ts
  * changedPaths: 4 MiB, 20,000 paths). A diff past the cap still fires every card a listed path
  * matches (those paths did change); the cards it matches none of are skipped, with one log line,
- * until the next pass, since an unlisted path cannot be ruled in or out.
+ * until the project's next refresh, since an unlisted path cannot be ruled in or out.
  *
  * A repository that cannot be read (gone, a since-sha it does not hold, a timeout) is tried again on
- * the next pass and logged once per distinct failure (keyed by project,
+ * the project's next refresh and logged once per distinct failure (keyed by project,
  * and by since-sha for a diff), not on every pass; a success clears it, so a failure that comes
  * back is logged again. Each card fires in its own transaction, and one that fails (deleted
  * mid-pass) is logged without stopping the others. Nothing a pass meets throws out of the timer.
- * A pass never overlaps the one before it: the next is scheduled only when one has finished. A card
+ * A project's file pass never overlaps its own: an event that comes during one runs one more after it. A card
  * whose project was deleted, or is not ready or not converted, waits without a read.
  *
  * Spike time boxes ride the same pass. Accepting a spike sets tasks.timeBoxAt (moves.ts), so a
@@ -317,15 +324,16 @@ const fireProjectFiles = async (cards: ReadonlyArray<WaitingFile>): Promise<void
   }
 };
 
-const fireFiles = async (): Promise<void> => {
+const fireFiles = async (onlyProjectId?: number): Promise<void> => {
   const waiting = await sequelize.query<WaitingFile>(
     `SELECT t."id", t."userId", t."projectId", t."triggerPath", t."triggerSinceSha",
             p."status", p."githubUrl", p."hubCheckout"
        FROM "tasks" t
        JOIN "projects" p ON p."id" = t."projectId" AND p."userId" = t."userId"
       WHERE t."status" = 'parked' AND t."triggerFiredAt" IS NULL AND t."triggerKind" = 'fileChange'
+        AND (CAST(:onlyProjectId AS INTEGER) IS NULL OR t."projectId" = CAST(:onlyProjectId AS INTEGER))
       ORDER BY t."projectId", t."id"`,
-    { type: QueryTypes.SELECT },
+    { replacements: { onlyProjectId: onlyProjectId ?? null }, type: QueryTypes.SELECT },
   );
   const byProject = new Map<number, Array<WaitingFile>>();
   for (const card of waiting) {
@@ -407,8 +415,6 @@ const fireTimeBoxes = async (now: Date): Promise<void> => {
   }
 };
 
-// One pass: fires every due date trigger and every file trigger a landed commit matches, and wakes
-// every spike whose time box ran out.
 export const runTriggerSweep = async (now: Date = new Date()): Promise<void> => {
   try {
     await fireTimeBoxes(now);
@@ -420,15 +426,40 @@ export const runTriggerSweep = async (now: Date = new Date()): Promise<void> => 
   } catch (error) {
     console.error('The date trigger sweep failed', error);
   }
+};
+
+const firingFilesOf = oneAtATime(async (projectId: number): Promise<void> => {
+  try {
+    await fireFiles(projectId);
+  } catch (error) {
+    console.error(`The file triggers of project ${projectId} failed`, error);
+  }
+});
+
+export const fireFileTriggers = async (projectId?: number): Promise<void> => {
+  if (projectId !== undefined) {
+    await firingFilesOf(projectId);
+    return;
+  }
   try {
     await fireFiles();
   } catch (error) {
-    console.error('The file trigger sweep failed', error);
+    console.error('The file trigger pass failed', error);
   }
 };
 
-// Starts the sweep and returns a function that stops it.
+let watchingFiles = false;
+
+export const watchFileTriggers = (): void => {
+  if (watchingFiles) return;
+  watchingFiles = true;
+  onDefaultBranchRefreshed(({ projectId }) => {
+    fireFileTriggers(projectId).catch(() => undefined);
+  });
+};
+
 export const startTriggerSweep = (): (() => void) => {
+  watchFileTriggers();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   // runTriggerSweep never throws, so the chain always goes on
