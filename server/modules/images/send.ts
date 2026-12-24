@@ -217,7 +217,7 @@ const writeLink = async <Row extends { id: string }>(
      FROM (
        SELECT "id", "messageId", "position" FROM "${table}"
        WHERE "id" = ANY($3::uuid[]) AND "sessionId" = $2 AND "messageId" = ANY($4::uuid[])
-       FOR UPDATE
+       FOR NO KEY UPDATE
      ) AS "was"
      WHERE "i"."id" = "was"."id"
      RETURNING ${columns('i')},

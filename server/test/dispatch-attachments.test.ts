@@ -412,6 +412,96 @@ describe('a hand-over that fails after the copies were made', () => {
   });
 });
 
+describe('a message linking its attachments while they are copied on', () => {
+  const linkWaitsOnALock = async (): Promise<boolean> => {
+    const { sequelize } = await import('../database/models');
+    const waiting = await sequelize.query(
+      `SELECT 1 FROM pg_stat_activity
+       WHERE datname = current_database() AND wait_event_type = 'Lock'
+         AND query LIKE 'UPDATE "sessionFiles" AS "i"%'`,
+      { type: QueryTypes.SELECT },
+    );
+    return waiting.length > 0;
+  };
+
+  const firstOf = async (
+    isLinked: () => boolean,
+    isWaiting: () => Promise<boolean>,
+  ): Promise<string> => {
+    for (;;) {
+      if (isLinked()) return 'linked while the copy was open';
+      if (await isWaiting()) return 'waiting on the copy for a lock';
+      await Bun.sleep(5);
+    }
+  };
+
+  test('High: data integrity, a file link taking FOR UPDATE on files a copy holds a key share on, deadlocks (40P01) with the copy or waits for it', async () => {
+    const chain = await chainOf(h, 'da9');
+    const { copyAttachments } = await import('../modules/images/pass');
+    const { linkAttachments } = await import('../modules/images/send');
+    const { sequelize } = await import('../database/models');
+    const sentIn = crypto.randomUUID();
+    const originals = [
+      await uploaded(chain.user, chain.root.sessionId, 'brief.pdf', pdfBytes(1)),
+      await uploaded(chain.user, chain.root.sessionId, 'notes.txt', NOTES),
+    ];
+    await Promise.all(
+      originals.map(async (id, position) =>
+        sequelize.query(
+          `UPDATE "sessionFiles" SET "messageId" = $2, "position" = $3 WHERE "id" = $1`,
+          {
+            bind: [id, sentIn, position],
+          },
+        ),
+      ),
+    );
+    const held = originals.map((id) => ({ id, messageId: sentIn }));
+    const files = held.map(({ id, messageId }) => ({
+      fileId: id,
+      name: id,
+      kind: 'text' as const,
+      data: '',
+      links: [messageId],
+    }));
+    const copying = await sequelize.transaction({ autocommit: false });
+    let linked: Promise<void> = Promise.resolve();
+    try {
+      await copyAttachments({
+        userId: chain.user,
+        fromSessionId: chain.root.sessionId,
+        toSessionId: chain.lead.sessionId,
+        senderAgentName: 'Root',
+        ids: originals,
+        kinds: 'files',
+        transaction: copying,
+      });
+      let linkDone = false;
+      linked = new Promise<void>((resolve) => {
+        linkAttachments(
+          chain.root.sessionId,
+          crypto.randomUUID(),
+          { images: [], files },
+          {
+            image: () => undefined,
+            file: () => {
+              linkDone = true;
+              resolve();
+            },
+          },
+        );
+      });
+      const outcome = await firstOf(
+        () => linkDone,
+        () => linkWaitsOnALock(),
+      );
+      expect(outcome).toBe('linked while the copy was open');
+    } finally {
+      await copying.commit();
+      await linked;
+    }
+  });
+});
+
 describe('what the dispatched agent is given', () => {
   // Medium tier. Bug caught: the attachments not delivered to a new agent in its first turn, in
   // any form (an image not an image block, a PDF not a document, a text file not an <attachment>
