@@ -1,7 +1,9 @@
 import { liveRunPids } from './runPids';
 import { createMinuteAggregator } from './minuteAggregator';
+import type { HistoryRow } from './minuteAggregator';
 import { loadRunningInstances, loadSessionMeta } from './attribution';
 import { pruneRows, saveRows } from './history';
+import { pushResourceUsage } from './resourcePush';
 import { takeSample } from './sampleCycle';
 import type { CycleMemory, Sample, SampleDeps } from './sampleCycle';
 import { statsDaemon } from '../services/services';
@@ -15,7 +17,9 @@ import { RESOURCE_SAMPLE_INTERVAL_MS } from '../../../shared/validation/Resource
  * One timer chain in the hub process, never two cycles at once: the next cycle is timed from the end
  * of the one before, so a slow daemon stretches the interval and never stacks cycles. A cycle or
  * write that fails is logged and the chain goes on; a minute whose write failed is lost, not retried
- * (the next minute's rows stand on their own). A test drives cycles with runSamplerCycle.
+ * (the next minute's rows stand on their own). A finished cycle is pushed to the connections that
+ * watch (resourcePush.ts), after the minute's history write so a client that reads history on
+ * `minuteClosed` finds it. A test drives cycles with runSamplerCycle.
  */
 
 let latest: Sample | null = null;
@@ -42,19 +46,35 @@ export const createSampler = (deps: SampleDeps): Sampler => {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const runCycle = async (): Promise<void> => {
+  const readCycle = async (): Promise<{ sample: Sample; closed: Array<HistoryRow> } | null> => {
     try {
       const { sample, memory: nextMemory } = await takeSample(deps, memory);
       memory = nextMemory;
       latest = sample;
-      const closed = aggregator.add(sample);
-      if (closed.length > 0) {
-        await saveRows(closed);
-        await pruneRows(new Date(sample.at));
-      }
+      return { sample, closed: aggregator.add(sample) };
     } catch (error) {
       console.error('A resource sampling cycle failed', error);
+      return null;
     }
+  };
+
+  const storeClosedMinutes = async (closed: Array<HistoryRow>, at: number): Promise<boolean> => {
+    if (closed.length === 0) return false;
+    try {
+      await saveRows(closed);
+      await pruneRows(new Date(at));
+      return true;
+    } catch (error) {
+      console.error('A resource sampling cycle failed', error);
+      return false;
+    }
+  };
+
+  const runCycle = async (): Promise<void> => {
+    const cycle = await readCycle();
+    if (cycle === null) return;
+    const minuteClosed = await storeClosedMinutes(cycle.closed, cycle.sample.at);
+    await pushResourceUsage(cycle.sample, minuteClosed);
   };
 
   const pass = async (): Promise<void> => {

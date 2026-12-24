@@ -17,6 +17,7 @@ import type { Sent } from '../../modules/sessions/dispatch';
 import { pauseSession, resumeSession } from '../../modules/sessions/pause';
 import { handleControlsMessage, unwatchControls } from './controlsWatch';
 import { handleLiveMessage, unwatchAllLive } from './liveWatch';
+import { handleResourceMessage, unwatchResourceOf } from './resourceWatch';
 import { NO_SUCH_SESSION, ownedSessionIds } from '../../modules/sessions/sessions';
 import { WalkthroughError } from '../../modules/sessions/walkthroughs/errors';
 import { stuckWording } from '../../modules/sessions/walkthroughs/service';
@@ -346,6 +347,10 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
     case 'liveUnwatch':
       await handleLiveMessage(ws, message);
       return;
+    case 'resourceWatch':
+    case 'resourceUnwatch':
+      handleResourceMessage(ws, message);
+      return;
     case 'ping':
       reply(ws, { type: 'pong' });
       return;
@@ -376,6 +381,7 @@ export const registerSessionSocket = (app: YinzerFlow, allowedOrigins: Array<str
         own?.delete(ws);
         unwatchControls(ws);
         unwatchAllLive(ws);
+        unwatchResourceOf(ws);
         if (own?.size === 0) connections.delete(ws.data.userId);
       },
       message: async (ws, data) => {

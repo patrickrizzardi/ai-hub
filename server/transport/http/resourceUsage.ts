@@ -8,8 +8,8 @@ import type { ResourceHistory, ResourceUsageLive } from '../../../shared/validat
 import type { AuthedContext } from '../hooks/auth';
 
 // /resource-usage: read only, the signed-in user's own sessions and services (shared/validation/
-// ResourceUsage.ts, modules/resourceUsage). Nothing is pushed; the Machine tab polls the live
-// answer every 5 s. A bad history query is a 400; another user's project is a 404.
+// ResourceUsage.ts, modules/resourceUsage). The live answer is also pushed to the connections that
+// sent resourceWatch, after each sampler cycle (resourcePush.ts). A bad history query is a 400; another user's project is a 404.
 export const registerResourceUsageRoutes = (api: RouteGroup): void => {
   api.get('/resource-usage', async (ctx: AuthedContext): Promise<ResourceUsageLive> =>
     liveUsageFor(ctx.state.userId, latestSample()),

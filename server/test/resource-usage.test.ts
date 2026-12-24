@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import ServiceInstance from '../database/models/ServiceInstance';
 import { loadRunningInstances, loadSessionMeta } from '../modules/resourceUsage/attribution';
 import { saveRows } from '../modules/resourceUsage/history';
+import { resourceWatchersOf } from '../modules/resourceUsage/resourcePush';
 import type { HistoryRow } from '../modules/resourceUsage/minuteAggregator';
 import { clearLatestSample, createSampler } from '../modules/resourceUsage/sampler';
 import { containerName } from '../modules/services/containers';
@@ -452,5 +453,74 @@ describe('writing a minute twice', () => {
       memoryPeakBytes: 200,
       samples: 4,
     });
+  });
+});
+
+describe('the live answer on the websocket', () => {
+  // Medium tier. Bug caught: the usage pushed to a connection that never sent resourceWatch, to
+  // another user's (it would carry their sessions), after a resourceUnwatch or a close, a push
+  // that carries a different answer than GET /resource-usage, or a history `minuteClosed` sent
+  // before the minute's rows were written (the client's re-read would miss them).
+  test('goes to the connections that watch, after each cycle, and stops on unwatch and close', async () => {
+    const watcher = h.connect(owner);
+    const unwatcher = h.connect(owner);
+    const closer = h.connect(owner);
+    const bystander = h.connect(owner);
+    const strangerWatcher = h.connect(stranger);
+    const sockets = [watcher, unwatcher, closer, bystander, strangerWatcher];
+    await Promise.all(sockets.map(async (socket) => socket.opened));
+    const watching = [watcher, unwatcher, closer, strangerWatcher];
+    for (const socket of watching) {
+      socket.send({ type: 'resourceWatch' });
+      await socket.next((message) => message.type === 'resourceWatching');
+    }
+    watcher.send({ type: 'resourceWatch' });
+    const isUsage = (message: { kind?: string }): boolean => message.kind === 'resourceUsage';
+    const usageOf = (socket: (typeof sockets)[number]) => socket.received.filter(isUsage);
+
+    const sampler = makeSampler();
+    await setProcesses(0);
+    tick(60);
+    await sampler.runCycle();
+    const first = await watcher.next(isUsage);
+    const live = await h.api(owner, 'GET', '/api/v1/resource-usage');
+    expect(first).toEqual({
+      type: 'rowUpdated',
+      kind: 'resourceUsage',
+      row: live.json,
+      minuteClosed: false,
+    });
+    const theirs = await strangerWatcher.next(isUsage);
+    expect(JSON.stringify(theirs)).toContain(STRANGER_SESSION);
+    expect(JSON.stringify(theirs)).not.toContain(OWNER_SESSION);
+    await unwatcher.next(isUsage);
+
+    unwatcher.send({ type: 'resourceUnwatch' });
+    unwatcher.send({ type: 'ping' });
+    await unwatcher.next((message) => message.type === 'pong');
+    await closer.close();
+    for (let tries = 0; tries < 100 && resourceWatchersOf(owner) > 1; tries += 1) {
+      await Bun.sleep(20);
+    }
+    expect(resourceWatchersOf(owner)).toBe(1);
+
+    tick(60);
+    await sampler.runCycle();
+    const second = await watcher.next((message) => isUsage(message) && message.minuteClosed);
+    const closedMinute = new Date(clock.wallMs - 60_000);
+    closedMinute.setUTCSeconds(0, 0);
+    expect(
+      await sql(`SELECT 1 FROM "resourceSamples" WHERE "minute" = $1 AND "scope" = 'machine'`, [
+        closedMinute.toISOString(),
+      ]),
+    ).toHaveLength(1);
+    expect(second.row.sampledAt).toBe(new Date(clock.wallMs).toISOString());
+    await strangerWatcher.next((message) => isUsage(message) && message.minuteClosed);
+
+    expect(usageOf(watcher)).toHaveLength(2);
+    expect(usageOf(unwatcher)).toHaveLength(1);
+    expect(usageOf(bystander)).toHaveLength(0);
+    expect(usageOf(strangerWatcher)).toHaveLength(2);
+    await Promise.all(sockets.map(async (socket) => socket.close()));
   });
 });
