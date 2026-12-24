@@ -3,7 +3,7 @@ import type { DoorVerdictView } from '../../../shared/validation/DoorVerdict';
 import { computeDoorVerdict } from '../doorVerdict/doorVerdict';
 import { DoorVerdictError } from '../doorVerdict/errors';
 import { refuseUnlessCiPassed, refuseUnlessProven } from './ciGate';
-import { holdOfPull } from './holds';
+import { holdOfPull } from '../githubPulls';
 
 export type AutoMergeDecision =
   { allowed: true; verdict: DoorVerdictView } | { allowed: false; why: string; hubMerges: boolean };
@@ -113,13 +113,14 @@ export const mergeGate = async (
     : { waitNote: `The hub's auto-merge gate did not apply: ${decision.why}.` };
 };
 
-export const heldNote = (
+export const heldNote = async (
+  userId: number,
   projectId: number,
   pull: { number: number; headSha: string; state: string; merged: boolean },
   fence: (untrusted: string) => string,
-): Array<string> => {
+): Promise<Array<string>> => {
   if (pull.state !== 'open' || pull.merged) return [];
-  const hold = holdOfPull(projectId, pull);
+  const hold = await holdOfPull(userId, projectId, pull);
   if (hold === null) return [];
   return [
     `Auto-merge: the hub is holding this pull request at its current head (as of its sweep at ${hold.recordedAt.toISOString()}): ${fence(hold.reason)}`,

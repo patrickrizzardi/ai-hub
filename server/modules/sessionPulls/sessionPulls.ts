@@ -3,7 +3,7 @@ import type {
   SessionPulls,
   SessionPullsProject,
 } from '../../../shared/validation/SessionPulls';
-import { storedPulls } from '../githubPulls';
+import { projectSyncState, storedPullsByNumber } from '../githubPulls';
 import { failureOf, pullRowsOf } from '../pullList/pullList';
 import { sessionsInTreeAndHandOffChain } from '../sessions/handOffChain';
 import { repoProjectOf } from '../worktrees/project';
@@ -25,17 +25,33 @@ const readProject = async (
   try {
     if (project.github === null) {
       return {
-        project: { ...base, slug: null, state: 'noGithub', error: null },
+        project: {
+          ...base,
+          slug: null,
+          state: 'noGithub',
+          error: null,
+          syncedAt: null,
+          syncFailing: false,
+        },
         pulls: [],
       };
     }
     const { slug } = project.github;
-    const open = await storedPulls(userId, projectId, ['open']);
     const openedBy = new Map(recorded.map((pull) => [pull.prNumber, pull]));
-    const mine = open.filter((pull) => openedBy.has(pull.number));
+    const [sync, mine] = await Promise.all([
+      projectSyncState(userId, projectId),
+      storedPullsByNumber(userId, projectId, [...openedBy.keys()], ['open', 'merged']),
+    ]);
     const rows = await pullRowsOf(userId, projectId, slug, mine);
     return {
-      project: { ...base, slug, state: 'ok', error: null },
+      project: {
+        ...base,
+        slug,
+        state: 'ok',
+        error: null,
+        syncedAt: sync.syncedAt === null ? null : sync.syncedAt.toISOString(),
+        syncFailing: sync.syncFailing,
+      },
       pulls: rows.flatMap((row) => {
         const opener = openedBy.get(row.number);
         return opener === undefined
@@ -58,6 +74,8 @@ const readProject = async (
         slug: project.github?.slug ?? null,
         state: 'failed',
         error: failureOf(error),
+        syncedAt: null,
+        syncFailing: false,
       },
       pulls: [],
     };

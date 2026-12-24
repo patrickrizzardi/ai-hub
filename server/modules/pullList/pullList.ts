@@ -1,7 +1,7 @@
 import type { ProjectPulls, PullRow, PullVerdict } from '../../../shared/validation/PullList';
 import { finishedDriveCounts } from '../doorVerdict';
 import { GithubError } from '../github/client';
-import { projectSync, storedPullsForList } from '../githubPulls';
+import { projectSyncState, storedPullsForList } from '../githubPulls';
 import type { StoredPullDetail } from '../githubPulls';
 import { findProject } from '../projects/projects';
 import { isRulesSyncHead, pathsListedIn, ruleNameOf } from '../rulesSync/syncPullRequest';
@@ -66,6 +66,9 @@ export const pullRowsOf = async (
       htmlUrl: pull.htmlUrl,
       ci: pull.ci,
       syncedAt: pull.syncedAt,
+      proof: pull.proof,
+      holdReason: pull.holdReason,
+      openedBy: pull.openedBy,
       verdict: ruleSync === null ? verdictOf(verdicts.get(pull.number), pull.headSha) : null,
       driveCount: drives.get(pull.number) ?? 0,
       ruleSync,
@@ -84,12 +87,13 @@ export const projectPulls = async (userId: number, projectId: number): Promise<P
       error: null,
       closedTruncated: false,
       syncedAt: null,
+      syncFailing: false,
       pulls: [],
     };
   }
   const { slug } = project.github;
   try {
-    const sync = await projectSync(project.userId, project.id);
+    const sync = await projectSyncState(project.userId, project.id);
     const rows = await pullRowsOf(
       userId,
       project.id,
@@ -101,8 +105,9 @@ export const projectPulls = async (userId: number, projectId: number): Promise<P
       slug,
       state: 'ok',
       error: null,
-      closedTruncated: sync?.closedTruncated ?? false,
-      syncedAt: sync === null ? null : sync.syncedAt.toISOString(),
+      closedTruncated: sync.closedTruncated,
+      syncedAt: sync.syncedAt === null ? null : sync.syncedAt.toISOString(),
+      syncFailing: sync.syncFailing,
       pulls: rows,
     };
   } catch (error) {
@@ -113,6 +118,7 @@ export const projectPulls = async (userId: number, projectId: number): Promise<P
       error: failureOf(error),
       closedTruncated: false,
       syncedAt: null,
+      syncFailing: false,
       pulls: [],
     };
   }

@@ -184,6 +184,16 @@ export const TouchedEntrySchema = v.object({
 
 export type TouchedEntry = v.InferOutput<typeof TouchedEntrySchema>;
 
+export const proofCountsOf = (
+  entries: ReadonlyArray<Pick<TouchedEntry, 'drivenBy'>>,
+): { driven: number; total: number } | null =>
+  entries.length === 0
+    ? null
+    : {
+        driven: entries.filter((entry) => entry.drivenBy.length > 0).length,
+        total: entries.length,
+      };
+
 export const WaivedKindSchema = v.object({
   id: v.string(),
   reason: v.string(),

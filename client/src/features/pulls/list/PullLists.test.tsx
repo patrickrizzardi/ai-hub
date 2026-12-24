@@ -25,8 +25,19 @@ const pullRow = (overrides: Partial<PullRow> & { number: number }): PullRow => (
   htmlUrl: `https://github.com/acme/orchard/pull/${overrides.number}`,
   headRef: 'feature',
   baseRef: 'main',
-  ci: { status: 'none', passed: 0, failed: 0, pending: 0, skipped: 0, headSha: '' },
+  ci: {
+    status: 'none',
+    passed: 0,
+    failed: 0,
+    pending: 0,
+    skipped: 0,
+    headSha: '',
+    failedChecks: [],
+  },
   syncedAt: '2026-12-24T10:00:00.000Z',
+  proof: null,
+  holdReason: null,
+  openedBy: null,
   verdict: null,
   driveCount: 0,
   ruleSync: null,
@@ -44,6 +55,7 @@ const orchardPulls: ProjectPulls = {
   error: null,
   closedTruncated: false,
   syncedAt: '2026-12-24T10:00:00.000Z',
+  syncFailing: false,
   pulls: [
     pullRow({
       number: 42,
@@ -82,6 +94,7 @@ const kettlePulls: ProjectPulls = {
   error: null,
   closedTruncated: false,
   syncedAt: '2026-12-24T10:00:00.000Z',
+  syncFailing: false,
   pulls: [pullRow({ number: 5, title: 'Boil faster' })],
 };
 
