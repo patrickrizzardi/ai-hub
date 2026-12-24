@@ -186,7 +186,7 @@ export const findLessonReviews = async (userId: number): Promise<LessonReviewsVi
   };
 };
 
-export const findLessonReviewPlan = async (
+const findLessonReviewPlan = async (
   userId: number,
   planId: number,
 ): Promise<LessonReviewPlan | null> => {

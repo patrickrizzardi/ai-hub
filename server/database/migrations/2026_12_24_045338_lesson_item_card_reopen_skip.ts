@@ -16,7 +16,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
        ADD COLUMN "rejectedFromReason" TEXT,
        ADD CONSTRAINT "lessons_aarItem_check" CHECK (
          ("aarItemKind" IS NULL AND "aarItemNumber" IS NULL)
-         OR ("aarItemKind" IN ('cause', 'sustain', 'improve', 'wentRight')
+         OR ("aarItemKind" IS NOT NULL AND "aarItemKind" IN ('cause', 'sustain', 'improve', 'wentRight')
              AND "aarItemNumber" IS NOT NULL AND "aarItemNumber" >= 1)),
        ADD CONSTRAINT "lessons_rejectedFrom_check" CHECK (
          ("rejectedFromStatus" IS NULL AND "rejectedFromReason" IS NULL)

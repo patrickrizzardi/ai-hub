@@ -42,7 +42,7 @@ const step: Step = {
     ]);
     const item = `UPDATE "lessons" SET "aarItemKind" = $2, "aarItemNumber" = $3 WHERE "id" = $1`;
     const card = `UPDATE "lessons" SET "cardTaskId" = $2 WHERE "id" = $1`;
-    const rejected = `UPDATE "lessons" SET "status" = $2, "rejectedFromStatus" = $3, "rejectedFromReason" = $4 WHERE "id" = $1`;
+    const rejected = `UPDATE "lessons" SET "status" = $2, "statusReason" = 'because', "rejectedFromStatus" = $3, "rejectedFromReason" = $4 WHERE "id" = $1`;
     await db.probe(async (q) => {
       expect(await q.refusal(item, [lesson, 'cause', null])).toBe('lessons_aarItem_check');
       expect(await q.refusal(item, [lesson, null, 2])).toBe('lessons_aarItem_check');
