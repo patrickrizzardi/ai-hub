@@ -6,6 +6,8 @@ import type { SessionEvent } from './SessionEvent';
 import { ATTACHMENTS_PER_MESSAGE } from './SessionFile';
 import { IMAGES_PER_MESSAGE } from './SessionImage';
 import { LiveUnwatchSchema, LiveWatchSchema } from './LiveWork';
+import { ResourceUnwatchSchema, ResourceWatchSchema } from './ResourceUsage';
+import type { ResourceUsageMessage, ResourceWatchingMessage } from './ResourceUsage';
 import { StuckOnSchema } from './Walkthrough';
 import type {
   CollisionsMessage,
@@ -163,6 +165,10 @@ const SendSchema = v.variant('interrupt', [
  *            presence, worktreeLive and collisions messages for that project until liveUnwatch or the
  *            connection closes. A project that is not the user's is an `error`
  * liveUnwatch  stops following the project; nothing happens when it was not followed
+ * resourceWatch  follows the live resource use of the connection's user (ResourceUsage.ts): answered
+ *            with resourceWatching, then a resourceUsage message after each finished sampler cycle
+ *            until resourceUnwatch or the connection closes. Watching twice is one watch
+ * resourceUnwatch  stops following it; nothing happens when it was not followed
  * ping       answered with pong, for a client that wants to check the connection is alive
  */
 export const ClientMessageSchema = v.pipe(
@@ -187,6 +193,8 @@ export const ClientMessageSchema = v.pipe(
     v.object({ type: v.literal('controlsUnwatch'), scopeKey: v.optional(ScopeKeySchema) }),
     LiveWatchSchema,
     LiveUnwatchSchema,
+    ResourceWatchSchema,
+    ResourceUnwatchSchema,
     v.object({ type: v.literal('ping') }),
   ]),
   v.check(
@@ -301,6 +309,9 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  *             data (LiveWork.ts), to the connections that sent liveWatch for it. The worktreeLive
  *             message is not in RowUpdated.ts's union: it goes to a project's watchers, not to the
  *             owner's channel
+ * resourceWatching and the rowUpdated of kind resourceUsage  the user's live resource use
+ *             (ResourceUsage.ts), to the connections that sent resourceWatch. Like worktreeLive,
+ *             the resourceUsage message is not in RowUpdated.ts's union
  */
 export type ServerMessage =
   | SessionEvent
@@ -320,4 +331,6 @@ export type ServerMessage =
   | LiveWatchingMessage
   | WorktreeLiveMessage
   | PresenceMessage
-  | CollisionsMessage;
+  | CollisionsMessage
+  | ResourceWatchingMessage
+  | ResourceUsageMessage;

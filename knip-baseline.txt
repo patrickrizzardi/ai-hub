@@ -937,7 +937,6 @@ exports shared/validation/Worktree.ts WorktreeChangedFileSchema
 exports shared/validation/Worktree.ts WorktreeChangesViewSchema
 exports shared/validation/Worktree.ts WorktreeCommitResultSchema
 exports shared/validation/Worktree.ts WorktreeDiscardResultSchema
-exports shared/validation/Worktree.ts WorktreePublishViewSchema
 exports shared/validation/Worktree.ts WorktreePullRequestRefSchema
 exports shared/validation/Worktree.ts WorktreePullRequestResultSchema
 exports shared/validation/Worktree.ts WorktreePushResultSchema
