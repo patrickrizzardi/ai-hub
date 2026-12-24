@@ -1,12 +1,14 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
+import type { AarItemKind } from '../../../shared/validation/Aar';
 import type {
   ChangeTargetKind,
   LessonReviewerKind,
   LessonStatus,
+  RejectedFromStatus,
 } from '../../../shared/validation/Lesson';
 
-// One lesson from an after action review (migrations 62, 90 and 144; shared/validation/Lesson.ts).
+// One lesson from an after action review (migrations 62, 90, 144 and 2026_12_24_045338; shared/validation/Lesson.ts).
 export interface LessonAttributes {
   id: number;
   userId: number;
@@ -27,6 +29,11 @@ export interface LessonAttributes {
   dispatchedSessionId: string | null;
   dispatchedAt: Date | null;
   appliedByAgentId: number | null;
+  aarItemKind: AarItemKind | null;
+  aarItemNumber: number | null;
+  cardTaskId: number | null;
+  rejectedFromStatus: RejectedFromStatus | null;
+  rejectedFromReason: string | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -61,6 +68,11 @@ export default class Lesson
   declare readonly dispatchedSessionId: string | null;
   declare readonly dispatchedAt: Date | null;
   declare readonly appliedByAgentId: number | null;
+  declare readonly aarItemKind: AarItemKind | null;
+  declare readonly aarItemNumber: number | null;
+  declare readonly cardTaskId: number | null;
+  declare readonly rejectedFromStatus: RejectedFromStatus | null;
+  declare readonly rejectedFromReason: string | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -90,6 +102,14 @@ Lesson.init(
     dispatchedAt: { type: DataTypes.DATE, allowNull: true },
     // the agent that marked it applied (migration 144); null when the owner did, and once it is deleted
     appliedByAgentId: { type: DataTypes.BIGINT, allowNull: true },
+    // the review item it answers (migration 2026_12_24_045338): both set or both null
+    aarItemKind: { type: DataTypes.TEXT, allowNull: true },
+    aarItemNumber: { type: DataTypes.INTEGER, allowNull: true },
+    // the card the owner made from it; the card's delete nulls it
+    cardTaskId: { type: DataTypes.BIGINT, allowNull: true },
+    // what a reject archived it out of, so a reopen restores it; only on an archived lesson
+    rejectedFromStatus: { type: DataTypes.TEXT, allowNull: true },
+    rejectedFromReason: { type: DataTypes.TEXT, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

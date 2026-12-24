@@ -37,6 +37,8 @@ export interface BoardPlanAttributes {
   intentReading: IntentReading | null;
   // when the hub woke the leader with the after action review (migration 83), set by the hub only
   aarStartedAt: Date | null;
+  // when the owner skipped the review (migration 2026_12_24_045338; board/aarAsk.ts); null when never or undone
+  aarSkippedAt: Date | null;
   // the leader's submitted review (migration 83; board/aar.ts)
   aar: StoredAar | null;
   // the owner's answer to a plan a planning commit gated, and the card that asks them (migration 94;
@@ -77,6 +79,7 @@ export default class BoardPlan
   declare readonly verifierAgentIds: Array<number> | null;
   declare readonly intentReading: IntentReading | null;
   declare readonly aarStartedAt: Date | null;
+  declare readonly aarSkippedAt: Date | null;
   declare readonly aar: StoredAar | null;
   declare readonly approval: BoardPlanView['approval'];
   declare readonly approvalTaskId: number | null;
@@ -110,6 +113,7 @@ BoardPlan.init(
     verifierAgentIds: { type: DataTypes.ARRAY(DataTypes.BIGINT), allowNull: true },
     intentReading: { type: DataTypes.JSONB, allowNull: true },
     aarStartedAt: { type: DataTypes.DATE, allowNull: true },
+    aarSkippedAt: { type: DataTypes.DATE, allowNull: true },
     aar: { type: DataTypes.JSONB, allowNull: true },
     approval: { type: DataTypes.TEXT, allowNull: true },
     // with userId, a composite key to tasks, so it is the user's own card

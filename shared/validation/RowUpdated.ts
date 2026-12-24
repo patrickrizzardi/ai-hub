@@ -13,6 +13,7 @@ import { EditorViewSchema } from './Editor';
 import { HostCommandOutputChunkSchema, HostCommandViewSchema } from './HostCommand';
 import { HubSuggestionViewSchema } from './HubSuggestion';
 import { LessonViewSchema } from './Lesson';
+import { LessonReviewPlanSchema } from './LessonReview';
 import { LibraryChangeEntrySchema } from './LibraryChange';
 import { NoteViewSchema } from './Note';
 import { NoteCleanupViewSchema } from './NoteCleanup';
@@ -152,6 +153,13 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // a lesson recorded by an agent, or reviewed by an agent or the owner (Lesson.ts LessonView, the
   // row GET /api/v1/lessons/:id answers with)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('lesson'), row: LessonViewSchema }),
+  // a plan's review state changed by an ask, skip or unskip on the Lessons page (LessonReview.ts
+  // LessonReviewPlan, the row POST /api/v1/lesson-reviews/ask answers with), to its owner
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('planReview'),
+    row: LessonReviewPlanSchema,
+  }),
   // a hub suggestion an agent filed, or the owner archived, reopened or made a card from
   // (HubSuggestion.ts HubSuggestionView, the row GET /api/v1/hub-suggestions/:id answers with), to
   // its owner

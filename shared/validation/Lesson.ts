@@ -1,8 +1,9 @@
 import * as v from 'valibot';
+import { AarItemRefSchema } from './Aar';
 import { MessageTextSchema } from './Socket';
 
 /*
- * Lessons (migrations 62, 90 and 144; server/modules/board/lessons.ts): what an after action review
+ * Lessons (migrations 62, 90, 144 and 2026_12_24_045338; server/modules/board/lessons.ts): what an after action review
  * learned, one row per lesson, owned by the signed-in user. A lesson is a class of problem with its
  * cause, when it applies, a change target (a planning question, rule, runbook, agent, tool or check)
  * and an end state that shows the change was made, plus optionally its cost and the card and session
@@ -35,6 +36,20 @@ import { MessageTextSchema } from './Socket';
  * the 409 says so and carries it; it can be sent again. A deleted session nulls
  * `dispatchedSessionId` and keeps `dispatchedAt`: the lesson still reads as sent.
  *
+ * The review item a lesson answers (`aarItem`, shared/validation/Aar.ts): a cause, sustain, improve
+ * or wentRight entry of its from plan's stored review, by kind and 1-based place; null when it
+ * answers none, which is every lesson written before migration 2026_12_24_045338 (no link is
+ * guessed for them). record_lesson may name one; it must exist in the plan's stored review.
+ *
+ * Deciding on the Lessons page (modules/board/lessonDecisions.ts, routes in LessonReview.ts): a
+ * lesson is `toDecide` while it is pending, parked, or approved with no card and never sent (the
+ * old flow's "approved, no card yet"). The owner makes a card from it (approving it, filing a
+ * backlog card in its from plan's project, and storing the card as `cardTaskId`, `cardProjectId`),
+ * or rejects it (archives it with a reason, storing the status and reason it had as `reopensTo`
+ * so a reopen restores them exactly, a parked lesson's parked reason included). A lesson with a
+ * card, an applied one, and one sent to an agent are decided. A reopen of any other archived
+ * lesson is the PATCH move to approved.
+ *
  * Routes, under /api/v1, for the owner only:
  *   GET    /lessons?status=<status>&plan=<id>   LessonView[], newest first; `plan` matches a lesson
  *                                               linked to that plan either way
@@ -42,6 +57,8 @@ import { MessageTextSchema } from './Socket';
  *   PATCH  /lessons/:id                         LessonView; LessonUpdateSchema (carries `version`)
  *   POST   /lessons/:id/send                    LessonView, sent; LessonSendSchema (carries
  *                                               `version`)
+ *   POST   /lessons/cards, /lessons/reject, /lessons/reopen, GET /lesson-reviews and the
+ *   /lesson-reviews/ask, /skip and /unskip routes: LessonReview.ts
  * Another user's lesson answers 404 like a missing one, and so does a send to another user's
  * session or agent. A stale version, a status the lesson cannot move to from where it is, a lesson
  * already sent (or being sent) or applied, and a send that failed after its approval, answer 409
@@ -63,6 +80,10 @@ export const lessonPlanKinds = ['from', 'applied'] as const;
 export const lessonReviewerKinds = ['owner', 'agent'] as const;
 
 export type LessonStatus = (typeof lessonStatuses)[number];
+
+// The statuses a reject can archive a lesson out of, and a reopen restores.
+export const rejectedFromStatuses = ['pending', 'parked', 'approved'] as const;
+export type RejectedFromStatus = (typeof rejectedFromStatuses)[number];
 export type ChangeTargetKind = (typeof changeTargetKinds)[number];
 export type LessonReviewerKind = (typeof lessonReviewerKinds)[number];
 
@@ -102,6 +123,7 @@ export const LessonRecordSchema = v.strictObject({
   endState: LessonTextSchema,
   cost: v.optional(v.nullable(LessonTextSchema)),
   fromPlanId: IdSchema,
+  aarItem: v.optional(v.nullable(AarItemRefSchema)),
   instanceTaskId: v.optional(v.nullable(IdSchema)),
   instanceSessionId: v.optional(v.nullable(v.pipe(v.string(), v.uuid('A session id')))),
 });
@@ -197,6 +219,16 @@ export const LessonViewSchema = v.object({
   appliedByAgentId: v.nullable(v.number()),
   fromPlanId: v.number(),
   appliedPlanIds: v.array(v.number()),
+  // the review item it answers; null when none (every lesson from before the link existed)
+  aarItem: v.nullable(AarItemRefSchema),
+  // the card the owner made from it; null when none, and once that card is deleted
+  cardTaskId: v.nullable(v.number()),
+  // the project of that card, which is its from plan's project
+  cardProjectId: v.nullable(v.number()),
+  // pending, parked, or approved with no card and never sent: what the Lessons page can still decide
+  toDecide: v.boolean(),
+  // the status a reopen restores (pending, parked or approved); null unless a reject archived it
+  reopensTo: v.nullable(v.picklist(rejectedFromStatuses)),
   version: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),

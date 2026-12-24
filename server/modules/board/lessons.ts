@@ -6,6 +6,7 @@ import Lesson from '../../database/models/Lesson';
 import type { LessonAttributes } from '../../database/models/Lesson';
 import LessonPlan from '../../database/models/LessonPlan';
 import Session from '../../database/models/Session';
+import Task from '../../database/models/Task';
 import { AGENT_MOVES, LESSONS_PER_PLAN, OWNER_MOVES } from '../../../shared/validation/Lesson';
 import type {
   LessonRecord,
@@ -60,8 +61,17 @@ type Reviewer =
 
 const PARKED_REASON = `Its plan already had ${LESSONS_PER_PLAN} lessons, so this one was stored as parked`;
 
-// The lessons as views, in the order given, with their plan links read once for all of them.
-const viewsOf = async (
+// Whether the Lessons page can still decide the lesson: pending, parked, or approved with no card
+// that was never sent (shared/validation/Lesson.ts).
+export const isToDecide = (
+  lesson: Pick<Lesson, 'status' | 'cardTaskId' | 'dispatchedAt'>,
+): boolean =>
+  lesson.status === 'pending' ||
+  lesson.status === 'parked' ||
+  (lesson.status === 'approved' && lesson.cardTaskId === null && lesson.dispatchedAt === null);
+
+// The lessons as views, in the order given, with their plan links and cards' projects read once for all of them.
+export const viewsOf = async (
   userId: number,
   lessons: ReadonlyArray<Lesson>,
   transaction?: Transaction,
@@ -72,6 +82,15 @@ const viewsOf = async (
     order: [['planId', 'ASC']],
     ...(transaction === undefined ? {} : { transaction }),
   });
+  const cardIds = lessons.flatMap(({ cardTaskId }) => (cardTaskId === null ? [] : [cardTaskId]));
+  const cards =
+    cardIds.length === 0
+      ? []
+      : await Task.findAll({
+          attributes: ['id', 'projectId'],
+          where: { userId, id: { [Op.in]: cardIds } },
+          ...(transaction === undefined ? {} : { transaction }),
+        });
   return lessons.map((lesson) => {
     const own = links.filter((link) => link.lessonId === lesson.id);
     const from = own.find((link) => link.kind === 'from');
@@ -98,6 +117,14 @@ const viewsOf = async (
       appliedByAgentId: lesson.appliedByAgentId,
       fromPlanId: from.planId,
       appliedPlanIds: own.filter((link) => link.kind === 'applied').map((link) => link.planId),
+      aarItem:
+        lesson.aarItemKind === null || lesson.aarItemNumber === null
+          ? null
+          : { kind: lesson.aarItemKind, number: lesson.aarItemNumber },
+      cardTaskId: lesson.cardTaskId,
+      cardProjectId: cards.find((card) => card.id === lesson.cardTaskId)?.projectId ?? null,
+      toDecide: isToDecide(lesson),
+      reopensTo: lesson.status === 'archived' ? lesson.rejectedFromStatus : null,
       version: lesson.version,
       createdAt: lesson.createdAt.toISOString(),
       updatedAt: lesson.updatedAt.toISOString(),
@@ -105,7 +132,7 @@ const viewsOf = async (
   });
 };
 
-const viewOf = async (
+export const viewOf = async (
   userId: number,
   lesson: Lesson,
   transaction?: Transaction,
@@ -149,7 +176,7 @@ export const recordLesson = async (
       transaction,
     });
     const parked = earlier >= LESSONS_PER_PLAN;
-    const { fromPlanId: _from, ...fields } = input;
+    const { fromPlanId: _from, aarItem: _aarItem, ...fields } = input;
     const lesson = await Lesson.create(
       {
         ...fields,
