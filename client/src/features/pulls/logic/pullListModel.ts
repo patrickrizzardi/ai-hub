@@ -45,7 +45,7 @@ export const tabCounts = (listed: ReadonlyArray<ListedPull>): Record<PullTab, nu
   return counts;
 };
 
-const orderTime = (pull: PullRow): number =>
+export const orderTime = (pull: PullRow): number =>
   Date.parse(pull.state === 'open' ? pull.updatedAt : (pull.endedAt ?? pull.updatedAt));
 
 export const inTab = (listed: ReadonlyArray<ListedPull>, tab: PullTab): Array<ListedPull> =>

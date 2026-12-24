@@ -30,6 +30,13 @@ export interface MenuItem {
   readonly keepOpen?: boolean;
   /** The row is shown but choosing it does nothing, such as while its action is under way. */
   readonly busy?: boolean;
+  /**
+   * A second control that belongs to the row (a link out of it), laid out over the row by the
+   * caller. It sits beside the row's button, since a button cannot hold a link, and carries
+   * `data-menu-row-reach`: the left and right arrow keys move between the two, and the up and down
+   * keys pass over it.
+   */
+  readonly reach?: ReactNode;
   readonly onSelect: () => void;
 }
 
@@ -107,12 +114,30 @@ export const Menu = ({
       setOpen(false);
       return;
     }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const here = document.activeElement as HTMLElement | null;
+      const target = event.key === 'ArrowRight' ? '[data-menu-row-reach]' : '[role="menuitem"]';
+      const goingToLink = event.key === 'ArrowRight';
+      const onRow = here?.getAttribute('role') === 'menuitem';
+      const onLink = here?.hasAttribute('data-menu-row-reach') === true;
+      const sideways =
+        (goingToLink && onRow) || (!goingToLink && onLink)
+          ? here?.parentElement?.querySelector<HTMLElement>(target)
+          : null;
+      if (sideways !== null && sideways !== undefined) {
+        event.preventDefault();
+        sideways.focus();
+      }
+      return;
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
       return;
     }
     event.preventDefault();
     const buttons = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-reach]'),
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [data-menu-reach], [role="radio"][aria-checked="true"]',
+      ),
     ];
     const index = buttons.indexOf(document.activeElement as HTMLElement);
     const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -155,7 +180,11 @@ export const Menu = ({
           )}
           <div id={menuId} role="menu" aria-label={rest['aria-label']} className="grid">
             {items.map((item, index) => (
-              <div key={index} role="none" className="contents">
+              <div
+                key={index}
+                role="none"
+                className={item.reach === undefined ? 'contents' : 'relative'}
+              >
                 {item.separatorBefore === true ? <Separator /> : null}
                 <button
                   type="button"
@@ -188,6 +217,7 @@ export const Menu = ({
                   </span>
                   {filled ? null : <span className="text-small text-faint">{item.detail}</span>}
                 </button>
+                {item.reach}
               </div>
             ))}
             {footer === undefined ? null : (

@@ -246,7 +246,7 @@ const elsewhereKinds = [
   'scheduledJob',
   'scheduledJobRemoved',
   'scheduledRun',
-  // the pull lists' verdicts: the app shell's own socket keeps them (features/pulls/api/usePullVerdictSocket.ts)
+  // the pull lists' verdicts and rows: the app shell's own socket keeps them (features/pulls/api/usePullVerdictSocket.ts)
   'pullVerdict',
   'pull',
   'reaction',

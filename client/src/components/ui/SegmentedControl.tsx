@@ -62,6 +62,11 @@ interface SegmentedControlProps<Value extends string> {
    * choices, yet keep focus, since a disabled button would drop it.
    */
   readonly busy?: boolean;
+  /**
+   * `all` (the default): the four arrow keys move the choice. `horizontal`: only left and right do,
+   * so up and down reach a surface around the group, such as the rows of a menu it heads.
+   */
+  readonly arrows?: 'all' | 'horizontal';
 }
 
 /** A card's name, with the check mark the chosen card draws after it. */
@@ -93,6 +98,7 @@ export const SegmentedControl = <Value extends string>({
   className,
   activation = 'automatic',
   busy = false,
+  arrows = 'all',
   ...rest
 }: SegmentedControlProps<Value>): ReactElement => {
   const cards = look === 'cards';
@@ -106,7 +112,12 @@ export const SegmentedControl = <Value extends string>({
   // focus is outside the group, so Tab lands on the chosen option again
   const [focused, setFocused] = useState<number | null>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    const steps: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 };
+    if (arrows === 'all') {
+      steps['ArrowDown'] = 1;
+      steps['ArrowUp'] = -1;
+    }
+    const step = steps[event.key];
     if (step === undefined) {
       return;
     }

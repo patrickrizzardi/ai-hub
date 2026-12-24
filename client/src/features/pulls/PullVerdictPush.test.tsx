@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -34,8 +34,19 @@ const pullRow = (overrides: Partial<PullRow>): PullRow => ({
   htmlUrl: 'https://github.com/acme/orchard/pull/43',
   headRef: 'feature',
   baseRef: 'main',
-  ci: { status: 'none', passed: 0, failed: 0, pending: 0, skipped: 0, headSha: '' },
+  ci: {
+    status: 'none',
+    passed: 0,
+    failed: 0,
+    pending: 0,
+    skipped: 0,
+    headSha: '',
+    failedChecks: [],
+  },
   syncedAt: '2026-12-24T10:00:00.000Z',
+  proof: null,
+  holdReason: null,
+  openedBy: null,
   verdict: null,
   driveCount: 0,
   ruleSync: null,
@@ -50,6 +61,7 @@ const listOf = (row: PullRow): ProjectPulls => ({
   error: null,
   closedTruncated: false,
   syncedAt: '2026-12-24T10:00:00.000Z',
+  syncFailing: false,
   pulls: [row],
 });
 
@@ -149,21 +161,72 @@ test('Medium: a pushed verdict appears on the open list, and one for a new head 
     </QueryClientProvider>,
   );
 
-  const row = await screen.findByRole('link', { name: /Calendar export/ });
-  expect(within(row).getByText('No verdict yet')).toBeDefined();
+  const table = await screen.findByRole('table', { name: 'Open pull requests' });
+  expect(within(table).getByText('Not judged yet')).toBeDefined();
   expect(hub.listReads()).toBe(1);
 
   hub.push(verdictPush(FIRST_HEAD, 'needsChief'));
-  expect(
-    within(await screen.findByRole('link', { name: /Calendar export/ })).getByText('Needs Chief'),
-  ).toBeDefined();
+  expect(await within(table).findByText('Needs you')).toBeDefined();
   expect(hub.listReads()).toBe(1);
 
   hub.push(verdictPush(NEXT_HEAD, 'wouldAutoMerge'));
-  expect(
-    await within(await screen.findByRole('link', { name: /Calendar export/ })).findByText(
-      'Would auto-merge',
-    ),
-  ).toBeDefined();
+  expect(await within(table).findByText('Merging')).toBeDefined();
   expect(hub.listReads()).toBe(2);
+});
+
+const pullPush = (overrides: Record<string, unknown>): string => {
+  const { verdict: _verdict, driveCount: _drives, ruleSync: _sync, ...stored } = pullRow({});
+  return JSON.stringify({
+    type: 'rowUpdated',
+    kind: 'pull',
+    row: { projectId: 7, pull: { ...stored, ...overrides } },
+  });
+};
+
+// Bug: a webhook-fed pull update replaces the whole row and drops the verdict and drive count the
+// client holds, or a pull the list does not know yet never appears.
+test('Medium: a pushed pull update swapping the row loses its verdict, or paints the old head’s verdict as the new head’s: the verdict stays, marked for an older head once the head moves, and an unknown pull reads the list again', async () => {
+  const known = pullRow({
+    ci: {
+      status: 'pass',
+      passed: 7,
+      failed: 0,
+      pending: 0,
+      skipped: 0,
+      headSha: FIRST_HEAD,
+      failedChecks: [],
+    },
+    verdict: {
+      kind: 'wouldAutoMerge',
+      headSha: FIRST_HEAD,
+      computedAt: '2026-12-09T10:06:00.000Z',
+      onOlderHead: false,
+    },
+    driveCount: 2,
+  });
+  const hub = fakeHub([listOf(known)]);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TransportProvider transport={hub.transport}>
+        <MemoryRouter>
+          <LiveList />
+        </MemoryRouter>
+      </TransportProvider>
+    </QueryClientProvider>,
+  );
+  const table = await screen.findByRole('table', { name: 'Open pull requests' });
+  expect(await within(table).findByText('Merging')).toBeDefined();
+
+  hub.push(pullPush({ title: 'Calendar export, renamed' }));
+  expect(await within(table).findByText(/Calendar export, renamed/)).toBeDefined();
+  expect(within(table).getByText('Merging')).toBeDefined();
+
+  hub.push(pullPush({ headSha: NEXT_HEAD }));
+  expect(await within(table).findByText('Judging new push')).toBeDefined();
+  expect(hub.listReads()).toBe(1);
+
+  hub.push(pullPush({ number: 99, title: 'Brand new' }));
+  await waitFor(() => expect(hub.listReads()).toBe(2));
 });

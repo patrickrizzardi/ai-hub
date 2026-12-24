@@ -17,6 +17,8 @@ export const SessionPullsProjectSchema = v.object({
   slug: v.nullable(v.string()),
   state: v.picklist(pullListStates),
   error: v.nullable(v.string()),
+  syncedAt: v.nullable(v.string()),
+  syncFailing: v.boolean(),
 });
 
 export type SessionPullsProject = v.InferOutput<typeof SessionPullsProjectSchema>;

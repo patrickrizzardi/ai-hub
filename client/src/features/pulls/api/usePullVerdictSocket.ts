@@ -5,7 +5,9 @@ import { inBackground } from '@/lib/background';
 import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 import { pullListKeys } from './pullListQueries';
+import { applyPullPush } from './pullPushCache';
 import { applyPullVerdict } from './pullVerdictCache';
+import { sessionPullsKeyPrefix } from './sessionPullsQueries';
 
 /**
  * Keeps the pull lists' verdicts live on every page that shows them (the app shell holds it): the
@@ -21,9 +23,13 @@ export const usePullVerdictSocket = (): void => {
       if (message?.kind === 'pullVerdict') {
         applyPullVerdict(client, message.row);
       }
+      if (message?.kind === 'pull') {
+        applyPullPush(client, message.row);
+      }
     },
     onOpen: () => {
       inBackground(client.invalidateQueries({ queryKey: pullListKeys.all }));
+      inBackground(client.invalidateQueries({ queryKey: sessionPullsKeyPrefix }));
     },
   });
 };
