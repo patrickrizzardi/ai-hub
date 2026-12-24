@@ -313,6 +313,27 @@ describe('High: an outside mark reaches the hub, and an agent reads it only as E
     expect(text).toContain('Comment: My own note');
   });
 
+  // Bug caught: an outside mark waiting for a 15 s timer when nobody reads the artifact. The file
+  // arriving in the inbox is the event; nothing here reads marks, which would take them in itself.
+  test('a mark written to the inbox is taken in by the intake watch with no timer and no read', async () => {
+    const { startOutsideMarkIntake } = await import('../modules/artifacts/share/intake');
+    const { default: ArtifactMark } = await import('../database/models/ArtifactMark');
+    const id = await makeArtifact();
+    const share = await createWriteShare(id);
+    const stopIntake = startOutsideMarkIntake();
+    try {
+      const sent = await viewerPost(share.url, 'ann@example.co', 'Taken in by the watch');
+      expect(sent.status).toBe(201);
+      for (;;) {
+        if ((await ArtifactMark.count({ where: { artifactId: id, source: 'external' } })) === 1)
+          break;
+        await Bun.sleep(10);
+      }
+    } finally {
+      stopIntake();
+    }
+  });
+
   test('a mark sent to an agent is outside too, and deleting it is sent as DELETED', async () => {
     const id = await makeArtifact();
     const share = await createWriteShare(id);

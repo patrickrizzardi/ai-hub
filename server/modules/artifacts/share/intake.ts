@@ -8,12 +8,13 @@ import type { MarkEvent } from '../../../../hub-share/markEvents';
 import ArtifactMark from '../../../database/models/ArtifactMark';
 import ArtifactMarkEdit from '../../../database/models/ArtifactMarkEdit';
 import ArtifactShare from '../../../database/models/ArtifactShare';
+import { keepWatching, watchFolder } from '../../eventWork';
 import { createOutsideMark } from '../marks';
 import { applyOutsideEvent } from './events';
 import { refreshOutsideNumbers } from './refreshOutsideNumbers';
 import { LINK_ID_PATTERN } from '../../../../hub-share/snapshot';
 
-const INTAKE_EVERY_MS = 15_000;
+const SETTLE_MS = 200;
 
 const inboxRoot = (): string => {
   const root = resolve(Bun.env['SHARE_INBOX_ROOT'] ?? '/share-inbox');
@@ -222,8 +223,25 @@ export const takeInOutsideMarks = async (scope: IntakeScope = {}): Promise<Array
   }
 };
 
-export const startOutsideMarkIntake = (): void => {
-  setInterval(() => {
-    takeInOutsideMarks().catch(() => undefined);
-  }, INTAKE_EVERY_MS).unref();
+export const startOutsideMarkIntake = (): (() => void) => {
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  const takeInSoon = (): void => {
+    if (settleTimer !== null) return;
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      takeInOutsideMarks().catch(() => undefined);
+    }, SETTLE_MS);
+    settleTimer.unref();
+  };
+  const stopWatching = keepWatching(
+    'The outside marks intake',
+    async (handlers) => watchFolder(inboxRoot(), { recursive: true })(handlers),
+    takeInSoon,
+  );
+  takeInOutsideMarks().catch(() => undefined);
+  return () => {
+    stopWatching();
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = null;
+  };
 };
