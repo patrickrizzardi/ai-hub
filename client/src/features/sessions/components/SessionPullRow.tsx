@@ -120,7 +120,7 @@ export const SessionPullRowBody = ({
         title={`#${pull.number} ${pull.title}`}
         className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-1 py-[3px] [grid-template-areas:'num_ttl'_'num_sig'_'num_when'] @max-[480px]:min-h-16 @max-[480px]:grid-cols-1 @max-[480px]:[grid-template-areas:'num'_'ttl'_'sig'_'when']"
       >
-        <span className="pt-px font-mono text-ui font-medium text-dim [grid-area:num]">
+        <span className="pt-px font-mono text-ui font-medium text-dim [grid-area:num] @max-[480px]:flex @max-[480px]:min-h-[34px] @max-[480px]:items-center">
           #{pull.number}
         </span>
         <span className="line-clamp-2 pr-20 text-row leading-[1.35] font-medium [grid-area:ttl] @max-[480px]:pr-0">
@@ -146,6 +146,6 @@ export const SessionPullLink = ({ pull }: { readonly pull: SessionPull }): React
     pull={pull}
     look="short"
     rowReach
-    className="absolute top-[10px] right-3 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-end"
+    className="absolute top-[10px] right-3 max-sm:top-[5px] max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-end"
   />
 );
