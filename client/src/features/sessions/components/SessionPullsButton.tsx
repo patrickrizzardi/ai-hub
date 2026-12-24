@@ -67,6 +67,13 @@ const footerLink = (pulls: SessionPulls['pulls']): { to: string; text: string } 
     : { to: ALL_PULLS_PATH, text: 'All projects’ pull requests ›' };
 };
 
+const footnoteOf = (count: number, filter: PrFilter): string | null => {
+  if (count === 0) {
+    return null;
+  }
+  return filter === 'merged' ? 'Merged in this session.' : 'Rows open the PR’s proof.';
+};
+
 const EmptyBody = ({
   title,
   children,
@@ -245,11 +252,7 @@ export const SessionPullsButton = ({ sessionId }: { readonly sessionId: string }
           )}
           <div className="flex flex-wrap items-center gap-2 px-3 py-[9px] max-sm:py-0">
             <span>
-              {pulls.length === 0
-                ? null
-                : filter === 'merged'
-                  ? 'Merged in this session.'
-                  : 'Rows open the PR’s proof.'}
+              {footnoteOf(pulls.length, filter)}
             </span>
             <Link
               to={link.to}

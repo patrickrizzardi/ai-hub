@@ -62,10 +62,6 @@ interface SegmentedControlProps<Value extends string> {
    * choices, yet keep focus, since a disabled button would drop it.
    */
   readonly busy?: boolean;
-  /**
-   * `all` (the default): the four arrow keys move the choice. `horizontal`: only left and right do,
-   * so up and down reach a surface around the group, such as the rows of a menu it heads.
-   */
   readonly arrows?: 'all' | 'horizontal';
 }
 

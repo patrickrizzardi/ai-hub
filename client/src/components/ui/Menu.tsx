@@ -30,12 +30,6 @@ export interface MenuItem {
   readonly keepOpen?: boolean;
   /** The row is shown but choosing it does nothing, such as while its action is under way. */
   readonly busy?: boolean;
-  /**
-   * A second control that belongs to the row (a link out of it), laid out over the row by the
-   * caller. It sits beside the row's button, since a button cannot hold a link, and carries
-   * `data-menu-row-reach`: the left and right arrow keys move between the two, and the up and down
-   * keys pass over it.
-   */
   readonly reach?: ReactNode;
   readonly onSelect: () => void;
 }
@@ -115,14 +109,14 @@ export const Menu = ({
       return;
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      const here = document.activeElement as HTMLElement | null;
-      const target = event.key === 'ArrowRight' ? '[data-menu-row-reach]' : '[role="menuitem"]';
+      const here = document.activeElement as HTMLElement;
       const goingToLink = event.key === 'ArrowRight';
-      const onRow = here?.getAttribute('role') === 'menuitem';
-      const onLink = here?.hasAttribute('data-menu-row-reach') === true;
+      const onRow = here.getAttribute('role') === 'menuitem';
+      const onLink = here.hasAttribute('data-menu-row-reach');
+      const target = goingToLink ? '[data-menu-row-reach]' : '[role="menuitem"]';
       const sideways =
         (goingToLink && onRow) || (!goingToLink && onLink)
-          ? here?.parentElement?.querySelector<HTMLElement>(target)
+          ? here.parentElement?.querySelector<HTMLElement>(target)
           : null;
       if (sideways !== null && sideways !== undefined) {
         event.preventDefault();
