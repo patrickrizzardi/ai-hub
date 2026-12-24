@@ -35,6 +35,41 @@ export const RuleSyncSchema = v.object({
 
 export type RuleSync = v.InferOutput<typeof RuleSyncSchema>;
 
+const ciStatuses = ['none', 'pending', 'pass', 'fail'] as const;
+
+const PullCiSchema = v.object({
+  status: v.picklist(ciStatuses),
+  passed: v.number(),
+  failed: v.number(),
+  pending: v.number(),
+  skipped: v.number(),
+  headSha: v.string(),
+});
+
+export type PullCi = v.InferOutput<typeof PullCiSchema>;
+
+const StoredPullSchema = v.object({
+  number: v.number(),
+  title: v.string(),
+  state: v.picklist(pullStates),
+  draft: v.boolean(),
+  updatedAt: v.string(),
+  endedAt: v.nullable(v.string()),
+  headSha: v.string(),
+  headRef: v.string(),
+  baseRef: v.string(),
+  htmlUrl: v.string(),
+  ci: PullCiSchema,
+  syncedAt: v.string(),
+});
+
+export type StoredPull = v.InferOutput<typeof StoredPullSchema>;
+
+export const PullPushSchema = v.object({
+  projectId: v.number(),
+  pull: StoredPullSchema,
+});
+
 export const PullRowSchema = v.object({
   number: v.number(),
   title: v.string(),
@@ -43,7 +78,11 @@ export const PullRowSchema = v.object({
   updatedAt: v.string(),
   endedAt: v.nullable(v.string()),
   headSha: v.string(),
+  headRef: v.string(),
+  baseRef: v.string(),
   htmlUrl: v.string(),
+  ci: PullCiSchema,
+  syncedAt: v.string(),
   verdict: v.nullable(PullVerdictSchema),
   driveCount: v.number(),
   ruleSync: v.nullable(RuleSyncSchema),
@@ -58,6 +97,7 @@ export const ProjectPullsSchema = v.object({
   state: v.picklist(pullListStates),
   error: v.nullable(v.string()),
   closedTruncated: v.boolean(),
+  syncedAt: v.nullable(v.string()),
   pulls: v.array(PullRowSchema),
 });
 

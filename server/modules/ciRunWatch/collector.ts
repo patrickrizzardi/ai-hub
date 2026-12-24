@@ -1,3 +1,4 @@
+import { backupInterval } from '../githubEvents';
 import { isFinished, readRun } from './runRead';
 import { runReport } from './runReport';
 import { bindWatchToRun, deleteWatch, pendingWatches, purgeStaleWatches } from './store';
@@ -5,6 +6,7 @@ import type { RunWatch } from './store';
 import type { RunWatchDeps } from './types';
 
 const COLLECT_INTERVAL_MS = 30_000;
+const VERIFIED_COLLECT_INTERVAL_MS = 10 * 60_000;
 const GIVE_UP_AFTER_HOURS = 24;
 const GIVE_UP_AFTER_MS = GIVE_UP_AFTER_HOURS * 60 * 60 * 1000;
 
@@ -79,19 +81,54 @@ const collectWatch = async (deps: RunWatchDeps, watch: RunWatch): Promise<boolea
   return true;
 };
 
+const lastCollectedAt = new Map<number, number>();
+
+const dueForBackup = (watch: RunWatch): boolean => {
+  const collectedAt = lastCollectedAt.get(watch.id);
+  if (collectedAt === undefined) return true;
+  const everyMs = backupInterval(watch.projectId, {
+    verifiedMs: VERIFIED_COLLECT_INTERVAL_MS,
+    unverifiedMs: COLLECT_INTERVAL_MS,
+  });
+  return Date.now() - collectedAt >= everyMs;
+};
+
+export type WatchFilter = (watch: RunWatch) => boolean;
+
 let collecting = false;
-export const collectRunWatches = async (deps: RunWatchDeps): Promise<number> => {
-  if (collecting) return 0;
+let rerunFilters: Array<WatchFilter> = [];
+
+const collectMatching = async (deps: RunWatchDeps, filter: WatchFilter): Promise<number> => {
+  let delivered = 0;
+  await purgeStaleWatches();
+  for (const watch of await pendingWatches()) {
+    if (!filter(watch)) continue;
+    lastCollectedAt.set(watch.id, Date.now());
+    try {
+      if (await collectWatch(deps, watch)) delivered += 1;
+    } catch (error) {
+      warnOnce(watch.id, error instanceof Error ? error.message : String(error));
+    }
+  }
+  return delivered;
+};
+
+export const collectRunWatches = async (
+  deps: RunWatchDeps,
+  filter: WatchFilter = () => true,
+): Promise<number> => {
+  if (collecting) {
+    rerunFilters.push(filter);
+    return 0;
+  }
   collecting = true;
   let delivered = 0;
   try {
-    await purgeStaleWatches();
-    for (const watch of await pendingWatches()) {
-      try {
-        if (await collectWatch(deps, watch)) delivered += 1;
-      } catch (error) {
-        warnOnce(watch.id, error instanceof Error ? error.message : String(error));
-      }
+    delivered = await collectMatching(deps, filter);
+    while (rerunFilters.length > 0) {
+      const queued = rerunFilters;
+      rerunFilters = [];
+      delivered += await collectMatching(deps, (watch) => queued.some((one) => one(watch)));
     }
   } catch (error) {
     console.error('Collecting run watches failed', error);
@@ -101,12 +138,38 @@ export const collectRunWatches = async (deps: RunWatchDeps): Promise<number> => 
   return delivered;
 };
 
-export const startRunWatchCollection = (deps: RunWatchDeps): void => {
+let startedDeps: RunWatchDeps | null = null;
+
+export const collectWatchesOfRunSoon = (run: {
+  projectId: number;
+  runId: number | null;
+  branch: string | null;
+}): void => {
+  if (startedDeps === null) return;
+  collectRunWatches(
+    startedDeps,
+    (watch) =>
+      watch.projectId === run.projectId &&
+      (watch.target.kind === 'run'
+        ? run.runId === null || watch.target.runId === run.runId
+        : run.branch === null || watch.target.branch === run.branch),
+  ).catch((error: unknown) => {
+    console.error('Collecting run watches failed', error);
+  });
+};
+
+export const startRunWatchCollection = (deps: RunWatchDeps): (() => void) => {
+  startedDeps = deps;
   const pass = (): void => {
-    collectRunWatches(deps).catch((error: unknown) => {
+    collectRunWatches(deps, dueForBackup).catch((error: unknown) => {
       console.error('Collecting run watches failed', error);
     });
   };
   pass();
-  setInterval(pass, COLLECT_INTERVAL_MS).unref();
+  const timer = setInterval(pass, COLLECT_INTERVAL_MS);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    startedDeps = null;
+  };
 };

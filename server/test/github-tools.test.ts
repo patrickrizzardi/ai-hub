@@ -14,6 +14,7 @@ import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 import { GITHUB_API_ORIGIN, GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
 import { storeConversationMarker } from './storingTranscript';
+import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
 
 /*
  * The CI tools and the token's way out of the remote tools, end to end (sessions/hubGitCi.ts,
@@ -529,6 +530,40 @@ describe('wait_for_checks', () => {
     expect(clock.pauses[2]).toBeLessThanOrEqual(10_000);
     expect(elapsed).toBeGreaterThanOrEqual(130_000);
     expect(elapsed).toBeLessThan(131_000);
+  });
+});
+
+describe('wait_for_checks and a check delivery', () => {
+  test('a signed check_run delivery wakes the wait, which then confirms the finished set and answers', async () => {
+    const { setWebhookVerified } = await import('../modules/githubEvents');
+    const { session, sha } = await withPull({ toolTimeoutMs: 603_000, waitMs: 600_000 });
+    setWebhookVerified(world.project, true);
+    const build = { name: 'build', status: 'completed', conclusion: 'success' };
+    const rounds = routeChecks(sha, [
+      { runs: [{ ...build, status: 'in_progress', conclusion: null }] },
+      { runs: [build] },
+    ]);
+    try {
+      const waiting = session.call('mcp__hub__wait_for_checks');
+      await until(() => rounds() === 1);
+      setSystemTime(new Date(Date.now() + 31_000));
+      const startedAt = Date.now();
+
+      await deliverSigned(world.user, 'check_run', {
+        action: 'completed',
+        repository: { full_name: SLUG },
+        check_run: { head_sha: sha },
+      });
+      const { text } = await waiting;
+
+      expect(text).toStartWith('Every check has finished.');
+      expect(rounds()).toBe(3);
+      expect(Date.now() - startedAt).toBeLessThan(15_000);
+    } finally {
+      setSystemTime();
+      setWebhookVerified(world.project, false);
+      await settleDeliveries();
+    }
   });
 });
 

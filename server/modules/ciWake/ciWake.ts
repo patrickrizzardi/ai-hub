@@ -1,5 +1,7 @@
 import { proofHolds, readFrontEndProof } from '../doorVerdict';
+import { asBackground } from '../github';
 import { GithubError } from '../github/client';
+import { storedPullsAtHead } from '../githubPulls';
 import type { ListedPull } from '../pullList/githubPulls';
 import { sendHubMessage } from '../sessions/dispatch';
 import { liveEndStored } from '../sessions/handedOff';
@@ -63,10 +65,12 @@ const checksAllPassed = (snapshot: Snapshot): boolean =>
   snapshot.running === 0 &&
   snapshot.checks.every((check) => check.verdict === 'pass' || check.verdict === 'skipped');
 
+type WakePull = Pick<ListedPull, 'number' | 'headSha' | 'baseRef'>;
+
 export const messageOpenersOfPulls = async (
   project: GitProject,
   token: string,
-  pulls: ReadonlyArray<ListedPull>,
+  pulls: ReadonlyArray<WakePull>,
 ): Promise<void> => {
   const openers = await openersOfPulls(
     project.userId,
@@ -103,7 +107,7 @@ export const messageOpenersOfPulls = async (
 
 const wakeOpener = async (
   project: GitProject,
-  pull: ListedPull,
+  pull: WakePull,
   opener: PullOpener,
   failed: ReadonlyArray<FailedCheck>,
 ): Promise<void> => {
@@ -116,7 +120,7 @@ const wakeOpener = async (
 const nudgeOpener = async (
   project: GitProject,
   token: string,
-  pull: ListedPull,
+  pull: WakePull,
   opener: PullOpener,
 ): Promise<void> => {
   const proof = await readFrontEndProof({
@@ -133,4 +137,15 @@ const nudgeOpener = async (
   const live = await liveEndStored(opener.openedBySessionId);
   await sendHubMessage(project.userId, live, proofNudgeMessage(pull, proof, fence, note), null);
   await markNudgedAtHead(project.userId, project.id, pull.number, pull.headSha);
+};
+
+export const messageOpenersAtHead = async (
+  project: GitProject,
+  token: string,
+  headSha: string,
+): Promise<void> => {
+  const pulls = await storedPullsAtHead(project.userId, project.id, headSha);
+  if (pulls.length > 0) {
+    await asBackground('ciWake', async () => messageOpenersOfPulls(project, token, pulls));
+  }
 };

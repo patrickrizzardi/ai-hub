@@ -2,21 +2,26 @@ import { GithubError, githubApi } from '../github/client';
 
 export const LIST_PAGE_SIZE = 100;
 export const LIST_MAX_PAGES = 3;
-export const LIST_MEMO_MS = 45_000;
 
-interface ListedPullAnswer {
+export interface ListedPullAnswer {
   number: number;
-  state?: string;
-  draft?: boolean;
-  title?: string;
-  body?: string | null;
-  html_url?: string;
-  updated_at?: string;
-  merged_at?: string | null;
-  closed_at?: string | null;
-  labels?: Array<{ name?: string }>;
-  head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
-  base?: { ref?: string };
+  state?: string | undefined;
+  draft?: boolean | undefined;
+  title?: string | undefined;
+  body?: string | null | undefined;
+  html_url?: string | undefined;
+  updated_at?: string | undefined;
+  merged_at?: string | null | undefined;
+  closed_at?: string | null | undefined;
+  labels?: Array<{ name?: string | undefined }> | undefined;
+  head?:
+    | {
+        sha?: string | undefined;
+        ref?: string | undefined;
+        repo?: { full_name?: string | undefined } | null | undefined;
+      }
+    | undefined;
+  base?: { ref?: string | undefined } | undefined;
 }
 
 export interface ListedPull {
@@ -40,7 +45,7 @@ const stateOf = (answer: ListedPullAnswer): ListedPull['state'] => {
   return (answer.merged_at ?? null) === null ? 'closed' : 'merged';
 };
 
-const listedPullOf = (answer: ListedPullAnswer): ListedPull => {
+export const listedPullOf = (answer: ListedPullAnswer): ListedPull => {
   const mergedAt = answer.merged_at ?? null;
   const state = stateOf(answer);
   return {
@@ -88,39 +93,4 @@ export const listClosedPulls = async (
     LIST_MAX_PAGES,
   );
   return { pulls: page.items.map(listedPullOf), truncated: page.more };
-};
-
-interface ListedPulls {
-  pulls: Array<ListedPull>;
-  closedTruncated: boolean;
-}
-
-const memo = new Map<string, { expiresAt: number; listed: Promise<ListedPulls> }>();
-
-export const forgetListedPulls = (): void => {
-  memo.clear();
-};
-
-const readListedPulls = async (token: string, slug: string): Promise<ListedPulls> => {
-  const [open, closed] = await Promise.all([
-    listOpenPulls(token, slug),
-    listClosedPulls(token, slug),
-  ]);
-  return { pulls: [...open, ...closed.pulls], closedTruncated: closed.truncated };
-};
-
-export const listPulls = async (token: string, slug: string): Promise<ListedPulls> => {
-  const now = Date.now();
-  for (const [key, entry] of memo) {
-    if (entry.expiresAt <= now) memo.delete(key);
-  }
-  const key = `${token}\n${slug}`;
-  const memoized = memo.get(key);
-  if (memoized !== undefined) return memoized.listed;
-  const listed = readListedPulls(token, slug);
-  memo.set(key, { expiresAt: now + LIST_MEMO_MS, listed });
-  listed.catch(() => {
-    if (memo.get(key)?.listed === listed) memo.delete(key);
-  });
-  return listed;
 };

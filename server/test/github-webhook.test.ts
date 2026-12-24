@@ -7,6 +7,14 @@ import { signatureMatches, signatureOf } from '../modules/githubWebhook/signatur
 
 const HUB_URL = 'https://hub.test';
 const WEBHOOK_URL = `${HUB_URL}/api/v1/webhooks/github`;
+const HUB_EVENTS = ['check_suite', 'check_run', 'workflow_run', 'status', 'pull_request', 'push'];
+
+const currentHook = (id: number): object => ({
+  id,
+  active: true,
+  events: HUB_EVENTS,
+  config: { url: WEBHOOK_URL, content_type: 'json' },
+});
 
 let h: Harness;
 let api: FakeGithub;
@@ -159,7 +167,6 @@ describe('the webhook route', () => {
 
   test.each([
     ['a ping', { event: 'ping' }],
-    ['a check suite that was requested', { action: 'requested' }],
     ['an event the hub does not act on', { event: 'issues' }],
   ])('Medium: %s starting work', async (_name, given) => {
     const repo = await newRepo();
@@ -228,11 +235,12 @@ describe('the hub registering its webhook', () => {
       (request) => request.method === method && request.path.startsWith(`/repos/${slug}/hooks`),
     );
 
-  test('High: a hook registered twice, registered with the wrong URL, events or secret, or a project that is not gated or never-ask getting one', async () => {
+  test('High: a hook registered twice, or registered with the wrong URL, events or secret, or not read back from GitHub', async () => {
     await production(async () => {
       const repo = await newRepo();
       api.route('GET', `/repos/${repo.slug}/hooks?per_page=100`, { body: [] });
       api.route('POST', `/repos/${repo.slug}/hooks`, { body: { id: 7 } });
+      api.route('GET', `/repos/${repo.slug}/hooks/7`, { body: currentHook(7) });
       await register(repo);
       await register(repo);
       const [created] = writesTo(repo.slug, 'POST');
@@ -240,7 +248,7 @@ describe('the hub registering its webhook', () => {
       expect(created?.body).toEqual({
         name: 'web',
         active: true,
-        events: ['check_suite', 'check_run', 'workflow_run', 'pull_request'],
+        events: HUB_EVENTS,
         config: {
           url: WEBHOOK_URL,
           content_type: 'json',
@@ -248,17 +256,24 @@ describe('the hub registering its webhook', () => {
           insecure_ssl: '0',
         },
       });
+      const { webhookVerified } = await import('../modules/githubEvents');
+      expect(webhookVerified(repo.project)).toBe(true);
+    });
+  });
 
+  test('High: a project whose merge setting is always ask getting no hook, so its stored pull requests never see a delivery', async () => {
+    await production(async () => {
       const quiet = await newRepo();
       const { default: Project } = await import('../database/models/Project');
       const row = await Project.findByPk(quiet.project);
       await row?.update({
         gitApprovals: { ...(row?.gitApprovals ?? {}), merge: 'always' } as never,
       });
+      api.route('GET', `/repos/${quiet.slug}/hooks?per_page=100`, { body: [] });
+      api.route('POST', `/repos/${quiet.slug}/hooks`, { body: { id: 8 } });
+      api.route('GET', `/repos/${quiet.slug}/hooks/8`, { body: currentHook(8) });
       await register(quiet);
-      expect(api.requests.some(({ path }) => path.startsWith(`/repos/${quiet.slug}/hooks`))).toBe(
-        false,
-      );
+      expect(writesTo(quiet.slug, 'POST')).toHaveLength(1);
     });
   });
 
@@ -276,11 +291,12 @@ describe('the hub registering its webhook', () => {
         ],
       });
       api.route('PATCH', `/repos/${repo.slug}/hooks/9`, { body: { id: 9 } });
+      api.route('GET', `/repos/${repo.slug}/hooks/9`, { body: currentHook(9) });
       await register(repo);
       expect(writesTo(repo.slug, 'POST')).toHaveLength(0);
       const [patched] = writesTo(repo.slug, 'PATCH');
       expect(patched?.body).toMatchObject({
-        events: ['check_suite', 'check_run', 'workflow_run', 'pull_request'],
+        events: HUB_EVENTS,
         config: { url: WEBHOOK_URL, secret: await secretOf(repo.user) },
       });
     });

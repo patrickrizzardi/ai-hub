@@ -1,12 +1,14 @@
-import { pause } from '../github';
+import { backupInterval, createGithubWaiter } from '../githubEvents';
 import { isFinished, readRun } from './runRead';
 import type { RunLookup } from './runRead';
 import { runReport } from './runReport';
+import { collectWatchesOfRunSoon } from './collector';
 import { insertWatch } from './store';
 import type { RunTarget } from './store';
 import type { RunNaming, RunReportDeps, RunWatchContext, RunWatchOps } from './types';
 
 const RUN_POLL_MS = 15_000;
+const VERIFIED_RUN_POLL_MS = 2 * 60_000;
 const POLL_RESERVE_MS = 20_000;
 
 const targetOf = (context: RunWatchContext, { runId, workflow, branch }: RunNaming): RunTarget => {
@@ -74,6 +76,13 @@ export const runWatchOps = (
           lookup.kind === 'found'
             ? `run ${lookup.run.runId} (${fence(lookup.run.status)}) ${fence(lookup.run.url)}`
             : `${namedTarget(target)}, which has not started yet`;
+        if (added) {
+          collectWatchesOfRunSoon({
+            projectId: project.id,
+            runId: bound.kind === 'run' ? bound.runId : null,
+            branch: bound.kind === 'workflowBranch' ? bound.branch : null,
+          });
+        }
         return added
           ? `Watching ${what}. When it finishes, success or failure, you get a hub message with its conclusion, jobs and, on a failure, the failing step's log tail, also if the hub restarts first. Carry on, or end your turn.`
           : `You already watch ${what}: you get one message when it finishes.`;
@@ -88,6 +97,10 @@ export const runWatchOps = (
         const resume = context.markWaiting();
         const held = context.holdSignal();
         const ending = AbortSignal.any([...(signal === undefined ? [] : [signal]), held.signal]);
+        const events = createGithubWaiter({
+          projectId: project.id,
+          runId: target.kind === 'run' ? target.runId : undefined,
+        });
         try {
           let last: string | null = null;
           for (;;) {
@@ -115,9 +128,14 @@ export const runWatchOps = (
               last = `${namedTarget(target)} has not started yet.`;
             }
             const left = deadline - Date.now() - POLL_RESERVE_MS;
-            await pause(Math.max(0, Math.min(RUN_POLL_MS, left)), ending);
+            const backupMs = backupInterval(project.id, {
+              verifiedMs: VERIFIED_RUN_POLL_MS,
+              unverifiedMs: RUN_POLL_MS,
+            });
+            await events.next(Math.max(0, Math.min(backupMs, left)), ending);
           }
         } finally {
+          events.stop();
           held.stop();
           resume();
         }

@@ -3,10 +3,10 @@ import type {
   SessionPulls,
   SessionPullsProject,
 } from '../../../shared/validation/SessionPulls';
-import { listOpenPulls } from '../pullList/githubPulls';
+import { storedPulls } from '../githubPulls';
 import { failureOf, pullRowsOf } from '../pullList/pullList';
 import { sessionsInTreeAndHandOffChain } from '../sessions/handOffChain';
-import { gitTokenOf, repoProjectOf } from '../worktrees/project';
+import { repoProjectOf } from '../worktrees/project';
 import { pullsOpenedBy } from './store';
 import type { RecordedPull } from './store';
 
@@ -30,7 +30,7 @@ const readProject = async (
       };
     }
     const { slug } = project.github;
-    const open = await listOpenPulls(await gitTokenOf(userId), slug);
+    const open = await storedPulls(userId, projectId, ['open']);
     const openedBy = new Map(recorded.map((pull) => [pull.prNumber, pull]));
     const mine = open.filter((pull) => openedBy.has(pull.number));
     const rows = await pullRowsOf(userId, projectId, slug, mine);

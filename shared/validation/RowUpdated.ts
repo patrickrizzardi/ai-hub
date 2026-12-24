@@ -20,7 +20,7 @@ import { OrgChartViewSchema } from './Org';
 import { PauseAllStateSchema } from './PauseAll';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
-import { PullVerdictPushSchema } from './PullList';
+import { PullPushSchema, PullVerdictPushSchema } from './PullList';
 import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
@@ -304,6 +304,7 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('pullVerdict'),
     row: PullVerdictPushSchema,
   }),
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('pull'), row: PullPushSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

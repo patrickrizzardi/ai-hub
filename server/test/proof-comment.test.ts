@@ -116,6 +116,7 @@ const openPulls = (world: World, pulls: Array<{ number: number; sha: string }>):
         number: pull.number,
         title: `Pull request ${pull.number}`,
         state: 'open',
+        updated_at: '2026-12-10T10:00:00Z',
         head: { ref: 'feature', sha: pull.sha },
         base: { ref: 'main' },
         labels: [],

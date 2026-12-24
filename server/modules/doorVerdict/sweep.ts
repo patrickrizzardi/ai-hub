@@ -11,6 +11,7 @@ import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { withPullLock } from '../autoMerge';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
+import { syncProjectPulls } from '../githubPulls';
 import { keepWebhookRegistered } from '../githubWebhook';
 import { messageOpenersOfPulls } from '../ciWake/ciWake';
 import { keepRequiredChecks } from '../requiredChecks/keep';
@@ -141,6 +142,19 @@ const releaseNeverAskProjects = async (rows: ReadonlyArray<Project>, now: Date):
   }
 };
 
+const syncStoredPulls = async (
+  target: { userId: number; projectId: number; slug: string; token: string },
+  pulls: Parameters<typeof syncProjectPulls>[1],
+): Promise<string | null> => {
+  try {
+    await syncProjectPulls(target, pulls);
+    return null;
+  } catch (error) {
+    if (stopsUser(error)) throw error;
+    return `Storing the pull requests of ${target.slug} failed: ${problemOf(error)}`;
+  }
+};
+
 const sweepOnce = async (now: Date): Promise<SweepSummary> => {
   const summary: SweepSummary = { projects: 0, listed: 0, refreshed: 0, commented: 0 };
   const stoppedUsers = new Set<number>();
@@ -204,7 +218,11 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
       await asBackground('ciWake', async () =>
         messageOpenersOfPulls(asGithub(project), token, pulls),
       );
-      noteProblem(project.id, comments.problem);
+      const syncProblem = await syncStoredPulls(
+        { userId: project.userId, projectId: project.id, slug, token },
+        pulls,
+      );
+      noteProblem(project.id, syncProblem ?? comments.problem);
     } catch (error) {
       if (stopsUser(error)) stoppedUsers.add(project.userId);
       noteProblem(project.id, problemOf(error));

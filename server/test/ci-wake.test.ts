@@ -5,6 +5,7 @@ import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
 import { mainTipOf, READY_CHECK, readyRepositoryFiles, routeRequiredChecks } from './readyProject';
 
 /*
@@ -110,6 +111,7 @@ const open = (...pulls: Array<Pull>): void => {
         number: pull.number,
         title: `Pull request ${pull.number}`,
         state: 'open',
+        updated_at: '2026-12-14T10:00:00Z',
         head: { ref: 'feature', sha: pull.sha },
         base: { ref: 'main' },
         labels: [],
@@ -317,5 +319,42 @@ describe('the green-but-undriven proof nudge', () => {
     await sweepVerdicts();
     expect(received.get(opener)?.filter((text) => text.includes('are green'))).toHaveLength(2);
     expect(await nudgedHead(82)).toBeNull();
+  });
+});
+
+describe('the red-CI wake on a check delivery', () => {
+  test('Medium: a signed check_run delivery wakes the opener of the red pull request without a sweep, once', async () => {
+    const { storePull } = await import('../modules/githubPulls');
+    const { listedPullOf } = await import('../modules/pullList/githubPulls');
+    const opener = await newSession('Backend Engineer');
+    await openedBy(opener, 91);
+    const head = await commit('red by delivery');
+    open({ number: 91, sha: head, runs: [ok(11, 'lint'), red(12, 'unit tests')] });
+    await storePull(
+      world.user,
+      world.project,
+      listedPullOf({
+        number: 91,
+        state: 'open',
+        draft: false,
+        updated_at: '2026-12-24T10:00:00Z',
+        head: { sha: head, ref: 'feature' },
+        base: { ref: 'main' },
+      }),
+    );
+    const delivery = {
+      action: 'completed',
+      repository: { full_name: SLUG },
+      check_run: { head_sha: head },
+    };
+
+    await deliverSigned(world.user, 'check_run', delivery);
+    await until(() => (received.get(opener)?.length ?? 0) === 1, 8_000);
+    await deliverSigned(world.user, 'check_run', delivery);
+    await settleDeliveries();
+
+    expect(received.get(opener)).toHaveLength(1);
+    expect(received.get(opener)?.[0]).toMatch(/unit tests.*jobId 12/s);
+    expect(await wokenHead(91)).toBe(head);
   });
 });
