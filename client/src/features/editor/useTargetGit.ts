@@ -15,13 +15,13 @@ export interface TargetGit {
 }
 
 /** The git reads and the push for the worktree Commit… and Push act on. */
-export const useTargetGit = (target: WorktreeRow | null, visible: boolean): TargetGit => {
+export const useTargetGit = (target: WorktreeRow | null): TargetGit => {
   const worktreeId = target?.worktree.id ?? 0;
   // the same read the Editor tab's count makes (useEditorWorktrees re-reads it when the live feed
   // says the target's files changed), so this one needs no trigger of its own
   const changes = useWorktreeChanges(target === null ? null : worktreeId, undefined);
   // only the owner's own worktrees have a git group: agents push their own
-  const publish = usePublishStatus(worktreeId, target !== null, visible);
+  const publish = usePublishStatus(worktreeId, target !== null);
   const push = usePushBranch(worktreeId);
   return {
     changes,

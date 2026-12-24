@@ -143,3 +143,35 @@ test('focus stays in the git group when a push removes the Push button', async (
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Push' })).toBeNull());
   expect(document.activeElement).toBe(link.closest('[role="status"]'));
 });
+
+test('Medium: a commit made outside the hub reaches the git group from the worktreePublish push, and a reconnect reads the standing again (card #3828)', async () => {
+  const server = fakeProjectsServer({
+    worktrees: [ownWorktree],
+    publish: { 9: standing({}) },
+  });
+  const user = userEvent.setup({ delay: null });
+  await openEditor(server, user);
+  await server.openSockets();
+  await screen.findByText('2 commits');
+  const readsBeforePush = server.sent('GET', '/worktrees/9/publish').length;
+
+  await server.pushFrame({
+    type: 'rowUpdated',
+    kind: 'worktreePublish',
+    row: standing({
+      unpushed: 0,
+      onGithub: true,
+      pullRequest: { number: 612, url: 'https://github.test/pull/612' },
+    }),
+  });
+  const link = await screen.findByRole('link', { name: 'PR #612 ↗' });
+  expect(link.getAttribute('href')).toBe('https://github.test/pull/612');
+  expect(screen.queryByText('2 commits')).toBeNull();
+  expect(server.sent('GET', '/worktrees/9/publish')).toHaveLength(readsBeforePush);
+
+  await server.closeSockets();
+  await server.openSockets();
+  await waitFor(() =>
+    expect(server.sent('GET', '/worktrees/9/publish').length).toBeGreaterThan(readsBeforePush),
+  );
+});
