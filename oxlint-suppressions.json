@@ -11162,7 +11162,7 @@
       "count": 5
     },
     "local/no-prose-comments": {
-      "count": 47
+      "count": 46
     }
   },
   "server/modules/sessions/sshAccessBoardEnds.ts": {

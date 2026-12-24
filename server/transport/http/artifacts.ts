@@ -13,7 +13,8 @@ import {
   revokeShare,
   updateShare,
 } from '../../modules/artifacts/share/shares';
-import { ownedSession, sessionsInTreeAndHandOffChain } from '../../modules/sessions/sessions';
+import { ownedSession } from '../../modules/sessions/sessions';
+import { sessionsInTreeAndHandOffChain } from '../../modules/sessions/handOffChain';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
