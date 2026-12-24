@@ -276,6 +276,19 @@ deployed), with no `cf-mitigated` header and no Cloudflare page. The second must
 deletes the `ai-hub-github-webhook` app and the WAF rule and reads Cloudflare back. GitHub's deliveries then fail at
 the Access sign-in; nothing on the hub changes.
 
+**Applied state (2026-12-24).** The three objects were created through the Cloudflare API with the
+script's own request bodies, then read back; `ai-hub-main` was compared field by field before and
+after and did not change. Account `0e9225758026c07bb3e48ded321d90d8`, zone `redact.digital`
+(`b50dc72bc69be5800e8206cbcb40dd98`):
+
+| Object                                         | Id                                     |
+| ---------------------------------------------- | -------------------------------------- |
+| Access app `ai-hub-github-webhook`             | `6d70d3aa-0f27-4d32-a07d-6b35141e56d5` |
+| its Bypass policy                              | `d62664e1-2df3-4b75-a93b-2cc113c0059f` |
+| WAF custom-rules entry point (created with it) | `76d7d386547c48e8afa6ef7730ae51d0`     |
+| the skip rule in it                            | `967711cf698548719b249c2140fd7b17`     |
+| login app `ai-hub-main` (never written)        | `d5c3f8d3-6108-40c8-a370-4fb7cd8ab732` |
+
 ### Rolling back the tunnel
 
 ```sh
