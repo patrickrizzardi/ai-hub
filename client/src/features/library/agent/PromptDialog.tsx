@@ -10,8 +10,9 @@ import { cx } from '@/lib/cx';
 import { formatTokens } from '@/lib/tokens';
 
 import type { AgentDetailView } from '../api/types';
+import { OnDemandTag } from './BudgetItems';
 import type { BudgetItem, PromptTexts } from './usePromptTexts';
-import { isCliOwned, itemKey, upFrontParts } from './usePromptTexts';
+import { isCliOwned, isDeferred, itemKey, upFrontParts } from './usePromptTexts';
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
@@ -36,6 +37,7 @@ const Piece = ({
   readonly sectionRef: (node: HTMLElement | null) => void;
 }): ReactElement => {
   const cli = isCliOwned(item);
+  const deferred = isDeferred(item);
   const names = item.kind === 'tools' && text !== null;
   return (
     <section ref={sectionRef} aria-labelledby={`${id}-h`}>
@@ -49,6 +51,7 @@ const Piece = ({
       >
         <span className="font-mono text-micro font-normal text-dim">{pad(index + 1)}</span>
         <span className={cli ? 'text-dim' : 'text-fg'}>{item.label}</span>
+        {deferred ? <OnDemandTag /> : null}
         {cli ? (
           <span className="font-normal whitespace-nowrap text-dim max-[760px]:order-5 max-[760px]:basis-full">
             not shown, owned by the CLI
@@ -184,7 +187,10 @@ const DialogBody = ({
                 <span className="font-mono text-micro text-dim max-[760px]:hidden">
                   {pad(i + 1)}
                 </span>
-                <span className="truncate">{item.label}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{item.label}</span>
+                  {isDeferred(item) ? <OnDemandTag /> : null}
+                </span>
                 <span className="font-mono text-meta">{formatTokens(item.tokens)}</span>
               </button>
             </li>
