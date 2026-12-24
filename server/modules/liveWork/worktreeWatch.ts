@@ -36,7 +36,7 @@ export const watchWorktreeFolders = async (
     try {
       const watcher = watch(join(worktreePath, folder), { persistent: false }, (kind, name) => {
         handlers.onChange();
-        if (kind === 'rename' && name !== null) considerEntry(folder, name);
+        if (kind === 'rename' && typeof name === 'string') considerEntry(folder, name);
       });
       watcher.on('error', (error) => {
         closeFolder(folder);
