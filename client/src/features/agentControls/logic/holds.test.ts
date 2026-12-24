@@ -20,7 +20,7 @@ test('holdTitle and holdRowLine tell Paused from Stopped and who can release', (
   expect(holdTitle(own, label)).toBe('Paused by you');
   expect(holdTitle({ ...own, stopped: true }, label)).toBe('Stopped by you');
   expect(holdRowLine(own, label)).toBe('Paused by you · its lead can’t resume it');
-  expect(holdRowLine(byAgent, label)).toBe('Paused by Planner #31 · stays paused after Resume all');
+  expect(holdRowLine(byAgent, label)).toBe('Paused by Planner #31 · Resume all releases it');
 });
 
 test('holdLockLine locks only a hold the owner set', () => {
@@ -35,6 +35,6 @@ test('holdLockLine locks only a hold the owner set', () => {
   expect(holdLockLine(own, []).text).toBe('Only you can resume it.');
   expect(holdLockLine(byAgent, lead)).toEqual({
     locked: false,
-    text: 'You or its leads (Planner #31, Lead Agent #12) can resume it. Resume all leaves it paused.',
+    text: 'You or its leads (Planner #31, Lead Agent #12) can resume it, and so does Resume all.',
   });
 });

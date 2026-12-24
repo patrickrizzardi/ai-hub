@@ -7,8 +7,8 @@ import { sessionsChanged } from './holdWake';
  * too: whatever would start its next run (an owner's message, a hub message, a watch wake, a report,
  * a dispatch) waits until the hold ends. Process memory; turns.ts reads it wherever a message is held,
  * and users.allPausedAt stores that a hold stands, so a restart comes back held
- * (holdEverySessionAfterRestart). The hold sits beside a session's own pause, never in place of it: a
- * session paused on its own stays paused when the owner resumes everyone.
+ * (holdEverySessionAfterRestart). The hold sits beside a session's own pause, never in place of it: both
+ * end when the owner resumes everyone.
  */
 
 const allHolds = new Set<number>();

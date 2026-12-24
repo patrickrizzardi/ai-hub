@@ -17,10 +17,10 @@ import type { InspectedFile } from './sniff';
  * (files/send.ts); a listing names its columns.
  *
  * A finished file waits, with messageId null, for a message to take it (images/send.ts); until then
- * the owner may delete it, and the chat's list (listFiles) leaves it out. A file no message took is
+ * the owner may delete it, and the list (listFiles) leaves it out. A file no message took is
  * swept a day after it finished (images/store.ts sweepAbandoned). A file an agent shared (source
- * `agent`, migration 152, files/share.ts) is never taken by a message, deleted by the owner, listed
- * or swept: the transcript shows it under the call that shared it.
+ * `agent`, migration 152, files/share.ts) is never taken by a message, deleted or swept; it is
+ * listed with messageId null, and the transcript shows it under the call that shared it.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -160,16 +160,18 @@ export const storeAgentFile = async (
   data: Buffer,
 ): Promise<SessionFile> => insertFile(file, inspected, data);
 
-// Every file of the caller's session and its hand-off chain that a message carried: messages oldest
-// first (by the message's earliest file), each message's files in the order attached (its
-// `position`), not the order they finished uploading in, so a client that fills a message's files
-// from this list shows them as the transcript does. One not sent yet is the composer's, not the chat's.
+// Every file of the caller's session and its hand-off chain that a message carried or an agent shared:
+// oldest first, a message's files together (by its earliest file) in the order attached (`position`),
+// so a client filling a message's files from this list shows them as the transcript does; an agent's
+// file (no message) by its own time. An upload not sent yet is the composer's, not this list's.
 export const listFiles = async (userId: number, sessionId: string): Promise<Array<SessionFile>> => {
   const session = await ownedSession(userId, sessionId);
   const rows = await sequelize.query<FileRow>(
     `SELECT ${FILE_COLUMNS} FROM "sessionFiles"
-     WHERE "sessionId" = ANY($1::uuid[]) AND "messageId" IS NOT NULL AND "source" <> 'agent'
-     ORDER BY MIN("createdAt") OVER (PARTITION BY "messageId"), "messageId", "position", "id"`,
+     WHERE "sessionId" = ANY($1::uuid[]) AND ("source" = 'agent' OR "messageId" IS NOT NULL)
+     ORDER BY CASE WHEN "messageId" IS NULL THEN "createdAt"
+                   ELSE MIN("createdAt") OVER (PARTITION BY "messageId") END,
+              "messageId", "position", "id"`,
     { bind: [await sessionsInHandOffChain(userId, session.id)], type: QueryTypes.SELECT },
   );
   return rows.map(toFile);

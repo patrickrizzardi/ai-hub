@@ -69,8 +69,7 @@ export const resumeAllDeliveries = (userId: number): Array<{ sessionId: string }
   const released: Array<{ sessionId: string } & Released> = [];
   for (const [sessionId, hold] of [...holding]) {
     if (hold.userId !== userId) continue;
-    hold.flags = releaseHold(hold.flags, 'ownerWide');
-    if (isHeld(hold.flags)) continue;
+    hold.flags = releaseHold(hold.flags, 'owner');
     released.push({ sessionId, ...handOver(sessionId, hold) });
   }
   return released;

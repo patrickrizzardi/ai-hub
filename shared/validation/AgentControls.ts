@@ -25,8 +25,9 @@ import * as v from 'valibot';
  * every session of the user), and only the owner releases
  * it: a lead's message, dispatch or resume_agent never starts the agent. An agent's hold (a lead's
  * pause_agent or stop_agent) is released by that agent, any lead above it, or the owner. A session
- * can carry both; then it stays held until the owner releases his. Resume all releases only the
- * owner's holds; the owner's per-agent Resume releases every hold on that session.
+ * can carry both; then it stays held until the owner releases his. Resume all releases every hold
+ * on every session of the user, the agents' included; the owner's per-agent Resume releases every
+ * hold on that session.
  *
  * REST (all need the signed-in user; every id must be a session of the user, else 404):
  *  POST /api/v1/agent-controls/:sessionId/pause    body none
@@ -40,7 +41,7 @@ import * as v from 'valibot';
  *  POST /api/v1/pause-all/pause    the running agents: Pause (PauseAllState.ts), no body
  *  POST /api/v1/pause-all/stop     all agents: Stop,  body ControlRequest
  *  POST /api/v1/pause-all/kill     all agents: Kill,  body ControlRequest
- *  POST /api/v1/pause-all/resume   releases the owner's holds on every session; an agent's hold stays
+ *  POST /api/v1/pause-all/resume   releases every hold, the owner's and the agents', on every session of the user
  *      the four "all" routes answer PauseAllState (PauseAll.ts), also pushed as a `pauseAll`
  *      rowUpdated
  *

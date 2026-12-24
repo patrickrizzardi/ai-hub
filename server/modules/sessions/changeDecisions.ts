@@ -2,7 +2,9 @@ import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChan
 import { approveChange, findChange, publishChange, rejectChange } from '../library/changes';
 import { markAsked } from '../library/changeAuthors';
 import { LibraryError } from '../library/errors';
+import Session from '../../database/models/Session';
 import { moveSession, sendHubMessage } from './dispatch';
+import { liveEndStored } from './handedOff';
 import { afterSshApprovalRefused, afterSshDecision } from './sshAccessDecisions';
 import type { CardReplacedNotice } from '../library/cardReplaced';
 import {
@@ -13,14 +15,14 @@ import {
   toolchainDecisionMessage,
 } from './hubMessage';
 import { gitOutcome } from './hubGit';
-import { isBusy } from './turns';
 
 /*
  * The owner's decision on a library change request (library/changes.ts), and the hub message that
- * tells the proposing sessions the outcome (hubMessage.ts libraryDecisionMessage), an approval with
- * the item's id so a create's new id reaches the agent: a rejection goes to every session that wrote
- * to the card, an applied change only to those running (and to a create's proposer, which needs the
- * id: libraryDecisionWaking). The message goes
+ * tells the sessions that wrote to the card the outcome (hubMessage.ts libraryDecisionMessage), an
+ * approval with the item's id so a create's new id reaches the agent. Every session that wrote to
+ * the card is told, approved or rejected, create, update or delete, idle or running, each at the
+ * live end of its hand-offs (a retired one is skipped): the owner ruled (card #3799) that a decision
+ * wakes them, so the report of the session that woke reaches the leads above it. The message goes
  * the way a wake-up or a take-back does (dispatch.ts sendHubMessage): into the session's running
  * run, else starting one, held while it is paused. It is sent after the decision is stored and
  * never waited on, so a session that cannot take it fails nothing; a session deleted since (its
@@ -70,20 +72,21 @@ const tellGit = async (
   else await sendHubMessage(userId, sessionId, text, null);
 };
 
-const libraryDecisionWaking = (
-  change: Pick<LibraryChangeDetail, 'authors' | 'proposerSessionId' | 'status' | 'operation'>,
-  busy: (sessionId: string) => boolean,
-): Array<string> => {
-  const sessions = new Set(
+const liveWriterSessions = async (
+  change: Pick<LibraryChangeDetail, 'authors' | 'proposerSessionId'>,
+): Promise<Array<string>> => {
+  const written = new Set(
     [...change.authors.map(({ sessionId }) => sessionId), change.proposerSessionId].flatMap(
       (sessionId) => (sessionId === null ? [] : [sessionId]),
     ),
   );
-  if (change.status !== 'approved') return [...sessions];
-  return [...sessions].filter(
-    (sessionId) =>
-      busy(sessionId) || (change.operation === 'create' && sessionId === change.proposerSessionId),
-  );
+  const live = new Set<string>();
+  for (const sessionId of written) live.add(await liveEndStored(sessionId));
+  const rows = await Session.findAll({
+    where: { id: [...live], retired: false },
+    attributes: ['id'],
+  });
+  return rows.map(({ id }) => id);
 };
 
 const tell = (userId: number, change: LibraryChangeDetail): void => {
@@ -128,12 +131,19 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
     deleted: change.operation === 'delete',
     note: change.decisionNote,
   });
-  const woken = libraryDecisionWaking(change, isBusy);
-  for (const sessionId of woken) {
-    sendHubMessage(userId, sessionId, text, null).catch((error: unknown) => {
-      console.error(`Telling session ${sessionId} of change ${change.id} failed`, error);
+  liveWriterSessions(change)
+    .then(async (sessions) => {
+      await Promise.all(
+        sessions.map(async (sessionId) =>
+          sendHubMessage(userId, sessionId, text, null).catch((error: unknown) => {
+            console.error(`Telling session ${sessionId} of change ${change.id} failed`, error);
+          }),
+        ),
+      );
+    })
+    .catch((error: unknown) => {
+      console.error(`Finding the sessions to tell of change ${change.id} failed`, error);
     });
-  }
 };
 
 const REDO_TOOL: Record<string, string> = {

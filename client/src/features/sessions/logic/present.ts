@@ -197,7 +197,7 @@ const pauseStatusAndStep = (
 ): { readonly status: AgentStatus; readonly step: string; readonly stepDetail?: string } => {
   if (paused.own) {
     // a hold from before the hub recorded who set it
-    return { status: 'paused', step: '‖ Paused', stepDetail: ' · stays paused after Resume all' };
+    return { status: 'paused', step: '‖ Paused', stepDetail: ' · Resume all releases it' };
   }
   if (paused.stopping) {
     return { status: 'stopping', step: '◌ Stopping · ending its current step' };

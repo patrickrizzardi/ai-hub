@@ -245,7 +245,7 @@ describe('held messages across a restart', () => {
   // paused with an owner message and a dispatcher message held, one an agent paused, and an idle one
   // that holds nothing; after the restart each is still paused with the same messages in the same
   // order, Resume all starts exactly one run for each session that held something, the agent's pause
-  // stands, and a second restart delivers nothing again.
+  // included (Chief, 2026-12-24), and a second restart delivers nothing again.
   test('Pause all, owner pause and agent pause keep their messages; Resume all starts each once', async () => {
     const cut = await newSession();
     const ownerPaused = await newSession();
@@ -299,12 +299,11 @@ describe('held messages across a restart', () => {
       ['owner one', 'dispatcher two', 'report three'],
     ]);
     expect(runs.get(ownerPaused)?.carried[0]).toHaveLength(3);
-    // the agent's pause is not the owner's to lift with Resume all, and the idle session never ran
-    expect(turns.isPaused(agentPaused)).toBe(true);
-    expect(runs.get(agentPaused)?.prompts).toEqual([]);
+    expect(turns.isPaused(agentPaused)).toBe(false);
+    expect(runs.get(agentPaused)?.prompts).toEqual(['for the agent-paused one']);
     expect(runs.get(idle)?.prompts).toEqual([]);
     expect(await storedPaused(ownerPaused)).toBe(false);
-    expect(await storedPaused(agentPaused)).toBe(true);
+    expect(await storedPaused(agentPaused)).toBe(false);
     const [stored] = (await sequelize.query(
       `SELECT "allPausedAt" FROM "users" WHERE "id" = :userId`,
       { replacements: { userId }, type: 'SELECT' },
@@ -314,14 +313,12 @@ describe('held messages across a restart', () => {
     // delivered once: what was handed over is gone from the table, what is still held is not
     await heldStore.flushed(ownerPaused);
     await heldStore.flushed(cut);
-    expect([await storedCount(cut), await storedCount(ownerPaused)]).toEqual([0, 0]);
-    expect(await storedCount(agentPaused)).toBe(1);
+    await heldStore.flushed(agentPaused);
+    expect(await Promise.all([cut, ownerPaused, agentPaused].map(storedCount))).toEqual([0, 0, 0]);
     const again = new Map([[agentPaused, recorder()]]);
     await restart(again);
-    expect(turns.heldCount(agentPaused)).toBe(1);
+    expect(turns.heldCount(agentPaused)).toBe(0);
     expect(again.get(agentPaused)?.prompts).toEqual([]);
-    await pauseModule.resumeSession(userId, agentPaused, 'agent');
-    expect(again.get(agentPaused)?.prompts).toEqual(['for the agent-paused one']);
   });
 
   // Bug caught: a hub that died after a resume reached the database but before its messages were
