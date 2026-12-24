@@ -18,7 +18,9 @@ loopback only. One compose service, `caddy`, is published on the LAN: port 443 o
 
 Its certificate is a real Let's Encrypt one, for `hub.redact.digital` and `*.edit.redact.digital`.
 Caddy proves the names with the DNS-01 challenge, writing a TXT record through Cloudflare's API, so
-nothing on the internet ever connects to this machine and port 80 stays closed. The image is Caddy
+nothing on the internet connects to this machine directly and port 80 stays closed. The one thing
+that reaches the hub from the internet is the owner's own visit and GitHub's webhook deliveries,
+both through the Cloudflare tunnel (below). The image is Caddy
 built with the `caddy-dns/cloudflare` module (`docker/caddy/Dockerfile`), and the configuration is
 `docker/caddy/Caddyfile`.
 
@@ -212,6 +214,80 @@ network never loses it.
    hub's own sign-in after your email's code, and live sessions must update without a reload. On
    the home network the same name goes to `10.1.4.4` through the gateway's record, with no Access
    page.
+
+### The one inbound path: GitHub's webhook
+
+GitHub cannot sign in to Access, so one path is open to the internet: **`POST
+https://hub.redact.digital/api/v1/webhooks/github`**. The hub verifies GitHub's HMAC signature on
+every delivery and refuses an unsigned or wrongly signed one; the edge only lets the request
+through. Every other path and method on `hub.redact.digital` keeps the Access sign-in and Cloudflare's
+protections. Three objects in Cloudflare make the exception, and `scripts/cloudflare-webhook-ingress.ts`
+declares and applies them:
+
+| Object                                  | What it does                                                                                                                                                                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access app `ai-hub-github-webhook`      | A second self-hosted app, destination `hub.redact.digital/api/v1/webhooks/github`, with one Bypass policy (everyone). Access picks the most specific path, so the login app `ai-hub-main` keeps every other path. The script never writes to `ai-hub-main`. |
+| WAF custom rule (zone `redact.digital`) | For host `hub.redact.digital`, path `/api/v1/webhooks/github`, method POST: skip the managed rules, Security Level and Browser Integrity Check, which would otherwise challenge a non-browser POST.                                                         |
+| Caddy, the tunnel                       | No change: Caddy already forwards `/api/*` to the hub, and the tunnel route is the existing one.                                                                                                                                                            |
+
+Access cannot match on method, and an Access app's path also covers the subpaths under it. That
+costs nothing here: the hub serves nothing under that path except the receiver, which answers 405 to
+any method but POST, and the WAF skip rule applies to the exact path and POST only, so a subpath
+keeps the edge's checks.
+
+There is no allow-list of GitHub's
+addresses: the list (`https://api.github.com/meta`, `hooks`) changes several times a year, a stale
+list silently drops real deliveries, and the signature is what authenticates the sender.
+
+The script needs a Cloudflare API token of its own (not the Caddy DNS token), created at My Profile ›
+API Tokens › Create custom token, with permissions Account › Access: Apps and Policies › Edit, Zone ›
+Zone WAF › Edit and Zone › Zone › Read, limited to this account and the zone `redact.digital`. Keep
+it in a file only you can read and run, from a checkout of this repository:
+
+```sh
+export CLOUDFLARE_INGRESS_TOKEN_FILE=~/.config/ai-hub/cloudflare-ingress-token
+bun scripts/cloudflare-webhook-ingress.ts           # the plan: reads Cloudflare, prints, writes nothing
+bun scripts/cloudflare-webhook-ingress.ts --apply   # applies it, then reads Cloudflare back and fails on any mismatch
+```
+
+It is idempotent: a second run plans nothing, a hand edit to the rule, the app's path or its policy is
+put back, and an app whose path was widened is deleted and created again. It only ever creates,
+changes or deletes the `ai-hub-github-webhook` app and its own WAF rule: any write whose address is
+an Access app with the destination `hub.redact.digital` (the login app) is refused before it is
+sent, and the read-back fails if that app differs from before. It also refuses to run if more than
+one app is named `ai-hub-github-webhook`, if that name belongs to an app covering the whole host, or
+if two WAF rules carry its description.
+
+**Check from outside.** The home network resolves `hub.redact.digital` to `10.1.4.4` and skips
+Cloudflare, so a plain `curl` from the LAN proves nothing. Send the request to a Cloudflare edge
+address instead, which reaches the hub the way GitHub does:
+
+```sh
+EDGE_IP=$(dig +short hub.redact.digital @1.1.1.1 | head -n 1)
+curl -si --resolve hub.redact.digital:443:$EDGE_IP -X POST https://hub.redact.digital/api/v1/webhooks/github
+curl -si --resolve hub.redact.digital:443:$EDGE_IP https://hub.redact.digital/api/v1/health
+```
+
+The first must answer with the hub's own response (a 4xx JSON error, or 404 before the receiver is
+deployed), with no `cf-mitigated` header and no Cloudflare page. The second must answer 302 to
+`cloudflareaccess.com`.
+
+**Rolling back the webhook path.** `bun scripts/cloudflare-webhook-ingress.ts --remove --apply`
+deletes the `ai-hub-github-webhook` app and the WAF rule and reads Cloudflare back. GitHub's deliveries then fail at
+the Access sign-in; nothing on the hub changes.
+
+**Applied state (2026-12-24).** The three objects were created through the Cloudflare API with the
+script's own request bodies, then read back; `ai-hub-main` was compared field by field before and
+after and did not change. Account `0e9225758026c07bb3e48ded321d90d8`, zone `redact.digital`
+(`b50dc72bc69be5800e8206cbcb40dd98`):
+
+| Object                                         | Id                                     |
+| ---------------------------------------------- | -------------------------------------- |
+| Access app `ai-hub-github-webhook`             | `6d70d3aa-0f27-4d32-a07d-6b35141e56d5` |
+| its Bypass policy                              | `d62664e1-2df3-4b75-a93b-2cc113c0059f` |
+| WAF custom-rules entry point (created with it) | `76d7d386547c48e8afa6ef7730ae51d0`     |
+| the skip rule in it                            | `967711cf698548719b249c2140fd7b17`     |
+| login app `ai-hub-main` (never written)        | `d5c3f8d3-6108-40c8-a370-4fb7cd8ab732` |
 
 ### Rolling back the tunnel
 

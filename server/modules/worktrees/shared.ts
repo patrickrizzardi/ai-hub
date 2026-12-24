@@ -3,6 +3,7 @@ import { repoGit } from '../git/repoGit';
 import { REMOTE_HEAD } from '../git/hubRepo';
 import { hasPath, hasRepo } from '../git/repoGitRun';
 import { isWorkspacePath } from '../projects/workspace';
+import { defaultBranchRefreshed } from './defaultBranchEvents';
 import { repoPath } from './paths';
 import { unpublishedDefault } from './project';
 import type { RepoProject } from './project';
@@ -25,6 +26,9 @@ import type { RepoProject } from './project';
  * made, and for every project at the hub's start (refreshAllShared, main.ts). A project not on the
  * layout yet is left alone: its folder is whatever an agent left there, and only the conversion
  * step turns it over (projects/convert.ts).
+ *
+ * Every refresh ends by telling the listeners of defaultBranchEvents.ts, which is how work that reacts to
+ * a commit landing on the default branch (board file triggers, live work's base) hears of it.
  *
  * Every refresh is followed by the hook set with afterRefresh: the rules sync (rulesSync/trigger.ts),
  * a registry rather than an import because the sync files board cards, which read this module. The
@@ -129,4 +133,5 @@ export const refreshShared = async (project: RepoProject): Promise<void> => {
       error,
     );
   }
+  defaultBranchRefreshed({ projectId: project.id, userId: project.userId });
 };

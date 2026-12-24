@@ -9,7 +9,7 @@ import { cx } from '@/lib/cx';
 import { imageUrl } from '../api/uploads';
 import { aspectOf, setLayout, setWidth, singleHeight, tileGap } from '../logic/imageLayout';
 import { formatBytes } from '../logic/upload';
-import { useImageViewer } from './ImageViewer';
+import { useMediaViewer } from './MediaViewer/Provider';
 import { MediaFailure, MediaLoading, mediaBoxLook, RetryButton, useSlowLoad } from './MediaBox';
 import { useGifPlayback } from './useGifPlayback';
 
@@ -66,7 +66,7 @@ const Tile = ({
   readonly more: number;
   readonly single: boolean;
 }): ReactElement => {
-  const viewer = useImageViewer();
+  const viewer = useMediaViewer();
   const ratio = aspectOf(image);
   const name = baseName(image.name);
   const [attempt, setAttempt] = useState(0);

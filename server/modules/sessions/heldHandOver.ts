@@ -66,6 +66,7 @@ export const releaseDeliveries = (sessionId: string, by: Release): Released => {
 
 export const resumeAllDeliveries = (userId: number): Array<{ sessionId: string } & Released> => {
   endAllHold(userId);
+  countsChanged(userId);
   const released: Array<{ sessionId: string } & Released> = [];
   for (const [sessionId, hold] of [...holding]) {
     if (hold.userId !== userId) continue;

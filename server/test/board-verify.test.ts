@@ -6,6 +6,8 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { predictedLine, timeBoxLine } from '../modules/board/spike';
 import { hubSettings, updateHubSettings } from '../modules/settings/hubSettings';
 import { runningCount } from '../modules/sessions/turns';
+import { holdAllDeliveries } from '../modules/sessions/allHold';
+import { resumeAllDeliveries } from '../modules/sessions/heldHandOver';
 import { requestVerifierStarts } from '../modules/sessions/verifiers';
 import { settleHubWork } from './settleHubWork';
 import { startHarness } from './harness';
@@ -429,6 +431,23 @@ describe('a round with no lead session', () => {
     expect((await cardOf(card)).status).toBe('done');
   });
 
+  // Bug caught: ending Pause all with no held message and no run to close changed no count, so a
+  // verifier launch it was holding waited for a 30 s timer. The end of the hold is the event.
+  test('ending Pause all starts a verifier launch it was holding, with no sweep', async () => {
+    const card = await needsReviewCard('Held by Pause all');
+    holdAllDeliveries(w.user);
+    await setLenses(card);
+    const row = await until(
+      async () => (await TaskVerification.findOne({ where: { taskId: card } })) ?? undefined,
+    );
+    await Bun.sleep(100);
+    expect(await Session.count({ where: { id: row.sessionId } })).toBe(0);
+    resumeAllDeliveries(w.user);
+    await until(async () =>
+      (await Session.count({ where: { id: row.sessionId } })) > 0 ? true : undefined,
+    );
+  });
+
   // Bug caught: the round's lead taken only from the finishing move's session, so a round the
   // owner started got the hub as lead although a session had finished the card.
   test("the owner setting lenses on a card a session accepted makes that session the verifier's lead", async () => {
@@ -589,6 +608,18 @@ describe('verification on finish', () => {
       await updateHubSettings({ maxRunningSessions: 20 });
       await requestVerifierStarts(w.user);
       expect(await hasSession(row.sessionId)).toBe(true);
+    }));
+
+  // Bug caught: a waiting verifier launch whose only wake was a 30 s timer when the owner raised the
+  // running-agents limit. The write to the hub settings now starts it; nothing here calls a sweep.
+  test('raising the running-agents limit starts a waiting verifier with no sweep and no run closing', async () =>
+    withLimit(2, async () => {
+      const card = await queuedCard('Raised limit', { verifyLenses: ['security'] });
+      await finishedBy('rl', card);
+      const row = await queuedRow(card);
+      expect(await hasSession(row.sessionId)).toBe(false);
+      await updateHubSettings({ maxRunningSessions: 20 });
+      await until(async () => ((await hasSession(row.sessionId)) ? true : undefined));
     }));
 
   // Bug caught (Chief, 2026-12-11): Pause, Stop and Kill did not reach the card's verifiers, and a

@@ -94,6 +94,7 @@ export const forgetRestoredHold = (sessionId: string): void => {
 
 export const dropAllHeld = (userId: number): number => {
   endAllHold(userId);
+  countsChanged(userId);
   let dropped = 0;
   for (const [sessionId, hold] of [...holding]) {
     if (hold.userId === userId) dropped += dropHeld(sessionId, 'killByOwner');

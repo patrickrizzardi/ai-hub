@@ -30,9 +30,9 @@ interface SessionHeaderProps {
   readonly handedToName: string;
   /** Left of the title: the session's Contents menu, which the page hides while the outline shows. */
   readonly contents?: ReactNode;
-  /** Among the header's buttons, before Rename: the session's Images button. */
-  readonly images?: ReactNode;
-  /** After Images: the session's PRs button. */
+  /** Among the header's buttons, before Rename: the session's Media button. */
+  readonly media?: ReactNode;
+  /** After Media: the session's PRs button. */
   readonly pulls?: ReactNode;
   /** After PRs: the session's Artifacts button. */
   readonly artifacts?: ReactNode;
@@ -85,7 +85,7 @@ export const SessionHeader = ({
   live,
   handedToName,
   contents,
-  images,
+  media,
   pulls,
   artifacts,
   contextText,
@@ -146,7 +146,7 @@ export const SessionHeader = ({
         ) : null}
         {/* last in the wrapping row and pushed right, so a phone gives it a line of its own */}
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
-          {images}
+          {media}
           {pulls}
           {artifacts}
           <SessionEditControls
