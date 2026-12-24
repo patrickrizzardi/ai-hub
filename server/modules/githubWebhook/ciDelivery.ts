@@ -5,6 +5,7 @@ import { collectWatchesOfRunSoon } from '../ciRunWatch';
 import { messageOpenersAtHead } from '../ciWake';
 import { wakeGithubWaiters } from '../githubEvents';
 import { refreshCiAtHeadSoon } from '../githubPulls';
+import { snapshotOf } from '../sessions';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees';
 import type { DeliveryAnswer } from './answer';
 import { handled, ignored } from './answer';
@@ -65,8 +66,9 @@ export const handleCi = (
     refreshCiAtHeadSoon({
       userId: project.userId,
       projectId: project.id,
-      slug: project.slug,
       headSha,
+      readCiSnapshot: async (head) =>
+        snapshotOf(await gitTokenOf(project.userId), project.slug, head),
       after: async () => {
         await messageOpenersAtHead(project, await gitTokenOf(project.userId), headSha);
       },

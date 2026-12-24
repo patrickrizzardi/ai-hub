@@ -5,6 +5,7 @@ import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
 import { whenCoalescedWorkSettles } from '../modules/githubEvents';
 import { syncOpenPulls } from '../modules/githubPulls';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
+import { snapshotOf } from '../modules/sessions';
 import { gitTokenOf } from '../modules/worktrees/project';
 import { startFakeGithub } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
@@ -254,6 +255,7 @@ describe('the backup for a lost delivery', () => {
       projectId: world.project,
       slug: SLUG,
       token: await gitTokenOf(world.user),
+      readCiSnapshot: async (headSha) => snapshotOf(await gitTokenOf(world.user), SLUG, headSha),
     });
 
     expect((await storedRow(4))?.state).toBe('merged');

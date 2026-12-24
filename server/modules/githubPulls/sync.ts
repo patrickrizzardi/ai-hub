@@ -3,6 +3,7 @@ import { backupInterval } from '../githubEvents';
 import { listClosedPulls, listedPullOf, listOpenPulls } from '../pullList';
 import type { ListedPull, ListedPullAnswer } from '../pullList';
 import { refreshCiAtHead } from './ci';
+import type { ReadCiSnapshot } from './ci';
 import { publishPullNumbers } from './publish';
 import { fieldsOfListed, markProjectSynced, projectSync, storedPulls, upsertPull } from './store';
 
@@ -14,6 +15,7 @@ export interface SyncTarget {
   projectId: number;
   slug: string;
   token: string;
+  readCiSnapshot: ReadCiSnapshot;
 }
 
 export const storePull = async (
@@ -83,7 +85,7 @@ export const syncProjectPulls = async (
       closedListing === null ? null : { truncated: closedListing.truncated },
     );
     for (const headSha of await headsNeedingCi(target)) {
-      await refreshCiAtHead(userId, projectId, slug, headSha);
+      await refreshCiAtHead(userId, projectId, headSha, target.readCiSnapshot);
     }
   });
 };

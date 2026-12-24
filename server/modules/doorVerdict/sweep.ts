@@ -13,6 +13,7 @@ import { withPullLock } from '../autoMerge';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
 import { markProjectSyncFailed, openPullsOf, syncProjectPulls } from '../githubPulls';
 import { keepWebhookRegistered } from '../githubWebhook';
+import { snapshotOf } from '../sessions';
 import { messageOpenersOfPulls } from '../ciWake/ciWake';
 import { keepRequiredChecks } from '../requiredChecks/keep';
 import { asBackground } from '../github/callContext';
@@ -156,7 +157,7 @@ const listOpenPullsOrMarkFailed = async (
 };
 
 const syncStoredPulls = async (
-  target: { userId: number; projectId: number; slug: string; token: string },
+  target: Parameters<typeof syncProjectPulls>[0],
   pulls: Parameters<typeof syncProjectPulls>[1],
 ): Promise<string | null> => {
   try {
@@ -233,7 +234,13 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
         messageOpenersOfPulls(asGithub(project), token, pulls),
       );
       const syncProblem = await syncStoredPulls(
-        { userId: project.userId, projectId: project.id, slug, token },
+        {
+          userId: project.userId,
+          projectId: project.id,
+          slug,
+          token,
+          readCiSnapshot: async (headSha) => snapshotOf(token, slug, headSha),
+        },
         pulls,
       );
       noteProblem(project.id, syncProblem ?? comments.problem);
