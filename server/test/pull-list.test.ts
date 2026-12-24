@@ -52,7 +52,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await sequelize.query(`DELETE FROM "githubPulls" WHERE "projectId" = $1`, { bind: [world.project] });
+  await sequelize.query(`DELETE FROM "githubPulls" WHERE "projectId" = $1`, {
+    bind: [world.project],
+  });
   await sequelize.query(`DELETE FROM "githubPullSyncs" WHERE "projectId" = $1`, {
     bind: [world.project],
   });
@@ -64,7 +66,6 @@ beforeEach(async () => {
   api.route('GET', `/repos/${SLUG}/actions/runs`, { body: { workflow_runs: [] } });
 });
 
-// The backup path fills the stored table from GitHub (the verdict sweep does this every pass).
 const fillFromGithub = async (): Promise<void> => {
   await syncOpenPulls({
     userId: world.user,

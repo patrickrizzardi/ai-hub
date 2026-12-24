@@ -1,19 +1,12 @@
-import { GithubError, asBackground, githubApi } from '../github';
+import { asBackground, GithubError, githubApi } from '../github';
 import { backupInterval } from '../githubEvents';
-import { listClosedPulls, listOpenPulls, listedPullOf } from '../pullList/githubPulls';
-import type { ListedPull, ListedPullAnswer } from '../pullList/githubPulls';
+import { listClosedPulls, listedPullOf, listOpenPulls } from '../pullList';
+import type { ListedPull, ListedPullAnswer } from '../pullList';
 import { refreshCiAtHead } from './ci';
 import { publishPull } from './publish';
-import {
-  fieldsOfListed,
-  markProjectSynced,
-  projectSync,
-  storedPulls,
-  upsertPull,
-} from './store';
+import { fieldsOfListed, markProjectSynced, projectSync, storedPulls, upsertPull } from './store';
 
 const CLOSED_LIST_EVERY_MS = 60 * 60_000;
-// how old a pending CI may get before the backup pass asks GitHub again
 const PENDING_CI_RECHECK = { verifiedMs: 10 * 60_000, unverifiedMs: 0 };
 
 export interface SyncTarget {
@@ -64,15 +57,6 @@ const headsNeedingCi = async (target: SyncTarget): Promise<Set<string>> => {
   return heads;
 };
 
-/*
- * The backup for a lost delivery, and the first fill of a project. It stores the open pull requests
- * the caller already listed (the verdict sweep lists them every pass, so this costs no extra read),
- * asks GitHub once about each stored-open pull request that is no longer listed open (merged or
- * closed with the delivery lost), re-reads the closed list when it is older than
- * CLOSED_LIST_EVERY_MS or never read, and recomputes the CI of every open head that has none or
- * whose pending CI is older than PENDING_CI_RECHECK allows (always, for a project whose webhook is
- * not verified).
- */
 export const syncProjectPulls = async (
   target: SyncTarget,
   open: ReadonlyArray<ListedPull>,

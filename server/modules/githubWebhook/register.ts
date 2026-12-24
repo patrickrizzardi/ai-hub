@@ -66,8 +66,6 @@ const hookWritten = async (
   return githubApi.request<Hook>(token, 'PATCH', `/repos/${slug}/hooks/${existing.id}`, body);
 };
 
-// Registers or updates the hook, reads it back from GitHub, and answers whether what GitHub stores is
-// active, JSON and subscribed to every event the hub needs.
 const registerOnGithub = async (
   project: GitProject,
   token: string,
@@ -78,7 +76,9 @@ const registerOnGithub = async (
   const existing = hooks.items.find((hook) => hook.config?.url === url);
   if (existing !== undefined && hookIsCurrent(existing)) return true;
   const written = await hookWritten(project, token, existing, url);
-  return hookIsCurrent(await githubApi.request<Hook>(token, 'GET', `/repos/${slug}/hooks/${written.id}`));
+  return hookIsCurrent(
+    await githubApi.request<Hook>(token, 'GET', `/repos/${slug}/hooks/${written.id}`),
+  );
 };
 
 const keepOnce = async (project: GitProject, token: string): Promise<void> => {

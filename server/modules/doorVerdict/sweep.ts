@@ -2,7 +2,6 @@ import Project from '../../database/models/Project';
 import { GithubError } from '../github/client';
 import type { GithubErrorKind } from '../github/client';
 import { listOpenPulls } from '../pullList/githubPulls';
-import type { ListedPull } from '../pullList/githubPulls';
 import { readPublicOrigin } from '../proofComment/publicOrigin';
 import type { PublicOrigin } from '../proofComment/publicOrigin';
 import { syncProofComment } from '../proofComment/sync';
@@ -143,11 +142,9 @@ const releaseNeverAskProjects = async (rows: ReadonlyArray<Project>, now: Date):
   }
 };
 
-// The stored pull requests are the backup for a lost delivery: a failure here is that backup
-// failing, so it never stops the rest of the project's pass (a rate limit or bad token still does).
 const syncStoredPulls = async (
   target: { userId: number; projectId: number; slug: string; token: string },
-  pulls: Array<ListedPull>,
+  pulls: Parameters<typeof syncProjectPulls>[1],
 ): Promise<string | null> => {
   try {
     await syncProjectPulls(target, pulls);
@@ -225,7 +222,7 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
         { userId: project.userId, projectId: project.id, slug, token },
         pulls,
       );
-      noteProblem(project.id, comments.problem ?? syncProblem);
+      noteProblem(project.id, syncProblem ?? comments.problem);
     } catch (error) {
       if (stopsUser(error)) stoppedUsers.add(project.userId);
       noteProblem(project.id, problemOf(error));

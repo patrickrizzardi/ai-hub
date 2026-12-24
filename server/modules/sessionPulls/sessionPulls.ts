@@ -3,7 +3,7 @@ import type {
   SessionPulls,
   SessionPullsProject,
 } from '../../../shared/validation/SessionPulls';
-import { storedPulls } from '../githubPulls/store';
+import { storedPulls } from '../githubPulls';
 import { failureOf, pullRowsOf } from '../pullList/pullList';
 import { sessionsInTreeAndHandOffChain } from '../sessions/handOffChain';
 import { repoProjectOf } from '../worktrees/project';

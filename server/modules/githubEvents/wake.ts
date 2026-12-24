@@ -24,8 +24,6 @@ const interested = ({ interest }: Waiter, event: WakeEvent): boolean =>
     interest.headSha === event.headSha) &&
   (event.runId === undefined || interest.runId === undefined || interest.runId === event.runId);
 
-// An event with no head or run wakes every waiter of the project; one that names a head or run
-// wakes the waiters that wait on it or on nothing in particular.
 export const wakeGithubWaiters = (event: WakeEvent): void => {
   for (const waiter of [...waiters]) {
     if (interested(waiter, event)) waiter.wake();
@@ -34,13 +32,9 @@ export const wakeGithubWaiters = (event: WakeEvent): void => {
 
 const COALESCE_MS = 1_500;
 
-/*
- * Resolves when a delivery the waiter is interested in has been seen (after COALESCE_MS, so a burst
- * of check deliveries is one wake), after `timeoutMs`, or when `signal` aborts. A delivery that
- * arrived while the caller was not waiting (reading GitHub) is not lost: it wakes the next wait at
- * once.
- */
-export const createGithubWaiter = (interest: Interest): {
+export const createGithubWaiter = (
+  interest: Interest,
+): {
   next: (timeoutMs: number, signal: AbortSignal) => Promise<void>;
   stop: () => void;
 } => {
@@ -77,7 +71,7 @@ export const createGithubWaiter = (interest: Interest): {
         const timer = setTimeout(finish, timeoutMs);
         timer.unref();
         signal.addEventListener('abort', finish, { once: true });
-        current = () => {
+        current = (): void => {
           clearTimeout(timer);
           signal.removeEventListener('abort', finish);
           current = null;

@@ -1,2 +1,2 @@
-export { listOpenPulls } from './githubPulls';
-export type { ListedPull } from './githubPulls';
+export { listClosedPulls, listedPullOf, listOpenPulls } from './githubPulls';
+export type { ListedPull, ListedPullAnswer } from './githubPulls';

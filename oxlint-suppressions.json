@@ -10405,7 +10405,7 @@
   },
   "server/modules/sessionPulls/sessionPulls.ts": {
     "boundaries/module-boundaries": {
-      "count": 4
+      "count": 3
     }
   },
   "server/modules/sessions/account.ts": {
@@ -10659,7 +10659,7 @@
   },
   "server/modules/sessions/hubGitCi.ts": {
     "boundaries/module-boundaries": {
-      "count": 6
+      "count": 5
     },
     "local/no-prose-comments": {
       "count": 19

@@ -1,7 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type { PullCi, StoredPull } from '../../../shared/validation/PullList';
-import type { ListedPull } from '../pullList/githubPulls';
+import type { ListedPull } from '../pullList';
 
 interface PullDbRow {
   number: number;
@@ -88,14 +88,16 @@ export const storedPulls = async (
     `SELECT ${PULL_COLUMNS} FROM "githubPulls"
       WHERE "userId" = $1 AND "projectId" = $2 AND ($3::text[] IS NULL OR "state" = ANY($3::text[]))
       ORDER BY "updatedAt" DESC, "number" DESC`,
-    { bind: [userId, projectId, states === undefined ? null : [...states]], type: QueryTypes.SELECT },
+    {
+      bind: [userId, projectId, states === undefined ? null : [...states]],
+      type: QueryTypes.SELECT,
+    },
   );
   return rows.map(detailOf);
 };
 
 const CLOSED_ROWS_LISTED = 300;
 
-// What the pulls list shows: every open pull request and the most recently updated closed or merged ones.
 export const storedPullsForList = async (
   userId: number,
   projectId: number,
@@ -112,20 +114,6 @@ export const storedPullsForList = async (
     { bind: [userId, projectId], type: QueryTypes.SELECT },
   );
   return rows.map(detailOf);
-};
-
-export const storedPull = async (
-  userId: number,
-  projectId: number,
-  number: number,
-): Promise<StoredPullDetail | null> => {
-  const rows = await sequelize.query<PullDbRow>(
-    `SELECT ${PULL_COLUMNS} FROM "githubPulls"
-      WHERE "userId" = $1 AND "projectId" = $2 AND "number" = $3`,
-    { bind: [userId, projectId, number], type: QueryTypes.SELECT },
-  );
-  const [row] = rows;
-  return row === undefined ? null : detailOf(row);
 };
 
 export const storedPullsAtHead = async (
@@ -147,7 +135,10 @@ export interface ProjectSync {
   closedTruncated: boolean;
 }
 
-export const projectSync = async (userId: number, projectId: number): Promise<ProjectSync | null> => {
+export const projectSync = async (
+  userId: number,
+  projectId: number,
+): Promise<ProjectSync | null> => {
   const rows = await sequelize.query<ProjectSync>(
     `SELECT "syncedAt", "closedListedAt", "closedTruncated" FROM "githubPullSyncs"
       WHERE "userId" = $1 AND "projectId" = $2`,
@@ -175,7 +166,6 @@ export const markProjectSynced = async (
   );
 };
 
-// What the pull request's own fields are; the CI columns are written only by writeCi.
 export interface PullFields {
   number: number;
   state: StoredPull['state'];
@@ -208,12 +198,6 @@ export const fieldsOfListed = (pull: ListedPull): PullFields => ({
   endedAt: pull.endedAt,
 });
 
-/*
- * Writes a pull request's own fields. A delivery older than what is stored (by GitHub's updated_at)
- * changes nothing; an equal one only refreshes syncedAt, so a redelivery is a no-op. A new head
- * resets the CI columns, since the counts belonged to the old head. Answers the stored row when
- * anything but syncedAt changed (the caller publishes it), else null.
- */
 export const upsertPull = async (
   userId: number,
   projectId: number,
@@ -300,7 +284,6 @@ export interface CiCounts {
   skipped: number;
 }
 
-// Writes the CI of a head onto every stored open pull request at that head; answers the rows whose CI changed.
 export const writeCiAtHead = async (
   userId: number,
   projectId: number,
@@ -329,13 +312,4 @@ export const writeCiAtHead = async (
     },
   );
   return rows.filter((row) => row.changed).map(detailOf);
-};
-
-export const openNumbersOf = async (userId: number, projectId: number): Promise<Array<number>> => {
-  const rows = await sequelize.query<{ number: number }>(
-    `SELECT "number" FROM "githubPulls"
-      WHERE "userId" = $1 AND "projectId" = $2 AND "state" = 'open'`,
-    { bind: [userId, projectId], type: QueryTypes.SELECT },
-  );
-  return rows.map((row) => Number(row.number));
 };

@@ -1,6 +1,6 @@
 import * as v from 'valibot';
-import { listedPullOf } from '../pullList/githubPulls';
-import type { ListedPull } from '../pullList/githubPulls';
+import { listedPullOf } from '../pullList';
+import type { ListedPull } from '../pullList';
 
 export const PullPayloadSchema = v.object({
   number: v.number(),

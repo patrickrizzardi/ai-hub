@@ -1,8 +1,8 @@
 import type { ProjectPulls, PullRow, PullVerdict } from '../../../shared/validation/PullList';
 import { finishedDriveCounts } from '../doorVerdict';
 import { GithubError } from '../github/client';
-import { projectSync, storedPullsForList } from '../githubPulls/store';
-import type { StoredPullDetail } from '../githubPulls/store';
+import { projectSync, storedPullsForList } from '../githubPulls';
+import type { StoredPullDetail } from '../githubPulls';
 import { findProject } from '../projects/projects';
 import { isRulesSyncHead, pathsListedIn, ruleNameOf } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';

@@ -1,14 +1,15 @@
 import { asBackground } from '../github';
 import { coalesceSoon } from '../githubEvents';
-import type { Snapshot } from '../sessions/hubGitCi';
-import { snapshotOf } from '../sessions/hubGitCi';
-import { gitTokenOf } from '../worktrees/project';
+import { snapshotOf } from '../sessions';
+import { gitTokenOf } from '../worktrees';
 import { publishPull } from './publish';
 import { storedPullsAtHead, writeCiAtHead } from './store';
 import type { CiCounts } from './store';
 
-export const ciCountsOf = (snapshot: Snapshot): CiCounts => {
-  const count = (verdict: Snapshot['checks'][number]['verdict']): number =>
+type CiSnapshot = Awaited<ReturnType<typeof snapshotOf>>;
+
+const ciCountsOf = (snapshot: CiSnapshot): CiCounts => {
+  const count = (verdict: CiSnapshot['checks'][number]['verdict']): number =>
     snapshot.checks.filter((check) => check.verdict === verdict).length;
   const failed = count('fail');
   const pending = count('pending');
@@ -41,7 +42,6 @@ export type AfterCiRefresh = (ci: CiCounts) => Promise<void>;
 
 const DEBOUNCE_MS = 2_000;
 
-// A burst of check deliveries for one head becomes one recompute (coalesceSoon), then `after`.
 export const refreshCiAtHeadSoon = (target: {
   userId: number;
   projectId: number;

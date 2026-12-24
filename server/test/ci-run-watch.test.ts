@@ -10,6 +10,7 @@ import type { FakeGithub } from './fakeGithub';
 import { everyGitApproval, startHarness } from './harness';
 import type { Harness } from './harness';
 import { GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
+import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
 
 const TOOLS = [
   'mcp__hub__watch_run',
@@ -388,4 +389,57 @@ describe('who holds the tools', () => {
       expect(granted).toContain('mcp__hub__wait_for_run');
     },
   );
+});
+
+const workflowRunDelivery = (runId: number): object => ({
+  action: 'completed',
+  repository: { full_name: SLUG },
+  workflow_run: { id: runId, head_sha: 'c'.repeat(40), head_branch: 'main' },
+});
+
+describe('a workflow_run delivery', () => {
+  test('High: a finished run reported only when the 30 second timer comes round: a signed delivery for it delivers the watch within seconds', async () => {
+    const { startRunWatchCollection } = await import('../modules/ciRunWatch/collector');
+    const { runWatchDeps } = await import('../modules/sessions/runWatchDelivery');
+    const stopCollection = startRunWatchCollection(runWatchDeps);
+    const session = await caller();
+    routeRun(7101, { status: 'in_progress' });
+    await session.call('mcp__hub__watch_run', { runId: 7101 });
+    expect(session.messages).toHaveLength(0);
+    routeRun(7101, { status: 'completed', conclusion: 'success' });
+
+    const answer = await deliverSigned(world.user, 'workflow_run', workflowRunDelivery(7101));
+
+    expect(answer).toEqual({ status: 202, handled: true });
+    await until(() => session.messages.length === 1);
+    expect(hubMessage(session.messages)).toContain('Run 7101');
+    expect(hubMessage(session.messages)).toContain('finished, success');
+    await settleDeliveries();
+    stopCollection();
+  });
+
+  test('High: wait_for_run sleeping out its whole backup interval after the run finished: a signed delivery wakes it, with the project verified and the interval two minutes', async () => {
+    const { setWebhookVerified } = await import('../modules/githubEvents');
+    setWebhookVerified(world.project, true);
+    try {
+      const session = await caller();
+      routeRun(7102, { status: 'in_progress' });
+      const waiting = session.call('mcp__hub__wait_for_run', { runId: 7102 });
+      await until(() =>
+        api.requests.some(({ path }) => path === `/repos/${SLUG}/actions/runs/7102`),
+      );
+      await Bun.sleep(100);
+      routeRun(7102, { status: 'completed', conclusion: 'success' });
+      const startedAt = Date.now();
+
+      await deliverSigned(world.user, 'workflow_run', workflowRunDelivery(7102));
+      const answer = await waiting;
+
+      expect(answer.text).toContain('finished, success');
+      expect(Date.now() - startedAt).toBeLessThan(10_000);
+    } finally {
+      setWebhookVerified(world.project, false);
+      await settleDeliveries();
+    }
+  });
 });

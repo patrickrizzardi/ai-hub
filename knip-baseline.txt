@@ -427,7 +427,6 @@ exports server/modules/proofComment/publicOrigin.ts PUBLIC_URL_ENV
 exports server/modules/proofComment/render.ts quoteUntrusted
 exports server/modules/pullList/githubPulls.ts LIST_MAX_PAGES
 exports server/modules/pullList/githubPulls.ts LIST_PAGE_SIZE
-exports server/modules/pullList/githubPulls.ts listClosedPulls
 exports server/modules/relevance/haikuPicker.ts PICKER_INSTRUCTIONS
 exports server/modules/relevance/haikuPicker.ts PICKER_TIMEOUT_MS
 exports server/modules/relevance/haikuPicker.ts jsonIn

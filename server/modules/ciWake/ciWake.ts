@@ -1,7 +1,7 @@
 import { proofHolds, readFrontEndProof } from '../doorVerdict';
+import { asBackground } from '../github';
 import { GithubError } from '../github/client';
-import { asBackground } from '../github/callContext';
-import { storedPullsAtHead } from '../githubPulls/store';
+import { storedPullsAtHead } from '../githubPulls';
 import type { ListedPull } from '../pullList/githubPulls';
 import { sendHubMessage } from '../sessions/dispatch';
 import { liveEndStored } from '../sessions/handedOff';
@@ -139,13 +139,13 @@ const nudgeOpener = async (
   await markNudgedAtHead(project.userId, project.id, pull.number, pull.headSha);
 };
 
-// The CI of a head commit has finished (a delivery said so): tells the openers of its stored open
-// pull requests, as the sweep does for every listed one.
 export const messageOpenersAtHead = async (
   project: GitProject,
   token: string,
   headSha: string,
 ): Promise<void> => {
   const pulls = await storedPullsAtHead(project.userId, project.id, headSha);
-  if (pulls.length > 0) await asBackground('ciWake', async () => messageOpenersOfPulls(project, token, pulls));
+  if (pulls.length > 0) {
+    await asBackground('ciWake', async () => messageOpenersOfPulls(project, token, pulls));
+  }
 };

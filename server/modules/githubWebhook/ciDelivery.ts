@@ -2,14 +2,14 @@ import * as v from 'valibot';
 import type Project from '../../database/models/Project';
 import { evaluatePullsAtHeadSoon } from '../autoMerge';
 import { collectWatchesOfRunSoon } from '../ciRunWatch';
-import { messageOpenersAtHead } from '../ciWake/ciWake';
+import { messageOpenersAtHead } from '../ciWake';
 import { wakeGithubWaiters } from '../githubEvents';
 import { refreshCiAtHeadSoon } from '../githubPulls';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees';
 import type { DeliveryAnswer } from './answer';
 import { handled, ignored } from './answer';
 
-export const CI_EVENTS = ['check_suite', 'check_run', 'workflow_run', 'status'] as const;
+const CI_EVENTS = ['check_suite', 'check_run', 'workflow_run', 'status'] as const;
 export type CiEvent = (typeof CI_EVENTS)[number];
 
 export const isCiEvent = (event: string): event is CiEvent =>
@@ -30,12 +30,15 @@ const HeadOfCiSchema = v.object({
   ),
 });
 
-const headShaOf = (event: CiEvent, body: v.InferOutput<typeof HeadOfCiSchema>): string | undefined =>
-  event === 'status' ? body.sha : body[event]?.head_sha;
+const headShaOf = (
+  event: CiEvent,
+  body: v.InferOutput<typeof HeadOfCiSchema>,
+): string | undefined => (event === 'status' ? body.sha : body[event]?.head_sha);
 
-// A check delivery says nothing is final until its action is completed (or a status leaves pending).
 const finishes = (event: CiEvent, body: v.InferOutput<typeof HeadOfCiSchema>): boolean =>
-  event === 'status' ? body.state !== undefined && body.state !== 'pending' : body.action === 'completed';
+  event === 'status'
+    ? body.state !== undefined && body.state !== 'pending'
+    : body.action === 'completed';
 
 export const handleCi = (
   event: CiEvent,

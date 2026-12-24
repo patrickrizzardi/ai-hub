@@ -11,6 +11,7 @@ import { runGitInBackground } from '../git';
 import { repoGit } from '../git/repoGit';
 import { asBackground } from '../github/callContext';
 import { GithubError } from '../github/client';
+import { onRepositoryPushed } from '../githubEvents';
 import { onTurnEnd, runningTurn } from '../sessions/turns';
 import { hubSettings } from '../settings/hubSettings';
 import { shownText, WorktreeError } from './errors';
@@ -440,10 +441,7 @@ const reconcileAllOnce = async (): Promise<void> => {
 export const reconcileAll = async (): Promise<void> =>
   runGitInBackground(async () => asBackground('worktreeReconcile', reconcileAllOnce));
 
-// A push to the project's repository on GitHub: fetch it now, then judge the project's live
-// worktrees on what was fetched (a merged pull request ends its worktree). Rejects only on a
-// failure the fetch does not already log.
-export const refreshProjectAfterPush = async (userId: number, projectId: number): Promise<void> =>
+const refreshProjectAfterPush = async (userId: number, projectId: number): Promise<void> =>
   runGitInBackground(async () =>
     asBackground('worktreeReconcile', async () => {
       if (!(await fetchProject(userId, projectId))) return;
@@ -453,6 +451,12 @@ export const refreshProjectAfterPush = async (userId: number, projectId: number)
       if (rows.length > 0) await reconcileWorktrees(rows);
     }),
   );
+
+onRepositoryPushed(({ userId, projectId }) => {
+  refreshProjectAfterPush(userId, projectId).catch((error: unknown) => {
+    console.error(`Refreshing project ${projectId} after a push failed`, error);
+  });
+});
 
 // The session's own live worktree, when a run of it has ended. Never rejects.
 export const reconcileSession = (userId: number, sessionId: string): void => {

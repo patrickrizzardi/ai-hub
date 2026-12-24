@@ -31,8 +31,7 @@ const LOG_BYTES = 2 * 1024 * 1024;
 const CHECKS_POLL_MS = 15_000;
 const LOW_POLL_MS = 60_000;
 const VERIFIED_POLL_MS = 2 * 60_000;
-// a finished set is confirmed by a second read this long after (the next delivery may come sooner)
-const CONFIRM_MS = 5_000;
+const CONFIRM_MS = 2_000;
 const LOW_REMAINING = 300;
 const SETTLE_MS = 30_000;
 // the time one poll may take (its GitHub reads), held back from the wait so the answer is in time

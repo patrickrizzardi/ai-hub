@@ -93,8 +93,6 @@ const dueForBackup = (watch: RunWatch): boolean => {
   return Date.now() - collectedAt >= everyMs;
 };
 
-// What a pass collects: the backup pass takes every watch that is due on its timer; a delivery
-// names the project (and the run, when it knows it) and takes those watches at once.
 export type WatchFilter = (watch: RunWatch) => boolean;
 
 let collecting = false;
@@ -142,8 +140,6 @@ export const collectRunWatches = async (
 
 let startedDeps: RunWatchDeps | null = null;
 
-// A delivery about a workflow run of a project (the run's id, and the branch it ran on): collects
-// that project's watches that could be waiting on it, now.
 export const collectWatchesOfRunSoon = (run: {
   projectId: number;
   runId: number | null;
@@ -162,7 +158,7 @@ export const collectWatchesOfRunSoon = (run: {
   });
 };
 
-export const startRunWatchCollection = (deps: RunWatchDeps): void => {
+export const startRunWatchCollection = (deps: RunWatchDeps): (() => void) => {
   startedDeps = deps;
   const pass = (): void => {
     collectRunWatches(deps, dueForBackup).catch((error: unknown) => {
@@ -170,5 +166,10 @@ export const startRunWatchCollection = (deps: RunWatchDeps): void => {
     });
   };
   pass();
-  setInterval(pass, COLLECT_INTERVAL_MS).unref();
+  const timer = setInterval(pass, COLLECT_INTERVAL_MS);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    startedDeps = null;
+  };
 };

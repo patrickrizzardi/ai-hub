@@ -19,6 +19,7 @@ import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
+import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
 
 /*
  * What decides that a worktree's folder may be deleted (modules/worktrees/paths.ts and
@@ -746,6 +747,27 @@ describe('round two: what one pass costs, and what waits', () => {
       setSystemTime();
     }
     expect(seen).toEqual([1, 1, 2]);
+  });
+
+  test('High: a signed push delivery fetches the project at once, and a repeat burst fetches it once more at most', async () => {
+    await import('../modules/worktrees/reconcile');
+    const project = await ownProject('pushed');
+    await worktreeOn(`pushed/${crypto.randomUUID().slice(0, 8)}`, project.id);
+    const fetches = (): number =>
+      host.requests.filter(
+        ({ method, path }) => method === 'GET' && path === `/${project.slug}.git/info/refs`,
+      ).length;
+    const before = fetches();
+    const push = { ref: 'refs/heads/main', repository: { full_name: project.slug } };
+
+    const answer = await deliverSigned(world.user, 'push', push);
+    await deliverSigned(world.user, 'push', push);
+    await deliverSigned(world.user, 'push', push);
+    await until(() => fetches() > before, 8_000);
+    await settleDeliveries();
+
+    expect(answer).toEqual({ status: 202, handled: true });
+    expect(fetches() - before).toBeLessThanOrEqual(2);
   });
 
   test('Medium: every pass asking GitHub about every never-pushed worktree with no pull request spends the owner’s hourly limit; it must cost no request', async () => {

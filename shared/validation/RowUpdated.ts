@@ -291,7 +291,6 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('pullVerdict'),
     row: PullVerdictPushSchema,
   }),
-  // a pull request's stored row changed (PullList.ts PullPush), to the project's owner
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('pull'), row: PullPushSchema }),
 ]);
 

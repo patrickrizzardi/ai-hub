@@ -27,7 +27,9 @@ export const handlePullRequest = async (
   for (const project of projects) {
     await storePull(project.userId, project.id, listedPullOfPayload(pull));
     wakeGithubWaiters({ projectId: project.id });
-    if (EVALUATED_ACTIONS.includes(action)) evaluatePullSoon(project.userId, project.id, pull.number);
+    if (EVALUATED_ACTIONS.includes(action)) {
+      evaluatePullSoon(project.userId, project.id, pull.number);
+    }
     if (action === 'closed') {
       await withdrawForEndedPull(
         project.userId,

@@ -1,4 +1,4 @@
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRowUpdated } from '../library';
 import { storedPullOf } from './store';
 import type { StoredPullDetail } from './store';
 
