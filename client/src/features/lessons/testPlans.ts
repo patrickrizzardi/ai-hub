@@ -52,7 +52,7 @@ export const planOf = (
       leaderAgentId: 1,
     },
     review: null,
-    unlinked: lessons,
+    unlinked: [...lessons],
     counts,
   };
 };

@@ -12,7 +12,7 @@ export const projectFilterOf = (word: string | null): ProjectFilter => {
   return word !== null && Number.isSafeInteger(id) && id > 0 ? id : 'all';
 };
 
-export const inProject = (plan: LessonReviewPlan, filter: ProjectFilter): boolean =>
+const inProject = (plan: LessonReviewPlan, filter: ProjectFilter): boolean =>
   filter === 'all' || plan.plan.projectId === filter;
 
 export const viewInProject = (

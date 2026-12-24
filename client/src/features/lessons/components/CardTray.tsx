@@ -21,7 +21,7 @@ export interface TrayState {
   readonly lastTried: number;
 }
 
-export const cardNumbersText = (cards: ReadonlyArray<TrayCard>): string =>
+const cardNumbersText = (cards: ReadonlyArray<TrayCard>): string =>
   cards.map((card) => `#${card.cardId}`).join(' ');
 
 export const CardTray = ({

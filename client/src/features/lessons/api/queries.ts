@@ -11,7 +11,7 @@ import type { ReviewsData } from '../logic/reviewsView';
 import { reviewsDataOf } from '../logic/reviewsView';
 import { lessonsKeys } from './cache';
 
-export const useAllLessons = (): UseQueryResult<Array<LessonView>, ApiError> => {
+const useAllLessons = (): UseQueryResult<Array<LessonView>, ApiError> => {
   const request = useRequest();
   const kept = useSocketKeptQuery('inbox');
   return useQuery({

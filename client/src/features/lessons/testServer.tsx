@@ -13,7 +13,6 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { AppShell } from '@/app/AppShell';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
-import { makePlan } from '../board/fixtures';
 import type { SocketLike, Transport } from '../library/api/http';
 import { SignedInAs } from '../auth/AuthGate';
 import { TransportProvider } from '../library/api/http';
@@ -194,24 +193,6 @@ export const fakeLessonsServer = (
       }),
   };
 };
-
-export const pageOf = (
-  id: number,
-  title: string,
-  aar: BoardPlanPageView['aar'],
-): BoardPlanPageView => ({
-  ...makePlan(id, { title }),
-  body: '',
-  paragraphs: null,
-  intentSource: null,
-  intentMessageId: null,
-  styleFields: null,
-  measures: [],
-  verifierAgentIds: null,
-  intentReading: null,
-  aar,
-  aarStartedAt: null,
-});
 
 export const LessonsHarness = ({
   transport,

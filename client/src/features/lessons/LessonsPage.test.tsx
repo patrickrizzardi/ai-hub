@@ -1,13 +1,15 @@
+import type { LessonReviewPlan } from '@shared/validation/LessonReview';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
+import type { LessonsServer } from './testServer';
 import { fakeLessonsServer, LessonsHarness } from './testServer';
 import { lessonOf, planOf } from './testPlans';
 
 afterEach(cleanup);
 
-const decidePlans = () => [
+const decidePlans = (): Array<LessonReviewPlan> => [
   planOf(32, 1, { lessons: [lessonOf(412, 32), lessonOf(413, 32)] }),
   planOf(31, 2, { lessons: [lessonOf(414, 31)] }),
 ];
@@ -20,7 +22,7 @@ const toastWith = async (text: string): Promise<HTMLElement> => {
   return toast;
 };
 
-const open = async (server: ReturnType<typeof fakeLessonsServer>) => {
+const open = async (server: LessonsServer): Promise<void> => {
   render(<LessonsHarness transport={server.transport} />);
   await screen.findByRole('article', { name: /^Plan #32/ });
 };
