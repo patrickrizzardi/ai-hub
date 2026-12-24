@@ -6,9 +6,11 @@ import {
 } from '@shared/validation/ResourceUsage';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLayoutEffect, useRef } from 'react';
 import * as v from 'valibot';
 
 import { inBackground } from '@/lib/background';
+import { useDocumentVisible } from '@/lib/useDocumentVisible';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
@@ -42,12 +44,17 @@ const readFrame = (data: unknown): unknown => {
   }
 };
 
-/** Watches the hub's resource usage while the caller is mounted, swapping each pushed answer into the live read. */
+const watchFrame = JSON.stringify({ type: 'resourceWatch' });
+const unwatchFrame = JSON.stringify({ type: 'resourceUnwatch' });
+
 const useResourceWatch = (): void => {
   const client = useQueryClient();
+  const visible = useDocumentVisible();
+  const hiddenSinceWatch = useRef(false);
   const connection = useReconnectingSocket({
     onOpen: ({ reconnected }) => {
-      connection.send(JSON.stringify({ type: 'resourceWatch' }));
+      if (document.visibilityState === 'hidden') return;
+      connection.send(watchFrame);
       if (reconnected) {
         inBackground(client.invalidateQueries({ queryKey: machineKeys.live }));
         inBackground(client.invalidateQueries({ queryKey: machineKeys.historyAll }));
@@ -67,6 +74,22 @@ const useResourceWatch = (): void => {
       }
     },
   });
+  useLayoutEffect(() => {
+    if (!visible) {
+      hiddenSinceWatch.current = true;
+      return undefined;
+    }
+    if (hiddenSinceWatch.current) {
+      hiddenSinceWatch.current = false;
+      connection.send(watchFrame);
+      inBackground(client.invalidateQueries({ queryKey: machineKeys.live }));
+      inBackground(client.invalidateQueries({ queryKey: machineKeys.historyAll }));
+    }
+    return (): void => {
+      hiddenSinceWatch.current = true;
+      connection.send(unwatchFrame);
+    };
+  }, [visible, client, connection]);
 };
 
 /** The live answer (GET /resource-usage), kept current by the hub's resourceUsage pushes. */
