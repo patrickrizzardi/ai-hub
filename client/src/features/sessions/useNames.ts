@@ -1,12 +1,13 @@
+import { lookupInList, nameText } from '../artifacts/logic/nameLookup';
 import { useAgents, useProjects } from '../library/api/queries';
 import { dispatcherOf } from '../org/running/sessionTrees';
 import { useSessionsByIds } from './api/boundedReads';
 import type { SessionView } from './api/types';
 
 /**
- * Agent and project names for the session rows given; a loading or deleted one reads as a plain
- * word. The sessions above the rows are read by id, which is where a hand-over's receiver and a
- * dispatcher are found.
+ * Agent and project names for the session rows given; a loading agent reads "Loading the agent…",
+ * and an unread or deleted one says so. The sessions above the rows are read by id, which is where a
+ * hand-over's receiver and a dispatcher are found.
  */
 export const useNames = (
   rows: ReadonlyArray<SessionView> = [],
@@ -29,7 +30,10 @@ export const useNames = (
     if (session.agentId === null) {
       return 'deleted agent';
     }
-    return agents.data?.find((agent) => agent.id === session.agentId)?.name ?? 'agent';
+    return nameText(
+      lookupInList(agents, session.agentId, (agent) => agent.name, 'deleted agent'),
+      'agent',
+    );
   };
   return {
     handedToName: (session) => {
