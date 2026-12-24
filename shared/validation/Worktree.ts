@@ -280,6 +280,11 @@ export const WorktreeDiscardSchema = v.object({
  *   GitHub at its latest commit (push it first); a branch that is the default or protected. GitHub
  *   refusing the pull request (no changes between the branches, a base that is not there) answers
  *   409 with GitHub's reason in the error. Invalid input answers 400 with `issues`.
+ * The same view is pushed: whenever this answer would be different (HEAD moved, GitHub's copy of
+ * the branch or its base moved, a pull request was recorded, the project's GitHub repository
+ * changed) the owner's connections receive a rowUpdated of kind worktreePublish carrying it
+ * (RowUpdated.ts), with no polling; the first one for a worktree is its standing when the hub first
+ * read it.
  * Both writes record the pull request or pushed commit on the worktree and send its row as a
  * `worktree` rowUpdated, as the agents' pushes do.
  */

@@ -41,6 +41,7 @@ import { startToolCallCapture } from './modules/usageStats/toolCapture';
 import { sweepToolchainStaging } from './modules/toolchains/install';
 import { refreshAllShared } from './modules/worktrees/fetch';
 import { startWorktreeReconcile } from './modules/worktrees/reconcile';
+import { startPublishFeed } from './modules/worktrees/publishFeed';
 import { createApp } from './transport/app';
 
 // Before the hub does any work: a missing or malformed SECRETS_ENCRYPTION_KEY stops the hub here, with a
@@ -210,6 +211,7 @@ startScheduleSweep();
 // clean ones, marks the rest needsAttention, and again every few minutes and after each run
 // (modules/worktrees/reconcile.ts)
 startWorktreeReconcile();
+startPublishFeed();
 // service instances: adopts the containers the services daemon still runs and starts their idle
 // timers; the rest read stopped (modules/services/instances.ts)
 startServicesReconcile();
