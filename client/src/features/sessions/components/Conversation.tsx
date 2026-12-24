@@ -27,7 +27,7 @@ import type { ContentsModel } from '../contents/useContentsModel';
 import { ChecklistTray } from '../checklist/ChecklistTray';
 import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
 import { ImagesButton } from './ImagesButton';
-import { ImageViewerProvider } from './ImageViewer';
+import { ImageViewerProvider } from './MediaViewer/Provider';
 import { SessionArtifactsButton } from './SessionArtifactsButton';
 import { SessionPullsButton } from './SessionPullsButton';
 import { SessionHeader } from './SessionHeader';

@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { HeaderCountButton } from './HeaderCountButton';
-import { useImageViewer } from './ImageViewer';
+import { useImageViewer } from './MediaViewer/Provider';
 
 /**
  * The header's way to every image of the session: its count, and a cyan edge while some are

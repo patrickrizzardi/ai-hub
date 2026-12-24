@@ -3854,11 +3854,6 @@
       "count": 9
     }
   },
-  "client/src/features/sessions/components/ImageViewer.tsx": {
-    "local/no-prose-comments": {
-      "count": 29
-    }
-  },
   "client/src/features/sessions/components/ImagesButton.tsx": {
     "local/no-prose-comments": {
       "count": 1

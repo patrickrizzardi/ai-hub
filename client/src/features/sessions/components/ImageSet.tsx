@@ -9,7 +9,7 @@ import { cx } from '@/lib/cx';
 import { imageUrl } from '../api/uploads';
 import { aspectOf, setLayout, setWidth, singleHeight, tileGap } from '../logic/imageLayout';
 import { formatBytes } from '../logic/upload';
-import { useImageViewer } from './ImageViewer';
+import { useImageViewer } from './MediaViewer/Provider';
 import { MediaFailure, MediaLoading, mediaBoxLook, RetryButton, useSlowLoad } from './MediaBox';
 import { useGifPlayback } from './useGifPlayback';
 
