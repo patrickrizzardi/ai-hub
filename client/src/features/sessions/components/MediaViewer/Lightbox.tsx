@@ -108,8 +108,10 @@ const FooterDetails = ({
 }): ReactElement => {
   const { name, details } = footerParts(item, videoFacts);
   return (
-    <span className="flex min-w-0 flex-1 font-mono text-small leading-[1.3] whitespace-nowrap text-dim @max-[600px]:order-first @max-[600px]:basis-full">
-      <span className="min-w-0 truncate">{name}</span>
+    <span className="flex min-w-0 flex-1 font-mono text-small leading-[1.3] whitespace-nowrap text-dim @max-[600px]:order-first @max-[600px]:basis-full @max-[600px]:flex-wrap @max-[600px]:whitespace-normal">
+      <span className="min-w-0 truncate @max-[600px]:overflow-visible @max-[600px]:[overflow-wrap:anywhere]">
+        {name}
+      </span>
       <span className="flex-none text-faint">&nbsp;· {details.join(' · ')}</span>
     </span>
   );
