@@ -130,6 +130,33 @@ const recordWrite = ({ tables, deletes }: TableWrite): void => {
   }
 };
 
+type TableWriteListener = (tables: ReadonlySet<string>) => void;
+
+const writeListeners = new Set<{ tables: ReadonlySet<string>; listener: TableWriteListener }>();
+
+export const onTableWritten = (
+  tables: ReadonlyArray<string>,
+  listener: TableWriteListener,
+): (() => void) => {
+  const entry = { tables: new Set(tables), listener };
+  writeListeners.add(entry);
+  return () => {
+    writeListeners.delete(entry);
+  };
+};
+
+const notifyWriteListeners = (written: ReadonlySet<string>): void => {
+  for (const { tables, listener } of writeListeners) {
+    const touched = new Set([...written].filter((table) => tables.has(table)));
+    if (touched.size === 0) continue;
+    try {
+      listener(touched);
+    } catch (error) {
+      console.error('A table write listener failed', error);
+    }
+  }
+};
+
 export const currentWriteSequence = (): number => writeSequence;
 
 export const writtenSince = (
@@ -176,8 +203,14 @@ export const trackTableWrites = (sequelize: Sequelize): void => {
     const written = tablesWrittenBy(sql, tables);
     if (written.tables.size === 0) return;
     recordWrite(written);
-    options.transaction?.afterCommit(() => {
+    const { transaction } = options;
+    if (transaction === undefined || transaction === null) {
+      notifyWriteListeners(written.tables);
+      return;
+    }
+    transaction.afterCommit(() => {
       recordWrite(written);
+      notifyWriteListeners(written.tables);
     });
   });
 };

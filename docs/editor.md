@@ -86,7 +86,8 @@ settings live:
   always do, so a theme picked in the editor is saved. A setting changed on the Settings editor's
   User tab stays in that browser, for that project only, and is not saved; change it on the Remote
   tab.
-- **Read back** every 60 seconds while the editor runs, and once more after its process ends and
+- **Read back** each time the settings file's folder changes while the editor runs (a change settles for
+  300 ms first), and once more after its process ends and
   before its scratch is removed, on every stop (by the owner, idle, a restart for an unlock, lock or attach, the hub's
   shutdown, or the server exiting on its own). A failed read-back is logged and stops nothing.
 

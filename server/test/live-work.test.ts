@@ -9,7 +9,7 @@ import type { Harness } from './harness';
  * The live work data of a project (modules/liveWork, shared/validation/LiveWork.ts) through the real
  * HTTP and websocket layers, on a real hub repository and real worktrees checked out of it. Medium
  * tier: the snapshot and the feed an owner's Editor builds on. Each test makes its own worktrees,
- * so none leans on another's leftovers. The 10 s poll is run by hand with a clock ten seconds on.
+ * so none leans on another's leftovers. Nothing polls: each test waits for the event it drives.
  */
 
 let h: Harness;
@@ -342,12 +342,11 @@ test('liveWatch answers the owner, refuses another user and a missing project, a
 
 // Catches: an agent's write not reaching a watching client (presence, the changed file), the meter
 // not counting it, no collisions message when a second worktree touches the same file, and a write
-// by a shell (no tool call) never found by the poll.
+// by a shell (no tool call) never found by the folder watch.
 test('a watching client gets presence, the changed file, the meter and collisions as work happens', async () => {
   const project = await freshProject();
   const { projectId } = project;
   const { toolObserverFor } = await import('../modules/liveWork/ingest');
-  const { pollLiveWork } = await import('../modules/liveWork/liveWork');
   const first = await freshWorktree(project, true);
   const second = await freshWorktree(project, true);
   const client = h.connect(userId);
@@ -384,9 +383,8 @@ test('a watching client gets presence, the changed file, the meter and collision
   ]);
   expect(changed.row.writesPerMinute.at(-1)).toBe(1);
 
-  // a shell write (a formatter, sed): no tool call, found by the poll
+  // a shell write (a formatter, sed): no tool call, found by the folder watch
   await write(second.path, { 'src/a.ts': BASE_FILES['src/a.ts'].replace('seven', 'SEVEN') });
-  await pollLiveWork(Date.now() + 11_000);
   const polled = await client.next(
     (message) =>
       message.kind === 'worktreeLive' &&
@@ -402,5 +400,70 @@ test('a watching client gets presence, the changed file, the meter and collision
       { path: 'src/a.ts', worktreeIds: [first.id, second.id], overlap: 'differentLines' },
     ],
   });
+  await client.close();
+});
+
+// Catches: work no tool call announces (an owner's edit in VS Code, a new folder, a moved base, a worktree
+// made while watched) waiting for a poll that no longer exists. Each step below is an event: a write
+// in a watched folder, a file in a folder made after the watch armed, a ref written by the base's landing, and a
+// row written to the worktrees table.
+test('a watching client hears of shell edits, new folders, a moved base and new worktrees with no poll', async () => {
+  const project = await freshProject();
+  const { projectId } = project;
+  const owned = await freshWorktree(project, false);
+  const client = h.connect(userId);
+  await client.opened;
+  client.send({ type: 'liveWatch', projectId });
+  await client.next((message) => message.type === 'liveWatching');
+  const settled = await client.next(
+    (message) => message.kind === 'worktreeLive' && message.row.worktreeId === owned.id,
+  );
+  expect(settled.row.files).toEqual([]);
+
+  await write(owned.path, { 'src/a.ts': BASE_FILES['src/a.ts'].replace('one', 'ONE') });
+  const edited = await client.next(
+    (message) =>
+      message.kind === 'worktreeLive' &&
+      message.row.worktreeId === owned.id &&
+      message.row.files.length === 1,
+  );
+  expect(edited.row.files[0]).toMatchObject({ path: 'src/a.ts', status: 'modified' });
+
+  await write(owned.path, { 'fresh/deep/new.ts': 'made\n' });
+  const grown = await client.next(
+    (message) =>
+      message.kind === 'worktreeLive' &&
+      message.row.worktreeId === owned.id &&
+      message.row.files.length === 2,
+  );
+  expect(grown.row.files.map((file: { path: string }) => file.path)).toContain('fresh/deep/new.ts');
+  await write(owned.path, { 'fresh/deep/more.ts': 'later\n' });
+  await client.next(
+    (message) =>
+      message.kind === 'worktreeLive' &&
+      message.row.worktreeId === owned.id &&
+      message.row.files.length === 3,
+  );
+
+  await git(owned.path, ['commit', '-qam', 'committed']);
+  const tip = await git(owned.path, ['rev-parse', 'HEAD']);
+  // the base lands the branch's commit (as a merge into main would): only a ref is written, no file
+  await git(project.repoDir, ['update-ref', 'refs/heads/main', tip]);
+  const landed = await client.next(
+    (message) =>
+      message.kind === 'worktreeLive' &&
+      message.row.worktreeId === owned.id &&
+      message.row.files.length === 2 &&
+      !message.row.files.some((file: { path: string }) => file.path === 'src/a.ts'),
+  );
+  expect(landed.row.files.map((file: { path: string }) => file.path).toSorted()).toEqual([
+    'fresh/deep/more.ts',
+    'fresh/deep/new.ts',
+  ]);
+
+  const second = await freshWorktree(project, true);
+  await client.next(
+    (message) => message.kind === 'worktreeLive' && message.row.worktreeId === second.id,
+  );
   await client.close();
 });

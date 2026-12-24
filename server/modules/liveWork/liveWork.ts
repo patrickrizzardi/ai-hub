@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import Project from '../../database/models/Project';
@@ -10,6 +11,8 @@ import type {
   PresenceEntry,
   WorktreeLive,
 } from '../../../shared/validation/LiveWork';
+import { onTableWritten } from '../../database/tableWrites';
+import { keepWatching, watchFolder } from '../eventWork';
 import { LibraryError } from '../library/errors';
 import { repoPath } from '../worktrees/paths';
 import { baseRefOf, branchRefsOfProject } from '../worktrees/project';
@@ -18,6 +21,7 @@ import type { CollidingFile } from './collisions';
 import { heldPresence, recordPresence } from './presenceStore';
 import { publishLive } from './publish';
 import { readChangedFiles, readSignature } from './worktreeChanges';
+import { watchWorktreeFolders } from './worktreeWatch';
 import type { UntrackedCounts } from './worktreeChanges';
 import { bucketsAt, newWriteMeter, rolledTo, withWrites } from './writeMeter';
 import type { WriteMeter } from './writeMeter';
@@ -31,34 +35,33 @@ export { heldPresence };
  * process memory, per project, and is read from git; nothing is stored, so a restart starts the
  * meters at zero and the first read rebuilds the rest.
  *
- * How it stays current, and what that costs. A worktree is checked in three ways:
- *  - an agent's write (Edit, MultiEdit, Write, NotebookEdit: its result arrives, ingest.ts) checks
- *    that worktree within WRITE_DEBOUNCE_MS, so changes show within about 1 s of the write;
- *  - a poll checks every worktree at least every POLL_MS, which is what catches shell writes
- *    (formatters, sed), the owner typing in VS Code, commits and a moved base: within about 10 s;
+ * How it stays current, and what that costs. Nothing polls: a worktree is checked on the event that
+ * changes it, and only for a project some connection watches (liveWatch):
+ *  - a change in the worktree's folders (worktreeWatch.ts: one watch on each folder git can see, never
+ *    on an ignored one such as node_modules), which is how an agent's shell write, a formatter, the
+ *    owner typing in VS Code and a new file all show up, within WRITE_DEBOUNCE_MS;
+ *  - a ref written in the project's hub repository (a commit, a branch moved, a fetch moving the
+ *    base), which checks every worktree of the project;
+ *  - an agent's write (Edit, MultiEdit, Write, NotebookEdit: its result arrives, ingest.ts);
+ *  - a write to the worktrees table (a worktree made or removed, its branch or session changed),
+ *    which lists the project's worktrees again and reads the new and the changed ones;
  *  - a GET of the snapshot checks any worktree whose last check is older than FRESH_MS.
- * A check is cheap by design: readSignature is two git processes and one lstat per changed file,
- * and only when its hash differs from the last does readChangedFiles run (three more git processes
- * and a line count per new untracked file). So an idle worktree costs two short git processes per
- * poll, about 10-40 ms on a repository of tens of thousands of files, and a busy one a few
- * hundred ms when it writes. With 12 live worktrees that is 12 x 2 processes per 10 s, about 2.4 a
- * second, a few percent of one core, and the polls are spread: at most POLL_BATCH worktrees start
- * per TICK_MS tick, and a worktree checks one at a time (a write during a check is checked again
- * after it, never in parallel). The polls and the write checks run only for a project some
- * connection watches (liveWatch), and stop with the last watcher: an unwatched project costs
- * nothing, and its GET reads on demand.
+ * A burst of events makes one check (the debounce), a check is two short git processes and one lstat
+ * per changed file, and only when its hash differs from the last does readChangedFiles run (three
+ * more git processes and a line count per new untracked file). A worktree checks one at a time (an
+ * event during a check is checked again after it, never in parallel). An idle worktree costs nothing.
+ * A watch that is lost (an error, one that cannot be armed) does one full check of what it covered,
+ * is logged once, and is armed again after a backoff (worktreeWatch.ts keepWatching). The one timer
+ * left is the meter's: its bars shift when the minute turns, so one timeout per minute runs while a
+ * project is watched. Watches and the timer stop with the last watcher.
  *
  * Process memory: per worktree its changed files (tens of entries), the sizes and modification times of those
  * files, ten meter buckets and the line counts of its untracked files; per project the presence
  * entries of the last 15 s.
  */
 
-const POLL_MS = 10_000;
-const TICK_MS = 2_000;
-const POLL_BATCH = 3;
 const WRITE_DEBOUNCE_MS = 250;
-// a worktree list read this long ago is read again (a worktree made or removed shows up)
-const LIST_MS = 10_000;
+const MINUTE_MS = 60_000;
 // a GET reuses a worktree checked within this long
 const FRESH_MS = 2_000;
 const GET_CONCURRENCY = 4;
@@ -86,6 +89,7 @@ interface WorktreeState {
   inFlight: Promise<void> | null;
   checkAgain: boolean;
   writeTimer: ReturnType<typeof setTimeout> | null;
+  stopWatching: (() => void) | null;
   // what was last published, without updatedAt, to tell a change from a repeat
   publishedKey: string;
   lastError: string | null;
@@ -97,13 +101,15 @@ interface ProjectState {
   watchers: number;
   worktrees: Map<number, WorktreeState>;
   listedAt: number;
-  listing: Promise<void> | null;
+  listing: Promise<Set<number>> | null;
+  stopRefsWatch: (() => void) | null;
   collisionsKey: string;
   lastUsedAt: number;
 }
 
 const projects = new Map<number, ProjectState>();
-let timer: ReturnType<typeof setInterval> | null = null;
+let meterTimer: ReturnType<typeof setTimeout> | null = null;
+let listeningForWorktrees = false;
 
 const rowOf = (state: WorktreeState, now: number): WorktreeLive => ({
   projectId: state.projectId,
@@ -241,6 +247,7 @@ const newState = (
   inFlight: null,
   checkAgain: false,
   writeTimer: null,
+  stopWatching: null,
   publishedKey: '',
   lastError: null,
 });
@@ -267,9 +274,16 @@ export const agentNamesOf = async (sessionIds: Array<string>): Promise<Map<strin
   );
 };
 
+const forgetWorktree = (state: WorktreeState): void => {
+  if (state.writeTimer !== null) clearTimeout(state.writeTimer);
+  state.writeTimer = null;
+  state.stopWatching?.();
+  state.stopWatching = null;
+};
+
 // Reads the project's live worktrees and brings its state to match: new ones added, gone ones
-// dropped, a moved branch or base kept current.
-const list = async (project: ProjectState): Promise<void> => {
+// dropped, a moved branch or base kept current. Answers the ids of the worktrees new or changed.
+const list = async (project: ProjectState): Promise<Set<number>> => {
   const git = await branchRefsOfProject(project.projectId);
   const rows = await Worktree.findAll({
     where: {
@@ -285,9 +299,10 @@ const list = async (project: ProjectState): Promise<void> => {
     rows.flatMap((row) => (row.sessionId === null ? [] : [row.sessionId])),
   );
   const live = new Set(rows.map((row) => row.id));
+  const changed = new Set<number>();
   for (const [id, state] of project.worktrees) {
     if (live.has(id)) continue;
-    if (state.writeTimer !== null) clearTimeout(state.writeTimer);
+    forgetWorktree(state);
     project.worktrees.delete(id);
   }
   for (const row of rows) {
@@ -297,7 +312,17 @@ const list = async (project: ProjectState): Promise<void> => {
     const known = project.worktrees.get(row.id);
     if (known === undefined) {
       project.worktrees.set(row.id, newState(row, baseRef, agentName, now));
+      changed.add(row.id);
     } else {
+      if (
+        known.branch !== row.branch ||
+        known.base !== row.baseBranch ||
+        known.baseRef !== baseRef ||
+        known.agentName !== agentName ||
+        known.sessionId !== row.sessionId
+      ) {
+        changed.add(row.id);
+      }
       Object.assign(known, {
         branch: row.branch,
         base: row.baseBranch,
@@ -308,9 +333,10 @@ const list = async (project: ProjectState): Promise<void> => {
     }
   }
   project.listedAt = now;
+  return changed;
 };
 
-const listOnce = async (project: ProjectState): Promise<void> => {
+const listOnce = async (project: ProjectState): Promise<Set<number>> => {
   project.listing ??= list(project).finally(() => {
     project.listing = null;
   });
@@ -334,6 +360,7 @@ const stateOf = (userId: number, projectId: number): ProjectState => {
     worktrees: new Map(),
     listedAt: 0,
     listing: null,
+    stopRefsWatch: null,
     collisionsKey: '[]',
     lastUsedAt: Date.now(),
   };
@@ -357,9 +384,7 @@ const inBatches = async <T>(
 const sweepIdleProjects = (now: number): void => {
   for (const [id, project] of projects) {
     if (project.watchers === 0 && now - project.lastUsedAt > IDLE_PROJECT_MS) {
-      for (const state of project.worktrees.values()) {
-        if (state.writeTimer !== null) clearTimeout(state.writeTimer);
-      }
+      for (const state of project.worktrees.values()) forgetWorktree(state);
       projects.delete(id);
     }
   }
@@ -397,26 +422,55 @@ export const liveSnapshot = async (
   };
 };
 
-// One pass of the poll as of `now` (a parameter so a test can be ten seconds on without waiting).
-export const pollLiveWork = async (now: number): Promise<void> => {
+const isWatched = (project: ProjectState): boolean => project.watchers > 0;
+
+const logCheckFailure =
+  (worktreeId: number) =>
+  (error: unknown): void => {
+    console.error(`Checking worktree ${worktreeId} failed`, error);
+  };
+
+const requestCheck = (project: ProjectState, state: WorktreeState): void => {
+  if (!isWatched(project) || state.writeTimer !== null) return;
+  state.writeTimer = setTimeout(() => {
+    state.writeTimer = null;
+    refresh(project, state).catch(logCheckFailure(state.worktreeId));
+  }, WRITE_DEBOUNCE_MS);
+  state.writeTimer.unref();
+};
+
+const requestCheckOfAll = (project: ProjectState): void => {
+  for (const state of project.worktrees.values()) requestCheck(project, state);
+};
+
+const armWorktrees = (project: ProjectState): void => {
+  for (const state of project.worktrees.values()) {
+    if (state.stopWatching !== null) continue;
+    state.stopWatching = keepWatching(
+      `Live work (worktree ${state.worktreeId})`,
+      async (handlers) => watchWorktreeFolders(repoPath(project.projectId), state.path, handlers),
+      () => {
+        requestCheck(project, state);
+      },
+    );
+    requestCheck(project, state);
+  }
+};
+
+const relistWatched = async (project: ProjectState): Promise<void> => {
+  const changed = await listOnce(project);
+  if (!isWatched(project)) return;
+  armWorktrees(project);
+  for (const id of changed) {
+    const state = project.worktrees.get(id);
+    if (state !== undefined) requestCheck(project, state);
+  }
+};
+
+const rollWatchedMeters = (now: number): void => {
   for (const project of projects.values()) {
-    if (project.watchers === 0) continue;
-    if (now - project.listedAt > LIST_MS) {
-      await listOnce(project).catch((error: unknown) => {
-        console.error(`Listing the worktrees of project ${project.projectId} failed`, error);
-      });
-    }
-    const due = [...project.worktrees.values()]
-      .filter((state) => state.inFlight === null && now - state.checkedAt >= POLL_MS)
-      .sort((a, b) => a.checkedAt - b.checkedAt)
-      .slice(0, POLL_BATCH);
-    for (const state of due) {
-      refresh(project, state).catch((error: unknown) => {
-        console.error(`Checking worktree ${state.worktreeId} failed`, error);
-      });
-    }
+    if (!isWatched(project)) continue;
     for (const state of project.worktrees.values()) {
-      // the minute turned: the meter's bars shift even when nothing was written
       const rolled = rolledTo(state.meter, now);
       if (rolled !== state.meter) {
         state.meter = rolled;
@@ -426,42 +480,71 @@ export const pollLiveWork = async (now: number): Promise<void> => {
   }
 };
 
-const startTicking = (): void => {
-  if (timer !== null) return;
-  timer = setInterval(() => {
-    pollLiveWork(Date.now()).catch((error: unknown) => {
-      console.error('The live work poll failed', error);
-    });
-  }, TICK_MS);
-  timer.unref();
+const armMeterTimer = (): void => {
+  if (meterTimer !== null) return;
+  meterTimer = setTimeout(
+    () => {
+      meterTimer = null;
+      rollWatchedMeters(Date.now());
+      if ([...projects.values()].some(isWatched)) armMeterTimer();
+    },
+    MINUTE_MS - (Date.now() % MINUTE_MS),
+  );
+  meterTimer.unref();
 };
 
-const stopTickingWhenIdle = (): void => {
-  if ([...projects.values()].some((project) => project.watchers > 0)) return;
-  if (timer !== null) clearInterval(timer);
-  timer = null;
+const stopMeterTimerWhenIdle = (): void => {
+  if ([...projects.values()].some(isWatched)) return;
+  if (meterTimer !== null) clearTimeout(meterTimer);
+  meterTimer = null;
+};
+
+const listenForWorktreeWrites = (): void => {
+  if (listeningForWorktrees) return;
+  listeningForWorktrees = true;
+  onTableWritten(['worktrees'], () => {
+    for (const project of projects.values()) {
+      if (!isWatched(project)) continue;
+      relistWatched(project).catch((error: unknown) => {
+        console.error(`Listing the worktrees of project ${project.projectId} failed`, error);
+      });
+    }
+  });
 };
 
 /*
  * A connection began watching the project (liveWatch): its worktrees are read in the background and
  * kept current until the last watcher goes. The caller has checked the project is the user's
- * (assertOwnProject). A failed read is logged and the next poll tries again.
+ * (assertOwnProject). A failed read is logged; the next write to the worktrees table lists again.
  */
 export const watchProject = (userId: number, projectId: number): void => {
   const project = stateOf(userId, projectId);
   project.watchers += 1;
   project.lastUsedAt = Date.now();
-  startTicking();
+  listenForWorktreeWrites();
+  armMeterTimer();
+  project.stopRefsWatch ??= keepWatching(
+    `Live work (project ${projectId})`,
+    watchFolder(join(repoPath(project.projectId), 'refs'), { recursive: true }),
+    () => {
+      requestCheckOfAll(project);
+    },
+  );
   // the first read runs on its own: the connection is answered at once and takes the snapshot over GET
-  listOnce(project)
-    .then(async () =>
-      inBatches([...project.worktrees.values()], GET_CONCURRENCY, async (state) =>
-        refresh(project, state),
-      ),
-    )
-    .catch((error: unknown) => {
-      console.error(`Reading the live work of project ${projectId} failed`, error);
-    });
+  relistWatched(project).catch((error: unknown) => {
+    console.error(`Reading the live work of project ${projectId} failed`, error);
+  });
+};
+
+const stopWatchingProject = (project: ProjectState): void => {
+  project.stopRefsWatch?.();
+  project.stopRefsWatch = null;
+  for (const state of project.worktrees.values()) {
+    state.stopWatching?.();
+    state.stopWatching = null;
+    if (state.writeTimer !== null) clearTimeout(state.writeTimer);
+    state.writeTimer = null;
+  }
 };
 
 export const unwatchProject = (projectId: number): void => {
@@ -469,7 +552,8 @@ export const unwatchProject = (projectId: number): void => {
   if (project === undefined || project.watchers === 0) return;
   project.watchers -= 1;
   project.lastUsedAt = Date.now();
-  stopTickingWhenIdle();
+  if (project.watchers === 0) stopWatchingProject(project);
+  stopMeterTimerWhenIdle();
 };
 
 // How many connections watch the project (for tests and the transport's bookkeeping).
@@ -502,30 +586,22 @@ export const notePresence = (projectId: number, entry: PresenceEntry): void => {
 /*
  * An agent's write tool finished in the worktree: it is checked within WRITE_DEBOUNCE_MS, a burst of
  * writes making one check. Ignored while nobody watches the project or the worktree is not known
- * yet (the next poll finds it).
+ * yet (the write table's event lists it).
  */
 export const noteWriteLanded = (projectId: number, worktreeId: number): void => {
   const project = projects.get(projectId);
   const state = project?.worktrees.get(worktreeId);
-  if (project === undefined || state === undefined || project.watchers === 0) return;
-  if (state.writeTimer !== null) return;
-  state.writeTimer = setTimeout(() => {
-    state.writeTimer = null;
-    refresh(project, state).catch((error: unknown) => {
-      console.error(`Checking worktree ${worktreeId} after a write failed`, error);
-    });
-  }, WRITE_DEBOUNCE_MS);
-  state.writeTimer.unref();
+  if (project === undefined || state === undefined) return;
+  requestCheck(project, state);
 };
 
-// For tests: forget every project and stop the poll.
+// For tests: forget every project and stop every watch and the meter's timer.
 export const resetLiveWork = (): void => {
   for (const project of projects.values()) {
-    for (const state of project.worktrees.values()) {
-      if (state.writeTimer !== null) clearTimeout(state.writeTimer);
-    }
+    stopWatchingProject(project);
+    for (const state of project.worktrees.values()) forgetWorktree(state);
   }
   projects.clear();
-  if (timer !== null) clearInterval(timer);
-  timer = null;
+  if (meterTimer !== null) clearTimeout(meterTimer);
+  meterTimer = null;
 };
