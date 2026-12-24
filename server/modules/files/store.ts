@@ -4,6 +4,7 @@ import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type { FileKind, SessionFile } from '../../../shared/validation/SessionFile';
 import { ImageError } from '../images/errors';
+import { sessionsInHandOffChain } from '../sessions';
 import { ownedSession } from '../sessions/sessions';
 import type { InspectedFile } from './sniff';
 
@@ -159,17 +160,17 @@ export const storeAgentFile = async (
   data: Buffer,
 ): Promise<SessionFile> => insertFile(file, inspected, data);
 
-// Every file of the caller's session that a message carried: messages oldest first (by the message's
-// earliest file), each message's files in the order attached (its `position`), not the order they
-// finished uploading in, so a client that fills a message's files from this list shows them as the
-// transcript does. One not sent yet is the composer's, not the chat's.
+// Every file of the caller's session and its hand-off chain that a message carried: messages oldest
+// first (by the message's earliest file), each message's files in the order attached (its
+// `position`), not the order they finished uploading in, so a client that fills a message's files
+// from this list shows them as the transcript does. One not sent yet is the composer's, not the chat's.
 export const listFiles = async (userId: number, sessionId: string): Promise<Array<SessionFile>> => {
   const session = await ownedSession(userId, sessionId);
   const rows = await sequelize.query<FileRow>(
     `SELECT ${FILE_COLUMNS} FROM "sessionFiles"
-     WHERE "sessionId" = $1 AND "messageId" IS NOT NULL AND "source" <> 'agent'
+     WHERE "sessionId" = ANY($1::uuid[]) AND "messageId" IS NOT NULL AND "source" <> 'agent'
      ORDER BY MIN("createdAt") OVER (PARTITION BY "messageId"), "messageId", "position", "id"`,
-    { bind: [session.id], type: QueryTypes.SELECT },
+    { bind: [await sessionsInHandOffChain(userId, session.id)], type: QueryTypes.SELECT },
   );
   return rows.map(toFile);
 };

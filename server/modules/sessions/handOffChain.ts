@@ -1,12 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 
-export const sessionsInTreeAndHandOffChain = async (
-  userId: number,
-  rootId: string,
-): Promise<Array<string>> => {
-  const rows = await sequelize.query<{ id: string }>(
-    `WITH RECURSIVE "links" ("a", "b") AS (
+const HAND_OFF_CHAIN_SQL = `"links" ("a", "b") AS (
        SELECT "id", "replacedBySessionId" FROM "sessions"
        WHERE "userId" = :userId AND "replacedBySessionId" IS NOT NULL
        UNION
@@ -17,7 +12,25 @@ export const sessionsInTreeAndHandOffChain = async (
        UNION
        SELECT CASE WHEN "links"."a" = "chain"."id" THEN "links"."b" ELSE "links"."a" END
        FROM "links" JOIN "chain" ON "links"."a" = "chain"."id" OR "links"."b" = "chain"."id"
-     ), "down" AS (
+     )`;
+
+export const sessionsInHandOffChain = async (
+  userId: number,
+  rootId: string,
+): Promise<Array<string>> => {
+  const rows = await sequelize.query<{ id: string }>(
+    `WITH RECURSIVE ${HAND_OFF_CHAIN_SQL} SELECT "id" FROM "chain"`,
+    { replacements: { rootId, userId }, type: QueryTypes.SELECT },
+  );
+  return rows.map((row) => row.id);
+};
+
+export const sessionsInTreeAndHandOffChain = async (
+  userId: number,
+  rootId: string,
+): Promise<Array<string>> => {
+  const rows = await sequelize.query<{ id: string }>(
+    `WITH RECURSIVE ${HAND_OFF_CHAIN_SQL}, "down" AS (
        SELECT "id" FROM "chain"
        UNION
        SELECT "s"."id" FROM "sessions" AS "s"

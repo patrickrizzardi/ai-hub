@@ -34,7 +34,7 @@ import { FILE_MAX_BYTES, SessionFileSchema } from './SessionFile';
  * DELETE /images/:imageId                   -> 204: removes an image not yet sent (messageId null);
  *                                           409 once it rides in a message.
  * GET    /sessions/:id/images               -> SessionImageList, oldest first: every image of the
- *                                           session, sent or shared. A client reads it on load and
+ *                                           session and its hand-off chain, sent or shared. A client reads it on load and
  *                                           after every reconnect, and adds `imageAdded` events
  *                                           (SessionEvent.ts) to it between reads.
  * GET    /media/images/:imageId             -> the image's bytes, with the type the server found in
