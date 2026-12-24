@@ -461,7 +461,7 @@ describe('the live answer on the websocket', () => {
   // another user's (it would carry their sessions), after a resourceUnwatch or a close, a push
   // that carries a different answer than GET /resource-usage, or a history `minuteClosed` sent
   // before the minute's rows were written (the client's re-read would miss them).
-  test('goes to the connections that watch, after each cycle, and stops on unwatch and close', async () => {
+  test('Medium: usage pushed to a connection that never watched, to another user, or after unwatch or close', async () => {
     const watcher = h.connect(owner);
     const unwatcher = h.connect(owner);
     const closer = h.connect(owner);
@@ -522,5 +522,46 @@ describe('the live answer on the websocket', () => {
     expect(usageOf(bystander)).toHaveLength(0);
     expect(usageOf(strangerWatcher)).toHaveLength(2);
     await Promise.all(sockets.map(async (socket) => socket.close()));
+  });
+
+  test('Medium: minuteClosed sent before the minute’s history rows are committed', async () => {
+    const watcher = h.connect(owner);
+    await watcher.opened;
+    watcher.send({ type: 'resourceWatch' });
+    await watcher.next((message) => message.type === 'resourceWatching');
+    const isUsage = (message: { kind?: string }): boolean => message.kind === 'resourceUsage';
+    const sampler = makeSampler();
+    await setProcesses(0);
+    tick(60);
+    await sampler.runCycle();
+    await watcher.next(isUsage);
+
+    const { sequelize } = await import('../database/models');
+    let releaseLock = (): void => undefined;
+    const lockHeld = new Promise<void>((resolve) => {
+      sequelize
+        .transaction(async (transaction) => {
+          await sequelize.query('LOCK TABLE "resourceSamples" IN ACCESS EXCLUSIVE MODE', {
+            transaction,
+          });
+          resolve();
+          await new Promise<void>((release) => {
+            releaseLock = release;
+          });
+        })
+        .catch(() => undefined);
+    });
+    await lockHeld;
+    tick(60);
+    const lockedCycle = sampler.runCycle();
+    await Bun.sleep(500);
+    const sentWhileWriteBlocked = watcher.received.filter(isUsage).length;
+    releaseLock();
+    await lockedCycle;
+    const closing = await watcher.next((message) => isUsage(message) && message.minuteClosed);
+
+    expect(sentWhileWriteBlocked).toBe(1);
+    expect(closing.minuteClosed).toBe(true);
+    await watcher.close();
   });
 });

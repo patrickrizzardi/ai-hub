@@ -103,7 +103,7 @@ const publishedFor = (socket: SocketClient, worktreeId: number): Array<PublishRo
 // next poll: a commit (HEAD), a push (GitHub's copy of the branch), a pull request recorded
 // (prNumber), the base branch moving, and a checkout that moves HEAD with no ref written. Also: a
 // repeat of an unchanged standing, one sent to another user, and one sent for an agent's worktree.
-test('each change to an owner worktree’s standing is sent once to the owner and to nobody else', async () => {
+test('Medium: a commit, push, recorded PR, moved base or checkout leaves the owner’s publish standing unsent, repeated, or sent to another user or an agent worktree', async () => {
   const owner = h.connect(userId);
   const stranger = h.connect(strangerId);
   await Promise.all([owner.opened, stranger.opened]);
@@ -198,7 +198,7 @@ test('each change to an owner worktree’s standing is sent once to the owner an
 
 // Catches: the project's GitHub repository being attached (which flips `github` in the view, and so
 // the Editor's push group) going unannounced, because no ref or worktree row changed.
-test('attaching a GitHub repository to the project sends the new standing', async () => {
+test('Medium: attaching a GitHub repository to the project goes unannounced in the publish standing', async () => {
   const hubOnly = (await h.newHubProject(userId, 'hub-only')).id;
   const { commitToBranch } = await import('./harness');
   const { repoPath } = await import('../modules/worktrees/paths');
