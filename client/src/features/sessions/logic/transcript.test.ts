@@ -757,7 +757,7 @@ test('an agent-shared file shows as a files part right after its call, stored or
     questions: [],
     active: false,
     senderName,
-    sessionFiles: [userUpload],
+    sessionFiles: [userUpload, shared],
   });
   expect(shape(storedEntries)).toEqual(['user:You', ['tool', 'files']]);
   expect(storedEntries[0]?.kind === 'user' && storedEntries[0].files).toEqual([]);
