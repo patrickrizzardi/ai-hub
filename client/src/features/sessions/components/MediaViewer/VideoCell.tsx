@@ -72,7 +72,7 @@ export const VideoCell = ({
       ) : (
         <>
           <span className="absolute top-[45%] left-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-shade pl-0.5 text-fg ring-1 ring-line-strong ring-inset @max-[600px]:size-[30px]">
-            <Icon name="play" size={14} />
+            <Icon name="play" size={14} className="fill-current" />
           </span>
           {lengthWords === null ? null : (
             <span className="absolute top-1.5 left-1.5 rounded-chip bg-shade px-[5px] py-[3px] font-mono text-micro leading-none text-fg @max-[600px]:top-auto @max-[600px]:right-1 @max-[600px]:bottom-1 @max-[600px]:left-auto">

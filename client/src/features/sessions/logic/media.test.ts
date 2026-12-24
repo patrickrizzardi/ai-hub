@@ -133,3 +133,21 @@ test('a forward belongs to Agents, a chain agent is named by its own session; co
     file: 1,
   });
 });
+
+// Bug: a kind filter hiding the picture between two files of one message split them under two
+// headings, so the sender and time repeated. Tier: High (the grouping feeds the viewer's index).
+test('a filter hiding an item between two of one message keeps them under one heading', () => {
+  const sent = [
+    image('p', 'user', 'm1', '2026-11-08T21:40:00Z'),
+    image('r', 'user', 'm1', '2026-11-08T21:40:02Z'),
+  ];
+  const attached = [
+    file('q', 'pdf', 'user', 'm1', '2026-11-08T21:40:01Z'),
+    file('s', 'archive', 'user', 'm1', '2026-11-08T21:40:03Z'),
+  ];
+  expect(
+    groupMedia(mergeMedia(sent, attached), 'file', 'all').map((group) =>
+      group.items.map((held) => held.item.id),
+    ),
+  ).toEqual([['q', 's']]);
+});

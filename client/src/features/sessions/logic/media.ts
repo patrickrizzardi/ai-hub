@@ -124,7 +124,6 @@ export const groupMedia = (
   let previous: MediaItem | null = null;
   for (const item of items) {
     if (!matchesFrom(item, from) || !matchesKind(item, kind)) {
-      previous = null;
       continue;
     }
     const placed: PlacedMedia = { item, lightboxIndex: lightboxPlaces.get(item.id) ?? null };

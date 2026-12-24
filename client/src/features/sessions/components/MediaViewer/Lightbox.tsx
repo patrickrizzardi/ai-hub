@@ -285,7 +285,7 @@ export const Lightbox = ({
                     className="block size-full object-cover"
                   />
                   <span className="absolute right-0.5 bottom-0.5 grid size-3.5 place-items-center rounded-full bg-shade text-fg">
-                    <Icon name="play" size={9} />
+                    <Icon name="play" size={9} className="fill-current" />
                   </span>
                 </>
               )}
