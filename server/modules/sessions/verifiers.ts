@@ -31,7 +31,8 @@ import { queuedVerifications, usersWithQueuedVerifications } from './verifierQue
  * (verifierQueue.ts) is the queue, tried again when a run opens or closes, when a hold on a session or
  * Pause all ends (the same count change), when a seat cap or the running-agents limit is written (a
  * write to the agents or hubSettings table), and once the hub starts, so a restart loses nothing. No
- * timer stands in for those. A launch also waits while Pause all or a hold on its
+ * timer stands in for those. A write to those tables reads nothing when no launch waits: the users
+ * whose launches still wait after a pass are kept in memory, and only they get a pass. A launch also waits while Pause all or a hold on its
  * lead stands, and starts after the release; a Kill of the lead (or Kill all) ends it as ending without a
  * verdict, as it does a running verifier. A launch whose card moved on or got a newer round meanwhile
  * ends the same way. Any other failure to start (the agent is not attached to the card's project, no
@@ -144,8 +145,12 @@ const tryStart = async (row: TaskVerification): Promise<void> => {
   }
 };
 
+const usersWithWaitingLaunches = new Set<number>();
+
 const startQueuedFor = async (userId: number): Promise<void> => {
   for (const row of await queuedVerifications(userId)) await tryStart(row);
+  if ((await queuedVerifications(userId)).length > 0) usersWithWaitingLaunches.add(userId);
+  else usersWithWaitingLaunches.delete(userId);
 };
 
 const scheduled = new Set<number>();
@@ -195,7 +200,9 @@ export const watchVerifiers = (): void => {
     requestVerifierStarts(userId).catch(failed('Starting the waiting verifiers failed'));
   });
   onTableWritten(['agents', 'hubSettings'], () => {
-    sweep().catch(failed('Sweeping the waiting verifiers failed'));
+    for (const userId of usersWithWaitingLaunches) {
+      requestVerifierStarts(userId).catch(failed('Starting the waiting verifiers failed'));
+    }
   });
   sweep().catch(failed('Starting the waiting verifiers at boot failed'));
   onSettled(async (sessionId) => {
