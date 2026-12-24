@@ -91,7 +91,7 @@ const headOf = async (row: Worktree): Promise<string> => {
  * Where the worktree's branch stands against GitHub: no network, a few local git reads (O(commits
  * beyond the base) time, O(1) space).
  */
-const publishView = async (row: Worktree): Promise<WorktreePublishView> => {
+export const publishView = async (row: Worktree): Promise<WorktreePublishView> => {
   const repoDir = repoPath(row.projectId);
   const project = await branchRefsOfProject(row.projectId);
   if (project === null) throw new LibraryError('No such project', 'notFound');

@@ -44,7 +44,7 @@ import { ReactionViewSchema } from './Reaction';
 import { SessionQuestionViewSchema } from './SessionQuestion';
 import { WalkthroughViewSchema } from './Walkthrough';
 import { ProjectToolchainsViewSchema, ToolchainViewSchema } from './Toolchains';
-import { WorktreeViewSchema } from './Worktree';
+import { WorktreePublishViewSchema, WorktreeViewSchema } from './Worktree';
 
 /*
  * `rowUpdated`: a library row or a session changed on the server after the response that saved it, sent on the
@@ -53,6 +53,14 @@ import { WorktreeViewSchema } from './Worktree';
  * reports its end, and how an agent's library change request reaches the Inbox. `kind` names the resource and `row` is the whole row as the matching REST
  * answer returns it (an agent's list shape, with its status, without the detail's breakdown and groups), for the
  * client to swap into its state. Dates are ISO strings on the wire, as in the REST answers.
+ *
+ * Kind `worktreePublish`: an owner worktree's standing against GitHub (Worktree.ts
+ * WorktreePublishView, the row GET /api/v1/worktrees/:id/publish answers with), to its owner,
+ * whenever that answer would be different: its HEAD moved (a commit, a checkout), GitHub's copy of
+ * its branch or its base branch moved (a push, a fetch), a pull request was recorded for it, or its
+ * project's GitHub repository changed. The first message for a worktree is its standing when the
+ * hub first read it, and the same standing is never sent twice in a row. A commit changes this
+ * standing but not the worktreeLive diff, so this is the message that carries it.
  */
 export const RowUpdatedMessageSchema = v.variant('kind', [
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('agent'), row: AgentListViewSchema }),
@@ -166,6 +174,11 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // a session's git worktree the hub created, marked needsAttention, put back to active or removed
   // (Worktree.ts WorktreeView, the row GET /api/v1/worktrees answers with)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('worktree'), row: WorktreeViewSchema }),
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('worktreePublish'),
+    row: WorktreePublishViewSchema,
+  }),
   // a service instance whose state, failure, leases or idle stop changed (Services.ts
   // ServiceInstanceView, the row GET /api/v1/service-instances answers with), sent to every
   // signed-in client: services are the hub's, not a user's
