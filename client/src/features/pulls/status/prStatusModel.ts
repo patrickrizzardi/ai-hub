@@ -68,7 +68,7 @@ export const ciMarkOf = (pull: PullRow): CiMarkFacts => {
   };
 };
 
-type ProofMarkTone = 'pass' | 'miss' | 'na';
+type ProofMarkTone = 'pass' | 'miss' | 'na' | 'pending';
 
 export interface ProofMarkFacts {
   readonly tone: ProofMarkTone;
@@ -79,6 +79,15 @@ export interface ProofMarkFacts {
 export const proofMarkOf = (pull: PullRow): ProofMarkFacts => {
   const { proof } = pull;
   if (proof === null) {
+    const verdictRead = pull.verdict !== null && !pull.verdict.onOlderHead;
+    if (!verdictRead && pull.ruleSync === null) {
+      return {
+        tone: 'pending',
+        label: 'Proof pending',
+        title:
+          'The hub has not read this head’s proof verdict yet, so it is not known whether front-end paths need driving',
+      };
+    }
     return {
       tone: 'na',
       label: 'Proof n/a',
@@ -142,30 +151,18 @@ export const hubChipOf = (pull: PullRow, merge: MergeApproval | null): HubChipKi
   return 'merging';
 };
 
-export const isReadyToMerge = (pull: PullRow, merge: MergeApproval | null): boolean => {
-  const chip = hubChipOf(pull, merge);
-  return (
-    (chip === 'merging' || chip === 'needsYou') && ciIsForHead(pull) && pull.ci.status === 'pass'
-  );
-};
-
-const prFilters = ['ready', 'open', 'merged'] as const;
+const prFilters = ['open', 'merged'] as const;
 
 export type PrFilter = (typeof prFilters)[number];
 
-export const DEFAULT_PR_FILTER: PrFilter = 'ready';
+export const DEFAULT_PR_FILTER: PrFilter = 'open';
 
 export interface FilterCounts {
-  readonly ready: number;
   readonly open: number;
   readonly merged: number;
 }
 
-export const filterCountsOf = <Pull extends PullRow>(
-  pulls: ReadonlyArray<Pull>,
-  mergeOf: (pull: Pull) => MergeApproval | null,
-): FilterCounts => ({
-  ready: pulls.filter((pull) => isReadyToMerge(pull, mergeOf(pull))).length,
+export const filterCountsOf = (pulls: ReadonlyArray<PullRow>): FilterCounts => ({
   open: pulls.filter(isOpen).length,
   merged: pulls.filter((pull) => pull.state === 'merged').length,
 });
@@ -173,47 +170,8 @@ export const filterCountsOf = <Pull extends PullRow>(
 export const inFilter = <Pull extends PullRow>(
   pulls: ReadonlyArray<Pull>,
   filter: PrFilter,
-  mergeOf: (pull: Pull) => MergeApproval | null,
-): Array<Pull> => {
-  const keep = {
-    ready: (pull: Pull): boolean => isReadyToMerge(pull, mergeOf(pull)),
-    open: isOpen,
-    merged: (pull: Pull): boolean => pull.state === 'merged',
-  }[filter];
-  return pulls.filter(keep);
-};
-
-export interface HiddenOpen {
-  readonly total: number;
-  readonly drafts: number;
-  readonly held: number;
-  readonly sentence: string;
-}
-
-const plural = (count: number, singular: string): string =>
-  `${count} ${count === 1 ? singular : `${singular}s`}`;
-
-export const hiddenOpenOf = <Pull extends PullRow>(
-  pulls: ReadonlyArray<Pull>,
-  mergeOf: (pull: Pull) => MergeApproval | null,
-): HiddenOpen | null => {
-  const open = pulls.filter(isOpen);
-  const hidden = open.filter((pull) => !isReadyToMerge(pull, mergeOf(pull)));
-  if (hidden.length === 0) {
-    return null;
-  }
-  const drafts = hidden.filter((pull) => pull.draft).length;
-  const held = hidden.length - drafts;
-  const parts = [
-    ...(drafts === 0 ? [] : [plural(drafts, 'draft')]),
-    ...(held === 0 ? [] : [`${held} held or waiting on CI`]),
-  ];
-  const lead =
-    hidden.length === open.length
-      ? `${hidden.length} open, none ready`
-      : `${hidden.length} more open, not ready`;
-  return { total: hidden.length, drafts, held, sentence: `${lead}: ${parts.join(', ')}.` };
-};
+): Array<Pull> =>
+  pulls.filter((pull) => (filter === 'open' ? isOpen(pull) : pull.state === 'merged'));
 
 const STALE_SYNC_MS = 15 * 60_000;
 

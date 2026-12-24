@@ -50,7 +50,7 @@ const Wire = ({ tone }: { readonly tone: StationTone }): ReactElement => (
 
 const ciStationTones = { pass: 'ok', fail: 'bad', run: 'mid', none: 'mid' } as const;
 
-const proofStationTones = { pass: 'ok', miss: 'bad', na: 'mid' } as const;
+const proofStationTones = { pass: 'ok', miss: 'bad', na: 'mid', pending: 'mid' } as const;
 
 const ciToneOf = (pull: SessionPull): StationTone => ciStationTones[ciMarkOf(pull).tone];
 

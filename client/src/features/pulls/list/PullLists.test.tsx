@@ -373,8 +373,7 @@ test('Blocker: the project list showing only the first 10 open pull requests wit
   expect(screen.getByText(/Rework the checkout totals/)).toBeDefined();
 });
 
-test('Medium: the Git tab listing a held pull request as ready, or opening on a tab other than Open, or hiding that the sync failed: Ready to merge holds only the green one, Open stays the default, rows keep their state under a quiet cue', async () => {
-  const user = userEvent.setup({ delay: null });
+test('Medium: the Git tab listing a held pull request as ready, or opening on a tab other than Open, or hiding that the sync failed: Open is the only open-state tab and the default, listing the green and the held one, rows keep their state under a quiet cue', async () => {
   const held = pullRow({
     number: 45,
     title: 'Weekly digest',
@@ -400,10 +399,7 @@ test('Medium: the Git tab listing a held pull request as ready, or opening on a 
   expect(within(open).getByText('Held · CI failed')).toBeDefined();
   expect(within(open).getByRole('link', { name: 'View #45 in GitHub' })).toBeDefined();
   expect(screen.getByText(/Can.t reach GitHub, showing last known state/)).toBeDefined();
-
-  await user.click(screen.getByRole('radio', { name: /Ready to merge/ }));
-  const ready = screen.getByRole('table', { name: 'Pull requests ready to merge' });
-  expect(within(ready).getAllByRole('row')).toHaveLength(2);
-  expect(within(ready).getByText('Needs you')).toBeDefined();
-  expect(screen.getByLabelText('Address').textContent).toBe('?prs=ready');
+  expect(within(open).getByText('Needs you')).toBeDefined();
+  expect(screen.queryByRole('radio', { name: /Ready to merge/ })).toBeNull();
+  expect(screen.getByLabelText('Address').textContent).toBe('');
 });

@@ -175,6 +175,7 @@ export const ProofMark = ({ pull }: { readonly pull: PullRow }): ReactElement =>
     pass: { icon: 'checkCircle', tone: markTone.pass },
     miss: { icon: 'crossCircle', tone: markTone.fail },
     na: { icon: 'minusCircle', tone: markTone.plain },
+    pending: { icon: 'clock', tone: markTone.plain },
   } as const;
   return (
     <span title={mark.title} className={cx(markClass, look[mark.tone].tone)}>
