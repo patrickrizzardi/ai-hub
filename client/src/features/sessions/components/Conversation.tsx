@@ -26,8 +26,8 @@ import { ContentsOutline } from '../contents/ContentsOutline';
 import type { ContentsModel } from '../contents/useContentsModel';
 import { ChecklistTray } from '../checklist/ChecklistTray';
 import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
-import { ImagesButton } from './ImagesButton';
-import { ImageViewerProvider } from './MediaViewer/Provider';
+import { MediaButton } from './MediaButton';
+import { MediaViewerProvider } from './MediaViewer/Provider';
 import { SessionArtifactsButton } from './SessionArtifactsButton';
 import { SessionPullsButton } from './SessionPullsButton';
 import { SessionHeader } from './SessionHeader';
@@ -178,7 +178,7 @@ export const Conversation = ({
   }
 
   return (
-    <ImageViewerProvider images={listed} agentName={name} onJump={onJump} onSeen={markSeen}>
+    <MediaViewerProvider images={listed} agentName={name} onJump={onJump} onSeen={markSeen}>
       <div className="@container/pane flex min-h-0 flex-1 flex-col" {...dropHandlers}>
         {bare ? null : (
           <SessionHeader
@@ -195,7 +195,7 @@ export const Conversation = ({
             {...(contents === null ? {} : { contents: <ContentsMenu model={contents} /> })}
             {...(listed.length === 0
               ? {}
-              : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
+              : { media: <MediaButton count={listed.length} unseen={unseen} /> })}
             pulls={<SessionPullsButton sessionId={session.id} />}
             artifacts={<SessionArtifactsButton sessionId={session.id} />}
           />
@@ -292,6 +292,6 @@ export const Conversation = ({
           <ContinuedIn successorId={session.replacedBySessionId} />
         )}
       </div>
-    </ImageViewerProvider>
+    </MediaViewerProvider>
   );
 };

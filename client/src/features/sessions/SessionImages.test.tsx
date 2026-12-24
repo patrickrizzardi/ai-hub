@@ -106,7 +106,7 @@ test('the header opens every image of the session; a tile opens the lightbox, wh
 
   await user.click(
     await screen.findByRole('button', {
-      name: 'All 3 images in this session, some not opened yet',
+      name: 'All 3 images, videos and files in this session, some not opened yet',
     }),
   );
   const grid = await screen.findByRole('dialog', { name: 'Images in this session' });
@@ -123,7 +123,9 @@ test('the header opens every image of the session; a tile opens the lightbox, wh
   expect(await screen.findByRole('dialog', { name: 'Images in this session' })).toBeDefined();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(screen.getByRole('button', { name: 'All 3 images in this session' })).toBeDefined();
+  expect(
+    screen.getByRole('button', { name: 'All 3 images, videos and files in this session' }),
+  ).toBeDefined();
 
   // an inline image opens the same viewer at its place in the whole session
   await user.click(screen.getByRole('button', { name: 'Open IMG_4471.PNG' }));

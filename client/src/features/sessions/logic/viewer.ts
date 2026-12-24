@@ -4,7 +4,7 @@ import { assertNever } from '@/lib/assertNever';
 
 /*
  * The session's one image viewer (docs/mockups/chat-images.html): the lightbox an inline image
- * opens, full screen, and the grid of every image that the header's Images button opens. The
+ * opens, full screen, and the grid of every image that the header's Media button opens. The
  * lightbox steps through every image of the session in the order they were posted, so it is also
  * the grid's viewer. Pure: the dialog feeds it clicks and keys.
  */

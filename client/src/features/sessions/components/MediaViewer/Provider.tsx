@@ -19,14 +19,14 @@ import { keyAction, viewerStep, withImage } from '../../logic/viewer';
 import { GridView } from './Grid';
 import { ImageView } from './Lightbox';
 
-export interface ImageViewerApi {
+export interface MediaViewerApi {
   readonly open: (image: SessionImage, from?: HTMLElement) => void;
   readonly openGrid: (from?: HTMLElement) => void;
 }
 
-const ViewerContext = createContext<ImageViewerApi | null>(null);
+const ViewerContext = createContext<MediaViewerApi | null>(null);
 
-export const useImageViewer = (): ImageViewerApi | null => useContext(ViewerContext);
+export const useMediaViewer = (): MediaViewerApi | null => useContext(ViewerContext);
 
 const fullscreenNow = (): Element | null =>
   (document as { fullscreenElement?: Element | null }).fullscreenElement ?? null;
@@ -41,7 +41,7 @@ interface ProviderProps {
   readonly children: ReactNode;
 }
 
-export const ImageViewerProvider = ({
+export const MediaViewerProvider = ({
   images: listed,
   agentName,
   onJump,
@@ -78,7 +78,7 @@ export const ImageViewerProvider = ({
       opener.current = from ?? null;
     }
   }, []);
-  const api = useMemo<ImageViewerApi>(
+  const api = useMemo<MediaViewerApi>(
     () => ({
       open: (image, from): void => {
         noteOpener(from);
