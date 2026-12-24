@@ -78,7 +78,7 @@ import * as v from 'valibot';
  * DELETE /files/:fileId                     -> 204: removes a file not yet sent (messageId null);
  *                                           409 once it rides in a message.
  * GET    /sessions/:id/files                -> SessionFileList: every file a message of the session
- *                                           carried, messages oldest first and each message's
+ *                                           or its hand-off chain carried, messages oldest first and each message's
  *                                           files in the order attached. A client reads it on load and
  *                                           after every reconnect, and adds `fileAdded` events
  *                                           (SessionEvent.ts) to it between reads.

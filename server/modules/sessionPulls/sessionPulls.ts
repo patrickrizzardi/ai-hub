@@ -5,7 +5,7 @@ import type {
 } from '../../../shared/validation/SessionPulls';
 import { listOpenPulls } from '../pullList/githubPulls';
 import { failureOf, pullRowsOf } from '../pullList/pullList';
-import { sessionsInTreeAndHandOffChain } from '../sessions/sessions';
+import { sessionsInTreeAndHandOffChain } from '../sessions/handOffChain';
 import { gitTokenOf, repoProjectOf } from '../worktrees/project';
 import { pullsOpenedBy } from './store';
 import type { RecordedPull } from './store';

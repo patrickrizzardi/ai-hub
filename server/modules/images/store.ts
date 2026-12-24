@@ -15,6 +15,7 @@ import type { ImageMime, SessionImage, Upload } from '../../../shared/validation
 import { fileOfUpload, insertUploadedFile } from '../files/store';
 import { inspectFile, requestedKind, sizeRefusal } from '../files/sniff';
 import type { InspectedFile } from '../files/sniff';
+import { sessionsInHandOffChain } from '../sessions';
 import { ownedSession } from '../sessions/sessions';
 import { inspectImage } from './decode';
 import { ImageError } from './errors';
@@ -487,8 +488,8 @@ export const putChunk = async (
   return finish(stored);
 };
 
-// Every image of the caller's session that is in its chat, oldest first: the agent's, and the
-// user's that a message took. One not sent yet is the composer's, not the chat's.
+// Every image of the caller's session and its hand-off chain in a chat, oldest first: the agent's,
+// and the user's that a message took. One not sent yet is the composer's, not the chat's.
 export const listImages = async (
   userId: number,
   sessionId: string,
@@ -496,9 +497,9 @@ export const listImages = async (
   const session = await ownedSession(userId, sessionId);
   const rows = await select<ImageRow>(
     `SELECT ${IMAGE_COLUMNS} FROM "sessionImages"
-     WHERE "sessionId" = $1 AND ("source" = 'agent' OR "messageId" IS NOT NULL)
+     WHERE "sessionId" = ANY($1::uuid[]) AND ("source" = 'agent' OR "messageId" IS NOT NULL)
      ORDER BY "createdAt", "id"`,
-    [session.id],
+    [await sessionsInHandOffChain(userId, session.id)],
   );
   return rows.map(toImage);
 };
