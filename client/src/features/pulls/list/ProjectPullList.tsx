@@ -3,21 +3,37 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { Icon } from '@/components/ui/Icon';
+import { Pager } from '@/components/ui/Pager';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { inBackground } from '@/lib/background';
+import { useAfterDelay } from '@/lib/useAfterDelay';
 
 import type { Project } from '../../library/api/types';
 import { useProjectPulls } from '../api/pullListQueries';
-import { pullListAddressOf, pullListParamsOf } from '../logic/pullListAddress';
-import type { PullTab } from '../logic/pullListModel';
-import { cutNoticeOf, inTab, pageOf, tabCounts } from '../logic/pullListModel';
+import { useMergeSettings } from '../api/useMergeSetting';
+import { cutNoticeOf, pageOf } from '../logic/pullListModel';
 import { loadOf } from '../logic/projectLoad';
+import type { GitPullTab } from '../status/gitTabs';
+import { gitTabCounts, gitTabOf, gitTabParamsOf, inGitTab } from '../status/gitTabs';
+import { GitPullTabs } from '../status/GitPullTabs';
+import { syncCueOf } from '../status/prStatusModel';
+import { SyncFailingNote, SyncText } from '../status/SyncLine';
 import { PullAction, PullCutNotice, PullFailure, PullLoading, PullNote } from './PullNote';
-import { PullRows } from './PullRows';
-import { PullTabs } from './PullTabs';
+import { PullTable } from './PullTable';
 import { sentenceEnd } from './sentenceEnd';
 
-const tabLines: Record<PullTab, string> = {
+const SLOW_FIRST_OPEN_MS = 1000;
+
+const tabNouns: Record<GitPullTab, string> = {
+  ready: 'Pull requests ready to merge',
+  open: 'Open pull requests',
+  merged: 'Merged pull requests',
+  closed: 'Pull requests closed without merging',
+};
+
+const tabLines: Record<GitPullTab, string> = {
+  ready:
+    'Ready to merge: open, not a draft, CI passed, and only your approval or the hub’s merge left.',
   open: 'Open pull requests, newest update first.',
   merged: 'Merged pull requests, newest merge first.',
   closed: 'Pull requests closed without merging, newest first.',
@@ -49,7 +65,9 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
   const query = useProjectPulls(project.id);
   const [params, setParams] = useSearchParams();
   const [requestedPage, setRequestedPage] = useState(1);
-  const address = pullListAddressOf(params);
+  const mergeOf = useMergeSettings();
+  const slowFirstOpen = useAfterDelay(query.isPending, SLOW_FIRST_OPEN_MS);
+  const tab = gitTabOf(params);
   const load = loadOf(project, query);
   const now = new Date();
   const section = (children: ReactElement | Array<ReactElement>): ReactElement => (
@@ -61,7 +79,7 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
     return section(
       <>
         <SectionHead description={proofLine} />
-        <PullLoading>Loading {project.name}’s pull requests from GitHub</PullLoading>
+        {slowFirstOpen ? <PullLoading>Loading pull requests…</PullLoading> : null}
       </>,
     );
   }
@@ -104,42 +122,60 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
       </>,
     );
   }
-  const counts = tabCounts(load.listed);
-  const { tab } = address;
-  const chooseTab = (next: PullTab): void => {
+  const counts = gitTabCounts(load.listed, mergeOf);
+  const chooseTab = (next: GitPullTab): void => {
     setRequestedPage(1);
-    setParams(pullListParamsOf({ ...address, tab: next }));
+    setParams(gitTabParamsOf(next));
   };
-  const page = pageOf(inTab(load.listed, tab), requestedPage);
-  const cutNotice = cutNoticeOf(tab, load.closedTruncated ? [project.name] : []);
-  const elsewhere: PullTab = counts.merged > 0 ? 'merged' : 'closed';
+  const page = pageOf(inGitTab(load.listed, tab, mergeOf), requestedPage);
+  const cutNotice = cutNoticeOf(
+    tab === 'ready' ? 'open' : tab,
+    load.closedTruncated ? [project.name] : [],
+  );
+  const elsewhere: GitPullTab = counts.merged > 0 ? 'merged' : 'closed';
+  const cue = syncCueOf([{ syncedAt: load.syncedAt, syncFailing: load.syncFailing }], now);
   return section(
     <>
       <SectionHead
         description={proofLine}
-        tabs={<PullTabs tab={tab} counts={counts} onTabChange={chooseTab} />}
+        tabs={<GitPullTabs tab={tab} counts={counts} onTabChange={chooseTab} />}
       />
-      <p className="-mt-1 mb-0 text-small leading-[1.45] text-dim">{tabLines[tab]}</p>
+      <div className="-mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="m-0 text-small leading-[1.45] text-dim">{tabLines[tab]}</p>
+        <SyncText cue={cue} />
+      </div>
+      <SyncFailingNote cue={cue} />
       {cutNotice === null ? null : <PullCutNotice>{cutNotice}</PullCutNotice>}
       {page.total === 0 ? (
         <PullNote>
           <span>
-            <b>No {tab} pull requests.</b>
+            <b>{tab === 'ready' ? 'Nothing is ready to merge.' : `No ${tab} pull requests.`}</b>
           </span>
-          {tab === 'open' && counts.merged + counts.closed > 0 ? (
-            <PullAction onPress={() => chooseTab(elsewhere)}>
-              Show {elsewhere} · {counts[elsewhere]}
+          {(tab === 'ready' || tab === 'open') &&
+          counts.open + counts.merged + counts.closed > 0 ? (
+            <PullAction
+              onPress={() => chooseTab(tab === 'ready' && counts.open > 0 ? 'open' : elsewhere)}
+            >
+              Show {tab === 'ready' && counts.open > 0 ? 'open' : elsewhere} ·{' '}
+              {counts[tab === 'ready' && counts.open > 0 ? 'open' : elsewhere]}
             </PullAction>
           ) : null}
         </PullNote>
       ) : (
-        <PullRows
-          tab={tab}
-          page={page}
-          showProject={false}
-          onPageChange={setRequestedPage}
-          now={now}
-        />
+        <>
+          <PullTable rows={page.rows} now={now} label={tabNouns[tab]} />
+          {page.pageCount > 1 ? (
+            <Pager
+              noun={tabNouns[tab]}
+              firstShown={page.firstShown}
+              lastShown={page.lastShown}
+              total={page.total}
+              page={page.page}
+              pageCount={page.pageCount}
+              onPageChange={setRequestedPage}
+            />
+          ) : null}
+        </>
       )}
     </>,
   );

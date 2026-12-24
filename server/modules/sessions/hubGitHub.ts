@@ -209,7 +209,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
           `Pull request ${pullLine(pull, fence)}`,
           `Mergeable: ${mergeableText(pull.mergeable)} (${pull.mergeableState})`,
           mergeSettingLine(project.gitApprovals.merge),
-          ...heldNote(project.id, pull, fence),
+          ...(await heldNote(userId, project.id, pull, fence)),
           `Body:\n${pull.body.trim() === '' ? '(empty)' : fence(pull.body.trim())}`,
           `Reviews: ${reviews.length}`,
           ...reviews.map((review) => reviewLine(review, fence)),

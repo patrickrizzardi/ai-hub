@@ -104,18 +104,26 @@ const readPulls = async (sessionId: string, userId = world.user) =>
   h.api(userId, 'GET', `/api/v1/sessions/${sessionId}/pulls`);
 
 describe('the pull requests a session tree opened', () => {
-  test('High: a merged or unrelated pull listed, or a dispatched or hand-off pull missed, or a GitHub read per row: lists the open and draft pulls of the tree from the database', async () => {
+  test('High: a closed-unmerged or unrelated pull listed, a merged one the session opened dropped, or a dispatched or hand-off pull missed, or a GitHub read per row: lists the open, draft and merged pulls of the tree from the database', async () => {
     await opened(world.leader, 1);
     await opened(world.dispatched, 2);
     await opened(world.predecessor, 3);
     await opened(world.dispatched, 4);
     await opened(world.unrelated, 5);
     await opened(world.leader, 6);
+    await opened(world.leader, 7);
+    await opened(world.leader, 8);
     await storeFromGithub(
       githubPull(1),
       githubPull(2, { draft: true }),
       githubPull(3),
       githubPull(5),
+      githubPull(7, {
+        state: 'closed',
+        merged_at: '2026-12-09T10:07:30Z',
+        closed_at: '2026-12-09T10:07:30Z',
+      }),
+      githubPull(8, { state: 'closed', closed_at: '2026-12-09T10:08:30Z' }),
     );
     const { saveVerdict } = await import('../modules/doorVerdict/store');
     await saveVerdict({
@@ -133,8 +141,11 @@ describe('the pull requests a session tree opened', () => {
         changedFiles: [],
         labels: [],
         ci: null,
-        touchedEntries: [],
-        featureMap: { state: 'missing', entryIds: [] },
+        touchedEntries: [
+          { id: 'checkout', title: 'Checkout', fileCount: 2, drivenBy: ['drive-1'] },
+          { id: 'cart', title: 'Cart', fileCount: 1, drivenBy: [] },
+        ],
+        featureMap: { state: 'ok', entryIds: ['checkout', 'cart'] },
         drives: [],
       },
     });
@@ -152,6 +163,7 @@ describe('the pull requests a session tree opened', () => {
     expect(api.requests.slice(requestsBefore)).toEqual([]);
     const view = v.parse(SessionPullsSchema, answer.json);
     expect(view.pulls.map((row) => [row.number, row.draft, row.openedByAgent, row.state])).toEqual([
+      [7, false, 'Director', 'merged'],
       [3, false, 'Director', 'open'],
       [2, true, 'Backend Engineer', 'open'],
       [1, false, 'Director', 'open'],
@@ -162,6 +174,14 @@ describe('the pull requests a session tree opened', () => {
       openedBySessionId: world.dispatched,
       driveCount: 1,
       verdict: { kind: 'wouldAutoMerge', onOlderHead: false },
+      proof: { driven: 1, total: 2 },
+      openedBy: 'Backend Engineer',
+      holdReason: null,
+      ci: { failedChecks: [] },
+    });
+    expect(view.pulls.find((row) => row.number === 1)).toMatchObject({
+      proof: null,
+      openedBy: 'Director',
     });
     expect(view.projects).toEqual([
       {
@@ -170,6 +190,8 @@ describe('the pull requests a session tree opened', () => {
         slug: SLUG,
         state: 'ok',
         error: null,
+        syncedAt: null,
+        syncFailing: false,
       },
     ]);
     const fromChild = v.parse(SessionPullsSchema, (await readPulls(world.dispatched)).json);

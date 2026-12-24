@@ -23,7 +23,7 @@ const rowClass = (withProject: boolean): string =>
     withProject ? rowGrid.withProject : rowGrid.plain,
   );
 
-const RuleSyncTitle = ({
+export const RuleSyncTitle = ({
   rules,
 }: {
   readonly rules: ReadonlyArray<string> | null;

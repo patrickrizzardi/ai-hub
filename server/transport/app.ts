@@ -5,6 +5,8 @@ import { watchLiveAgents } from '../modules/library/agentStatus';
 import { watchProjectRules } from '../modules/rulesSync/trigger';
 import { evaluateAfterDriveSoon, evaluatePullSoon } from '../modules/autoMerge';
 import { setDriveFinishedListener } from '../modules/browserDriver/driveLog';
+import { setVerdictSavedListener } from '../modules/doorVerdict';
+import { publishPullNumbers } from '../modules/githubPulls';
 import { setCardReplacedListener } from '../modules/library/cardReplaced';
 import { setCardReturnedListener } from '../modules/library/cardReturned';
 import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/library/rowUpdated';
@@ -175,6 +177,9 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   // and one a revision from the same job replaced tells the authors which request took its place
   setCardReplacedListener(tellReplaced);
   setPullReadyListener(evaluatePullSoon);
+  setVerdictSavedListener(async ({ userId, projectId, prNumber }) =>
+    publishPullNumbers(userId, projectId, [prNumber]),
+  );
   setDriveFinishedListener(({ userId, projectId, prNumber, prHeadSha }) => {
     if (projectId !== null) evaluateAfterDriveSoon(userId, projectId, { prNumber, prHeadSha });
   });

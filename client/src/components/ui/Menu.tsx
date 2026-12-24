@@ -30,6 +30,7 @@ export interface MenuItem {
   readonly keepOpen?: boolean;
   /** The row is shown but choosing it does nothing, such as while its action is under way. */
   readonly busy?: boolean;
+  readonly reach?: ReactNode;
   readonly onSelect: () => void;
 }
 
@@ -107,12 +108,30 @@ export const Menu = ({
       setOpen(false);
       return;
     }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const here = document.activeElement as HTMLElement;
+      const goingToLink = event.key === 'ArrowRight';
+      const onRow = here.getAttribute('role') === 'menuitem';
+      const onLink = here.hasAttribute('data-menu-row-reach');
+      const target = goingToLink ? '[data-menu-row-reach]' : '[role="menuitem"]';
+      const sideways =
+        (goingToLink && onRow) || (!goingToLink && onLink)
+          ? here.parentElement?.querySelector<HTMLElement>(target)
+          : null;
+      if (sideways !== null && sideways !== undefined) {
+        event.preventDefault();
+        sideways.focus();
+      }
+      return;
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
       return;
     }
     event.preventDefault();
     const buttons = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-reach]'),
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [data-menu-reach], [role="radio"][aria-checked="true"]',
+      ),
     ];
     const index = buttons.indexOf(document.activeElement as HTMLElement);
     const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -155,7 +174,11 @@ export const Menu = ({
           )}
           <div id={menuId} role="menu" aria-label={rest['aria-label']} className="grid">
             {items.map((item, index) => (
-              <div key={index} role="none" className="contents">
+              <div
+                key={index}
+                role="none"
+                className={item.reach === undefined ? 'contents' : 'relative'}
+              >
                 {item.separatorBefore === true ? <Separator /> : null}
                 <button
                   type="button"
@@ -188,6 +211,7 @@ export const Menu = ({
                   </span>
                   {filled ? null : <span className="text-small text-faint">{item.detail}</span>}
                 </button>
+                {item.reach}
               </div>
             ))}
             {footer === undefined ? null : (

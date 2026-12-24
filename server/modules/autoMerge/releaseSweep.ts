@@ -19,8 +19,8 @@ import { requestFields, runGitAction } from '../worktrees/gated';
 import type { GitProject } from '../worktrees/project';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { autoMergeDecision } from './autoMerge';
-import { replaceProjectHolds, setPullHold } from './holds';
-import type { AutoMergeHold } from './holds';
+import { replaceProjectHolds, setPullHold } from '../githubPulls';
+import type { PullHold } from '../githubPulls';
 import { ciRefusalOf } from './ciGate';
 import { withdrawForEndedPulls } from './endedPulls';
 import { pendingMergeRequests, rejectedMergeCommits, withdrawMergeRequests } from './mergeRequests';
@@ -51,7 +51,7 @@ interface Pass {
   token: string;
   openedBy: Map<number, string>;
   now: Date;
-  holds: Map<number, AutoMergeHold>;
+  holds: Map<number, PullHold>;
 }
 
 const holdPull = (pass: Pass, pull: ListedPull, reason: string): void => {
@@ -458,7 +458,7 @@ export const releasePullWhileLocked = async (
       driveEnds: driveEnds.get(pull.number) ?? [],
     });
   }
-  setPullHold(project.id, pull.number, pass.holds.get(pull.number) ?? null);
+  await setPullHold(project.userId, project.id, pull.number, pass.holds.get(pull.number) ?? null);
 };
 
 export const releaseWaitingPulls = async (
@@ -478,7 +478,7 @@ export const releaseWaitingPulls = async (
   });
   const { merge } = project.gitApprovals;
   if (merge !== 'gated' && merge !== 'never') {
-    replaceProjectHolds(project.id, new Map());
+    await replaceProjectHolds(project.userId, project.id, new Map());
     return;
   }
   const openedBy = await sessionsOfPulls(
@@ -501,5 +501,5 @@ export const releaseWaitingPulls = async (
   } else {
     await releaseGated(pass, pulls, waiting);
   }
-  replaceProjectHolds(project.id, pass.holds);
+  await replaceProjectHolds(project.userId, project.id, pass.holds);
 };

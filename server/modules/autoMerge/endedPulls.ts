@@ -1,6 +1,6 @@
 import type { ListedPull } from '../pullList/githubPulls';
 import { readPull } from '../worktrees/github';
-import { setPullHold } from './holds';
+import { setPullHold } from '../githubPulls';
 import {
   pendingMergePullNumbers,
   pendingMergeRequests,
@@ -19,7 +19,7 @@ export const withdrawForEndedPull = async (
     pending.map(({ id }) => id),
     `Pull request #${prNumber} was ${how} on GitHub, so nothing here needs your decision.`,
   );
-  setPullHold(projectId, prNumber, null);
+  await setPullHold(userId, projectId, prNumber, null);
 };
 
 interface EndedPullProject {

@@ -78,19 +78,28 @@ const countsOf = (suppressions) =>
     Object.entries(rules).map(([rule, entry]) => [`${file} :: ${rule}`, entry.count]),
   );
 
+const isSwitchedOn = (setting) =>
+  SWITCHED_ON_SEVERITIES.includes(Array.isArray(setting) ? setting[0] : setting);
+
+const pluginRulesSwitchedOnIn = (configPath) => {
+  const { rules = {} } = JSON.parse(readFileSync(configPath, 'utf8'));
+  return Object.entries(rules)
+    .filter(([, setting]) => isSwitchedOn(setting))
+    .map(([rule]) => rule);
+};
+
 const listRulesSwitchedOn = (configPath) => {
   const printed = execFileSync(OXLINT_BINARY_PATH, ['--print-config', '-c', configPath], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const { rules } = JSON.parse(printed);
-  const isOn = (setting) =>
-    SWITCHED_ON_SEVERITIES.includes(Array.isArray(setting) ? setting[0] : setting);
-  return new Set(
-    Object.entries(rules)
-      .filter(([, setting]) => isOn(setting))
+  return new Set([
+    ...Object.entries(rules)
+      .filter(([, setting]) => isSwitchedOn(setting))
       .map(([rule]) => rule),
-  );
+    ...pluginRulesSwitchedOnIn(configPath),
+  ]);
 };
 
 const failListingRules = (error, label) => {

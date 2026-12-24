@@ -956,6 +956,25 @@ under one commit); a new push is a new row and leaves older heads as they were. 
 `shared/validation/DoorVerdict.ts`) also carries what was read: the title, the CI checks, every
 touched entry with its changed-file count and the drives that visited it, and the drives.
 
+### The pull request lists
+
+`GET /api/v1/projects/:id/pulls` (`ProjectPulls`) and `GET /api/v1/sessions/:id/pulls`
+(`SessionPulls`, the session's tree and hand-off chain) read the stored `githubPulls` rows and make
+no GitHub call (`shared/validation/PullList.ts`, `SessionPulls.ts`). The same fields ride in the
+`pull` of `rowUpdated` kind `pull`, pushed whenever one of them changes. Each row carries:
+
+| Field             | Meaning                                                                                                                                                                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `proof`           | `{ driven, total }`: the feature-map entries the PR touches and how many a finished scripted drive visited, as `pr_proof` counts them, read from the verdict stored for this head; `null` when it touches none or no verdict is stored for this head yet |
+| `holdReason`      | Why the auto-merge sweep holds this head (`githubPullHolds`, written by the sweep, cleared when the hold ends or the head moves); `null` when none                                                                                                       |
+| `ci.failedChecks` | Names of the failing checks at the head, stored with the CI counts                                                                                                                                                                                       |
+| `openedBy`        | Name of the agent whose session opened it with `pr_create`; `null` when no hub session did. Session rows also keep `openedByAgent`                                                                                                                       |
+
+`ProjectPulls` and each `SessionPulls.projects[]` carry `syncedAt` (last good sync, `null` before the
+first) and `syncFailing` (the last sync attempt for the project failed, `githubPullSyncFailures`;
+a good sync clears it). `GET /sessions/:id/pulls` lists the open, draft and merged pull requests the
+session tree opened; closed-unmerged ones are left out.
+
 ### The dry run
 
 `scripts/door-dry-run.ts` computes verdicts for a user's recent pull requests and prints a markdown
