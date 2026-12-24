@@ -845,6 +845,22 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     ...extra,
   });
 
+  const endedPayload = (
+    slug: string,
+    branch: string,
+    number: number,
+    endedAt: string,
+    merged: boolean,
+    extra: Record<string, unknown> = {},
+  ): object =>
+    pullPayload(slug, branch, number, {
+      state: 'closed',
+      merged_at: merged ? endedAt : null,
+      closed_at: endedAt,
+      updated_at: endedAt,
+      ...extra,
+    });
+
   const deliverPull = async (
     slug: string,
     action: string,
@@ -870,113 +886,111 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     return { project, branch, row };
   };
 
-  const reconcileVerified = async (projectId: number, row: Row): Promise<void> => {
+  // The project stays verified for the whole test: a signed `closed` delivery makes the hub reconcile
+  // the project by itself two seconds later, and that pass, not a call made here, is what judges the
+  // row, so the flag must still be set whenever it runs.
+  const whileVerified = async (projectId: number, work: () => Promise<void>): Promise<void> => {
     const { setWebhookVerified } = await import('../modules/githubEvents');
-    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
     setWebhookVerified(projectId, true);
     try {
-      await reconcileWorktrees([row], { freshWithinMs: 0 });
+      await work();
     } finally {
       setWebhookVerified(projectId, false);
     }
-    await row.reload();
   };
 
-  // Bug caught: the pass asking GitHub per worktree although signed deliveries already told the hub
-  // the pull request merged, or a merged pull request in the table not removing its worktree.
-  test('High: a signed delivery of a merge removes the worktree as merged, and the pass asks GitHub for no pull request', async () => {
+  const untilRow = async (row: Row, done: () => boolean): Promise<void> => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      await row.reload();
+      if (done()) return;
+      if (Date.now() > deadline) throw new Error('the pass did not judge the worktree in time');
+      await Bun.sleep(100);
+    }
+  };
+
+  test('High: a worktree whose merged pull request was delivered not being removed by the hub, or the pass asking GitHub for a pull request', async () => {
     const { project, branch, row } = await verifiedWorktree('stored-merged');
-    const merged = new Date().toISOString();
-    const answer = await deliverPull(
-      project.slug,
-      'closed',
-      pullPayload(project.slug, branch, 31, {
-        state: 'closed',
-        merged_at: merged,
-        closed_at: merged,
-      }),
-    );
-    await settleDeliveries();
-    expect(answer).toEqual({ status: 202, handled: true });
-    const asked = pullRequestsAsked(project.slug);
-    await reconcileVerified(project.id, row);
-    expect([row.status, row.mergedAt === null, pullRequestsAsked(project.slug) - asked]).toEqual([
-      'merged',
-      false,
-      0,
-    ]);
+    await whileVerified(project.id, async () => {
+      const asked = pullRequestsAsked(project.slug);
+      const answer = await deliverPull(
+        project.slug,
+        'closed',
+        endedPayload(project.slug, branch, 31, new Date().toISOString(), true),
+      );
+      expect(answer).toEqual({ status: 202, handled: true });
+      await untilRow(row, () => row.status !== 'active');
+      expect([row.status, row.mergedAt === null, pullRequestsAsked(project.slug) - asked]).toEqual([
+        'merged',
+        false,
+        0,
+      ]);
+    });
   });
 
-  test('High: a signed delivery of an open pull request, or of one closed unmerged, keeps the worktree', async () => {
-    const open = await verifiedWorktree('stored-open');
-    await deliverPull(open.project.slug, 'opened', pullPayload(open.project.slug, open.branch, 32));
-    const shut = await verifiedWorktree('stored-shut');
-    const closedAt = new Date().toISOString();
-    await deliverPull(
-      shut.project.slug,
-      'closed',
-      pullPayload(shut.project.slug, shut.branch, 33, { state: 'closed', closed_at: closedAt }),
-    );
-    await settleDeliveries();
-    await reconcileVerified(open.project.id, open.row);
-    await reconcileVerified(shut.project.id, shut.row);
-    expect([open.row.status, shut.row.status]).toEqual(['active', 'active']);
+  test('High: a merge while another pull request stays open from the same branch removing the worktree, or not recording the open one', async () => {
+    const { project, branch, row } = await verifiedWorktree('stored-sibling');
+    await row.update({ prNumber: 36 });
+    await whileVerified(project.id, async () => {
+      await deliverPull(
+        project.slug,
+        'opened',
+        pullPayload(project.slug, branch, 37, { base: { ref: 'release' } }),
+      );
+      await deliverPull(
+        project.slug,
+        'closed',
+        endedPayload(project.slug, branch, 36, new Date().toISOString(), true),
+      );
+      await untilRow(row, () => row.prNumber === 37);
+      expect([row.status, row.prNumber]).toEqual(['active', 37]);
+    });
   });
+
+  const rowMadeAt = new Date('2026-06-01T00:00:00Z');
+  const before = '2026-05-01T00:00:00Z';
+  const after = '2026-07-01T00:00:00Z';
 
   // Bug caught: a merged pull request of an earlier use of the branch name removing the new
-  // worktree on that name.
-  test('High: a merged pull request that ended before this worktree was made, on the same branch name, does not remove it; the one the row recorded does', async () => {
-    const stale = await verifiedWorktree('stored-stale');
-    await deliverPull(
-      stale.project.slug,
-      'closed',
-      pullPayload(stale.project.slug, stale.branch, 34, {
-        state: 'closed',
-        merged_at: '2020-01-01T00:00:00Z',
-        closed_at: '2020-01-01T00:00:00Z',
-        updated_at: '2020-01-01T00:00:00Z',
-      }),
-    );
-    const recorded = await verifiedWorktree('stored-recorded');
-    await deliverPull(
-      recorded.project.slug,
-      'closed',
-      pullPayload(recorded.project.slug, recorded.branch, 35, {
-        state: 'closed',
-        merged_at: '2020-01-01T00:00:00Z',
-        closed_at: '2020-01-01T00:00:00Z',
-        updated_at: '2020-01-01T00:00:00Z',
-      }),
-    );
-    await recorded.row.update({ prNumber: 35 });
-    await settleDeliveries();
-    await reconcileVerified(stale.project.id, stale.row);
-    await reconcileVerified(recorded.project.id, recorded.row);
-    expect([stale.row.status, recorded.row.status]).toEqual(['active', 'merged']);
-  });
-
-  // Bug caught: a merge into one base removing the worktree that another open pull request from the
-  // same branch (into another base) still needs.
-  test('High: a merged pull request while another stays open from the same branch keeps the worktree and records the open one', async () => {
-    const { project, branch, row } = await verifiedWorktree('stored-sibling');
-    const merged = new Date().toISOString();
-    await deliverPull(
-      project.slug,
-      'closed',
-      pullPayload(project.slug, branch, 36, {
-        state: 'closed',
-        merged_at: merged,
-        closed_at: merged,
-      }),
-    );
-    await deliverPull(
-      project.slug,
-      'opened',
-      pullPayload(project.slug, branch, 37, { base: { ref: 'release' } }),
-    );
-    await settleDeliveries();
-    await row.update({ prNumber: 36 });
-    await reconcileVerified(project.id, row);
-    expect([row.status, row.prNumber]).toEqual(['active', 37]);
-  });
+  // worktree on that name, or a pull request that ended while this worktree lived not counting as
+  // its own (the table holds no creation time, so ownership reads the end time).
+  test.each<
+    [string, { prNumber: number | null; ended: string | null; merged: boolean }, boolean | null]
+  >([
+    ['ended before the worktree was made', { prNumber: null, ended: before, merged: true }, null],
+    ['ended after the worktree was made', { prNumber: null, ended: after, merged: true }, true],
+    ['ended before, but the row recorded it', { prNumber: 1, ended: before, merged: true }, true],
+    [
+      'closed unmerged after the worktree was made',
+      { prNumber: null, ended: after, merged: false },
+      false,
+    ],
+    ['still open', { prNumber: null, ended: null, merged: false }, false],
+  ])(
+    'High: a pull request %s judged the wrong worktree owner, or merged when it is not',
+    async (_name, given, merged) => {
+      const project = await ownProject('stored-owner');
+      const branch = `owner/${crypto.randomUUID().slice(0, 8)}`;
+      const number = 1;
+      const payload =
+        given.ended === null
+          ? pullPayload(project.slug, branch, number)
+          : endedPayload(project.slug, branch, number, given.ended, given.merged);
+      await deliverPull(project.slug, given.ended === null ? 'opened' : 'closed', payload);
+      const { gitProjectOf } = await import('../modules/worktrees/project');
+      const { reconcilePullOf } = await import('../modules/worktrees/reconcilePulls');
+      const github = {
+        token: TEST_GITHUB_TOKEN,
+        project: await gitProjectOf(world.user, project.id),
+      };
+      await whileVerified(project.id, async () => {
+        const pull = await reconcilePullOf(github, {
+          branch,
+          prNumber: given.prNumber,
+          createdAt: rowMadeAt,
+        });
+        expect(pull === null ? null : pull.merged).toBe(merged);
+      });
+    },
+  );
 });

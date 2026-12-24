@@ -52,7 +52,7 @@ const storedSiblingOpenPull = async (
 
 export const reconcilePullOf = async (
   github: { token: string; project: GitProject },
-  row: Worktree,
+  row: WorktreeKey,
 ): Promise<ReconciledPull | null> =>
   webhookVerified(github.project.id)
     ? storedPullOfWorktree(github.project, row)
