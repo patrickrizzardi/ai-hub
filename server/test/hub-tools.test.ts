@@ -1958,24 +1958,6 @@ describe('library changes wait for the owner', () => {
       )
     ).prompt;
 
-  const hasSeen = (sessionId: string, words: string): boolean =>
-    runs.some(
-      (run) =>
-        run.sessionId === sessionId &&
-        (run.blocks.some((block) => block.includes(words)) ||
-          run.sent.some((sent) => sent.includes(words))),
-    );
-
-  // True when the session was never handed `words`: a later message to the same session is
-  // delivered first, and the hub hands a session its messages in the order they were sent.
-  const neverTold = async (user: number, sessionId: string, words: string): Promise<boolean> => {
-    const barrier = `BARRIER ${crypto.randomUUID()}`;
-    const { sendHubMessage } = await import('../modules/sessions/dispatch');
-    await sendHubMessage(user, sessionId, barrier, null);
-    await until(() => (hasSeen(sessionId, barrier) ? true : undefined));
-    return !hasSeen(sessionId, words);
-  };
-
   interface ApplyCase {
     kind: Kind;
     tool: string;
@@ -2227,14 +2209,9 @@ describe('library changes wait for the owner', () => {
       expect(approved.json.proposed).toEqual(expected);
       expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
       if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
-      const applied = `Your change ${id} to ${c.kind}`;
-      if (targetId === null) {
-        expect(await toldOf(run.sessionId, applied)).toContain(
-          `was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`,
-        );
-      } else {
-        expect(await neverTold(w.user, run.sessionId, applied)).toBe(true);
-      }
+      expect(await toldOf(run.sessionId, `Your change ${id} to ${c.kind}`)).toContain(
+        `was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`,
+      );
 
       const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
       expect(again.map((answer) => answer.status)).toEqual([409, 409]);
@@ -2566,18 +2543,18 @@ describe('library changes wait for the owner', () => {
     return { id: earlier, proposer: proposer.run.sessionId, author: author.run.sessionId };
   };
 
-  // High tier (token cost: every wake of a finished session costs about 200k tokens of cache
-  // read). Bug caught: an applied create that starts the author sessions that only wrote to the
-  // card, or that fails to start the proposer, which needs the new item's id; a rejection that
-  // leaves a session unaware.
-  test('an applied create starts only its proposer, not the other authors of the card', async () => {
+  // High tier (data integrity of the owner's decision, card #3799). Bug caught: an applied change
+  // that leaves an idle session that wrote to the card unaware, so the lead waiting on its report
+  // never hears the owner approved it.
+  test('an applied create starts every session that wrote to the card', async () => {
     const w = await setUp();
     const { id, proposer, author } = await foldedCreate(w);
     expect((await decide(w.user, id, 'approve')).status).toBe(200);
-    expect(await toldOf(proposer, `Your change ${id} to runbook Ship`)).toContain(
-      'was approved and applied; it is now runbook',
-    );
-    expect(await neverTold(w.user, author, `Your change ${id} to runbook Ship`)).toBe(true);
+    for (const sessionId of [proposer, author]) {
+      expect(await toldOf(sessionId, `Your change ${id} to runbook Ship`)).toContain(
+        'was approved and applied; it is now runbook',
+      );
+    }
   });
 
   test('a rejected create starts every session that wrote to the card', async () => {
@@ -2589,6 +2566,44 @@ describe('library changes wait for the owner', () => {
         'was rejected',
       );
     }
+  });
+
+  const startsOf = (sessionId: string, words: string): number =>
+    runs.filter((run) => run.sessionId === sessionId && run.prompt.includes(words)).length;
+
+  // High tier (data integrity of the owner's decision and the owner's Pause all, card #3799). Bug
+  // caught: an applied update never sent to its idle author, so the lead waiting on its report never
+  // heard it; and a decision that starts a run while the owner has paused everything, or that is
+  // lost or runs twice when Resume all hands the held message over.
+  test('High: an applied update wakes its idle author; under Pause all it is held with no run, then runs once on Resume all', async () => {
+    const w = await setUp();
+    const awake = await writer(w, 'Awake');
+    const paused = await writer(w, 'Paused');
+    const rule = await created(w.user, 'rule', ruleBody('Tone'));
+    const other = await created(w.user, 'rule', ruleBody('Pace'));
+    const awakeId = changeId(
+      await awake.call('write_rule', { ruleId: rule, reason: 'clearer', content: 'Plain.' }),
+    );
+    const pausedId = changeId(
+      await paused.call('write_rule', { ruleId: other, reason: 'slower', content: 'Slow.' }),
+    );
+
+    expect((await decide(w.user, awakeId, 'approve')).status).toBe(200);
+    expect(await toldOf(awake.run.sessionId, `Your change ${awakeId} to rule Tone`)).toContain(
+      'was approved and applied',
+    );
+
+    const { heldCountOf } = await import('../modules/sessions/turns');
+    expect((await h.api(w.user, 'POST', '/api/v1/pause-all/pause')).status).toBe(200);
+    expect((await decide(w.user, pausedId, 'approve')).status).toBe(200);
+    await until(() => (heldCountOf(w.user) > 0 ? true : undefined));
+    const words = `Your change ${pausedId} to rule Pace`;
+    expect(startsOf(paused.run.sessionId, words)).toBe(0);
+
+    expect((await h.api(w.user, 'POST', '/api/v1/pause-all/resume')).status).toBe(200);
+    expect(await toldOf(paused.run.sessionId, words)).toContain('was approved and applied');
+    await until(() => (heldCountOf(w.user) === 0 ? true : undefined));
+    expect(startsOf(paused.run.sessionId, words)).toBe(1);
   });
 
   test('an applied update reaches a session whose run is going, into that run', async () => {
@@ -2937,12 +2952,8 @@ describe('library changes wait for the owner', () => {
       ]);
       expect(await itemFields(w.user, c.kind, itemId)).toBe(404);
       expect(
-        await neverTold(
-          w.user,
-          run.sessionId,
-          `Your change ${id} to ${c.kind} ${name} was approved`,
-        ),
-      ).toBe(true);
+        await toldOf(run.sessionId, `Your change ${id} to ${c.kind} ${name} was approved`),
+      ).toContain(`was approved and applied; the ${c.kind} is deleted and no longer exists.`);
     },
   );
 
@@ -3219,7 +3230,9 @@ describe('library changes wait for the owner', () => {
     expect((await h.api(w.user, 'GET', `/api/v1/agents/${reviewer}`)).json.grantedHubTools).toEqual(
       ['mcp__hub__ask_agent', ...alwaysOnHubTools].toSorted(),
     );
-    expect(await neverTold(w.user, run.sessionId, `Your change ${id} to the org chart`)).toBe(true);
+    expect(await toldOf(run.sessionId, `Your change ${id} to the org chart`)).toContain(
+      'was approved and applied. This message is from the hub',
+    );
     await socket.close();
   });
 
@@ -3353,12 +3366,11 @@ describe('library changes wait for the owner', () => {
       'Write plainly.',
     );
     expect(
-      await neverTold(
-        w.user,
+      await toldOf(
         run.sessionId,
-        `Your change ${id} to rule Tone was approved and applied`,
+        `Your change ${id} to rule Tone was approved and applied; it is now rule ${rule}.`,
       ),
-    ).toBe(true);
+    ).toStartWith('<hub-message>');
     const pushed = await until(() => {
       const rows = socket.received.filter((m: { type: string }) => m.type === 'rowUpdated');
       const changes = rows
