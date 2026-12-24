@@ -8,11 +8,11 @@ import { ownedSession } from '../../modules/sessions/sessions';
 import type { AuthedContext } from '../hooks/auth';
 
 /*
- * /agent-controls: the owner's Pause, Stop, Kill and Resume of one agent and every agent below it
+ * /agent-controls: the owner's Pause, Stop, Kill and Resume of one session, and no other
  * (modules/sessions/controls.ts, shared/validation/AgentControls.ts has the shapes and what each verb
  * does). POST /agent-controls/:sessionId/<pause|stop|kill|resume> answers the ControlResult; pause and
  * resume take no body, stop and kill take an optional ControlRequest. GET /agent-controls/preview
- * answers the live dialog's data for ?sessionId=<uuid> and the agents below it, or for every session
+ * answers the live dialog's data for ?sessionId=<uuid> alone, or for every session
  * of the user without it. A session that is not the user's is a 404; a bad body or query is a 400.
  */
 const SessionIdQuerySchema = v.optional(v.pipe(v.string(), v.uuid()));

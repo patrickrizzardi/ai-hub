@@ -591,76 +591,98 @@ describe('verification on finish', () => {
       expect(await hasSession(row.sessionId)).toBe(true);
     }));
 
-  const underRunningLimit = async (waiting: boolean, work: () => Promise<void>): Promise<void> =>
-    waiting ? withLimit(2, work) : work();
+  // Bug caught (Chief, 2026-12-11): Pause, Stop and Kill did not reach the card's verifiers, and a
+  // held verifier recorded as ending without a verdict at once, so Resume could never finish the
+  // round. The owner's per-session buttons now act on one session (Chief, card #3801): the verifier's
+  // own Stop holds it, and a Stop on the lead leaves a running verifier going.
+  test('a Stop on a running verifier holds it, and Resume lets it finish the round', async () => {
+    const card = await queuedCard('Stop on the verifier', { verifyLenses: ['security'] });
+    await finishedBy('sv', card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    await control(verifier.sessionId, 'stop');
+    await until(() => (verifier.finished ? true : undefined));
+    const view = (await h.api(w.user, 'GET', `/api/v1/sessions/${verifier.sessionId}`)).json;
+    expect(view.pause).toBe('paused');
+    expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBeNull();
+    expect((await cardOf(card)).status).toBe('needsReview');
+    await control(verifier.sessionId, 'resume');
+    const resumed = await until(() => runsOf(verifier.sessionId)[1]);
+    expect(
+      await toolsOf(resumed)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
+    ).toContain('Verdict recorded');
+    expect((await cardOf(card)).status).toBe('done');
+  });
 
-  const verifierStates = [
-    { state: 'running', waiting: false },
-    { state: 'still waiting for a free place', waiting: true },
-  ];
+  test('a Stop on the lead leaves its running verifier going, and its verdict still lands', async () => {
+    const card = await queuedCard('Stop on the lead', { verifyLenses: ['security'] });
+    const { lead } = await finishedBy('sl', card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    await control(lead.sessionId, 'stop');
+    await Bun.sleep(100);
+    expect(verifier.finished).toBe(false);
+    const view = (await h.api(w.user, 'GET', `/api/v1/sessions/${verifier.sessionId}`)).json;
+    expect(view.pause).toBe('none');
+    expect(
+      await toolsOf(verifier)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
+    ).toContain('Verdict recorded');
+    expect((await cardOf(card)).status).toBe('done');
+  });
 
-  // Bug caught (Chief, 2026-12-11): Pause, Stop and Kill on the lead's tree did not reach the card's
-  // verifiers, which kept running; a held verifier recorded as ending without a verdict at once, so
-  // Resume could never finish the round. A launch still waiting under the running-agents limit
-  // took its own path and started under the Stop, so the hold did not reach a verifier not yet started.
-  test.each(verifierStates)(
-    'a Stop on the lead holds its $state verifier, and Resume lets it finish the round',
-    async ({ waiting }) =>
-      underRunningLimit(waiting, async () => {
-        const card = await queuedCard(`Stop reaches ${waiting} verifiers`, {
-          verifyLenses: ['security'],
-        });
-        const { lead, worker } = await finishedBy(`sr-${waiting}`, card);
-        const waitingRow = waiting ? await queuedRow(card) : undefined;
-        const running = waiting ? undefined : (await verifierRuns(card, 1))[0];
-        await control(lead.sessionId, 'stop');
-        if (waitingRow !== undefined) {
-          await until(() => (worker.finished ? true : undefined));
-          await Bun.sleep(100);
-          expect(await hasSession(waitingRow.sessionId)).toBe(false);
-        }
-        if (running !== undefined) {
-          await until(() => (running.finished ? true : undefined));
-          const view = (await h.api(w.user, 'GET', `/api/v1/sessions/${running.sessionId}`)).json;
-          expect(view.pause).toBe('paused');
-        }
-        expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBeNull();
-        expect((await cardOf(card)).status).toBe('needsReview');
-        await control(lead.sessionId, 'resume');
-        const resumed =
-          running === undefined
-            ? (await verifierRuns(card, 1))[0]
-            : await until(() => runsOf(running.sessionId)[1]);
-        if (resumed === undefined) throw new Error('one verifier run after Resume');
-        expect(
-          await toolsOf(resumed)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
-        ).toContain('Verdict recorded');
-        expect((await cardOf(card)).status).toBe('done');
-      }),
-  );
+  // A launch still waiting under the running-agents limit took its own path and started under a Stop
+  // of its lead, so the hold did not reach a verifier not yet started: it waits for the lead's Resume.
+  test("a verifier launch still waiting for a free place waits for its lead's Resume after a Stop", async () =>
+    withLimit(2, async () => {
+      const card = await queuedCard('Stop with a waiting launch', { verifyLenses: ['security'] });
+      const { lead, worker } = await finishedBy('sw-wait', card);
+      const row = await queuedRow(card);
+      await control(lead.sessionId, 'stop');
+      release('sw-wait-w');
+      await until(() => (worker.finished ? true : undefined));
+      await Bun.sleep(100);
+      expect(await hasSession(row.sessionId)).toBe(false);
+      expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBeNull();
+      await control(lead.sessionId, 'resume');
+      const [verifier] = await verifierRuns(card, 1);
+      if (verifier === undefined) throw new Error('one verifier run after Resume');
+      expect(
+        await toolsOf(verifier)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
+      ).toContain('Verdict recorded');
+      expect((await cardOf(card)).status).toBe('done');
+    }));
 
   // Bug caught (Chief, 2026-12-11): a killed verifier left its card in needsReview for good. A launch
   // still waiting under the limit outlived a Kill of its lead, so the card waited for a verifier
   // nothing would ever start.
-  test.each(verifierStates)(
-    'a Kill of the lead ends its $state verifier and leaves the card blocked on the lead',
-    async ({ waiting }) =>
-      underRunningLimit(waiting, async () => {
-        const card = await queuedCard(`Kill reaches ${waiting} verifiers`, {
-          verifyLenses: ['security'],
-        });
-        const { lead } = await finishedBy(`kr-${waiting}`, card);
-        const row = waiting ? await queuedRow(card) : (await verifierRuns(card, 1), undefined);
-        await control(lead.sessionId, 'kill');
-        const blocked = await until(async () => {
-          const found = await Task.findByPk(card);
-          return found?.status === 'blocked' ? found : undefined;
-        });
-        expect(blocked.blockedBy).toBe('lead');
-        expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBe('none');
-        if (row !== undefined) expect(await hasSession(row.sessionId)).toBe(false);
-      }),
-  );
+  test('a Kill of a running verifier ends it and leaves the card blocked on the lead', async () => {
+    const card = await queuedCard('Kill the verifier', { verifyLenses: ['security'] });
+    await finishedBy('kv', card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    await control(verifier.sessionId, 'kill');
+    const blocked = await until(async () => {
+      const found = await Task.findByPk(card);
+      return found?.status === 'blocked' ? found : undefined;
+    });
+    expect(blocked.blockedBy).toBe('lead');
+    expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBe('none');
+  });
+
+  test('a Kill of the lead ends its verifier launch still waiting for a free place and leaves the card blocked on the lead', async () =>
+    withLimit(2, async () => {
+      const card = await queuedCard('Kill with a waiting launch', { verifyLenses: ['security'] });
+      const { lead } = await finishedBy('kw-wait', card);
+      const row = await queuedRow(card);
+      await control(lead.sessionId, 'kill');
+      const blocked = await until(async () => {
+        const found = await Task.findByPk(card);
+        return found?.status === 'blocked' ? found : undefined;
+      });
+      expect(blocked.blockedBy).toBe('lead');
+      expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBe('none');
+      expect(await hasSession(row.sessionId)).toBe(false);
+    }));
 
   // Bug caught (org change 2545): leads lost their org lines to the fixers, so a lead's pause_agent,
   // stop_agent, kill_agent and resume_agent on its card's verifier were refused as "No such session".

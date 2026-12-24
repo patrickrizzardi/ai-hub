@@ -15,8 +15,8 @@ import * as v from 'valibot';
  *           goes up to its lead, and any hold on it is cleared. The session stays and can be
  *           messaged again; nothing waits
  *
- * A per-agent verb acts on that agent and every agent below it (the ones it dispatched, at any
- * depth). Kill all, Pause all and Stop all act on every session of the user: the running steps end
+ * A per-agent verb acts on that one session only: the agents it dispatched keep running, and
+ * their reports wait for it behind its hold. Kill all, Pause all and Stop all act on every session of the user: the running steps end
  * (Pause all and Stop all hold them) and no session, an idle or done one included, starts a run until
  * Resume all.
  *
@@ -26,17 +26,17 @@ import * as v from 'valibot';
  * it: a lead's message, dispatch or resume_agent never starts the agent. An agent's hold (a lead's
  * pause_agent or stop_agent) is released by that agent, any lead above it, or the owner. A session
  * can carry both; then it stays held until the owner releases his. Resume all releases only the
- * owner's holds; the owner's per-agent Resume releases every hold on the agent and below it.
+ * owner's holds; the owner's per-agent Resume releases every hold on that session.
  *
  * REST (all need the signed-in user; every id must be a session of the user, else 404):
  *  POST /api/v1/agent-controls/:sessionId/pause    body none
  *  POST /api/v1/agent-controls/:sessionId/stop     body ControlRequest
  *  POST /api/v1/agent-controls/:sessionId/kill     body ControlRequest
  *  POST /api/v1/agent-controls/:sessionId/resume   body none
- *      each answers ControlResult (400 for a body that fails ControlRequestSchema, or an id in
- *      letFinish that is not in the target set)
+ *      each answers ControlResult, whose one entry is that session (400 for a body that fails
+ *      ControlRequestSchema, or a letFinish id other than that session)
  *  GET  /api/v1/agent-controls/preview?sessionId=<uuid>   the live dialog's data (ControlsPreview)
- *      for that agent and the agents below it; with no sessionId, for all the user's sessions
+ *      for that session alone; with no sessionId, for all the user's sessions
  *  POST /api/v1/pause-all/pause    the running agents: Pause (PauseAllState.ts), no body
  *  POST /api/v1/pause-all/stop     all agents: Stop,  body ControlRequest
  *  POST /api/v1/pause-all/kill     all agents: Kill,  body ControlRequest
@@ -63,7 +63,7 @@ export type ControlVerb = v.InferOutput<typeof ControlVerbSchema>;
 
 /*
  * The body of Stop and Kill: `letFinish` lists the sessions of the target set that are not
- * interrupted now. For Stop, a listed session is paused instead: its running tool call finishes,
+ * interrupted now; a per-agent verb's set is that one session, so it holds only that id. For Stop, a listed session is paused instead: its running tool call finishes,
  * then it is held. For Kill, a listed session's running tool call finishes and its output is kept,
  * then its step and unread messages are dropped. A listed session with no tool call open is
  * treated now. Absent or empty: nothing is excluded.
@@ -126,7 +126,7 @@ export const ControlsSessionSchema = v.object({
 
 export type ControlsSession = v.InferOutput<typeof ControlsSessionSchema>;
 
-// The target set the dialog watches: every session of the user, or one session and those below it.
+// The target set the dialog watches: every session of the user, or one session.
 export const ControlsScopeSchema = v.variant('kind', [
   v.object({ kind: v.literal('all') }),
   v.object({ kind: v.literal('agent'), sessionId: SessionIdSchema }),
@@ -136,8 +136,7 @@ export type ControlsScope = v.InferOutput<typeof ControlsScopeSchema>;
 
 /*
  * The live dialog's data for a target set: every session of the set that is running, held, or has
- * something unread or owed, the target first and then the sessions below it in dispatch order (all:
- * by session start). `at` is the server's time when it was read, ISO text.
+ * something unread or owed, the target alone (agent), or every session by session start (all). `at` is the server's time when it was read, ISO text.
  */
 export const ControlsPreviewSchema = v.object({
   scope: ControlsScopeSchema,
