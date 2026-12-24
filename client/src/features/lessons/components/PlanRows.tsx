@@ -45,7 +45,7 @@ export const GroupHeader = ({
       >
         ▾
       </span>
-      <h2 className="m-0 text-row font-semibold text-fg">
+      <h2 className="m-0 text-row leading-normal font-semibold text-fg">
         {title}{' '}
         <span
           className={cx(
@@ -60,7 +60,9 @@ export const GroupHeader = ({
     {actions === undefined ? null : (
       <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
     )}
-    <p className="m-0 basis-full text-label text-dim sm:pr-[max(0px,calc(100%-80ch))]">{what}</p>
+    <p className="m-0 basis-full text-label leading-normal text-dim sm:pr-[max(0px,calc(100%-80ch))]">
+      {what}
+    </p>
   </div>
 );
 
@@ -87,7 +89,7 @@ const CompactRow = ({
             <span className="mr-1.5 font-mono font-normal text-dim">plan #{id}</span>
             {title}
           </h3>
-          <div className="mt-[3px] flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-dim">
+          <div className="mt-[3px] flex flex-wrap items-center gap-x-3 gap-y-1 text-small leading-normal text-dim">
             <span className="rounded-chip border border-line-strong px-1.5 py-0.5 text-prose">
               {actions.projectName(projectId)}
             </span>

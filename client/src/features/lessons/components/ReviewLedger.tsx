@@ -20,7 +20,7 @@ export const Section = ({
   readonly children: ReactNode;
 }): ReactElement => (
   <section aria-label={title} className="grid gap-0">
-    <h4 className="m-0 flex items-baseline gap-2 border-b border-line pb-1.5 text-small font-semibold text-dim">
+    <h4 className="m-0 mb-1 flex items-baseline gap-2 border-b border-line pb-1.5 text-small leading-normal font-semibold text-dim">
       {title}
       {count === null ? null : <span className="font-mono font-normal text-faint">{count}</span>}
     </h4>
@@ -63,7 +63,7 @@ const LedgerRow = ({
     <div className="grid gap-3 border-b border-line py-3 @min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] @min-[900px]:gap-6">
       <div className="grid min-w-0 content-start gap-1.5">
         <p className="m-0 max-w-[72ch] text-ui leading-[1.55] text-fg">
-          <span className="mr-1.5 font-mono text-micro font-medium text-dim">
+          <span className="mr-1.5 font-mono text-micro leading-normal font-medium text-dim">
             {itemTag(kind, item.number)}
           </span>
           {item.text}
@@ -78,11 +78,11 @@ const LedgerRow = ({
           <LessonRow key={lesson.id} lesson={lesson} />
         ))}
         {hidden > 0 ? (
-          <span className="pt-0.5 text-label text-faint">
+          <span className="pt-0.5 text-label leading-normal text-faint">
             {hidden} decided lesson{hidden === 1 ? '' : 's'} hidden.{' '}
             <button
               type="button"
-              className="min-h-6 cursor-pointer border-0 bg-transparent p-0 text-label text-acc"
+              className="min-h-6 cursor-pointer border-0 bg-transparent p-0 text-label leading-normal text-acc"
               onClick={actions.showAllLessons}
             >
               Show all lessons
@@ -90,7 +90,9 @@ const LedgerRow = ({
           </span>
         ) : null}
         {shown.length === 0 && hidden === 0 ? (
-          <span className="pt-0.5 text-label text-faint">No lesson written for this.</span>
+          <span className="pt-0.5 text-label leading-normal text-faint">
+            No lesson written for this.
+          </span>
         ) : null}
       </div>
     </div>
@@ -107,7 +109,7 @@ export const ReviewLedger = ({
   <Section title={sectionTitles[section.kind]} count={section.items.length}>
     <div
       aria-hidden="true"
-      className="hidden gap-6 pt-1.5 text-micro text-faint @min-[900px]:grid @min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+      className="hidden gap-6 pt-1.5 text-micro leading-normal text-faint @min-[900px]:grid @min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
     >
       <span>From the review</span>
       <span>Lessons it produced</span>

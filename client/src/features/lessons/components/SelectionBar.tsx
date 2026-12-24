@@ -33,7 +33,7 @@ export const SelectionBar = ({
     >
       <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
         <span className="text-ui leading-none font-semibold">{count} selected</span>
-        <span className="text-label text-dim">
+        <span className="text-label leading-normal text-dim">
           Cards go to each lesson’s plan project:{' '}
           {landing.map((one, position) => (
             <span key={one.project}>

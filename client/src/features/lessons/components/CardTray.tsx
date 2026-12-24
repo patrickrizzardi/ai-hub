@@ -43,12 +43,12 @@ export const CardTray = ({
       className="grid gap-2 rounded-control border border-acc-hair bg-acc-wash px-4 py-3"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <strong className="text-ui font-semibold">
+        <strong className="text-ui leading-normal font-semibold">
           {failed > 0
             ? `${lastMade} of ${tray.lastTried} cards made · ${failed} failed`
             : `${cardsWord(tray.cards.length)} made this visit`}
         </strong>
-        <span className="text-label text-dim">
+        <span className="text-label leading-normal text-dim">
           {failed > 0
             ? 'Each card is in its plan’s project.'
             : 'Paste the numbers into a new session to have them worked.'}
@@ -91,7 +91,9 @@ export const CardTray = ({
             className="inline-flex items-center gap-1.5 rounded-chip border border-line-strong bg-surface-2 px-[7px] py-[5px] font-mono text-label leading-none font-medium text-fg"
           >
             #{card.cardId}{' '}
-            <em className="font-sans text-small font-normal text-dim not-italic">{card.project}</em>
+            <em className="font-sans text-small leading-none font-normal text-dim not-italic">
+              {card.project}
+            </em>
           </li>
         ))}
         {tray.failures.map((failure) => (
@@ -104,7 +106,7 @@ export const CardTray = ({
         ))}
       </ul>
       {failed > 0 ? (
-        <ul className="m-0 grid list-none gap-1 p-0 text-label text-prose">
+        <ul className="m-0 grid list-none gap-1 p-0 text-label leading-normal text-prose">
           {tray.failures.map((failure) => (
             <li key={failure.lessonId} className="grid grid-cols-[16px_minmax(0,1fr)] gap-1.5">
               <span aria-hidden="true" className="text-crit">

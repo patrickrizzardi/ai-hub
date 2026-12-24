@@ -17,6 +17,7 @@ import { useStuckFlipped } from './api/useStuckFlipped';
 import { useSuggestions } from './api/suggestionQueries';
 import { HubSuggestions } from './components/HubSuggestions';
 import { LessonsView } from './components/LessonsView';
+import { RailLayout, RailSkeleton } from './components/JumpRail';
 import { LoadingSkeleton } from './components/LoadingSkeleton';
 import type { LessonShow, ProjectFilter } from './logic/ledger';
 import { projectFilterOf, toDecideCount, viewInProject } from './logic/ledger';
@@ -108,38 +109,42 @@ const LessonsBody = ({
   }
   if (reviews.error !== null) {
     return (
-      <div className="bg-region p-6">
-        <div
-          role="alert"
-          className="grid max-w-[80ch] grid-cols-[16px_minmax(0,1fr)] gap-2 rounded-control border border-crit-edge bg-crit-soft px-3 py-2.5 text-ui leading-[1.55] text-prose"
-        >
-          <span aria-hidden="true" className="text-crit">
-            ✕
-          </span>
-          <div>
-            <p className="m-0">
-              <b className="font-semibold">Couldn’t load lessons.</b>{' '}
-              {describeFailure(reviews.error).message} Nothing was changed.
-            </p>
-            <div className="mt-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                className="min-h-7 max-sm:min-h-10"
-                onClick={() => inBackground(reviews.refetch())}
-              >
-                Try again
-              </Button>
+      <RailLayout rail={<RailSkeleton />}>
+        <div className="min-w-0 bg-region p-[clamp(12px,8px+1vw,28px)]">
+          <div
+            role="alert"
+            className="grid max-w-[80ch] grid-cols-[16px_minmax(0,1fr)] gap-2 rounded-control border border-crit-edge bg-crit-soft px-3 py-2.5 text-ui leading-[1.55] text-prose"
+          >
+            <span aria-hidden="true" className="text-crit">
+              ✕
+            </span>
+            <div>
+              <p className="m-0">
+                <b className="font-semibold">Couldn’t load lessons.</b>{' '}
+                {describeFailure(reviews.error).message} Nothing was changed.
+              </p>
+              <div className="mt-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="min-h-7 max-sm:min-h-10"
+                  onClick={() => inBackground(reviews.refetch())}
+                >
+                  Try again
+                </Button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </RailLayout>
     );
   }
   return (
-    <div className="grid content-start gap-[clamp(12px,8px+0.6vw,20px)] bg-region p-[clamp(12px,8px+1vw,28px)]">
-      <LoadingSkeleton />
-    </div>
+    <RailLayout rail={<RailSkeleton />}>
+      <div className="grid min-w-0 content-start gap-[clamp(12px,8px+0.6vw,20px)] bg-region p-[clamp(12px,8px+1vw,28px)]">
+        <LoadingSkeleton />
+      </div>
+    </RailLayout>
   );
 };
 

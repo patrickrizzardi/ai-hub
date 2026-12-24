@@ -1,5 +1,5 @@
 import type { LessonReviewsView, ReviewGroup } from '@shared/validation/LessonReview';
-import type { ReactElement } from 'react';
+import type { ReactElement, RefObject } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -11,7 +11,7 @@ import { landingOf, oldestStuckDays, viewInProject } from '../logic/ledger';
 import { allPlans, toDecideOf } from '../logic/reviewsView';
 import { daysWord } from '../logic/words';
 import { CardTray } from './CardTray';
-import { JumpRail } from './JumpRail';
+import { JumpRail, RailLayout } from './JumpRail';
 import type { LessonsActions } from './lessonsContext';
 import { LessonsActionsProvider } from './lessonsContext';
 import { OtherGroups } from './OtherGroups';
@@ -44,7 +44,7 @@ const NoPlans = ({
   readonly projectLabel: string | null;
   readonly onAllProjects: () => void;
 }): ReactElement => (
-  <div className="grid justify-items-start gap-2 rounded-control border border-dashed border-line-strong p-4 text-ui text-prose">
+  <div className="grid justify-items-start gap-2 rounded-control border border-dashed border-line-strong p-4 text-ui leading-normal text-prose">
     <p className="m-0">
       <b className="font-semibold">
         {projectLabel === null
@@ -73,8 +73,10 @@ const Summary = ({
   const decideCount = groups.toDecide.reduce((sum, plan) => sum + plan.counts.toDecide, 0);
   const stuck = groups.reviewStuck;
   return (
-    <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1.5 text-ui text-dim">
-      <h1 className="m-0 text-title font-semibold tracking-[-0.015em] text-fg">Lessons</h1>
+    <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1.5 text-ui leading-normal text-dim">
+      <h1 className="m-0 text-title leading-normal font-semibold tracking-[-0.015em] text-fg">
+        Lessons
+      </h1>
       <span>
         {decideCount} to decide in {groups.toDecide.length} plan
         {groups.toDecide.length === 1 ? '' : 's'}
@@ -109,14 +111,20 @@ const useOpenFirstPlan = (
   }, [firstPlanId, open]);
 };
 
-const useScrollTo = (): { jumpTo: (id: string) => void } => {
+const useScrollTo = (
+  scroller: RefObject<HTMLDivElement | null>,
+): { jumpTo: (id: string) => void } => {
   const [target, setTarget] = useState<string | null>(null);
   useEffect(() => {
-    if (target !== null) {
-      document.getElementById(target)?.scrollIntoView({ block: 'start' });
-      setTarget(null);
+    const column = scroller.current;
+    const element = target === null ? null : document.getElementById(target);
+    if (column !== null && element !== null) {
+      const offset =
+        element.getBoundingClientRect().top - column.getBoundingClientRect().top + column.scrollTop;
+      column.scrollTo({ top: offset });
     }
-  }, [target]);
+    setTarget(null);
+  }, [target, scroller]);
   return { jumpTo: setTarget };
 };
 
@@ -162,10 +170,10 @@ export const LessonsView = ({
   const agents = useAgents().data;
   const projects = useProjects().data;
   const scroller = useRef<HTMLDivElement>(null);
+  const { jumpTo } = useScrollTo(scroller);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const [openedDone, setOpenedDone] = useState<ReadonlySet<number>>(new Set());
   const [folds, setFolds] = useState(initialFolds);
-  const { jumpTo } = useScrollTo();
 
   const groups = useMemo(() => viewInProject(view, project), [view, project]);
   const shownPlans = useMemo(() => allPlans({ ...view, groups }), [view, groups]);
@@ -208,8 +216,11 @@ export const LessonsView = ({
     <LessonsActionsProvider
       value={actionsOf(work, { show, nowMs, agents, projectName, showAllLessons: onShowAll })}
     >
-      <div className="grid min-h-0 flex-1 xl:grid-cols-[clamp(232px,14vw,300px)_minmax(0,1fr)]">
-        <JumpRail groups={groups} nowMs={nowMs} onJump={jumpToPlan} onJumpStuck={jumpToStuck} />
+      <RailLayout
+        rail={
+          <JumpRail groups={groups} nowMs={nowMs} onJump={jumpToPlan} onJumpStuck={jumpToStuck} />
+        }
+      >
         <div className="flex min-h-0 min-w-0 flex-col bg-region">
           <div
             ref={scroller}
@@ -217,7 +228,7 @@ export const LessonsView = ({
           >
             {shownPlans.length === 0 ? (
               <>
-                <h1 className="m-0 text-title font-semibold tracking-[-0.015em] text-fg">
+                <h1 className="m-0 text-title leading-normal font-semibold tracking-[-0.015em] text-fg">
                   Lessons
                 </h1>
                 <NoPlans projectLabel={projectLabel} onAllProjects={onAllProjects} />
@@ -262,7 +273,7 @@ export const LessonsView = ({
             />
           )}
         </div>
-      </div>
+      </RailLayout>
       {work.toast === null ? null : <Toast toast={work.toast} onDismiss={work.dismissToast} />}
     </LessonsActionsProvider>
   );

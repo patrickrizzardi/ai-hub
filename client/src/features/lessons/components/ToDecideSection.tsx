@@ -48,13 +48,13 @@ export const ToDecideSection = ({
             }
           />
         </span>
-        <h2 className="m-0 text-row font-semibold text-fg">
+        <h2 className="m-0 text-row leading-normal font-semibold text-fg">
           Lessons to decide{' '}
           <span className="rounded-chip bg-surface-3 px-[5px] py-[3px] font-mono text-micro leading-none font-medium text-dim">
             {lessons.length}
           </span>
         </h2>
-        <p className="m-0 basis-full text-label text-dim sm:pr-[max(0px,calc(100%-80ch))]">
+        <p className="m-0 basis-full text-label leading-normal text-dim sm:pr-[max(0px,calc(100%-80ch))]">
           Each plan’s after-action review, with its lessons beside the item they answer. Make card
           files a board card in the plan’s own project; reject archives the lesson with your reason.
           {lessons.length === 0

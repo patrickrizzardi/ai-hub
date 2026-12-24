@@ -36,7 +36,7 @@ export const RejectReason = ({
         }
       }}
     >
-      <label htmlFor={fieldId} className="text-label text-dim">
+      <label htmlFor={fieldId} className="text-label leading-normal text-dim">
         {question}
       </label>
       <TextInput
@@ -44,7 +44,7 @@ export const RejectReason = ({
         autoFocus
         value={reason}
         placeholder="e.g. Already covered by the Git Protocol"
-        className="min-h-8 bg-surface py-1.5 text-ui"
+        className="min-h-8 bg-surface py-1.5 text-ui leading-normal"
         onChange={(event) => setReason(event.target.value)}
       />
       <div className="flex flex-wrap gap-1.5">
@@ -52,7 +52,7 @@ export const RejectReason = ({
           <button
             key={quick}
             type="button"
-            className="min-h-6 cursor-pointer rounded-chip border border-line-strong bg-surface px-2 py-[3px] text-small text-prose hover:border-control-edge max-sm:min-h-10"
+            className="min-h-6 cursor-pointer rounded-chip border border-line-strong bg-surface px-2 py-[3px] text-small leading-normal text-prose hover:border-control-edge max-sm:min-h-10"
             onClick={() => setReason(quick)}
           >
             {quick}

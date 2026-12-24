@@ -16,7 +16,7 @@ export const Toast = ({
 }): ReactElement => (
   <div
     role="status"
-    className="fixed bottom-[calc(56px+16px)] left-1/2 z-40 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-3 rounded-control border border-line-strong bg-tip py-2 pr-2 pl-3 text-ui max-sm:bottom-[calc(104px+16px)]"
+    className="fixed bottom-[calc(56px+16px)] left-1/2 z-40 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-3 rounded-control border border-line-strong bg-tip py-2 pr-2 pl-3 text-ui leading-normal max-sm:bottom-[calc(104px+16px)]"
   >
     <span>{toast.text}</span>
     {toast.undo === null ? null : (

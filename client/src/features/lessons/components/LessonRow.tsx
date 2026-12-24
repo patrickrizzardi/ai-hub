@@ -95,8 +95,10 @@ export const LessonRow = ({ lesson }: { readonly lesson: LessonView }): ReactEle
         ) : null}
       </span>
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-dim">
-          <span className="font-mono text-micro font-medium tabular-nums">lesson #{lesson.id}</span>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small leading-normal text-dim">
+          <span className="font-mono text-micro leading-normal font-medium tabular-nums">
+            lesson #{lesson.id}
+          </span>
           <span>{targetLabel(lesson.changeTargetKind)}</span>
           <LessonStatusChip lesson={lesson} projectName={cardProject} />
         </div>
@@ -121,7 +123,7 @@ export const LessonRow = ({ lesson }: { readonly lesson: LessonView }): ReactEle
         <button
           type="button"
           aria-expanded={more}
-          className="min-h-6 cursor-pointer justify-self-start border-0 bg-transparent p-0 text-label text-acc max-sm:min-h-8"
+          className="min-h-6 cursor-pointer justify-self-start border-0 bg-transparent p-0 text-label leading-normal text-acc max-sm:min-h-8"
           onClick={() => setMore(!more)}
         >
           {more ? 'Less' : 'More'}

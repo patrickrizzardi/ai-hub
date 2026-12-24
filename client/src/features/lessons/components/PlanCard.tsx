@@ -103,10 +103,12 @@ export const PlanCard = ({
               open ? 'block' : 'line-clamp-2',
             )}
           >
-            <span className="mr-1.5 font-mono text-ui font-normal text-dim">plan #{id}</span>
+            <span className="mr-1.5 font-mono text-ui leading-normal font-normal text-dim">
+              plan #{id}
+            </span>
             {title}
           </h3>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-dim">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small leading-normal text-dim">
             <span className="rounded-chip border border-line-strong px-1.5 py-0.5 text-prose">
               {actions.projectName(projectId)}
             </span>

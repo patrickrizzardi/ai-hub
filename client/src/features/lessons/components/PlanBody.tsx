@@ -101,11 +101,13 @@ const Story = ({ aar }: { readonly aar: BoardPlanPageView['aar'] }): ReactElemen
   return (
     <div className="grid grid-cols-1 gap-3 @min-[900px]:grid-cols-2">
       <div>
-        <h4 className="m-0 mb-1 text-small font-semibold text-dim">What was supposed to happen</h4>
+        <h4 className="m-0 mb-1 text-small leading-normal font-semibold text-dim">
+          What was supposed to happen
+        </h4>
         <p className="m-0 max-w-[72ch] text-ui leading-[1.6] text-prose">{aar.answers.supposed}</p>
       </div>
       <div>
-        <h4 className="m-0 mb-1 text-small font-semibold text-dim">What happened</h4>
+        <h4 className="m-0 mb-1 text-small leading-normal font-semibold text-dim">What happened</h4>
         <p className="m-0 max-w-[72ch] text-ui leading-[1.6] text-prose">{aar.answers.happened}</p>
       </div>
     </div>
@@ -154,7 +156,7 @@ const Ledger = ({
           count={plan.review === null ? null : unlinked.length}
         >
           {plan.review === null ? null : (
-            <p className="m-0 mt-2 text-label text-faint">
+            <p className="m-0 mt-2 text-label leading-normal text-faint">
               The leader wrote these without naming the review item they answer.
             </p>
           )}

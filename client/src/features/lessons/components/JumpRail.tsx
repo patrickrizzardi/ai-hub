@@ -14,7 +14,7 @@ const RailHeading = ({
   readonly title: string;
   readonly count: number;
 }): ReactElement => (
-  <h3 className="mx-1.5 mt-3.5 mb-1.5 flex justify-between text-small font-semibold text-dim">
+  <h3 className="mx-1.5 mt-3.5 mb-1.5 flex justify-between text-small leading-normal font-semibold text-dim">
     {title} <span className="font-mono">{count}</span>
   </h3>
 );
@@ -42,9 +42,37 @@ const PlanLinks = ({
       <span className="truncate">
         #{plan.plan.id} {plan.plan.title}
       </span>
-      <span className="font-mono text-micro text-dim">{counts ? plan.counts.toDecide : ''}</span>
+      <span className="font-mono text-micro leading-normal text-dim">
+        {counts ? plan.counts.toDecide : ''}
+      </span>
     </a>
   ));
+
+const railClass = 'hidden overflow-auto border-r border-line-solid bg-rail px-3 py-4 xl:block';
+
+export const RailSkeleton = (): ReactElement => (
+  <nav aria-label="Jump to a plan" aria-busy="true" className={railClass}>
+    <h3 className="mx-1.5 mt-3.5 mb-1.5 flex justify-between text-small leading-normal font-semibold text-dim">
+      Plans
+    </h3>
+    {[0, 1, 2, 3].map((position) => (
+      <div key={position} className="mx-1.5 my-2.5 h-3 w-4/5 rounded-chip bg-surface-2" />
+    ))}
+  </nav>
+);
+
+export const RailLayout = ({
+  rail,
+  children,
+}: {
+  readonly rail: ReactNode;
+  readonly children: ReactNode;
+}): ReactElement => (
+  <div className="grid min-h-0 flex-1 xl:grid-cols-[clamp(232px,14vw,300px)_minmax(0,1fr)]">
+    {rail}
+    {children}
+  </div>
+);
 
 export const JumpRail = ({
   groups,
@@ -57,13 +85,10 @@ export const JumpRail = ({
   readonly onJump: (planId: number) => void;
   readonly onJumpStuck: () => void;
 }): ReactElement => (
-  <nav
-    aria-label="Jump to a plan"
-    className="hidden overflow-auto border-r border-line-solid bg-rail px-3 py-4 xl:block"
-  >
+  <nav aria-label="Jump to a plan" className={railClass}>
     <RailHeading title="To decide" count={groups.toDecide.length} />
     {groups.toDecide.length === 0 ? (
-      <p className="mx-1.5 my-0 text-label text-faint">Nothing to decide.</p>
+      <p className="mx-1.5 my-0 text-label leading-normal text-faint">Nothing to decide.</p>
     ) : (
       <PlanLinks plans={groups.toDecide} counts onJump={onJump} />
     )}
