@@ -1,6 +1,6 @@
 import { proofHolds, readFrontEndProof } from '../doorVerdict';
 import type { FrontEndProof, ProofEntry } from '../doorVerdict';
-import { mergeSettingLine } from '../autoMerge';
+import { mergeSettingLine } from './mergeSettingLine';
 import { gitTokenOf } from '../worktrees';
 import type { MergeApproval } from '../../../shared/validation/Project';
 import type { Fence, GitContext } from './hubGitContext';

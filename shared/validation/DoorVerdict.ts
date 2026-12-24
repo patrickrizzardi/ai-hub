@@ -34,6 +34,34 @@ import * as v from 'valibot';
  * These are the only GitHub writes the verdict code makes; they cannot merge (proofComment/
  * noMerge.test.ts).
  *
+ * The sweep is the backup. The hub evaluates one pull request at once (modules/autoMerge/
+ * evaluatePull.ts: refresh a stale verdict, keep the proof comment current, then the same release
+ * step the sweep runs) when its last missing input arrives: a drive of it finishes, pr_update
+ * readyForReview takes it out of draft, or GitHub reports its CI finished. A per-pull-request lock
+ * (autoMerge/pullLock.ts) serialises these runs with the sweep's, and the merge re-reads the pull
+ * request under it and does nothing for one that is no longer open, is a draft again, or moved
+ * to another head or base, so a repeated or racing run never merges or comments twice. A pull
+ * request with any check or proof missing is not merged: the decision is autoMergeDecision's, the
+ * same one the sweep uses.
+ *
+ * POST /api/v1/webhooks/github (transport/http/githubWebhook.ts): GitHub's deliveries, the one
+ * route with no signed-in user besides sign-up, sign-in and the OAuth callback. The caller is
+ * proved by X-Hub-Signature-256, `sha256=` and the hex HMAC-SHA256 of the raw body under the
+ * user's webhook secret (secrets kind `webhook`, one per user, made by the hub), compared in
+ * constant time; the owners of the projects on the delivery's repository are the candidates.
+ * Answers: 401 { error } for a delivery unsigned, signed wrongly or for a repository no project
+ * of a signing user has; 202 { status, handled: true } when it starts work, which runs after the
+ * answer; 200 { status, handled: false, note } for one the hub does not act on (ping, other
+ * events and actions); 405 for every other method. Acted on: check_suite, check_run and
+ * workflow_run with action completed (the pull requests open at that head commit are evaluated),
+ * pull_request ready_for_review and synchronize (that pull request is evaluated) and closed (its
+ * pending merge requests are withdrawn). A repeated delivery is safe. The hub registers the hook
+ * itself (modules/githubWebhook/register.ts): in the sweep's pass for every GitHub project whose
+ * merge setting is gated or never ask, with the owner's token, at HUB_PUBLIC_URL +
+ * /api/v1/webhooks/github (production only), found by its URL and created or repaired only when
+ * missing or different; a token without the admin:repo_hook scope is logged once as a clear
+ * error that names the scope.
+ *
  * Verdicts:
  *   notReady        the project is missing something auto-merge needs (readiness.ts): the pull
  *                   request waits, and no review is asked of the owner, whose one card for the

@@ -9,7 +9,9 @@ import type { ProofCommentTarget } from '../proofComment/sync';
 import { isRulesSyncHead } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
+import { withPullLock } from '../autoMerge';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
+import { keepWebhookRegistered } from '../githubWebhook';
 import { messageOpenersOfPulls } from '../ciWake/ciWake';
 import { keepRequiredChecks } from '../requiredChecks/keep';
 import { asBackground } from '../github/callContext';
@@ -164,6 +166,7 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
         { id: project.id, slug, gitApprovals: project.gitApprovals },
         token,
       );
+      await keepWebhookRegistered(asGithub(project), token);
       const pulls = await listOpenPulls(token, slug);
       summary.listed += pulls.length;
       const stored = await verdictStatesByPull(
@@ -181,15 +184,17 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
           summary.refreshed += 1;
           if (!result.ok && stopsUser(result.error)) throw result.error;
         }
-        await keepCommentCurrent(comments, {
-          userId: project.userId,
-          projectId: project.id,
-          slug,
-          token,
-          prNumber: pull.number,
-          headSha: pull.headSha,
-          merge: project.gitApprovals.merge,
-        });
+        await withPullLock(project.id, pull.number, async () =>
+          keepCommentCurrent(comments, {
+            userId: project.userId,
+            projectId: project.id,
+            slug,
+            token,
+            prNumber: pull.number,
+            headSha: pull.headSha,
+            merge: project.gitApprovals.merge,
+          }),
+        );
       }
       if (project.gitApprovals.merge !== 'never') {
         await asBackground('releaseSweep', async () =>

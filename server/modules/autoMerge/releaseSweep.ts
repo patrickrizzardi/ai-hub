@@ -9,6 +9,7 @@ import { moveSession, sendHubMessage } from '../sessions/dispatch';
 import { gitOutcome } from '../sessions/hubGit';
 import { sessionsOfPulls } from '../sessionPulls/store';
 import { frontEndProofRefusal } from '../doorVerdict';
+import type { FinishedDriveEnd, StoredVerdictState } from '../doorVerdict';
 import { refreshVerdict } from '../doorVerdict/refresh';
 import { lastFinishedDriveEnds, storedVerdicts, verdictStatesByPull } from '../doorVerdict/store';
 import { verdictIsStale } from '../doorVerdict/staleness';
@@ -18,11 +19,12 @@ import { requestFields, runGitAction } from '../worktrees/gated';
 import type { GitProject } from '../worktrees/project';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { autoMergeDecision } from './autoMerge';
-import { replaceProjectHolds } from './holds';
+import { replaceProjectHolds, setPullHold } from './holds';
 import type { AutoMergeHold } from './holds';
 import { ciRefusalOf } from './ciGate';
 import { withdrawForEndedPulls } from './endedPulls';
 import { pendingMergeRequests, rejectedMergeCommits, withdrawMergeRequests } from './mergeRequests';
+import { withPullLock } from './pullLock';
 
 const lastProblems = new Map<string, string>();
 
@@ -63,7 +65,12 @@ const requestOf = async (
   { project, token, openedBy }: Pass,
   pull: ListedPull,
   detail: (base: string, how: string) => string,
-): Promise<{ fields: GitChangeFields; worktree: Worktree | null; sessionId: string | null }> => {
+): Promise<{
+  fields: GitChangeFields;
+  worktree: Worktree | null;
+  sessionId: string | null;
+  movedOn: boolean;
+}> => {
   const [info, full, worktree] = await Promise.all([
     repoInfo(token, project.slug),
     readPull(token, project.slug, pull.number),
@@ -90,6 +97,12 @@ const requestOf = async (
     fields,
     worktree: usable,
     sessionId: usable?.sessionId ?? openedBy.get(pull.number) ?? null,
+    movedOn:
+      full.state !== 'open' ||
+      full.merged ||
+      full.draft ||
+      full.headSha !== pull.headSha ||
+      full.baseRef !== pull.baseRef,
   };
 };
 
@@ -133,12 +146,13 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
     );
     return;
   }
-  const { fields, worktree, sessionId } = await requestOf(
+  const { fields, worktree, sessionId, movedOn } = await requestOf(
     pass,
     pull,
     (base, how) =>
       `The hub merges pull request #${pull.number} "${pull.headRef}" into ${base} by ${how}: its verdict at ${shortSha(pull.headSha)} is wouldAutoMerge.`,
   );
+  if (movedOn) return;
   const key = `${project.id}:${pull.number}`;
   try {
     await runGitAction(project.userId, fields);
@@ -201,12 +215,13 @@ const mergeNeverAsk = async (pass: Pass, pull: ListedPull): Promise<void> => {
     );
     return;
   }
-  const { fields, worktree, sessionId } = await requestOf(
+  const { fields, worktree, sessionId, movedOn } = await requestOf(
     pass,
     pull,
     (base, how) =>
       `The hub merges pull request #${pull.number} "${pull.headRef}" into ${base} by ${how}: the project's merge setting is 'never ask', every check passed and every front-end path it touches was driven on ${shortSha(pull.headSha)}.`,
   );
+  if (movedOn) return;
   try {
     await runGitAction(project.userId, fields);
   } catch (error) {
@@ -251,12 +266,13 @@ const askOwner = async (
   const rejected = await rejectedMergeCommits(project.userId, project.id, pull.number);
   if (rejected.includes(pull.headSha)) return;
   const why = verdict.reasons.map((reason) => reason.text).join('; ');
-  const { fields } = await requestOf(
+  const { fields, movedOn } = await requestOf(
     pass,
     pull,
     (base, how) =>
       `Merges pull request #${pull.number} "${pull.headRef}" into ${base} by ${how}. The hub did not merge it by itself: its verdict at ${shortSha(pull.headSha)} is ${verdict.kind}${why === '' ? '' : ` (${why})`}.`,
   );
+  if (movedOn) return;
   await proposeChange(
     { userId: project.userId, agentId: null, sessionId: null },
     {
@@ -313,6 +329,26 @@ const forgetClosedRefusals = (project: GitProject, pulls: ReadonlyArray<ListedPu
   }
 };
 
+const reportReleaseFailure = (pass: Pass, pull: ListedPull, error: unknown): void => {
+  const { project } = pass;
+  if (stopsUser(error)) throw error;
+  const problem = error instanceof Error ? error.message : String(error);
+  holdPull(pass, pull, `the hub could not release it: ${problem}`);
+  noteProblem(
+    `${project.id}:${pull.number}`,
+    `The hub could not release pull request #${pull.number} of project ${project.id}: ${problem}`,
+  );
+  if (!(error instanceof WorktreeError || error instanceof GithubError)) console.error(error);
+};
+
+const releaseNeverAskPullWhileLocked = async (pass: Pass, pull: ListedPull): Promise<void> => {
+  try {
+    await mergeNeverAsk(pass, pull);
+  } catch (error) {
+    reportReleaseFailure(pass, pull, error);
+  }
+};
+
 const releaseNeverAsk = async (
   pass: Pass,
   pulls: ReadonlyArray<ListedPull>,
@@ -321,18 +357,50 @@ const releaseNeverAsk = async (
   const { project } = pass;
   forgetClosedRefusals(project, pulls);
   for (const pull of waiting) {
-    try {
-      await mergeNeverAsk(pass, pull);
-    } catch (error) {
-      if (stopsUser(error)) throw error;
-      const problem = error instanceof Error ? error.message : String(error);
-      holdPull(pass, pull, `the hub could not release it: ${problem}`);
-      noteProblem(
-        `${project.id}:${pull.number}`,
-        `The hub could not release pull request #${pull.number} of project ${project.id}: ${problem}`,
-      );
-      if (!(error instanceof WorktreeError || error instanceof GithubError)) console.error(error);
+    await withPullLock(project.id, pull.number, async () =>
+      releaseNeverAskPullWhileLocked(pass, pull),
+    );
+  }
+};
+
+interface GatedInputs {
+  verdict: DoorVerdictView | undefined;
+  states: ReadonlyArray<StoredVerdictState>;
+  driveEnds: ReadonlyArray<FinishedDriveEnd>;
+}
+
+const releaseGatedPullWhileLocked = async (
+  pass: Pass,
+  pull: ListedPull,
+  { verdict, states, driveEnds }: GatedInputs,
+): Promise<void> => {
+  const { project, now } = pass;
+  if (verdict === undefined) return;
+  try {
+    if (verdict.verdict === 'notReady') {
+      await withdrawMovedOn(project, pull);
+      return;
     }
+    if (verdict.verdict === 'noProof') {
+      holdPull(
+        pass,
+        pull,
+        `its verdict is noProof: ${verdict.reasons.map((reason) => reason.text).join('; ')}`,
+      );
+      await withdrawWaiting(project, pull, verdict.verdict);
+      return;
+    }
+    if (verdictIsStale(pull, states, now, driveEnds)) return;
+    if (verdict.verdict === 'wouldAutoMerge') {
+      const refused = refusedHeads.get(`${project.id}:${pull.number}`);
+      if (refused?.headSha === pull.headSha) {
+        holdPull(pass, pull, refused.reason);
+        return;
+      }
+      await mergeByHub(pass, pull);
+    } else await askOwner(pass, pull, { kind: verdict.verdict, reasons: verdict.reasons });
+  } catch (error) {
+    reportReleaseFailure(pass, pull, error);
   }
 };
 
@@ -341,7 +409,7 @@ const releaseGated = async (
   pulls: ReadonlyArray<ListedPull>,
   waiting: ReadonlyArray<ListedPull>,
 ): Promise<void> => {
-  const { project, now } = pass;
+  const { project } = pass;
   if (waiting.length === 0) return;
   let verdicts = await verdictsAtHead(project, waiting);
   if (await rejudgeNotReady(project, waiting, verdicts)) {
@@ -355,46 +423,42 @@ const releaseGated = async (
   const driveEnds = await lastFinishedDriveEnds(project.userId, project.id, waiting);
   forgetClosedRefusals(project, pulls);
   for (const pull of waiting) {
-    const verdict = verdicts.get(pull.number);
-    if (verdict === undefined) continue;
-    try {
-      if (verdict.verdict === 'notReady') {
-        await withdrawMovedOn(project, pull);
-        continue;
-      }
-      if (verdict.verdict === 'noProof') {
-        holdPull(
-          pass,
-          pull,
-          `its verdict is noProof: ${verdict.reasons.map((reason) => reason.text).join('; ')}`,
-        );
-        await withdrawWaiting(project, pull, verdict.verdict);
-        continue;
-      }
-      if (
-        verdictIsStale(pull, states.get(pull.number) ?? [], now, driveEnds.get(pull.number) ?? [])
-      ) {
-        continue;
-      }
-      if (verdict.verdict === 'wouldAutoMerge') {
-        const refused = refusedHeads.get(`${project.id}:${pull.number}`);
-        if (refused?.headSha === pull.headSha) {
-          holdPull(pass, pull, refused.reason);
-          continue;
-        }
-        await mergeByHub(pass, pull);
-      } else await askOwner(pass, pull, { kind: verdict.verdict, reasons: verdict.reasons });
-    } catch (error) {
-      if (stopsUser(error)) throw error;
-      const problem = error instanceof Error ? error.message : String(error);
-      holdPull(pass, pull, `the hub could not release it: ${problem}`);
-      noteProblem(
-        `${project.id}:${pull.number}`,
-        `The hub could not release pull request #${pull.number} of project ${project.id}: ${problem}`,
-      );
-      if (!(error instanceof WorktreeError || error instanceof GithubError)) console.error(error);
-    }
+    await withPullLock(project.id, pull.number, async () =>
+      releaseGatedPullWhileLocked(pass, pull, {
+        verdict: verdicts.get(pull.number),
+        states: states.get(pull.number) ?? [],
+        driveEnds: driveEnds.get(pull.number) ?? [],
+      }),
+    );
   }
+};
+
+export const releasePullWhileLocked = async (
+  project: GitProject,
+  token: string,
+  pull: ListedPull,
+  now: Date,
+): Promise<void> => {
+  const { merge } = project.gitApprovals;
+  if (pull.draft || (merge !== 'gated' && merge !== 'never')) return;
+  const openedBy = await sessionsOfPulls(project.userId, project.id, [pull.number]);
+  if (!openedBy.has(pull.number)) return;
+  const pass: Pass = { project, token, openedBy, now, holds: new Map() };
+  if (merge === 'never') {
+    await releaseNeverAskPullWhileLocked(pass, pull);
+  } else {
+    const [verdict] = (await storedVerdicts(project.userId, project.id, pull.number)).filter(
+      ({ headSha }) => headSha === pull.headSha,
+    );
+    const states = await verdictStatesByPull(project.userId, project.id, [pull.number]);
+    const driveEnds = await lastFinishedDriveEnds(project.userId, project.id, [pull]);
+    await releaseGatedPullWhileLocked(pass, pull, {
+      verdict,
+      states: states.get(pull.number) ?? [],
+      driveEnds: driveEnds.get(pull.number) ?? [],
+    });
+  }
+  setPullHold(project.id, pull.number, pass.holds.get(pull.number) ?? null);
 };
 
 export const releaseWaitingPulls = async (

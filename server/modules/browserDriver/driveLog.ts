@@ -71,6 +71,21 @@ export const appendRoute = async (driveId: string, route: DriveRoute): Promise<v
   );
 };
 
+interface FinishedDrive {
+  userId: number;
+  projectId: number | null;
+  prNumber: number | null;
+  prHeadSha: string | null;
+}
+
+export type DriveFinishedListener = (drive: FinishedDrive) => void;
+
+let driveFinished: DriveFinishedListener = () => undefined;
+
+export const setDriveFinishedListener = (next: DriveFinishedListener): void => {
+  driveFinished = next;
+};
+
 export const finishDrive = async (
   driveId: string,
   outcome: {
@@ -79,12 +94,23 @@ export const finishDrive = async (
     artifactId: string | null;
   },
 ): Promise<void> => {
-  await sequelize.query(
+  const ended = await sequelize.query<FinishedDrive>(
     `UPDATE "browserDrives"
         SET "status" = $2, "endReason" = $3, "artifactId" = $4, "endedAt" = now()
-      WHERE "id" = $1 AND "status" = 'open'`,
-    { bind: [driveId, outcome.status, outcome.endReason, outcome.artifactId] },
+      WHERE "id" = $1 AND "status" = 'open'
+  RETURNING "userId", "projectId", "prNumber", "prHeadSha"`,
+    {
+      bind: [driveId, outcome.status, outcome.endReason, outcome.artifactId],
+      type: QueryTypes.SELECT,
+    },
   );
+  const [drive] = ended;
+  if (drive === undefined || outcome.status !== 'finished') return;
+  try {
+    driveFinished(drive);
+  } catch (error) {
+    console.error(`Telling the hub that drive ${driveId} finished failed`, error);
+  }
 };
 
 export const abandonOpenDrives = async (): Promise<number> => {

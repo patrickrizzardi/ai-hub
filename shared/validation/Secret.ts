@@ -10,7 +10,7 @@ import { queryNumber } from './queryNumber';
  * name, the kind, the dates, what uses it) and never the value or its ciphertext. The one exception
  * is a plain project variable (below), whose view carries its value.
  *
- * Six kinds:
+ * Seven kinds:
  *  - model: a Claude account's token. It is created, replaced and named through its account
  *    (Account.ts, /api/v1/accounts), and its name is always the account's name.
  *  - git: the one GitHub token a user has, always named GIT_SECRET_NAME. The hub clones every
@@ -33,12 +33,24 @@ import { queryNumber } from './queryNumber';
  *    only through POST and PATCH /api/v1/mcp-servers, never listed, never shown: the server owns it,
  *    and only `hasKey` on the server and the change log name it. It carries no project and no
  *    variable name.
+ *  - webhook: the secret GitHub signs a user's webhook deliveries with (migration 2026_12_24_120000;
+ *    modules/githubWebhook). One per user, made by the hub when it first registers a webhook, named
+ *    WEBHOOK_SECRET_NAME. Never typed, never listed, never shown: only the change log names it. It
+ *    carries no project and no variable name.
  */
 
-export const secretKinds = ['model', 'git', 'project', 'service', 'server', 'mcp'] as const;
+export const secretKinds = [
+  'model',
+  'git',
+  'project',
+  'service',
+  'server',
+  'mcp',
+  'webhook',
+] as const;
 export type SecretKind = (typeof secretKinds)[number];
 
-// The kinds a list shows and can be filtered on: a service, server or mcp secret is never listed.
+// The kinds a list shows and can be filtered on: a service, server, mcp or webhook secret is never listed.
 export const listedSecretKinds = ['model', 'git', 'project'] as const;
 export type ListedSecretKind = (typeof listedSecretKinds)[number];
 
@@ -68,6 +80,7 @@ export const secretTestResults = ['accepted', 'refused', 'unreachable'] as const
 export type SecretTestResult = (typeof secretTestResults)[number];
 
 export const GIT_SECRET_NAME = 'GitHub token';
+export const WEBHOOK_SECRET_NAME = 'GitHub webhook secret';
 
 // The message of an object schema around a value: valibot's own quotes the input it refused, and
 // a body or an item that is not an object may be the value itself. A strict object's unknown key
@@ -394,7 +407,9 @@ export const SecretListQuerySchema = v.object({
 // event `before`, optionally one project's or one kind's.
 export const SecretEventQuerySchema = v.object({
   projectId: v.optional(queryNumber('projectId', 1, Number.MAX_SAFE_INTEGER)),
-  kind: v.optional(v.picklist(secretKinds, 'Must be model, git, project, service, server or mcp')),
+  kind: v.optional(
+    v.picklist(secretKinds, 'Must be model, git, project, service, server, mcp or webhook'),
+  ),
   before: v.optional(queryNumber('before', 1, Number.MAX_SAFE_INTEGER)),
   limit: v.optional(queryNumber('limit', 1, 200), '50'),
 });

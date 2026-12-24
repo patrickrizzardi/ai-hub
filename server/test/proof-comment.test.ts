@@ -190,6 +190,26 @@ describe('the proof comment', () => {
     expect(writesSince(mark)).toEqual([]);
   });
 
+  test('High: an event run and a sweep pass on one pull request posting two proof comments', async () => {
+    const sha = await commit(orchard, 'v-race');
+    openPulls(orchard, [{ number: 75, sha }]);
+    const { default: Project } = await import('../database/models/Project');
+    const row = await Project.findByPk(orchard.project);
+    const before = row?.gitApprovals;
+    await row?.update({ gitApprovals: { ...before, merge: 'gated' } as never });
+    try {
+      const { evaluatePull } = await import('../modules/autoMerge');
+      await Promise.all([
+        sweepVerdicts(),
+        evaluatePull(user, orchard.project, 75),
+        evaluatePull(user, orchard.project, 75),
+      ]);
+      expect(commentsOf(orchard.slug, 75)).toHaveLength(1);
+    } finally {
+      await row?.update({ gitApprovals: before as never });
+    }
+  });
+
   test("High: a lost row finds the hub's own marked comment instead of posting another, and never edits anyone else's", async () => {
     const sha = await commit(orchard, 'v3');
     openPulls(orchard, [{ number: 72, sha }]);

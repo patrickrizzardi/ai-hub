@@ -1,0 +1,1 @@
+export { isRulesSyncHead } from './syncPullRequest';
