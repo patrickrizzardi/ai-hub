@@ -118,7 +118,7 @@ const Group = ({
         ) : (
           <>
             <Ring small />
-            {sender}
+            {group.source === 'forward' ? `${sender} · forwarded` : sender}
           </>
         )}
         <time dateTime={group.createdAt} className="font-mono text-micro text-faint">
@@ -140,7 +140,13 @@ const Group = ({
       {phone && files.length > 0 ? (
         <ul aria-label="Files" className="m-0 grid list-none gap-0.5 p-0">
           {files.map((file) => (
-            <FileRow key={file.id} file={file} checkStored touch onOpened={onFileOpened} />
+            <FileRow
+              key={file.id}
+              file={file}
+              checkStored
+              placement="media"
+              onOpened={onFileOpened}
+            />
           ))}
         </ul>
       ) : null}

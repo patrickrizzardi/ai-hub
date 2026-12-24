@@ -10,7 +10,7 @@ import { cx } from '@/lib/cx';
 
 import { fileUrl, imageUrl } from '../../api/uploads';
 import type { MediaItem } from '../../logic/media';
-import { cannotPlayWords, videoDetails } from '../../logic/sharedMedia';
+import { cannotPlayWords, clockOfSeconds } from '../../logic/sharedMedia';
 import { formatBytes } from '../../logic/upload';
 import { MediaFailure } from '../MediaBox';
 import { BarButton, clockOf, fileName, Who } from './parts';
@@ -26,7 +26,20 @@ const itemName = (item: MediaItem): string =>
 
 const kindWord = (item: MediaItem): string => (item.kind === 'video' ? 'video' : 'image');
 
-const VideoStage = ({ file }: { readonly file: SessionFile }): ReactElement => {
+interface VideoFacts {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly seconds: number;
+}
+
+const VideoStage = ({
+  file,
+  onFacts,
+}: {
+  readonly file: SessionFile;
+  readonly onFacts: (facts: VideoFacts) => void;
+}): ReactElement => {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
@@ -52,26 +65,55 @@ const VideoStage = ({ file }: { readonly file: SessionFile }): ReactElement => {
       autoPlay
       playsInline
       onError={() => setFailed(true)}
+      onLoadedMetadata={(event) => {
+        const { videoWidth, videoHeight, duration } = event.currentTarget;
+        if (videoWidth > 0 && Number.isFinite(duration)) {
+          onFacts({ id: file.id, width: videoWidth, height: videoHeight, seconds: duration });
+        }
+      }}
       className="block aspect-video max-h-full w-full max-w-[860px] rounded-chip bg-black object-contain ring-1 ring-line"
     />
   );
 };
 
-const FooterDetails = ({ item }: { readonly item: MediaItem }): ReactElement => (
-  <span className="flex min-w-0 flex-1 font-mono text-small leading-[1.3] whitespace-nowrap text-dim @max-[600px]:order-first @max-[600px]:basis-full">
-    <span className="min-w-0 truncate">
-      {item.kind === 'image'
-        ? (item.image.path ?? item.image.name)
-        : (item.file.path ?? item.file.name)}
+const footerParts = (
+  item: MediaItem,
+  videoFacts: VideoFacts | null,
+): { readonly name: string; readonly details: ReadonlyArray<string> } => {
+  if (item.kind === 'image') {
+    const { image } = item;
+    return {
+      name: image.path ?? image.name,
+      details: [`${image.width} × ${image.height}`, formatBytes(image.bytes)],
+    };
+  }
+  const facts = videoFacts !== null && videoFacts.id === item.id ? videoFacts : null;
+  return {
+    name: item.file.name,
+    details: [
+      ...(facts === null
+        ? []
+        : [`${facts.width} × ${facts.height}`, clockOfSeconds(facts.seconds)]),
+      formatBytes(item.file.bytes),
+    ],
+  };
+};
+
+const FooterDetails = ({
+  item,
+  videoFacts,
+}: {
+  readonly item: MediaItem;
+  readonly videoFacts: VideoFacts | null;
+}): ReactElement => {
+  const { name, details } = footerParts(item, videoFacts);
+  return (
+    <span className="flex min-w-0 flex-1 font-mono text-small leading-[1.3] whitespace-nowrap text-dim @max-[600px]:order-first @max-[600px]:basis-full">
+      <span className="min-w-0 truncate">{name}</span>
+      <span className="flex-none text-faint">&nbsp;· {details.join(' · ')}</span>
     </span>
-    <span className="flex-none text-faint">
-      &nbsp;·{' '}
-      {item.kind === 'image'
-        ? `${item.image.width} × ${item.image.height} · ${formatBytes(item.image.bytes)}`
-        : videoDetails(item.file)}
-    </span>
-  </span>
-);
+  );
+};
 
 export const Lightbox = ({
   state,
@@ -84,6 +126,7 @@ export const Lightbox = ({
 }: ViewProps): ReactElement | null => {
   const item = lightbox[state.index];
   const swipe = useRef<number | null>(null);
+  const [videoFacts, setVideoFacts] = useState<VideoFacts | null>(null);
   if (item === undefined) {
     return null;
   }
@@ -223,7 +266,7 @@ export const Lightbox = ({
             )}
           />
         ) : (
-          <VideoStage key={item.id} file={item.file} />
+          <VideoStage key={item.id} file={item.file} onFacts={setVideoFacts} />
         )}
         {nav('next')}
       </div>
@@ -236,7 +279,7 @@ export const Lightbox = ({
             : 'border-t border-line',
         )}
       >
-        <FooterDetails item={item} />
+        <FooterDetails item={item} videoFacts={videoFacts} />
         <button
           type="button"
           onClick={() => onJump(item)}

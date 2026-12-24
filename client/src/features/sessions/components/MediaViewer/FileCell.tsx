@@ -8,7 +8,7 @@ import { cx } from '@/lib/cx';
 import { useFileGone } from '../../api/files';
 import { fileUrl } from '../../api/uploads';
 import type { PreviewSize } from '../../logic/pdfFirstPage';
-import { opensInTab, typeWords } from '../../logic/fileTypes';
+import { opensInTab, shortTypeWords } from '../../logic/fileTypes';
 import { pdfCaption } from '../../logic/sharedMedia';
 import { formatBytes } from '../../logic/upload';
 import { useFirstPage } from '../PdfCard';
@@ -23,7 +23,7 @@ const PdfPage = ({ file }: { readonly file: SessionFile }): ReactElement => {
       <canvas
         ref={canvas}
         className={cx(
-          'mt-[8%] h-[92%]! w-auto! max-w-[62%] self-start ring-1 ring-line-strong',
+          'h-auto! max-h-full w-auto! max-w-[62%] self-start ring-1 ring-line-strong',
           phase !== 'drawn' && 'hidden',
         )}
       />
@@ -36,9 +36,10 @@ const PageFace = ({ file }: { readonly file: SessionFile }): ReactElement =>
   file.kind === 'pdf' ? <PdfPage file={file} /> : <TypeTile name={file.name} size="cell" />;
 
 const metaWords = (file: SessionFile): string =>
-  file.kind === 'pdf' ? pdfCaption(file) : `${typeWords(file)} · ${formatBytes(file.bytes)}`;
+  file.kind === 'pdf' ? pdfCaption(file) : `${shortTypeWords(file)} · ${formatBytes(file.bytes)}`;
 
 const pageLook = 'grid min-h-0 place-items-center overflow-hidden bg-bg text-inherit no-underline';
+const pdfPageLook = 'grid-rows-[minmax(0,1fr)] pt-2';
 
 export const FileCell = ({
   file,
@@ -54,11 +55,11 @@ export const FileCell = ({
   return (
     <div
       className={cx(
-        'relative grid aspect-[4/3] w-full grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-chip bg-bg ring-1 ring-line ring-inset hover:ring-line-strong',
+        'relative grid aspect-[4/3] w-full grid-rows-[minmax(66px,1fr)_auto] overflow-clip rounded-chip bg-bg ring-1 ring-line ring-inset hover:ring-line-strong',
       )}
     >
       {gone ? (
-        <div className={cx(pageLook, 'opacity-45')}>
+        <div className={cx(pageLook, file.kind === 'pdf' && pdfPageLook, 'opacity-45')}>
           <PageFace file={file} />
         </div>
       ) : (
@@ -68,7 +69,7 @@ export const FileCell = ({
           aria-label={verb}
           {...(inTab ? { target: '_blank', rel: 'noopener noreferrer' } : { download: file.name })}
           onClick={() => onOpened(file)}
-          className={cx(pageLook, 'cursor-pointer')}
+          className={cx(pageLook, file.kind === 'pdf' && pdfPageLook, 'cursor-pointer')}
         >
           <PageFace file={file} />
         </a>
