@@ -3,7 +3,7 @@ import { backupInterval } from '../githubEvents';
 import { listClosedPulls, listedPullOf, listOpenPulls } from '../pullList';
 import type { ListedPull, ListedPullAnswer } from '../pullList';
 import { refreshCiAtHead } from './ci';
-import { publishPull } from './publish';
+import { publishPullNumbers } from './publish';
 import { fieldsOfListed, markProjectSynced, projectSync, storedPulls, upsertPull } from './store';
 
 const CLOSED_LIST_EVERY_MS = 60 * 60_000;
@@ -22,8 +22,8 @@ export const storePull = async (
   pull: ListedPull,
 ): Promise<boolean> => {
   const changed = await upsertPull(userId, projectId, fieldsOfListed(pull));
-  if (changed !== null) publishPull(userId, projectId, changed);
-  return changed !== null;
+  if (changed) await publishPullNumbers(userId, projectId, [pull.number]);
+  return changed;
 };
 
 const storePulls = async (

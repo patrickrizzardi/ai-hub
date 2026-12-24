@@ -3,6 +3,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectOf } from '../worktrees/project';
 import { touchedEntries } from './touched';
+import { notifyVerdictSaved } from './verdictSaved';
 import { isProofDrive } from './frontEndProof';
 import { decideVerdict } from './decide';
 import { waivedKinds } from './manifest';
@@ -125,6 +126,7 @@ export const computeDoorVerdict = async (
       },
     },
   });
+  await notifyVerdictSaved({ userId, projectId: project.id, prNumber });
   return saved;
 };
 

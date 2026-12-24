@@ -2,7 +2,7 @@ import { asBackground } from '../github';
 import { coalesceSoon } from '../githubEvents';
 import { snapshotOf } from '../sessions';
 import { gitTokenOf } from '../worktrees';
-import { publishPull } from './publish';
+import { publishPullNumbers } from './publish';
 import { storedPullsAtHead, writeCiAtHead } from './store';
 import type { CiCounts } from './store';
 
@@ -18,7 +18,16 @@ const ciCountsOf = (snapshot: CiSnapshot): CiCounts => {
     if (pending > 0 || snapshot.running > 0) return 'pending';
     return failed > 0 ? 'fail' : 'pass';
   })();
-  return { status, passed: count('pass'), failed, pending, skipped: count('skipped') };
+  return {
+    status,
+    passed: count('pass'),
+    failed,
+    pending,
+    skipped: count('skipped'),
+    failedChecks: snapshot.checks
+      .filter((check) => check.verdict === 'fail')
+      .map(({ name }) => name),
+  };
 };
 
 export const refreshCiAtHead = async (
@@ -32,9 +41,11 @@ export const refreshCiAtHead = async (
     snapshotOf(await gitTokenOf(userId), slug, headSha),
   );
   const counts = ciCountsOf(snapshot);
-  for (const changed of await writeCiAtHead(userId, projectId, headSha, counts)) {
-    publishPull(userId, projectId, changed);
-  }
+  await publishPullNumbers(
+    userId,
+    projectId,
+    await writeCiAtHead(userId, projectId, headSha, counts),
+  );
   return counts;
 };
 

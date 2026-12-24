@@ -49,7 +49,12 @@ const PullCiSchema = v.object({
 
 export type PullCi = v.InferOutput<typeof PullCiSchema>;
 
-const PullProofSchema = v.object({ driven: v.number(), total: v.number() });
+const PullProofSchema = v.object({
+  driven: v.number(),
+  total: v.number(),
+});
+
+export type PullProof = v.InferOutput<typeof PullProofSchema>;
 
 const StoredPullSchema = v.object({
   number: v.number(),
