@@ -711,6 +711,18 @@ test('the prompt budget opens item by item, reads the text on demand, and shows 
     '<agent-definition>\nYou are executor.\n</agent-definition>',
   );
   expect(within(dialog).getAllByText('not shown, owned by the CLI')).toHaveLength(2);
+  const onDemandHeadings = within(reader)
+    .getAllByRole('heading')
+    .filter((heading) => heading.textContent.includes('On demand'));
+  expect(onDemandHeadings.map((heading) => heading.textContent)).toEqual([
+    expect.stringContaining('Hub tools'),
+  ]);
+  const onDemandPieces = within(pieces)
+    .getAllByRole('button')
+    .filter((piece) => piece.textContent.includes('On demand'));
+  expect(onDemandPieces.map((piece) => piece.textContent)).toEqual([
+    expect.stringContaining('Hub tools'),
+  ]);
 
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

@@ -18,6 +18,12 @@ import { isCliOwned, isDeferred, itemKey } from './usePromptTexts';
 const wellBody =
   'm-0 max-h-[232px] overflow-auto px-3 py-2.5 font-mono text-small leading-[1.6] text-prose [overflow-wrap:anywhere]';
 
+export const OnDemandTag = (): ReactElement => (
+  <NoteTag tone="neutral" tip="Loaded when the agent asks for it, so not in the figure above">
+    On demand
+  </NoteTag>
+);
+
 const muted = 'm-0 text-small leading-normal text-dim';
 
 /** What the item's well says it holds: "Sent as written · 1.2k tokens". */
@@ -208,14 +214,7 @@ export const BudgetItems = ({
               />
               <span className="min-w-0">{item.label}</span>
               {isCliOwned(item) ? <NoteTag tone="neutral">CLI</NoteTag> : null}
-              {deferred ? (
-                <NoteTag
-                  tone="neutral"
-                  tip="Loaded when the agent asks for it, so not in the figure above"
-                >
-                  On demand
-                </NoteTag>
-              ) : null}
+              {deferred ? <OnDemandTag /> : null}
               <span className="flex-1" />
               <span className="font-mono text-fg">{formatTokens(item.tokens)}</span>
               <Icon
