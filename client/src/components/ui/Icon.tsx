@@ -206,6 +206,13 @@ const paths = {
       <path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5" />
     </>
   ),
+  media: (
+    <>
+      <rect x="3.5" y="7" width="13" height="11" rx="1.5" />
+      <path d="M7.5 4h11.5a1.5 1.5 0 0 1 1.5 1.5v9" />
+      <path d="M8.5 10.2v4.6l4-2.3z" />
+    </>
+  ),
   grid: (
     <>
       <rect x="4" y="4" width="7" height="7" rx="1" />

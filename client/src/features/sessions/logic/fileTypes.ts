@@ -93,6 +93,11 @@ export const typeWords = (file: { readonly name: string; readonly kind: FileKind
   }
 };
 
+const shortOfficeWords: Readonly<Record<'docx' | 'xlsx', string>> = { docx: 'Word', xlsx: 'Excel' };
+
+export const shortTypeWords = (file: { readonly name: string; readonly kind: FileKind }): string =>
+  file.kind === 'docx' || file.kind === 'xlsx' ? shortOfficeWords[file.kind] : typeWords(file);
+
 /**
  * Whether a browser shows the file in a tab (a PDF, and text served as text/plain) rather than
  * saving it: the row opens a new tab for these and downloads the Office kinds.

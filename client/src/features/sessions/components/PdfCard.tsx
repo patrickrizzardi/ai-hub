@@ -9,13 +9,15 @@ import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
 
 import { fileUrl } from '../api/uploads';
+import type { PreviewSize } from '../logic/pdfFirstPage';
 import { drawFirstPage, PREVIEW_HEIGHT, PREVIEW_WIDTH } from '../logic/pdfFirstPage';
 import { pdfCaption } from '../logic/sharedMedia';
 
 type Phase = 'drawing' | 'drawn' | 'none';
 
-const useFirstPage = (
+export const useFirstPage = (
   url: string,
+  size?: PreviewSize,
 ): { canvas: RefObject<HTMLCanvasElement | null>; phase: Phase } => {
   const [phase, setPhase] = useState<Phase>('drawing');
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -26,7 +28,7 @@ const useFirstPage = (
       return undefined;
     }
     const cancel = new AbortController();
-    drawFirstPage(url, target, cancel.signal).then(
+    drawFirstPage(url, target, cancel.signal, size).then(
       () => setPhase('drawn'),
       () => {
         if (!cancel.signal.aborted) {
@@ -35,7 +37,7 @@ const useFirstPage = (
       },
     );
     return (): void => cancel.abort();
-  }, [url]);
+  }, [url, size]);
 
   return { canvas, phase };
 };
