@@ -11,7 +11,7 @@ import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { withPullLock } from '../autoMerge';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
-import { syncProjectPulls } from '../githubPulls';
+import { openPullsOf, syncProjectPulls } from '../githubPulls';
 import { keepWebhookRegistered } from '../githubWebhook';
 import { messageOpenersOfPulls } from '../ciWake/ciWake';
 import { keepRequiredChecks } from '../requiredChecks/keep';
@@ -132,7 +132,7 @@ const releaseNeverAskProjects = async (rows: ReadonlyArray<Project>, now: Date):
       const token = await gitTokenOf(project.userId);
       const { slug } = project.github;
       await asBackground('releaseSweep', async () => {
-        const pulls = await listOpenPulls(token, slug);
+        const pulls = await openPullsOf({ userId: project.userId, id: project.id, slug }, token);
         await releaseWaitingPulls(asGithub(project), token, pulls, now);
       });
     } catch (error) {

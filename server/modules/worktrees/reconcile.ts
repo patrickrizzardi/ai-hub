@@ -22,8 +22,8 @@ import { withProjectLock } from './lock';
 import { isWorktreePath, repoPath, reposRoot, worktreesRoot } from './paths';
 import { gitProjectOf, gitTokenOrNull, repoProjectOf } from './project';
 import type { GitProject } from './project';
-import type { PullSummary } from './github';
-import { pullOfWorktree, siblingOpenPull } from './pull';
+import { reconcilePullOf, reconcileSiblingOpenPull } from './reconcilePulls';
+import type { ReconciledPull } from './reconcilePulls';
 import { retryFailedRulesSyncs } from '../rulesSync/trigger';
 
 /*
@@ -140,13 +140,12 @@ const finishedTrigger = async (
  * one is no reason to remove it, and the row then records the open one.
  */
 const mergedPullToRemove = async (
-  token: string,
-  slug: string,
+  github: { token: string; project: GitProject },
   row: Worktree,
-): Promise<PullSummary | null> => {
-  const pull = await pullOfWorktree(token, slug, row);
+): Promise<ReconciledPull | null> => {
+  const pull = await reconcilePullOf(github, row);
   if (pull?.merged !== true) return null;
-  const sibling = await siblingOpenPull(token, slug, row.branch, pull.number);
+  const sibling = await reconcileSiblingOpenPull(github, row.branch, pull.number);
   if (sibling === null) return pull;
   if (row.prNumber !== sibling.number) await row.update({ prNumber: sibling.number });
   return null;
@@ -170,10 +169,9 @@ const triggerOf = async (
     return idleTrigger(row, pass) ?? finishedTrigger(row, view, pass);
   }
   if (view.github === null || pass.down) return 'unknown';
-  const { token, project } = view.github;
   if (couldHavePull(row)) {
     try {
-      const pull = await mergedPullToRemove(token, project.slug, row);
+      const pull = await mergedPullToRemove(view.github, row);
       if (pull !== null) {
         if (row.mergedAt === null) {
           await row.update({ mergedAt: new Date(), prNumber: pull.number });
@@ -240,7 +238,7 @@ const mergedHead = async (
 ): Promise<string | null> => {
   if (view.github === null || pass.down || !couldHavePull(row)) return null;
   try {
-    const pull = await pullOfWorktree(view.github.token, view.github.project.slug, row);
+    const pull = await reconcilePullOf(view.github, row);
     return pull?.merged === true && pull.headSha !== '' ? pull.headSha : null;
   } catch (error) {
     if (stopsUser(error)) pass.down = true;

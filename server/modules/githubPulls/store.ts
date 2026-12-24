@@ -129,6 +129,21 @@ export const storedPullsAtHead = async (
   return rows.map(detailOf);
 };
 
+export const storedPullsOfBranch = async (
+  userId: number,
+  projectId: number,
+  branch: string,
+  alsoNumber: number | null,
+): Promise<Array<StoredPullDetail>> => {
+  const rows = await sequelize.query<PullDbRow>(
+    `SELECT ${PULL_COLUMNS} FROM "githubPulls"
+      WHERE "userId" = $1 AND "projectId" = $2 AND ("headRef" = $3 OR "number" = $4::integer)
+      ORDER BY "number" DESC`,
+    { bind: [userId, projectId, branch, alsoNumber], type: QueryTypes.SELECT },
+  );
+  return rows.map(detailOf);
+};
+
 export interface ProjectSync {
   syncedAt: Date;
   closedListedAt: Date | null;

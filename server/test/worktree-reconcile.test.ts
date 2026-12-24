@@ -201,6 +201,8 @@ const ageSession = async (sessionId: string, ms: number): Promise<void> => {
   );
 };
 
+type Row = import('../database/models/Worktree').default;
+
 const old = new Date(Date.now() - 20 * 60_000);
 
 describe('the path guards', () => {
@@ -819,5 +821,162 @@ describe('round two: what one pass costs, and what waits', () => {
     await one.reload();
     await two.reload();
     expect([one.status, two.status]).toEqual(['removed', 'removed']);
+  });
+});
+
+describe('a verified project: the reconcile pass judges pull requests from the stored table', () => {
+  const pullPayload = (
+    slug: string,
+    branch: string,
+    number: number,
+    extra: Record<string, unknown> = {},
+  ): object => ({
+    number,
+    state: 'open',
+    title: `Pull request ${number}`,
+    draft: false,
+    html_url: `https://github.com/${slug}/pull/${number}`,
+    updated_at: new Date().toISOString(),
+    merged_at: null,
+    closed_at: null,
+    labels: [],
+    head: { sha: 'a'.repeat(40), ref: branch, repo: { full_name: slug } },
+    base: { ref: 'main' },
+    ...extra,
+  });
+
+  const deliverPull = async (
+    slug: string,
+    action: string,
+    pull: object,
+  ): ReturnType<typeof deliverSigned> =>
+    deliverSigned(world.user, 'pull_request', {
+      action,
+      repository: { full_name: slug },
+      pull_request: pull,
+    });
+
+  const pullRequestsAsked = (slug: string): number =>
+    api.requests.filter(({ path }) => path.startsWith(`/repos/${slug}/pulls`)).length;
+
+  const verifiedWorktree = async (
+    name: string,
+  ): Promise<{ project: { id: number; slug: string; bare: string }; branch: string; row: Row }> => {
+    const project = await ownProject(name);
+    const branch = `${name}/${crypto.randomUUID().slice(0, 8)}`;
+    await git(project.bare, ['update-ref', `refs/heads/${branch}`, 'refs/heads/main']);
+    const { row } = await worktreeOn(branch, project.id);
+    expect(row.pushedSha).not.toBeNull();
+    return { project, branch, row };
+  };
+
+  const reconcileVerified = async (projectId: number, row: Row): Promise<void> => {
+    const { setWebhookVerified } = await import('../modules/githubEvents');
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    setWebhookVerified(projectId, true);
+    try {
+      await reconcileWorktrees([row], { freshWithinMs: 0 });
+    } finally {
+      setWebhookVerified(projectId, false);
+    }
+    await row.reload();
+  };
+
+  // Bug caught: the pass asking GitHub per worktree although signed deliveries already told the hub
+  // the pull request merged, or a merged pull request in the table not removing its worktree.
+  test('High: a signed delivery of a merge removes the worktree as merged, and the pass asks GitHub for no pull request', async () => {
+    const { project, branch, row } = await verifiedWorktree('stored-merged');
+    const merged = new Date().toISOString();
+    const answer = await deliverPull(
+      project.slug,
+      'closed',
+      pullPayload(project.slug, branch, 31, {
+        state: 'closed',
+        merged_at: merged,
+        closed_at: merged,
+      }),
+    );
+    await settleDeliveries();
+    expect(answer).toEqual({ status: 202, handled: true });
+    const asked = pullRequestsAsked(project.slug);
+    await reconcileVerified(project.id, row);
+    expect([row.status, row.mergedAt === null, pullRequestsAsked(project.slug) - asked]).toEqual([
+      'merged',
+      false,
+      0,
+    ]);
+  });
+
+  test('High: a signed delivery of an open pull request, or of one closed unmerged, keeps the worktree', async () => {
+    const open = await verifiedWorktree('stored-open');
+    await deliverPull(open.project.slug, 'opened', pullPayload(open.project.slug, open.branch, 32));
+    const shut = await verifiedWorktree('stored-shut');
+    const closedAt = new Date().toISOString();
+    await deliverPull(
+      shut.project.slug,
+      'closed',
+      pullPayload(shut.project.slug, shut.branch, 33, { state: 'closed', closed_at: closedAt }),
+    );
+    await settleDeliveries();
+    await reconcileVerified(open.project.id, open.row);
+    await reconcileVerified(shut.project.id, shut.row);
+    expect([open.row.status, shut.row.status]).toEqual(['active', 'active']);
+  });
+
+  // Bug caught: a merged pull request of an earlier use of the branch name removing the new
+  // worktree on that name.
+  test('High: a merged pull request that ended before this worktree was made, on the same branch name, does not remove it; the one the row recorded does', async () => {
+    const stale = await verifiedWorktree('stored-stale');
+    await deliverPull(
+      stale.project.slug,
+      'closed',
+      pullPayload(stale.project.slug, stale.branch, 34, {
+        state: 'closed',
+        merged_at: '2020-01-01T00:00:00Z',
+        closed_at: '2020-01-01T00:00:00Z',
+        updated_at: '2020-01-01T00:00:00Z',
+      }),
+    );
+    const recorded = await verifiedWorktree('stored-recorded');
+    await deliverPull(
+      recorded.project.slug,
+      'closed',
+      pullPayload(recorded.project.slug, recorded.branch, 35, {
+        state: 'closed',
+        merged_at: '2020-01-01T00:00:00Z',
+        closed_at: '2020-01-01T00:00:00Z',
+        updated_at: '2020-01-01T00:00:00Z',
+      }),
+    );
+    await recorded.row.update({ prNumber: 35 });
+    await settleDeliveries();
+    await reconcileVerified(stale.project.id, stale.row);
+    await reconcileVerified(recorded.project.id, recorded.row);
+    expect([stale.row.status, recorded.row.status]).toEqual(['active', 'merged']);
+  });
+
+  // Bug caught: a merge into one base removing the worktree that another open pull request from the
+  // same branch (into another base) still needs.
+  test('High: a merged pull request while another stays open from the same branch keeps the worktree and records the open one', async () => {
+    const { project, branch, row } = await verifiedWorktree('stored-sibling');
+    const merged = new Date().toISOString();
+    await deliverPull(
+      project.slug,
+      'closed',
+      pullPayload(project.slug, branch, 36, {
+        state: 'closed',
+        merged_at: merged,
+        closed_at: merged,
+      }),
+    );
+    await deliverPull(
+      project.slug,
+      'opened',
+      pullPayload(project.slug, branch, 37, { base: { ref: 'release' } }),
+    );
+    await settleDeliveries();
+    await row.update({ prNumber: 36 });
+    await reconcileVerified(project.id, row);
+    expect([row.status, row.prNumber]).toEqual(['active', 37]);
   });
 });
