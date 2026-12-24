@@ -61,8 +61,24 @@ jobs:
         with:
           path: .cache/browsers
           key: bombadil-chrome-${{ hashFiles('node_modules/playwright-core/package.json') }}
-      - uses: ./.github/actions/drop-microsoft-apt-source
-      - run: sudo env "PATH=$PATH" bun run playwright-core install-deps chromium-headless-shell
+      # No apt step on purpose: the runner image already holds every shared library the headless shell
+      # links against, and playwright's install-deps only added fonts and package upgrades, which cost
+      # minutes on a slow Ubuntu mirror (job cancelled on PR #507). The shell takes no screenshots here.
+      - name: Require the headless shell's shared libraries
+        run: |
+          set -euo pipefail
+          shell_binary="$(find .cache/browsers -type f -name chrome-headless-shell | head -n 1)"
+          if [ -z "$shell_binary" ]; then
+            echo "::error::no chrome-headless-shell under .cache/browsers"
+            exit 1
+          fi
+          missing="$(ldd "$shell_binary" | grep 'not found' || true)"
+          if [ -n "$missing" ]; then
+            echo "::error::the runner image lacks shared libraries chrome-headless-shell needs:"
+            echo "$missing"
+            echo "Fix the cause: add the missing apt packages to this workflow in a cached or pinned way. Do not remove this check or ignore the missing libraries."
+            exit 1
+          fi
       - uses: ./.github/actions/start-hub-services
       - run: bun run build
       - run: >-
