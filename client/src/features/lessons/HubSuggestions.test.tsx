@@ -74,7 +74,7 @@ const counts = (filters: HTMLElement): Array<string | null> =>
 // card; Archive going out without the reason it needs; a reopened suggestion not returning to Open;
 // the agent's markup being rendered instead of shown as text.
 test('reading the suggestions, making a card from one, archiving another, and reopening it', async () => {
-  const server = fakeLessonsServer([], [], [], { suggestions: [] });
+  const server = fakeLessonsServer([], [], { suggestions: [] });
   const user = userEvent.setup();
   render(<LessonsHarness transport={server.transport} entry="/lessons?tab=suggestions" />);
 
@@ -142,7 +142,7 @@ test('reading the suggestions, making a card from one, archiving another, and re
 // card was, or a Filed receipt that does not link the card it became; the receipts outliving the
 // owner's visit to another tab.
 test('one panel is open at a time, and a made or archived card leaves a receipt until the tab is left', async () => {
-  const server = fakeLessonsServer([], [], [], { suggestions: [] });
+  const server = fakeLessonsServer([], [], { suggestions: [] });
   const user = userEvent.setup();
   render(<LessonsHarness transport={server.transport} entry="/lessons?tab=suggestions" />);
   await screen.findByText('No hub suggestions yet');

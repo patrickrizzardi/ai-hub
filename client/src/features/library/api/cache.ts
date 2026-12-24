@@ -217,6 +217,7 @@ const elsewhereKinds = [
   'planLimits',
   'orgChart',
   'lesson',
+  'planReview',
   'hubSuggestion',
   'secret',
   'account',

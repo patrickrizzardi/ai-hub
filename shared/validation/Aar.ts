@@ -64,9 +64,6 @@ export const CleanAnswersSchema = v.strictObject({
   ),
 });
 
-export type TroubledAnswers = v.InferOutput<typeof TroubledAnswersSchema>;
-export type CleanAnswers = v.InferOutput<typeof CleanAnswersSchema>;
-
 // What boardPlans.aar holds once the leader has answered.
 export const StoredAarSchema = v.object({
   kind: v.picklist(aarKinds),

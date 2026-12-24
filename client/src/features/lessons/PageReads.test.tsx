@@ -10,12 +10,12 @@ const pageLists = [
   '/projects',
   '/agents',
   '/hub-suggestions',
-  '/board/reviews',
+  '/lesson-reviews',
   '/lessons',
 ] as const;
 
 test('Medium: /lessons read projects and hub suggestions twice on load, and again on every tab switch and focus: each is read once', async () => {
-  const server = fakeLessonsServer([], [], []);
+  const server = fakeLessonsServer([], []);
   const reads = new Map<string, number>();
   const user = userEvent.setup();
   render(
