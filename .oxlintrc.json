@@ -190,7 +190,7 @@
     "no-restricted-imports": "error",
     "guard/no-rule-bypass": "error",
     "local/no-prose-comments": "error",
-    "events/no-unlisted-timers": "error",
+    "events/no-unlisted-timers": ["error", { "allowedTimers": [] }],
     "boundaries/module-boundaries": [
       "error",
       {

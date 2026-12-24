@@ -3,10 +3,23 @@ import path from 'node:path';
 const SERVER_FOLDER = 'server';
 const SERVER_TEST_HELPER_FOLDER = 'test';
 
-const MESSAGE_ENDING =
-  ' Fix the root cause: run the work on the event that changes the state, triggered by the code that makes the change, not on a clock that waits for something to notice. A timer is allowed only for an outside system that offers no event, behaviour that is about time (timeouts, idle detection, expiry, retention and cleanup, retry backoff, user-scheduled jobs), or a reconciliation sweep beside an event handler. If the timer is truly one of these, stop and say so in your report: only Chief can accept a new baseline entry. These do not count as a fix: switching this rule off, adding a new entry to oxlint-suppressions.json, or an inline disable directive.';
+const RULE_CASES = [
+  'outside-system-without-event',
+  'behaviour-about-time',
+  'reconciliation-sweep-beside-event-handler',
+];
+const MODULE_LEVEL = '(module)';
+const NON_EMPTY_STRING = { type: 'string', minLength: 1, pattern: '\\S' };
+
+const MESSAGE_ENDING = ` Fix the root cause: run the work on the event that changes the state, triggered by the code that makes the change, not on a clock that waits for something to notice. Only if time really is the point under rule 15865 (Event-Driven Work Protocol), add one entry to the "allowedTimers" option of events/no-unlisted-timers in .oxlintrc.json: { "file": "<this file, from the repository root>", "function": "<name of the function this timer sits in, or ${MODULE_LEVEL} at top level>", "case": one of ${RULE_CASES.join(' | ')}, "reason": "<why the clock is the point here>" }. The entry is reviewed in the PR, and the reason must be about time: an outside system with no event, a timeout, idle detection, expiry, retention or cleanup, retry backoff, a user-scheduled job, or a sweep that only catches events lost to a crash. These do not count as a fix: adding an entry for work that has a trigger (a status flip, a finished job, a written record), switching this rule off, growing the baseline (adding an entry to oxlint-suppressions.json, which only shrinks), or an inline disable directive.`;
 const INTERVAL_MESSAGE = `setInterval in server code is a polling loop.${MESSAGE_ENDING}`;
 const REARMING_TIMEOUT_MESSAGE = `This setTimeout re-arms the function that runs it, which is a polling loop.${MESSAGE_ENDING}`;
+
+const isTimerAllowed = (allowedTimers, relativeFile, functionName) =>
+  allowedTimers.some((entry) => entry.file === relativeFile && entry.function === functionName);
+
+const relativeFileOf = (filename, workingDirectory) =>
+  path.relative(workingDirectory, filename).split(path.sep).join('/');
 
 const isServerFile = (filename, workingDirectory) => {
   const relativePath = path.relative(workingDirectory, filename);
@@ -101,9 +114,35 @@ export default {
   meta: { name: 'events' },
   rules: {
     'no-unlisted-timers': {
-      meta: { type: 'problem' },
+      meta: {
+        type: 'problem',
+        schema: [
+          {
+            type: 'object',
+            properties: {
+              allowedTimers: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    file: NON_EMPTY_STRING,
+                    function: NON_EMPTY_STRING,
+                    case: { enum: RULE_CASES },
+                    reason: NON_EMPTY_STRING,
+                  },
+                  required: ['file', 'function', 'case', 'reason'],
+                  additionalProperties: false,
+                },
+              },
+            },
+            additionalProperties: false,
+          },
+        ],
+      },
       create(context) {
+        const allowedTimers = context.options[0]?.allowedTimers ?? [];
         if (!isServerFile(context.filename, context.cwd)) return {};
+        const relativeFile = relativeFileOf(context.filename, context.cwd);
         const referencesByFunctionName = new Map();
         const enclosingFunctionNames = [];
         const enterFunction = (functionNode) => {
@@ -124,6 +163,11 @@ export default {
           'ArrowFunctionExpression:exit': exitFunction,
           CallExpression(node) {
             const timerName = timerNameOf(node.callee);
+            const isTimerCall = timerName === 'setInterval' || timerName === 'setTimeout';
+            const timerFunctionName =
+              enclosingFunctionNames.findLast((name) => name !== null) ?? MODULE_LEVEL;
+            if (isTimerCall && isTimerAllowed(allowedTimers, relativeFile, timerFunctionName))
+              return;
             if (timerName === 'setInterval') {
               context.report({ node, message: INTERVAL_MESSAGE });
               return;
