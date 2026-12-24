@@ -1,3 +1,4 @@
+import { NO_VERIFY_LENS } from '../../../shared/validation/Board';
 import type {
   BlockedBy,
   Claim,
@@ -295,6 +296,15 @@ const checkedClaims = async (
   return claims;
 };
 
+const FINISHED_UNVERIFIED_NOTE = 'Verify lens none: no verifier round, so the finish lands on done';
+
+const finishesUnverified = (task: Task, actor: MoveActor, to: TaskStatus): boolean =>
+  actor.kind === 'agent' &&
+  task.status === 'inProgress' &&
+  to === 'needsReview' &&
+  task.verifyLenses.length === 1 &&
+  task.verifyLenses[0] === NO_VERIFY_LENS;
+
 /*
  * Where a finish lands and its history line once the card's verifiers are counted in (verify.ts),
  * and the verifier round to start once the move is written; the move as asked, starting nothing,
@@ -307,6 +317,13 @@ const withVerifiers = async (
   asked: { to: TaskStatus; note: string | null; claims: Array<Claim> | undefined },
 ): Promise<{ to: TaskStatus; note: string | null; startRound: () => Promise<void> }> => {
   const { claims } = asked;
+  if (finishesUnverified(task, actor, asked.to)) {
+    return {
+      to: 'done',
+      note: joinedNote(asked.note, FINISHED_UNVERIFIED_NOTE),
+      startRound: async () => Promise.resolve(),
+    };
+  }
   const verifying = actor.kind === 'agent' ? await verifiersForFinish(write, task, claims) : null;
   if (verifying === null || claims === undefined || actor.kind !== 'agent') {
     return { to: asked.to, note: asked.note, startRound: async () => Promise.resolve() };
