@@ -488,6 +488,49 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
   }
 };
 
+type AgentEntry = Extract<Entry, { kind: 'agent' }>;
+interface RunStats {
+  readonly durationMs: number;
+  readonly tokens: number;
+}
+
+const answerOf = (text: Extract<Part, { kind: 'interim' }>, stats: RunStats | undefined): Part => ({
+  kind: 'final',
+  key: text.key,
+  ...(text.id === undefined ? {} : { id: text.id }),
+  text: text.text,
+  ...(stats === undefined ? {} : { stats }),
+});
+
+const openTextAt = (parts: ReadonlyArray<Part>, finalText?: string): number => {
+  for (let at = parts.length - 1; at >= 0; at -= 1) {
+    const part = parts[at];
+    if (part?.kind === 'final') {
+      return -1;
+    }
+    if (part?.kind === 'interim' && (finalText === undefined || part.text.trim() === finalText)) {
+      return at;
+    }
+  }
+  return -1;
+};
+
+const withPartAt = (entry: AgentEntry, at: number, part: Part): AgentEntry => ({
+  ...entry,
+  parts: entry.parts.map((held, position) => (position === at ? part : held)),
+});
+
+const withRunAnswer = (
+  entry: AgentEntry,
+  stats: { readonly durationMs: number; readonly tokens: number; readonly finalText: string },
+): AgentEntry => {
+  const at = openTextAt(entry.parts, stats.finalText.trim());
+  const text = entry.parts[at];
+  return text?.kind === 'interim'
+    ? withPartAt(entry, at, answerOf(text, { durationMs: stats.durationMs, tokens: stats.tokens }))
+    : entry;
+};
+
 /**
  * A turn that has ended, with its last text block as its answer, whatever follows it (a call, a
  * result, thinking, a card, a notice, images): the agent's own last words are what it told you.
@@ -496,9 +539,10 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
  * still running has no answer yet, so none of its text switches look while it runs (see the
  * caller). O(parts) time, O(parts) memory: one reverse scan and one copy.
  */
-const withAnswer = (entry: Extract<Entry, { kind: 'agent' }>): Entry => {
-  const last = [...entry.parts].reverse().find((part) => part.kind === 'interim');
-  if (last === undefined) {
+const withAnswer = (entry: AgentEntry): Entry => {
+  const at = openTextAt(entry.parts);
+  const last = entry.parts[at];
+  if (last?.kind !== 'interim') {
     return entry;
   }
   // a turn's figures go to the answer they were measured for: another turn's answer gets none
@@ -506,20 +550,7 @@ const withAnswer = (entry: Extract<Entry, { kind: 'agent' }>): Entry => {
     entry.stats?.finalText.trim() === last.text.trim()
       ? { durationMs: entry.stats.durationMs, tokens: entry.stats.tokens }
       : undefined;
-  return {
-    ...entry,
-    parts: entry.parts.map((part) =>
-      part === last
-        ? {
-            kind: 'final',
-            key: last.key,
-            ...(last.id === undefined ? {} : { id: last.id }),
-            text: last.text,
-            ...(stats === undefined ? {} : { stats }),
-          }
-        : part,
-    ),
-  };
+  return withPartAt(entry, at, answerOf(last, stats));
 };
 
 /**
@@ -527,7 +558,7 @@ const withAnswer = (entry: Extract<Entry, { kind: 'agent' }>): Entry => {
  * it ends with a caret. A call, thinking or card after the text means it is finished. O(1) time
  * and memory besides the part copy.
  */
-const withWritingCaret = (entry: Extract<Entry, { kind: 'agent' }>, writing: boolean): Entry => {
+const withWritingCaret = (entry: AgentEntry, writing: boolean): Entry => {
   const last = entry.parts.at(-1);
   if (!writing || last?.kind !== 'interim') {
     return entry;
@@ -605,7 +636,7 @@ export const assembleTranscript = ({
     if (atom.body.kind === 'stats') {
       const last = entries.at(-1);
       if (last?.kind === 'agent') {
-        entries[entries.length - 1] = { ...last, stats: atom.body };
+        entries[entries.length - 1] = withRunAnswer({ ...last, stats: atom.body }, atom.body);
       }
       continue;
     }
