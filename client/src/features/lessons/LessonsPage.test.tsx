@@ -1,317 +1,202 @@
-import type { LessonView } from '@shared/validation/Lesson';
-import type { OrgSeatView } from '@shared/validation/Org';
-import type { PlanReviewRow } from '@shared/validation/PlanReview';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import type { LessonReviewPlan } from '@shared/validation/LessonReview';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { fakeLessonsServer, LessonsHarness, pageOf, sessionRow } from './testServer';
+import type { LessonsServer } from './testServer';
+import { fakeLessonsServer, LessonsHarness } from './testServer';
+import { lessonOf, planOf } from './testPlans';
 
 afterEach(cleanup);
 
-const lesson = (id: number, over: Partial<LessonView>): LessonView => ({
-  id,
-  userId: 1,
-  class: `lesson ${id}`,
-  cause: 'The planning questions never ask what an error answers with.',
-  appliesWhen: 'A card names an HTTP error.',
-  changeTargetKind: 'planQuestion',
-  changeTarget: 'Does each error status name its body?',
-  endState: 'The planning questions carry it.',
-  cost: null,
-  instanceTaskId: 433,
-  instanceSessionId: null,
-  status: 'pending',
-  statusReason: null,
-  writtenByAgentId: 3,
-  reviewedByKind: null,
-  reviewedByAgentId: null,
-  dispatchedSessionId: null,
-  dispatchedAt: null,
-  appliedByAgentId: null,
-  fromPlanId: 212,
-  appliedPlanIds: [],
-  aarItem: null,
-  cardTaskId: null,
-  cardProjectId: null,
-  toDecide: false,
-  reopensTo: null,
-  version: 1,
-  createdAt: '2026-11-05T16:41:00.000Z',
-  updatedAt: '2026-11-05T16:41:00.000Z',
-  ...over,
-});
-
-/** Opens plan #212's review from the plan cards, as the owner does, and answers it. */
-const openReview = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
-  const list = await screen.findByRole('region', { name: 'Plans' });
-  await user.click(
-    await within(list).findByRole('button', { name: 'Open review of #212 Lessons store' }),
-  );
-  return screen.findByRole('region', { name: 'Plan #212 review' });
-};
-
-const plans: Array<PlanReviewRow> = [
-  {
-    id: 212,
-    projectId: 1,
-    title: 'Lessons store',
-    version: 3,
-    finished: true,
-    closedAt: '2026-11-04T18:30:00.000Z',
-    aarStartedAt: '2026-11-04T18:31:00.000Z',
-    aar: { kind: 'troubled', submittedAt: '2026-11-05T16:40:00.000Z', submittedByAgentId: 3 },
-  },
-  {
-    id: 201,
-    projectId: 1,
-    title: 'Board column drag',
-    version: 1,
-    finished: true,
-    closedAt: '2026-10-30T12:00:00.000Z',
-    aarStartedAt: null,
-    aar: null,
-  },
+const decidePlans = (): Array<LessonReviewPlan> => [
+  planOf(32, 1, { lessons: [lessonOf(412, 32), lessonOf(413, 32)] }),
+  planOf(31, 2, { lessons: [lessonOf(414, 31)] }),
 ];
 
-const troubled = pageOf(212, 'Lessons store', {
-  kind: 'troubled',
-  submittedAt: '2026-11-05T16:40:00.000Z',
-  submittedByAgentId: 3,
-  answers: {
-    supposed: 'Agents record lessons as rows.',
-    happened: 'Card #433 failed its first verifier round.',
-    causes: [
-      {
-        cause: 'The exit test named the 409 but not its body.',
-        quote: '409 answers with no current lesson in the body',
-        source: '[card #433 verifier 1]',
-      },
+const toastWith = async (text: string): Promise<HTMLElement> => {
+  const toast = (await screen.findByText(text)).closest<HTMLElement>('[role="status"]');
+  if (toast === null) {
+    throw new Error(`The text "${text}" is not in a toast`);
+  }
+  return toast;
+};
+
+const open = async (server: LessonsServer): Promise<void> => {
+  render(<LessonsHarness transport={server.transport} />);
+  await screen.findByRole('article', { name: /^Plan #32/ });
+};
+
+test('Medium: lessons selected across two plans make one card each, landing in each plan project, and the tray lists the numbers', async () => {
+  const server = fakeLessonsServer(decidePlans(), []);
+  const user = userEvent.setup();
+  await open(server);
+
+  await user.click(
+    screen.getByRole('checkbox', { name: 'Select all 3 lessons to decide in the plans shown' }),
+  );
+  const bar = screen.getByRole('region', { name: 'Selected lessons' });
+  expect(bar.textContent).toContain('3 selected');
+  expect(bar.textContent).toContain('ai-hub 2');
+  expect(bar.textContent).toContain('project 2 1');
+  await user.click(within(bar).getByRole('button', { name: 'Make 3 cards' }));
+
+  const tray = await screen.findByRole('region', { name: 'Cards made this visit' });
+  const numbers = within(within(tray).getByRole('list', { name: 'Card numbers' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent);
+  expect(numbers).toEqual(['#3850 ai-hub', '#3851 ai-hub', '#3852 project 2']);
+  expect(server.posted('/lessons/cards')).toEqual({
+    lessons: [
+      { id: 412, version: 1 },
+      { id: 413, version: 1 },
+      { id: 414, version: 1 },
     ],
-    sustain: [],
-    improve: ['Exit tests name error bodies.'],
-  },
+  });
+  expect(screen.queryByRole('region', { name: 'Selected lessons' })).toBeNull();
 });
 
-// Medium tier (the Lessons tab's flow), the network mocked at the HTTP boundary. Catches: the tab
-// or its count of lessons that need the owner (to decide, or approved and not sent) missing, or the
-// count not following a lesson moved here or pushed from elsewhere; the finished plans not grouped by review state; a plan's review losing the
-// quote and the record line a cause rests on; a lesson offering moves its status cannot take, or a
-// move not sent at the version read; a refused move (409) leaving the stale lesson on screen; All
-// lessons not grouping by what each lesson changes, or its row not opening the plan.
-test('reading a plan review, approving a lesson, and the count following every move', async () => {
-  const server = fakeLessonsServer(
-    plans,
-    [troubled],
-    [
-      lesson(1, { class: 'An exit test names an error status but not its body' }),
-      lesson(2, {
-        class: 'A number only the owner can set is decided mid-card',
-        changeTargetKind: 'rule',
-        status: 'approved',
-        reviewedByKind: 'agent',
-        reviewedByAgentId: 2,
-        version: 2,
-        createdAt: '2026-11-05T16:42:00.000Z',
-      }),
-    ],
-  );
+test('Medium: making cards from one plan header sends only that plan lessons', async () => {
+  const server = fakeLessonsServer(decidePlans(), []);
   const user = userEvent.setup();
-  render(<LessonsHarness transport={server.transport} />);
+  await open(server);
 
-  const nav = screen.getByRole('navigation', { name: 'Sections' });
-  expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Make 2 cards from plan #32' }));
 
-  const list = await screen.findByRole('region', { name: 'Plans' });
-  expect(within(list).getByRole('group', { name: 'Reviewed' }).textContent).toMatch(
-    /Lessons store.*2 lessons · 2 need you/,
-  );
-  expect(within(list).getByRole('group', { name: 'No review yet' }).textContent).toContain(
-    'Board column drag',
-  );
-
-  // a plan's card opens its review: the cause with its quote and the line it came from
-  const review = await openReview(user);
-  const why = await within(review).findByRole('region', { name: 'Why was there a difference?' });
-  expect(why.textContent).toContain('409 answers with no current lesson in the body');
-  expect(why.textContent).toContain('card #433 verifier 1');
-
-  // a pending lesson approves or archives; an approved one archives or is marked applied
-  const pending = within(review).getByRole('article', {
-    name: 'An exit test names an error status but not its body',
+  await screen.findByRole('region', { name: 'Cards made this visit' });
+  expect(server.posted('/lessons/cards')).toEqual({
+    lessons: [
+      { id: 412, version: 1 },
+      { id: 413, version: 1 },
+    ],
   });
-  const approved = within(review).getByRole('article', {
-    name: 'A number only the owner can set is decided mid-card',
-  });
-  const buttons = (card: HTMLElement): Array<string | null> =>
-    within(card)
-      .getAllByRole('button')
-      // the card's id is a copy button of its own, not one of the owner's moves
-      .filter((button) => !(button.getAttribute('aria-label') ?? '').startsWith('Copy lesson'))
-      .map((button) => button.textContent);
-  expect(buttons(pending)).toEqual(['Archive…', 'Approve…']);
-  expect(buttons(approved)).toEqual(['Archive…', 'Mark applied', 'Send to an agent']);
-
-  // Approve… opens the Send to panel; Approve only approves without sending
-  await user.click(within(pending).getByRole('button', { name: 'Approve…' }));
-  const panel = within(pending).getByRole('form', { name: 'Send to an agent' });
-  await user.click(within(panel).getByRole('button', { name: 'Approve only' }));
-  expect(server.patched('/lessons/1')).toEqual({ status: 'approved', version: 1 });
-  // approved and not sent still needs the owner: the count holds
-  expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
-  expect(buttons(pending)).toEqual(['Archive…', 'Mark applied', 'Send to an agent']);
-
-  // an agent's move elsewhere arrives on the socket
-  const held = server.lessons.get(2);
-  if (held === undefined) throw new Error('lesson 2');
-  const appliedElsewhere: LessonView = { ...held, status: 'applied', version: 3 };
-  server.lessons.set(2, appliedElsewhere);
-  await server.push({ type: 'rowUpdated', kind: 'lesson', row: appliedElsewhere });
-  expect(await within(nav).findByRole('link', { name: 'Lessons, 1 waiting' })).toBeTruthy();
-
-  // a move refused as stale shows the lesson as it is now
-  server.refuseNext.add(1);
-  await user.click(within(pending).getByRole('button', { name: 'Mark applied' }));
-  expect(await within(pending).findByText(/This lesson changed since you loaded it/)).toBeTruthy();
-
-  // All lessons: Needs you is the first filter, and holds what the count counts
-  await user.click(screen.getByRole('button', { name: 'All lessons' }));
-  const all = screen.getByRole('region', { name: 'All lessons' });
-  expect(
-    within(within(all).getByRole('group', { name: 'Filter' })).getAllByRole('button')[0]
-      ?.textContent,
-  ).toBe('Needs you1');
-  // groups by what each lesson changes; a card names its plan and opens it
-  expect(within(all).getByRole('group', { name: 'Planning question' })).toBeTruthy();
-  expect(within(all).getByRole('group', { name: 'Rule' })).toBeTruthy();
-  const exitTest = within(all).getByRole('article', {
-    name: 'An exit test names an error status but not its body',
-  });
-  await user.click(within(exitTest).getByRole('button', { name: '#212 Lessons store' }));
-  expect(screen.getByRole('region', { name: 'Plan #212 review' })).toBeTruthy();
 });
 
-// Medium tier (the send flow), the network mocked at the HTTP boundary. Catches: the panel not
-// preselecting the agent at the top of the org chart (the one with the owner's line first), so a
-// lesson goes to a led agent; the message not prefilled from the lesson, or the owner's edit not
-// what is sent; a send not carrying the version read or the target picked; the lesson not showing
-// where it went; a sent lesson still counting as needing the owner; the Sent pill word missing
-// from All lessons.
-test('approving and sending a lesson to the top agent, and sending an approved one to a session', async () => {
-  const seat = (id: number, agentId: number): OrgSeatView => ({
-    id,
-    agentId,
-    maxRunning: null,
-    x: null,
-    y: null,
-    groupId: null,
-    createdAt: '2026-10-01T00:00:00.000Z',
-    updatedAt: '2026-10-01T00:00:00.000Z',
-  });
-  const weekly = sessionRow(1, { title: 'Weekly planning', agentId: 2, projectId: null });
-  const server = fakeLessonsServer(
-    plans,
-    [troubled],
-    [
-      lesson(1, { class: 'An exit test names an error status but not its body', cost: '40 min' }),
-      lesson(2, {
-        class: 'Spike the schema before the migration',
-        changeTargetKind: 'runbook',
-        status: 'approved',
-        reviewedByKind: 'owner',
-        version: 2,
-        createdAt: '2026-11-05T16:42:00.000Z',
-      }),
-    ],
-    {
-      sessions: [weekly],
-      org: {
-        // executor (agent 1) and planner (agent 3) lead no one's line in; recon (2) is led by
-        // executor; the owner's line goes to planner, so planner is the top agent offered first
-        seats: [seat(11, 1), seat(12, 2), seat(13, 3)],
-        lines: [
-          {
-            id: 21,
-            fromSeatId: 11,
-            toSeatId: 12,
-            kind: 'delegate',
-            backBrief: false,
-            closingChecklist: true,
-            createdAt: '2026-10-01T00:00:00.000Z',
-            updatedAt: '2026-10-01T00:00:00.000Z',
-          },
-        ],
-        ownerLines: [
-          {
-            id: 31,
-            seatId: 13,
-            createdAt: '2026-10-01T00:00:00.000Z',
-            updatedAt: '2026-10-01T00:00:00.000Z',
-          },
-        ],
-        groups: [],
-        ownerName: 'Grace Hopper',
-      },
-    },
-  );
+test('Medium: one reason rejects every selected lesson, and Undo reopens them', async () => {
+  const server = fakeLessonsServer(decidePlans(), []);
   const user = userEvent.setup();
-  render(<LessonsHarness transport={server.transport} />);
-  const nav = screen.getByRole('navigation', { name: 'Sections' });
-  expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
+  await open(server);
 
-  const review = await openReview(user);
-  const pending = await within(review).findByRole('article', {
-    name: 'An exit test names an error status but not its body',
+  await user.click(screen.getByRole('checkbox', { name: 'Select lesson #412' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Select lesson #413' }));
+  const bar = screen.getByRole('region', { name: 'Selected lessons' });
+  await user.click(within(bar).getByRole('button', { name: 'Reject…' }));
+  await user.type(within(bar).getByRole('textbox'), 'Already covered by a rule');
+  await user.click(within(bar).getByRole('button', { name: 'Reject 2 lessons' }));
+
+  const toast = await toastWith('2 lessons rejected.');
+  expect(server.posted('/lessons/reject')).toEqual({
+    lessons: [
+      { id: 412, version: 1 },
+      { id: 413, version: 1 },
+    ],
+    reason: 'Already covered by a rule',
   });
-  await user.click(within(pending).getByRole('button', { name: 'Approve…' }));
-  const panel = within(pending).getByRole('form', { name: 'Send to an agent' });
-  expect(within(panel).getByRole('radio', { name: 'Top agent' }).getAttribute('aria-checked')).toBe(
-    'true',
-  );
-  expect(await within(panel).findByRole('button', { name: 'Top agent: planner' })).toBeTruthy();
-  const message = within(panel).getByRole('textbox', { name: 'Message' });
-  expect((message as HTMLTextAreaElement).value).toStartWith(
-    'Lesson approved from the after action review of #212 Lessons store.',
-  );
-  expect((message as HTMLTextAreaElement).value).toContain('Cost: 40 min');
-  await user.type(message, ' Go.');
-  await user.click(within(panel).getByRole('button', { name: 'Approve and send' }));
 
-  const sent = server.posted('/lessons/1/send') as { message: string };
-  expect(sent).toMatchObject({ version: 1, target: { agentId: 3, projectId: null } });
-  expect(sent.message).toEndWith('From plan: #212 Lessons store Go.');
-  expect(await within(pending).findByText(/Sent to/)).toBeTruthy();
-  expect(
-    await within(pending).findByRole('link', {
-      name: 'Lesson: An exit test names an error status but not its body',
+  await user.click(within(toast).getByRole('button', { name: 'Undo' }));
+
+  await waitFor(() =>
+    expect(server.posted('/lessons/reopen')).toEqual({
+      lessons: [
+        { id: 412, version: 2 },
+        { id: 413, version: 2 },
+      ],
     }),
-  ).toBeTruthy();
-  // sent, so it waits on the agent now: only the approved one is left needing the owner
-  expect(await within(nav).findByRole('link', { name: 'Lessons, 1 waiting' })).toBeTruthy();
-  expect(pending.textContent).toContain('Sent, waiting on the agent');
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('checkbox', { name: 'Select lesson #412' })).toBeDefined(),
+  );
+});
 
-  // an approved lesson only sends, here into an existing session
-  const approved = within(review).getByRole('article', {
-    name: 'Spike the schema before the migration',
-  });
-  expect(approved.textContent).toContain('Ready to send');
-  await user.click(within(approved).getByRole('button', { name: 'Send to an agent' }));
-  const again = within(approved).getByRole('form', { name: 'Send to an agent' });
-  expect(within(again).queryByRole('button', { name: 'Approve only' })).toBeNull();
-  await user.click(within(again).getByRole('radio', { name: 'A session' }));
-  await user.click(within(again).getByRole('radio', { name: /Weekly planning/ }));
-  await user.click(within(again).getByRole('button', { name: 'Send' }));
-  expect(server.posted('/lessons/2/send')).toMatchObject({
-    version: 2,
-    target: { sessionId: weekly.id },
-  });
-  expect(await within(approved).findByRole('link', { name: 'Weekly planning' })).toBeTruthy();
-  expect(within(approved).getByText(/Sent to/).textContent).toContain('recon');
-  expect(within(nav).getByRole('link', { name: 'Lessons' })).toBeTruthy();
+test('Medium: asking a stuck review again moves it to being written, and a refused ask names its reason', async () => {
+  const server = fakeLessonsServer(
+    [
+      {
+        ...planOf(40, 1, { state: 'stuck', aarStartedAt: '2026-12-20T10:00:00.000Z' }),
+        group: 'reviewStuck',
+      },
+      {
+        ...planOf(41, 1, { state: 'stuck', aarStartedAt: '2026-12-20T10:00:00.000Z' }),
+        group: 'reviewStuck',
+      },
+    ],
+    [],
+  );
+  server.refuseAsk.set(41, 'No leader session is left to ask');
+  const user = userEvent.setup();
+  render(<LessonsHarness transport={server.transport} />);
+  await screen.findAllByText(/Plan 4\d title/);
+  const stuck = screen.getByRole('region', { name: 'Review stuck' });
 
-  await user.click(screen.getByRole('button', { name: 'All lessons' }));
-  const all = screen.getByRole('region', { name: 'All lessons' });
-  expect(
-    within(all).getByRole('article', { name: 'Spike the schema before the migration' }).textContent,
-  ).toContain('Sent, waiting on the agent');
+  await user.click(within(stuck).getByRole('button', { name: 'Ask again for plan #40' }));
+  await user.click(within(stuck).getByRole('button', { name: 'Ask again for plan #41' }));
+
+  const writing = await screen.findByRole('region', { name: 'Review being written' });
+  expect(writing.textContent).toContain('plan #40');
+  const alert = await within(screen.getByRole('region', { name: 'Review stuck' })).findByRole(
+    'alert',
+  );
+  expect(alert.textContent).toContain('No leader session is left to ask');
+});
+
+test('Medium: skipping a stuck review shows a toast whose Undo restores the review', async () => {
+  const server = fakeLessonsServer(
+    [
+      {
+        ...planOf(42, 1, { state: 'stuck', aarStartedAt: '2026-12-20T10:00:00.000Z' }),
+        group: 'reviewStuck',
+      },
+    ],
+    [],
+  );
+  const user = userEvent.setup();
+  render(<LessonsHarness transport={server.transport} />);
+  await screen.findAllByText(/Plan 4\d title/);
+  const stuck = screen.getByRole('region', { name: 'Review stuck' });
+
+  await user.click(within(stuck).getByRole('button', { name: 'Skip review of plan #42' }));
+
+  const toast = await toastWith('Review of plan #42 skipped.');
+  expect(server.posted('/lesson-reviews/skip')).toEqual({ planIds: [42] });
+  await user.click(within(toast).getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(server.posted('/lesson-reviews/unskip')).toEqual({ planIds: [42] }));
+});
+
+test('Medium: a review being written turns stuck at its stuckAt with no poll or reload', async () => {
+  const stuckAt = new Date(Date.now() + 1500).toISOString();
+  const server = fakeLessonsServer(
+    [
+      {
+        ...planOf(50, 1, {
+          state: 'beingWritten',
+          stuckAt,
+          aarStartedAt: '2026-12-23T10:00:00.000Z',
+        }),
+        group: 'reviewBeingWritten',
+      },
+    ],
+    [],
+  );
+  let reviewReads = 0;
+  render(
+    <LessonsHarness
+      transport={{
+        ...server.transport,
+        fetch: async (input, init) => {
+          if (input.endsWith('/lesson-reviews') && (init?.method ?? 'GET') === 'GET') {
+            reviewReads += 1;
+          }
+          return server.transport.fetch(input, init);
+        },
+      }}
+    />,
+  );
+  const writing = await screen.findByRole('region', { name: 'Review being written' });
+  expect(writing.textContent).toContain('plan #50');
+
+  const stuck = await screen.findByRole('region', { name: 'Review stuck' }, { timeout: 5000 });
+
+  expect(stuck.textContent).toContain('plan #50');
+  expect(screen.queryByRole('region', { name: 'Review being written' })).toBeNull();
+  expect(reviewReads).toBe(1);
 });

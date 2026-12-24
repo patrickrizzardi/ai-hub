@@ -206,20 +206,17 @@
     "title": "Lessons",
     "routes": ["/lessons"],
     "paths": [
-      "client/src/components/ui/{Banner.tsx,Button.tsx,EmptyState.tsx,Field.tsx,FilterChip.tsx,Icon.tsx,InlineNotice.tsx,ItemId.tsx,Menu.tsx,Select.tsx,Spinner.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx}",
+      "client/src/components/ui/{Banner.tsx,Button.tsx,Checkbox.tsx,CopyButton.tsx,EmptyState.tsx,Field.tsx,FilterChip.tsx,Icon.tsx,InlineNotice.tsx,ItemId.tsx,Select.tsx,Spinner.tsx,Tabs.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx}",
       "client/src/features/lessons/LessonsPage.tsx",
       "client/src/features/lessons/api/**",
       "client/src/features/lessons/components/**",
-      "client/src/features/lessons/logic/{review.ts,send.ts,suggestions.ts,words.ts}",
+      "client/src/features/lessons/logic/{ledger.ts,reviewsView.ts,suggestions.ts,words.ts}",
       "client/src/features/library/api/{cache.ts,http.tsx,queries.ts,types.ts}",
-      "client/src/features/org/api/**",
       "client/src/features/plan/api/**",
       "client/src/features/plan/components/Atoms.tsx",
       "client/src/features/plan/logic/labels.ts",
-      "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,keys.ts,types.ts}",
-      "client/src/features/sessions/logic/startSession.ts",
-      "client/src/lib/{background.ts,clamp.ts,cx.ts,duration.ts,failure.ts,liveCache.ts,socketGate.ts,useCopy.ts}",
-      "shared/validation/{Aar.ts,Agent.ts,AgentControls.ts,Board.ts,Claude.ts,ContextBreakdown.ts,HubSuggestion.ts,Lesson.ts,Org.ts,PlanReview.ts,Project.ts,Run.ts,Session.ts,Socket.ts}"
+      "client/src/lib/{background.ts,clamp.ts,cx.ts,failure.ts,liveCache.ts,socketGate.ts,useCopy.ts}",
+      "shared/validation/{Aar.ts,Agent.ts,Board.ts,Claude.ts,HubSuggestion.ts,Lesson.ts,LessonReview.ts,PlanReview.ts,Project.ts}"
     ],
     "own": ["client/src/features/lessons/**"]
   },

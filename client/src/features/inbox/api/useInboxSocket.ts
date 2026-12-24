@@ -8,7 +8,7 @@ import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useGatedSocket } from '../../library/api/useGatedSocket';
 import { applyRowUpdated, libraryKeys } from '../../library/api/cache';
 import { meKey } from '../../auth/api/session';
-import { applyLesson, lessonsKeys, onBoardPush } from '../../lessons/api/cache';
+import { applyLesson, applyPlanReview, lessonsKeys, onBoardPush } from '../../lessons/api/cache';
 import { applySuggestion, suggestionKeys } from '../../lessons/api/suggestionCache';
 import { applyCleanup, cleanupKeys } from '../../notes/api/cleanups';
 import { orgKeys } from '../../org/api/cache';
@@ -17,6 +17,15 @@ import { socketKeptSessionReads } from '../../sessions/api/keys';
 import { applyJob, applyRun, dropJob, refreshScheduler } from '../../scheduler/api/cache';
 import { applyPushedEntry, inboxKeys } from './cache';
 import { applyPushedTask } from './waitingCache';
+
+const applyLessonPush = (client: QueryClient, message: RowUpdated): void => {
+  if (message.kind === 'lesson') {
+    applyLesson(client, message.row);
+  }
+  if (message.kind === 'planReview') {
+    applyPlanReview(client, message.row);
+  }
+};
 
 const applyPageListPush = (client: QueryClient, message: RowUpdated): void => {
   if (message.kind === 'hubSuggestion') {
@@ -52,8 +61,8 @@ export const useInboxSocket = (): void => {
       if (message?.kind === 'libraryChange') {
         applyPushedEntry(client, message.row);
       }
-      if (message?.kind === 'lesson') {
-        applyLesson(client, message.row);
+      if (message !== null) {
+        applyLessonPush(client, message);
       }
       if (message?.kind === 'noteCleanup') {
         applyCleanup(client, message.row);

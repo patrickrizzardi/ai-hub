@@ -10,7 +10,7 @@ import { makeLibrary } from '../library/testServer';
 import { useAgents, useProjects } from '../library/api/queries';
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
-import { usePlanReviews } from '../lessons/api/queries';
+import { useLessonReviews } from '../lessons/api/queries';
 import { useSuggestions } from '../lessons/api/suggestionQueries';
 import { useRunningWindow } from '../sessions/api/boundedReads';
 import { useSessions } from '../sessions/api/queries';
@@ -47,7 +47,17 @@ const projectPaths = {
   '/sessions?topLevel=true': [],
   '/sessions?running=true&sinceMinutes=30': [],
   '/hub-suggestions': [],
-  '/board/reviews': [],
+  '/lesson-reviews': {
+    now: '2026-12-24T12:00:00.000Z',
+    stuckAfterMs: 86_400_000,
+    groups: {
+      toDecide: [],
+      reviewStuck: [],
+      reviewBeingWritten: [],
+      closedNeverReviewed: [],
+      allDecided: [],
+    },
+  },
   '/auth/me': { user: { id: 1, name: 'Grace Hopper', email: 'grace@example.com' } },
 } as const;
 
@@ -81,7 +91,7 @@ const PageLists = (): ReactElement => {
   const sessions = useSessions().data;
   const runningSessions = useRunningWindow().data;
   const suggestions = useSuggestions().data;
-  const plans = usePlanReviews().data;
+  const plans = useLessonReviews().data;
   const me = useMe().data;
   return (
     <p aria-label="Page lists">
