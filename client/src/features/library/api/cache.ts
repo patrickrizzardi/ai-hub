@@ -250,7 +250,6 @@ const elsewhereKinds = [
   'pullVerdict',
   'reaction',
   'walkthrough',
-  'worktreePublish',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];
