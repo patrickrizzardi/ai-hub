@@ -2,11 +2,10 @@ import type { ReactElement } from 'react';
 
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
-import type { GitPullTab } from './gitTabs';
-import { gitPullTabs } from './gitTabs';
+import type { PullTab } from '../logic/pullListModel';
+import { pullTabs } from '../logic/pullListModel';
 
-const tabWords: Record<GitPullTab, string> = {
-  ready: 'Ready to merge',
+const tabWords: Record<PullTab, string> = {
   open: 'Open',
   merged: 'Merged',
   closed: 'Closed',
@@ -17,9 +16,9 @@ export const GitPullTabs = ({
   counts,
   onTabChange,
 }: {
-  readonly tab: GitPullTab;
-  readonly counts: Record<GitPullTab, number>;
-  readonly onTabChange: (tab: GitPullTab) => void;
+  readonly tab: PullTab;
+  readonly counts: Record<PullTab, number>;
+  readonly onTabChange: (tab: PullTab) => void;
 }): ReactElement => (
   <SegmentedControl
     framed
@@ -27,7 +26,7 @@ export const GitPullTabs = ({
     aria-label="Which pull requests"
     value={tab}
     onValueChange={onTabChange}
-    segments={gitPullTabs.map((value) => ({
+    segments={pullTabs.map((value) => ({
       value,
       label: (
         <>

@@ -10,11 +10,10 @@ import { useAfterDelay } from '@/lib/useAfterDelay';
 
 import type { Project } from '../../library/api/types';
 import { useProjectPulls } from '../api/pullListQueries';
-import { useMergeSettings } from '../api/useMergeSetting';
-import { cutNoticeOf, pageOf } from '../logic/pullListModel';
+import type { PullTab } from '../logic/pullListModel';
+import { cutNoticeOf, inTab, pageOf, tabCounts, tabNouns } from '../logic/pullListModel';
 import { loadOf } from '../logic/projectLoad';
-import type { GitPullTab } from '../status/gitTabs';
-import { gitTabCounts, gitTabOf, gitTabParamsOf, inGitTab } from '../status/gitTabs';
+import { gitTabOf, gitTabParamsOf } from '../status/gitTabs';
 import { GitPullTabs } from '../status/GitPullTabs';
 import { syncCueOf } from '../status/prStatusModel';
 import { SyncFailingNote, SyncText } from '../status/SyncLine';
@@ -24,16 +23,7 @@ import { sentenceEnd } from './sentenceEnd';
 
 const SLOW_FIRST_OPEN_MS = 1000;
 
-const tabNouns: Record<GitPullTab, string> = {
-  ready: 'Pull requests ready to merge',
-  open: 'Open pull requests',
-  merged: 'Merged pull requests',
-  closed: 'Pull requests closed without merging',
-};
-
-const tabLines: Record<GitPullTab, string> = {
-  ready:
-    'Ready to merge: open, not a draft, CI passed, and only your approval or the hub’s merge left.',
+const tabLines: Record<PullTab, string> = {
   open: 'Open pull requests, newest update first.',
   merged: 'Merged pull requests, newest merge first.',
   closed: 'Pull requests closed without merging, newest first.',
@@ -65,7 +55,6 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
   const query = useProjectPulls(project.id);
   const [params, setParams] = useSearchParams();
   const [requestedPage, setRequestedPage] = useState(1);
-  const mergeOf = useMergeSettings();
   const slowFirstOpen = useAfterDelay(query.isPending, SLOW_FIRST_OPEN_MS);
   const tab = gitTabOf(params);
   const load = loadOf(project, query);
@@ -122,17 +111,14 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
       </>,
     );
   }
-  const counts = gitTabCounts(load.listed, mergeOf);
-  const chooseTab = (next: GitPullTab): void => {
+  const counts = tabCounts(load.listed);
+  const chooseTab = (next: PullTab): void => {
     setRequestedPage(1);
     setParams(gitTabParamsOf(next));
   };
-  const page = pageOf(inGitTab(load.listed, tab, mergeOf), requestedPage);
-  const cutNotice = cutNoticeOf(
-    tab === 'ready' ? 'open' : tab,
-    load.closedTruncated ? [project.name] : [],
-  );
-  const elsewhere: GitPullTab = counts.merged > 0 ? 'merged' : 'closed';
+  const page = pageOf(inTab(load.listed, tab), requestedPage);
+  const cutNotice = cutNoticeOf(tab, load.closedTruncated ? [project.name] : []);
+  const elsewhere: PullTab = counts.merged > 0 ? 'merged' : 'closed';
   const cue = syncCueOf([{ syncedAt: load.syncedAt, syncFailing: load.syncFailing }], now);
   return section(
     <>
@@ -149,15 +135,11 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
       {page.total === 0 ? (
         <PullNote>
           <span>
-            <b>{tab === 'ready' ? 'Nothing is ready to merge.' : `No ${tab} pull requests.`}</b>
+            <b>No {tab} pull requests.</b>
           </span>
-          {(tab === 'ready' || tab === 'open') &&
-          counts.open + counts.merged + counts.closed > 0 ? (
-            <PullAction
-              onPress={() => chooseTab(tab === 'ready' && counts.open > 0 ? 'open' : elsewhere)}
-            >
-              Show {tab === 'ready' && counts.open > 0 ? 'open' : elsewhere} ·{' '}
-              {counts[tab === 'ready' && counts.open > 0 ? 'open' : elsewhere]}
+          {tab === 'open' && counts.merged + counts.closed > 0 ? (
+            <PullAction onPress={() => chooseTab(elsewhere)}>
+              Show {elsewhere} · {counts[elsewhere]}
             </PullAction>
           ) : null}
         </PullNote>

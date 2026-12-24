@@ -146,7 +146,7 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
   </QueryClientProvider>
 );
 
-test('Medium: the PRs popover opening on every PR, hiding a held one without saying so, or opening a row somewhere else than its proof: Ready to merge by default with the hidden ones named, Open and Merged one click away, a row to the proof and its own GitHub link', async () => {
+test('Medium: the PRs popover opening on every PR, hiding a draft or a held one, or opening a row somewhere else than its proof: one Open filter by default holding every open PR with its own chip, Merged one click away, a row to the proof and its own GitHub link', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeHub(withPulls([ownPull, draftPull, failingPull, mergedPull]));
   render(<Harness transport={hub.transport} />);
@@ -157,21 +157,13 @@ test('Medium: the PRs popover opening on every PR, hiding a held one without say
   await user.click(button);
 
   const menu = await screen.findByRole('menu', { name: 'Pull requests of this session' });
-  expect(screen.getByRole('radio', { name: /Ready to merge/ }).getAttribute('aria-checked')).toBe(
-    'true',
-  );
+  expect(screen.getByRole('radio', { name: /^Open/ }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.queryByRole('radio', { name: /Ready to merge/ })).toBeNull();
   const own = within(menu).getByRole('menuitem', { name: /Streak freeze/ });
   expect(own.textContent).toContain('Merging');
   expect(own.textContent).toContain('CI 7/7');
   expect(own.textContent).not.toContain('drive');
   expect(own.textContent).not.toContain('by Director');
-  expect(within(menu).queryByRole('menuitem', { name: /Calendar export/ })).toBeNull();
-  expect(
-    within(menu).getByText('2 more open, not ready: 1 draft, 1 held or waiting on CI.'),
-  ).toBeDefined();
-
-  await user.click(within(menu).getByRole('menuitem', { name: /Show all open/ }));
-  expect(screen.getByRole('radio', { name: /^Open/ }).getAttribute('aria-checked')).toBe('true');
   const draft = within(menu).getByRole('menuitem', { name: /Calendar export/ });
   expect(draft.textContent).toContain('Draft · won’t merge');
   expect(draft.textContent).toContain('by Frontend Engineer');

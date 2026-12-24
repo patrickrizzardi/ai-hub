@@ -6,10 +6,8 @@ import type { PullRow } from '@shared/validation/PullList';
 import {
   ciMarkOf,
   filterCountsOf,
-  hiddenOpenOf,
   hubChipOf,
   inFilter,
-  isReadyToMerge,
   proofMarkOf,
   syncCueOf,
   updatedTextOf,
@@ -126,43 +124,18 @@ test.each(chipCases)(
   },
 );
 
-test('High: Ready to merge lists a held, draft or running-CI pull request, or one whose CI counts are for an older head', () => {
-  const pulls = [
-    pullRow({ number: 1 }),
-    pullRow({ number: 2, verdict: verdictOf('needsChief') }),
-    pullRow({ number: 3, draft: true }),
-    pullRow({ number: 4, ci: { ...passedCi, status: 'fail', failed: 1 } }),
-    pullRow({ number: 5, ci: { ...passedCi, status: 'pending', pending: 2 } }),
-    pullRow({ number: 6, ci: { ...passedCi, headSha: 'b'.repeat(40) } }),
-    pullRow({ number: 7, state: 'merged' }),
-  ];
-  const mergeOf = (): MergeApproval => 'gated';
-  expect(inFilter(pulls, 'ready', mergeOf).map((pull) => pull.number)).toEqual([1, 2]);
-  expect(inFilter(pulls, 'open', mergeOf)).toHaveLength(6);
-  expect(inFilter(pulls, 'merged', mergeOf).map((pull) => pull.number)).toEqual([7]);
-  expect(filterCountsOf(pulls, mergeOf)).toEqual({ ready: 2, open: 6, merged: 1 });
-  expect(isReadyToMerge(pullRow({ number: 8, ci: { ...passedCi, status: 'none' } }), 'gated')).toBe(
-    false,
-  );
-});
-
-test('High: the dashed line hides pull requests silently, or names a count that disagrees with the list', () => {
-  const mergeOf = (): MergeApproval => 'gated';
+test('Medium: the Open filter hiding a draft, a held or a running-CI pull request, or counting a merged one as open', () => {
   const pulls = [
     pullRow({ number: 1 }),
     pullRow({ number: 2, draft: true }),
-    pullRow({ number: 3, draft: true }),
-    pullRow({ number: 4, ci: { ...passedCi, status: 'fail', failed: 1 } }),
-    pullRow({ number: 5, proof: { driven: 0, total: 2 } }),
-    pullRow({ number: 6, state: 'merged' }),
+    pullRow({ number: 3, ci: { ...passedCi, status: 'fail', failed: 1 } }),
+    pullRow({ number: 4, ci: { ...passedCi, status: 'pending', pending: 2 } }),
+    pullRow({ number: 5, state: 'merged' }),
+    pullRow({ number: 6, state: 'closed' }),
   ];
-  expect(hiddenOpenOf(pulls, mergeOf)?.sentence).toBe(
-    '4 more open, not ready: 2 drafts, 2 held or waiting on CI.',
-  );
-  expect(hiddenOpenOf(pulls.slice(1), mergeOf)?.sentence).toBe(
-    '4 open, none ready: 2 drafts, 2 held or waiting on CI.',
-  );
-  expect(hiddenOpenOf([pullRow({ number: 1 })], mergeOf)).toBeNull();
+  expect(inFilter(pulls, 'open').map((pull) => pull.number)).toEqual([1, 2, 3, 4]);
+  expect(inFilter(pulls, 'merged').map((pull) => pull.number)).toEqual([5]);
+  expect(filterCountsOf(pulls)).toEqual({ open: 4, merged: 1 });
 });
 
 test('High: a CI or proof mark that reads a passing check as failed, or old counts as the new head’s', () => {
@@ -199,7 +172,38 @@ test('High: a CI or proof mark that reads a passing check as failed, or old coun
     tone: 'miss',
     label: 'Proof 1/3',
   });
-  expect(proofMarkOf(pullRow({ number: 1, proof: null })).label).toBe('Proof n/a');
+  const verdictRead = { verdict: verdictOf('wouldAutoMerge') };
+  expect(proofMarkOf(pullRow({ number: 1, proof: null, ...verdictRead }))).toMatchObject({
+    tone: 'na',
+    label: 'Proof n/a',
+  });
+});
+
+test('Medium: a pull request that touches screens reading Proof n/a before its verdict is read, or a rule sync reading pending forever', () => {
+  const noProofYet = { proof: null };
+  expect(proofMarkOf(pullRow({ number: 1, ...noProofYet, verdict: null }))).toMatchObject({
+    tone: 'pending',
+    label: 'Proof pending',
+  });
+  expect(
+    proofMarkOf(
+      pullRow({
+        number: 1,
+        ...noProofYet,
+        verdict: { ...verdictOf('wouldAutoMerge')!, onOlderHead: true },
+      }),
+    ).tone,
+  ).toBe('pending');
+  expect(
+    proofMarkOf(
+      pullRow({
+        number: 1,
+        ...noProofYet,
+        verdict: null,
+        ruleSync: { rules: null, filesUrl: 'https://github.com/chief/shop/pull/1/files' },
+      }),
+    ).tone,
+  ).toBe('na');
 });
 
 test('High: a stale or failing sync shown as fresh, or a quiet repo shown as stale: the oldest good sync decides, 15 minutes is the line', () => {
