@@ -1,7 +1,7 @@
 import type { GitOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { GithubError, githubApi } from '../github/client';
-import { pause } from '../github/pause';
+import { backupInterval, createGithubWaiter, webhookVerified } from '../githubEvents';
 import type { PullSummary } from '../worktrees/github';
 import { gitTokenOf } from '../worktrees/project';
 import { holdSignal } from './holdSignal';
@@ -30,6 +30,9 @@ const LOG_LINES = 300;
 const LOG_BYTES = 2 * 1024 * 1024;
 const CHECKS_POLL_MS = 15_000;
 const LOW_POLL_MS = 60_000;
+const VERIFIED_POLL_MS = 2 * 60_000;
+// a finished set is confirmed by a second read this long after (the next delivery may come sooner)
+const CONFIRM_MS = 5_000;
 const LOW_REMAINING = 300;
 const SETTLE_MS = 30_000;
 // the time one poll may take (its GitHub reads), held back from the wait so the answer is in time
@@ -279,6 +282,11 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
         // a pause or stop on this session ends the wait, at once when one stands (holdWake.ts)
         const held = holdSignal(sessionId, userId);
         const ending = AbortSignal.any([...(signal === undefined ? [] : [signal]), held.signal]);
+        const interest: { projectId: number; headSha: string | undefined } = {
+          projectId: project.id,
+          headSha: undefined,
+        };
+        const events = createGithubWaiter(interest);
         try {
           let previous: string | null = null;
           let last: string | null = null;
@@ -295,6 +303,7 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
               return `Stopped waiting after ${Math.round(limits.waitMs / 60_000)} minutes; checks are still running or have not started. Wait again, or carry on.\n${last}`;
             }
             const pull = await pullOrRefuse(token, target, { base, fence });
+            interest.headSha = pull.headSha;
             const snapshot = await snapshotOf(token, project.slug, pull.headSha);
             const text = checksText(pull, snapshot, fence);
             const settled = Date.now() - pushedAt >= SETTLE_MS;
@@ -308,9 +317,20 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
             last = text;
             const left = deadline - Date.now() - POLL_RESERVE_MS;
             const low = snapshot.remaining !== null && snapshot.remaining < LOW_REMAINING;
-            await pause(Math.max(0, Math.min(low ? LOW_POLL_MS : CHECKS_POLL_MS, left)), ending);
+            const backupMs = low
+              ? LOW_POLL_MS
+              : backupInterval(project.id, {
+                  verifiedMs: VERIFIED_POLL_MS,
+                  unverifiedMs: CHECKS_POLL_MS,
+                });
+            const confirmMs =
+              webhookVerified(project.id) && !isPending(snapshot)
+                ? Math.max(CONFIRM_MS, SETTLE_MS - (Date.now() - pushedAt))
+                : backupMs;
+            await events.next(Math.max(0, Math.min(backupMs, confirmMs, left)), ending);
           }
         } finally {
+          events.stop();
           held.stop();
           resume();
         }

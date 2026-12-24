@@ -317,15 +317,16 @@ const fireProjectFiles = async (cards: ReadonlyArray<WaitingFile>): Promise<void
   }
 };
 
-const fireFiles = async (): Promise<void> => {
+const fireFiles = async (onlyProjectId?: number): Promise<void> => {
   const waiting = await sequelize.query<WaitingFile>(
     `SELECT t."id", t."userId", t."projectId", t."triggerPath", t."triggerSinceSha",
             p."status", p."githubUrl", p."hubCheckout"
        FROM "tasks" t
        JOIN "projects" p ON p."id" = t."projectId" AND p."userId" = t."userId"
       WHERE t."status" = 'parked' AND t."triggerFiredAt" IS NULL AND t."triggerKind" = 'fileChange'
+        AND ($1::bigint IS NULL OR t."projectId" = $1)
       ORDER BY t."projectId", t."id"`,
-    { type: QueryTypes.SELECT },
+    { bind: [onlyProjectId ?? null], type: QueryTypes.SELECT },
   );
   const byProject = new Map<number, Array<WaitingFile>>();
   for (const card of waiting) {
@@ -344,6 +345,15 @@ const fireFiles = async (): Promise<void> => {
         error,
       );
     }
+  }
+};
+
+// A commit landed in the project's repository: fires the project's file triggers it matches, now.
+export const fireFileTriggersOfProject = async (projectId: number): Promise<void> => {
+  try {
+    await fireFiles(projectId);
+  } catch (error) {
+    console.error('The file trigger pass failed', error);
   }
 };
 

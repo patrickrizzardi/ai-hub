@@ -1,4 +1,5 @@
 import Project from '../../database/models/Project';
+import { backupInterval } from '../githubEvents';
 import { repoGit } from '../git/repoGit';
 import { shownText } from './errors';
 import { withProjectLock } from './lock';
@@ -43,6 +44,9 @@ export const fetchRepo = async (project: RepoProject, token: string | null): Pro
 };
 
 const lastFetched = new Map<number, number>();
+// how old the last fetch of a project whose webhook is verified may be: a push delivery fetches it
+// (githubWebhook), so this is only the backup for a lost one
+const VERIFIED_FRESH_MS = 30 * 60_000;
 
 export const fetchHeld = async (
   userId: number,
@@ -50,7 +54,11 @@ export const fetchHeld = async (
   maxAgeMs = 0,
 ): Promise<boolean> => {
   const at = lastFetched.get(projectId);
-  if (at !== undefined && maxAgeMs > 0 && Date.now() - at <= maxAgeMs) return true;
+  const freshMs =
+    maxAgeMs > 0
+      ? backupInterval(projectId, { verifiedMs: Math.max(VERIFIED_FRESH_MS, maxAgeMs), unverifiedMs: maxAgeMs })
+      : 0;
+  if (at !== undefined && freshMs > 0 && Date.now() - at <= freshMs) return true;
   try {
     const project = await repoProjectOf(userId, projectId);
     if (project.github === null) return true;

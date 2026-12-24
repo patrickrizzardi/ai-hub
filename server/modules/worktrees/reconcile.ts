@@ -440,6 +440,20 @@ const reconcileAllOnce = async (): Promise<void> => {
 export const reconcileAll = async (): Promise<void> =>
   runGitInBackground(async () => asBackground('worktreeReconcile', reconcileAllOnce));
 
+// A push to the project's repository on GitHub: fetch it now, then judge the project's live
+// worktrees on what was fetched (a merged pull request ends its worktree). Rejects only on a
+// failure the fetch does not already log.
+export const refreshProjectAfterPush = async (userId: number, projectId: number): Promise<void> =>
+  runGitInBackground(async () =>
+    asBackground('worktreeReconcile', async () => {
+      if (!(await fetchProject(userId, projectId))) return;
+      const rows = await Worktree.findAll({
+        where: { userId, projectId, status: { [Op.in]: LIVE } },
+      });
+      if (rows.length > 0) await reconcileWorktrees(rows);
+    }),
+  );
+
 // The session's own live worktree, when a run of it has ended. Never rejects.
 export const reconcileSession = (userId: number, sessionId: string): void => {
   void (async (): Promise<void> => {
