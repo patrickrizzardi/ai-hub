@@ -511,7 +511,6 @@ exports server/modules/worktrees/project.ts NO_PROJECT
 exports server/modules/worktrees/project.ts notOnGithub
 exports server/modules/worktrees/pull.ts pullOfBranch
 exports server/modules/worktrees/pullMergeSteps.ts githubFailure
-exports server/modules/worktrees/reconcile.ts reconcileSession
 exports server/modules/worktrees/shared.ts defaultRefOf
 exports server/modules/worktrees/store.ts viewOf
 exports server/test/browserDriverFixture.ts directLauncher
