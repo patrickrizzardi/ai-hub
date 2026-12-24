@@ -42,5 +42,5 @@ export const dayTime = (iso: string): string => dayTimeWords.format(new Date(iso
 
 /** The quieter line a part holds when it has nothing: "Nothing named." */
 export const None = ({ children }: { readonly children: ReactNode }): ReactElement => (
-  <p className="m-0 text-ui text-faint">{children}</p>
+  <p className="m-0 text-ui leading-normal text-faint">{children}</p>
 );

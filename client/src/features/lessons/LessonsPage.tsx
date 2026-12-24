@@ -113,13 +113,13 @@ const LessonsBody = ({
         <div className="min-w-0 bg-region p-[clamp(12px,8px+1vw,28px)]">
           <div
             role="alert"
-            className="grid max-w-[80ch] grid-cols-[16px_minmax(0,1fr)] gap-2 rounded-control border border-crit-edge bg-crit-soft px-3 py-2.5 text-ui leading-[1.55] text-prose"
+            className="grid grid-cols-[16px_minmax(0,1fr)] gap-2 rounded-control border border-crit-edge bg-crit-soft px-3 py-2.5 text-ui leading-[1.55] text-prose"
           >
             <span aria-hidden="true" className="text-crit">
               ✕
             </span>
             <div>
-              <p className="m-0">
+              <p className="m-0 max-w-[80ch]">
                 <b className="font-semibold">Couldn’t load lessons.</b>{' '}
                 {describeFailure(reviews.error).message} Nothing was changed.
               </p>

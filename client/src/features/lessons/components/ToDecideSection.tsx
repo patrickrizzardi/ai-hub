@@ -11,7 +11,7 @@ import { useLessonsActions } from './lessonsContext';
 import { PlanCard } from './PlanCard';
 
 const emptyBox =
-  'grid justify-items-start gap-2 rounded-control border border-dashed border-line-strong p-4 text-ui text-prose';
+  'grid justify-items-start gap-2 rounded-control border border-dashed border-line-strong p-4 text-ui leading-normal text-prose';
 
 export const ToDecideSection = ({
   plans,

@@ -54,7 +54,12 @@ const NoPlans = ({
       Plans show here once their last card closes.
     </p>
     {projectLabel === null ? null : (
-      <Button size="sm" variant="secondary" className="min-h-7" onClick={onAllProjects}>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="min-h-7 max-sm:min-h-10"
+        onClick={onAllProjects}
+      >
         Show all projects
       </Button>
     )}
