@@ -19,7 +19,7 @@ import type {
 import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { BoardError } from './errors';
-import { insertTask } from './tasks';
+import { fileOwnerCard } from './ownerCards';
 import { inBoardTransaction } from './write';
 
 /*
@@ -234,15 +234,11 @@ export const fileSuggestionCard = async (
         await viewOf(userId, suggestion, transaction),
       );
     }
-    const card = await insertTask(
-      write,
-      { kind: 'owner' },
-      {
-        title: neutralizePromptTags(suggestion.title),
-        notes: await cardNotes(suggestion, transaction),
-        projectId: request.projectId,
-      },
-    );
+    const card = await fileOwnerCard(write, {
+      title: suggestion.title,
+      notes: await cardNotes(suggestion, transaction),
+      projectId: request.projectId,
+    });
     await suggestion.update(
       { status: 'filed', statusReason: null, taskId: card.id, version: suggestion.version + 1 },
       { transaction },

@@ -14,11 +14,6 @@ export const aarKinds = ['clean', 'troubled'] as const;
 
 export type AarKind = (typeof aarKinds)[number];
 
-/*
- * The items of a stored review a lesson can answer, each named by its kind and 1-based place in
- * that kind's list of the stored answers (the stored review never changes, so a place never moves).
- * A troubled review has cause, sustain and improve items, a clean one wentRight items.
- */
 export const aarItemKinds = ['cause', 'sustain', 'improve', 'wentRight'] as const;
 
 export type AarItemKind = (typeof aarItemKinds)[number];

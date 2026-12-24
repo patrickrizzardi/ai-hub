@@ -7,6 +7,7 @@ import type { LessonAttributes } from '../../database/models/Lesson';
 import LessonPlan from '../../database/models/LessonPlan';
 import Session from '../../database/models/Session';
 import Task from '../../database/models/Task';
+import type { AarItemRef, StoredAar } from '../../../shared/validation/Aar';
 import { AGENT_MOVES, LESSONS_PER_PLAN, OWNER_MOVES } from '../../../shared/validation/Lesson';
 import type {
   LessonRecord,
@@ -17,6 +18,7 @@ import type {
 } from '../../../shared/validation/Lesson';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { delegateReach } from '../org/reach';
+import { hasItem, itemLines } from './aarItems';
 import { BoardError } from './errors';
 import { assertSees } from './visibility';
 
@@ -61,8 +63,6 @@ type Reviewer =
 
 const PARKED_REASON = `Its plan already had ${LESSONS_PER_PLAN} lessons, so this one was stored as parked`;
 
-// Whether the Lessons page can still decide the lesson: pending, parked, or approved with no card
-// that was never sent (shared/validation/Lesson.ts).
 export const isToDecide = (
   lesson: Pick<Lesson, 'status' | 'cardTaskId' | 'dispatchedAt'>,
 ): boolean =>
@@ -142,8 +142,23 @@ export const viewOf = async (
   return view;
 };
 
-const publish = (userId: number, row: LessonView): void => {
+export const publishLesson = (userId: number, row: LessonView): void => {
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'lesson', row });
+};
+
+const assertItemExists = (planId: number, aar: StoredAar | null, item: AarItemRef): void => {
+  if (aar === null) {
+    throw new BoardError(
+      `Plan ${planId} has no stored review yet, so a lesson cannot name the item ${item.kind} ${item.number}: submit_aar first, or leave aarItem out`,
+      'invalid',
+    );
+  }
+  if (!hasItem(aar, item)) {
+    throw new BoardError(
+      `Plan ${planId}'s review has no ${item.kind} item ${item.number}. Its items: ${itemLines(aar).join(' | ') || 'none'}`,
+      'invalid',
+    );
+  }
 };
 
 export const recordLesson = async (
@@ -153,12 +168,14 @@ export const recordLesson = async (
 ): Promise<LessonView> => {
   const view = await sequelize.transaction(async (transaction) => {
     const plan = await BoardPlan.findOne({
-      attributes: ['id'],
+      attributes: ['id', 'aar'],
       where: { id: input.fromPlanId, userId },
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
     if (plan === null) throw new BoardError(`Plan ${input.fromPlanId} not found`, 'invalid');
+    const item = input.aarItem ?? null;
+    if (item !== null) assertItemExists(plan.id, plan.aar, item);
     if (input.instanceTaskId !== undefined && input.instanceTaskId !== null) {
       await assertSees(userId, writer.agentId, input.instanceTaskId);
     }
@@ -183,6 +200,8 @@ export const recordLesson = async (
         cost: fields.cost ?? null,
         instanceTaskId: fields.instanceTaskId ?? null,
         instanceSessionId: fields.instanceSessionId ?? null,
+        aarItemKind: item?.kind ?? null,
+        aarItemNumber: item?.number ?? null,
         userId,
         writtenByAgentId: writer.agentId,
         status: parked ? 'parked' : 'pending',
@@ -196,7 +215,7 @@ export const recordLesson = async (
     );
     return viewOf(userId, lesson, transaction);
   });
-  publish(userId, view);
+  publishLesson(userId, view);
   return view;
 };
 
@@ -324,6 +343,8 @@ const moveLessonWithOutcome = async (
       {
         status: change.status,
         statusReason: change.reason ?? keptReason(lesson),
+        rejectedFromStatus: null,
+        rejectedFromReason: null,
         ...reviewerColumns(reviewer, change.status),
         version: lesson.version + 1,
       },
@@ -331,7 +352,7 @@ const moveLessonWithOutcome = async (
     );
     return { view: await current(), changed: true };
   });
-  if (outcome.changed) publish(userId, outcome.view);
+  if (outcome.changed) publishLesson(userId, outcome.view);
   return outcome;
 };
 
@@ -437,7 +458,7 @@ export const recordSent = async (
     );
     return viewOf(userId, lesson, transaction);
   });
-  publish(userId, view);
+  publishLesson(userId, view);
   return view;
 };
 

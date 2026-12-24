@@ -1,27 +1,6 @@
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
-/*
- * The Lessons page's links (modules/board/lessons.ts, lessonDecisions.ts, aarAsk.ts).
- *
- * lessons.aarItemKind and aarItemNumber: the review item a lesson answers, a cause, sustain,
- * improve or wentRight entry of its from plan's stored review by its 1-based place (the stored
- * review never changes, so the place never moves). Both set or both null. Every lesson from before
- * is null, which reads as "not tied to an item": no link is guessed.
- *
- * lessons.cardTaskId: the card the owner made from the lesson, held to the lesson's own user by the
- * (id, userId) key of tasks, as instanceTaskId is. Deleting the card nulls this column alone and
- * leaves the lesson.
- *
- * lessons.rejectedFromStatus and rejectedFromReason: what the owner's reject archived the lesson
- * out of, so a reopen restores it exactly (a parked lesson keeps its parked reason). Only on an
- * archived lesson.
- *
- * boardPlans.aarSkippedAt: when the owner skipped the plan's review; null when never, or undone.
- *
- * Only adds nullable columns, their checks, one key and one index. No row is lost or rewritten. The
- * down drops them, and with them every item link, card link, stored earlier status and skip.
- */
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
 };

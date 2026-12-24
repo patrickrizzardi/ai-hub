@@ -2,15 +2,6 @@ import { expect } from 'bun:test';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
 
-/*
- * The Lessons page's links over a lesson from before them. High tier (migration; data integrity):
- * an old lesson must read as tied to nothing, the item columns must be both set or both null with a
- * real kind and a place of 1 or more, a card key must not name another user's card, the stored
- * earlier status must sit only on an archived lesson, and a deleted card must leave the lesson. A
- * pure add: no row is lost or rewritten, which the chain's judgement of the up shows with no
- * declaration here.
- */
-
 const fixture = { owner: 0, other: 0, lesson: 0, myCard: 0, theirCard: 0 };
 
 const step: Step = {
@@ -32,9 +23,6 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a default that ties an old lesson to an item, a card or an earlier status; an item
-  // with a kind and no place (a NULL comparison passes a CHECK); a card of another user; an earlier
-  // status on a lesson that is not archived; a deleted card that takes the lesson with it.
   afterUp: async (db) => {
     const { lesson, myCard, theirCard } = fixture;
     expect(
@@ -80,7 +68,6 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a column behind.
   afterDown: async (db) => {
     expect(
       await db.count(
