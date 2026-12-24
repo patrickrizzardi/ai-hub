@@ -18,7 +18,7 @@ export type AgentStatus =
   | 'held'
   /** You stopped it mid-step (Stop, or Stop all); it holds what reaches it until you resume it. */
   | 'stopped'
-  /** An agent paused or stopped it; Resume all leaves it held. */
+  /** An agent paused or stopped it; its lead or Resume all releases it. */
   | 'paused';
 
 /** The colour of an agent's current-step line: cyan while working, amber waiting, faint when done. */

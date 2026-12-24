@@ -6,8 +6,8 @@ import type { HoldFlags, Holder, Release } from './holdRules';
 
 /*
  * Who may hold and who may release a session (holdRules.ts). High tier: they decide whether an agent
- * runs. Bug caught: an agent's resume starting a session the owner holds, Resume all releasing an
- * agent's hold, or a Kill leaving a hold the killer may release.
+ * runs. Bug caught: an agent's resume starting a session the owner holds, a Resume all that leaves an
+ * agent's hold standing (it releases both), or a Kill leaving a hold the killer may release.
  */
 
 const both = { owner: true, agent: true };
@@ -17,18 +17,11 @@ const sameFlags = (first: HoldFlags, second: HoldFlags): boolean =>
 
 const holdFlags = fc.record({ owner: fc.boolean(), agent: fc.boolean() });
 const holder = fc.constantFrom<Holder>('owner', 'agent');
-const release = fc.constantFrom<Release>(
-  'agent',
-  'owner',
-  'ownerWide',
-  'killByOwner',
-  'killByAgent',
-);
+const release = fc.constantFrom<Release>('agent', 'owner', 'killByOwner', 'killByAgent');
 
 const RELEASED_BY: Record<Release, ReadonlyArray<Holder>> = {
   agent: ['agent'],
   killByAgent: ['agent'],
-  ownerWide: ['owner'],
   owner: ['owner', 'agent'],
   killByOwner: ['owner', 'agent'],
 };

@@ -29,7 +29,7 @@ export const createdHeldText = ({ owner, ownerWide, agent }: CreatedHeld): strin
     ...(owner ? ["Held by the owner's Pause or Stop on you: the owner's Resume releases it."] : []),
     ...(agent
       ? [
-          "Held by a lead's pause_agent or stop_agent on you or an agent above you: resume_agent on the agent that was held releases it.",
+          "Held by a lead's pause_agent or stop_agent on you or an agent above you: resume_agent on the agent that was held releases it, and so does the owner's Resume all.",
         ]
       : []),
   ];

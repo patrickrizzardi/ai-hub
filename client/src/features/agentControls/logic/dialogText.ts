@@ -55,7 +55,7 @@ export const waitingText = (waitingOn: number): string =>
 
 /**
  * Stop's "Also held, nothing running": each agent and what holds it back: "Lead Agent #12 (waiting on
- * 3 agents) · Fixer #52 stays paused by Lead Agent #12 and stays paused after Resume all". An agent
+ * 3 agents) · Fixer #52 is paused by Lead Agent #12 and Resume all releases it". An agent
  * you hold reads "(paused by you)". `waitingOn` counts the agents a waiting session waits on.
  */
 export const alsoHeldText = (
@@ -75,7 +75,7 @@ export const alsoHeldText = (
       const title = lowerFirst(holdTitle(session.hold, agentLabel));
       return session.hold.owner
         ? `${label} (${title})`
-        : `${label} stays ${title} and stays paused after Resume all`;
+        : `${label} is ${title} and Resume all releases it`;
     })
     .join(' · ');
 

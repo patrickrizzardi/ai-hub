@@ -13,8 +13,8 @@
  *
  * Releases, by who releases:
  *  - agent       resume_agent: the agent's hold only
- *  - owner       the owner's per-agent Resume: both holds, since the owner can release anything
- *  - ownerWide   Resume all: the owner's holds only; an agent's stays
+ *  - owner       the owner's per-agent Resume and his Resume all: both holds, since the owner can
+ *                release anything
  *  - kill        the owner's Kill clears both; a lead's kill_agent clears the agent's only
  */
 
@@ -25,7 +25,7 @@ export interface HoldFlags {
 
 export type Holder = keyof HoldFlags;
 
-export type Release = 'agent' | 'owner' | 'ownerWide' | 'killByOwner' | 'killByAgent';
+export type Release = 'agent' | 'owner' | 'killByOwner' | 'killByAgent';
 
 export const NO_HOLDS: HoldFlags = { owner: false, agent: false };
 
@@ -40,8 +40,6 @@ export const releaseHold = (flags: HoldFlags, by: Release): HoldFlags => {
     case 'agent':
     case 'killByAgent':
       return { ...flags, agent: false };
-    case 'ownerWide':
-      return { ...flags, owner: false };
     case 'owner':
     case 'killByOwner':
       return NO_HOLDS;

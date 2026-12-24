@@ -34,7 +34,7 @@ export const pauseCountsOf = (state: PauseAllState | undefined): PauseCounts => 
  * stands, stopped or held by it; null for any other session.
  */
 export interface RowPause {
-  /** The owner paused this session on its own: Resume all leaves it paused, and its row has its own Resume. */
+  /** The owner paused this session on its own: its row has its own Resume, and Resume all releases it too. */
   readonly own: boolean;
   readonly stopping: boolean;
   readonly waiting: number;
