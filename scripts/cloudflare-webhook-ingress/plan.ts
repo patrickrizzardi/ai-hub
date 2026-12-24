@@ -1,23 +1,27 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  ACCESS_APP_NAME,
   HUB_HOST,
   WAF_RULE_DESCRIPTION,
-  WEBHOOK_PUBLIC_PATH_OVERRIDE,
+  WEBHOOK_ACCESS_APP,
+  WEBHOOK_BYPASS_POLICY,
   WEBHOOK_WAF_SKIP_RULE,
 } from './desired';
-import type { PublicPathOverride, WafSkipRule } from './desired';
+import type { BypassPolicy, WafSkipRule, WebhookAccessApp } from './desired';
 
 interface AccessDestination {
   type?: string;
   uri?: string;
-  overrides?: Array<PublicPathOverride>;
   [field: string]: unknown;
 }
 
-interface AccessPolicyReference {
+interface LiveAccessPolicy {
   id: string;
-  precedence?: number;
-  reusable?: boolean;
+  name?: string;
+  decision?: string;
+  include?: unknown;
+  exclude?: unknown;
+  require?: unknown;
   [field: string]: unknown;
 }
 
@@ -25,7 +29,7 @@ export interface LiveAccessApp {
   id: string;
   name: string;
   destinations: Array<AccessDestination>;
-  policies: Array<AccessPolicyReference>;
+  policies: Array<LiveAccessPolicy>;
   [field: string]: unknown;
 }
 
@@ -40,15 +44,23 @@ export interface LiveWafRule {
 }
 
 export interface LiveState {
-  hubApp: LiveAccessApp;
+  protectedApps: Array<LiveAccessApp>;
+  webhookApp: LiveAccessApp | null;
   wafRulesetId: string | null;
   wafRules: Array<LiveWafRule>;
 }
 
-export type AccessAppBody = Record<string, unknown>;
-
 export type Action =
-  | { kind: 'update-access-app'; appId: string; summary: string; body: AccessAppBody }
+  | { kind: 'create-access-app'; summary: string; app: WebhookAccessApp; policy: BypassPolicy }
+  | { kind: 'delete-access-app'; summary: string; appId: string }
+  | { kind: 'create-access-policy'; summary: string; appId: string; policy: BypassPolicy }
+  | {
+      kind: 'update-access-policy';
+      summary: string;
+      appId: string;
+      policyId: string;
+      policy: BypassPolicy;
+    }
   | { kind: 'create-waf-ruleset'; summary: string; rule: WafSkipRule }
   | { kind: 'create-waf-rule'; summary: string; rulesetId: string; rule: WafSkipRule }
   | {
@@ -60,55 +72,48 @@ export type Action =
     }
   | { kind: 'delete-waf-rule'; summary: string; rulesetId: string; ruleId: string };
 
-const READ_ONLY_APP_FIELDS = ['id', 'uid', 'aud', 'created_at', 'updated_at'];
-const DERIVED_FROM_DESTINATIONS_FIELDS = ['domain', 'self_hosted_domains'];
-
 export class PlanError extends Error {}
 
-const findHubDestination = (app: LiveAccessApp): AccessDestination => {
-  const destination = app.destinations.find(
-    (candidate) => candidate.type === 'public' && candidate.uri === HUB_HOST,
+const isHostWideApp = (app: LiveAccessApp): boolean =>
+  app.destinations.some(
+    (destination) => destination.type === 'public' && destination.uri === HUB_HOST,
   );
-  if (destination === undefined) {
-    throw new PlanError(`Access app ${app.name} has no public destination exactly ${HUB_HOST}`);
-  }
-  return destination;
-};
 
-export const accessAppUpdateBody = (
-  app: LiveAccessApp,
-  overridesOfHubDestination: Array<PublicPathOverride>,
-): AccessAppBody => {
-  const body: AccessAppBody = {};
-  for (const [field, value] of Object.entries(app)) {
-    if (
-      !READ_ONLY_APP_FIELDS.includes(field) &&
-      !DERIVED_FROM_DESTINATIONS_FIELDS.includes(field)
-    ) {
-      body[field] = value;
-    }
-  }
-  const inlinePolicy = app.policies.find((policy) => policy.reusable !== true);
-  if (inlinePolicy !== undefined) {
+export const classifyApps = (
+  apps: Array<LiveAccessApp>,
+): { protectedApps: Array<LiveAccessApp>; webhookApp: LiveAccessApp | null } => {
+  const named = apps.filter((app) => app.name === ACCESS_APP_NAME);
+  if (named.length > 1) {
     throw new PlanError(
-      `Access app ${app.name} has a policy that is not reusable (${inlinePolicy.id}); this script rewrites the app with its policies as references and would lose it`,
+      `${named.length} Access apps are named ${ACCESS_APP_NAME}; delete the extra ones by hand so this script owns exactly one`,
     );
   }
-  body['policies'] = app.policies.map((policy) => ({
-    id: policy.id,
-    precedence: policy.precedence,
-  }));
-  const hubDestination = findHubDestination(app);
-  body['destinations'] = app.destinations.map((destination) =>
-    destination === hubDestination
-      ? { ...destination, overrides: overridesOfHubDestination }
-      : destination,
-  );
-  return body;
+  const [webhookApp = null] = named;
+  if (webhookApp !== null && isHostWideApp(webhookApp)) {
+    throw new PlanError(
+      `the Access app named ${ACCESS_APP_NAME} covers all of ${HUB_HOST}; it is the login app, so this script will not touch it`,
+    );
+  }
+  return {
+    protectedApps: apps.filter((app) => isHostWideApp(app)),
+    webhookApp,
+  };
 };
 
-const sameOverride = (left: PublicPathOverride, right: PublicPathOverride): boolean =>
-  left.path_pattern === right.path_pattern;
+const destinationsMatch = (app: LiveAccessApp): boolean =>
+  isDeepStrictEqual(
+    app.destinations.map(({ type, uri }) => ({ type, uri })),
+    WEBHOOK_ACCESS_APP.destinations,
+  );
+
+const ownPolicy = (app: LiveAccessApp): LiveAccessPolicy | undefined =>
+  app.policies.find((policy) => policy.name === WEBHOOK_BYPASS_POLICY.name);
+
+const policyMatches = (policy: LiveAccessPolicy): boolean =>
+  policy.decision === WEBHOOK_BYPASS_POLICY.decision &&
+  isDeepStrictEqual(policy.include, WEBHOOK_BYPASS_POLICY.include) &&
+  isDeepStrictEqual(policy.exclude, WEBHOOK_BYPASS_POLICY.exclude) &&
+  isDeepStrictEqual(policy.require, WEBHOOK_BYPASS_POLICY.require);
 
 const normalisedExpression = (expression: string): string => expression.replace(/[\s()]/g, '');
 
@@ -118,11 +123,8 @@ const wafRuleMatchesDesired = (live: LiveWafRule, desired: WafSkipRule): boolean
   normalisedExpression(live.expression) === normalisedExpression(desired.expression) &&
   isDeepStrictEqual(live.action_parameters, desired.action_parameters);
 
-const ownWafRules = (live: LiveState): Array<LiveWafRule> =>
-  live.wafRules.filter((rule) => rule.description === WAF_RULE_DESCRIPTION);
-
 const singleOwnWafRule = (live: LiveState): LiveWafRule | null => {
-  const own = ownWafRules(live);
+  const own = live.wafRules.filter((rule) => rule.description === WAF_RULE_DESCRIPTION);
   if (own.length > 1) {
     throw new PlanError(
       `${own.length} WAF rules carry the description "${WAF_RULE_DESCRIPTION}"; remove the extra ones by hand so this script owns exactly one`,
@@ -131,57 +133,97 @@ const singleOwnWafRule = (live: LiveState): LiveWafRule | null => {
   return own[0] ?? null;
 };
 
-export const planInstall = (live: LiveState): Array<Action> => {
-  const actions: Array<Action> = [];
-  const destination = findHubDestination(live.hubApp);
-  const currentOverrides = destination.overrides ?? [];
-  if (!currentOverrides.some((entry) => sameOverride(entry, WEBHOOK_PUBLIC_PATH_OVERRIDE))) {
-    actions.push({
-      kind: 'update-access-app',
-      appId: live.hubApp.id,
-      summary: `Access app ${live.hubApp.name}: add public path override ${WEBHOOK_PUBLIC_PATH_OVERRIDE.path_pattern} on ${HUB_HOST}`,
-      body: accessAppUpdateBody(live.hubApp, [...currentOverrides, WEBHOOK_PUBLIC_PATH_OVERRIDE]),
-    });
+const createWebhookApp = (): Action => ({
+  kind: 'create-access-app',
+  summary: `Access: create app ${ACCESS_APP_NAME} for ${WEBHOOK_ACCESS_APP.destinations[0]?.uri} with one Bypass policy`,
+  app: WEBHOOK_ACCESS_APP,
+  policy: WEBHOOK_BYPASS_POLICY,
+});
+
+const planAccessInstall = (webhookApp: LiveAccessApp | null): Array<Action> => {
+  if (webhookApp === null) return [createWebhookApp()];
+  if (!destinationsMatch(webhookApp)) {
+    return [
+      {
+        kind: 'delete-access-app',
+        summary: `Access: delete app ${ACCESS_APP_NAME} (${webhookApp.id}), its destination drifted from the declared path`,
+        appId: webhookApp.id,
+      },
+      createWebhookApp(),
+    ];
   }
+  const policy = ownPolicy(webhookApp);
+  if (policy === undefined) {
+    return [
+      {
+        kind: 'create-access-policy',
+        summary: `Access: add the Bypass policy to app ${ACCESS_APP_NAME}`,
+        appId: webhookApp.id,
+        policy: WEBHOOK_BYPASS_POLICY,
+      },
+    ];
+  }
+  if (!policyMatches(policy)) {
+    return [
+      {
+        kind: 'update-access-policy',
+        summary: `Access: restore the policy ${policy.id} of app ${ACCESS_APP_NAME} to its declared form`,
+        appId: webhookApp.id,
+        policyId: policy.id,
+        policy: WEBHOOK_BYPASS_POLICY,
+      },
+    ];
+  }
+  return [];
+};
+
+const planWafInstall = (live: LiveState): Array<Action> => {
   const ownRule = singleOwnWafRule(live);
   if (live.wafRulesetId === null) {
-    actions.push({
-      kind: 'create-waf-ruleset',
-      summary: 'WAF custom rules: create the zone entry point with the skip rule',
-      rule: WEBHOOK_WAF_SKIP_RULE,
-    });
-  } else if (ownRule === null) {
-    actions.push({
-      kind: 'create-waf-rule',
-      summary: 'WAF custom rules: add the skip rule',
-      rulesetId: live.wafRulesetId,
-      rule: WEBHOOK_WAF_SKIP_RULE,
-    });
-  } else if (!wafRuleMatchesDesired(ownRule, WEBHOOK_WAF_SKIP_RULE)) {
-    actions.push({
-      kind: 'update-waf-rule',
-      summary: `WAF custom rules: restore the skip rule ${ownRule.id} to its declared form`,
-      rulesetId: live.wafRulesetId,
-      ruleId: ownRule.id,
-      rule: WEBHOOK_WAF_SKIP_RULE,
-    });
+    return [
+      {
+        kind: 'create-waf-ruleset',
+        summary: 'WAF custom rules: create the zone entry point with the skip rule',
+        rule: WEBHOOK_WAF_SKIP_RULE,
+      },
+    ];
   }
-  return actions;
+  if (ownRule === null) {
+    return [
+      {
+        kind: 'create-waf-rule',
+        summary: 'WAF custom rules: add the skip rule',
+        rulesetId: live.wafRulesetId,
+        rule: WEBHOOK_WAF_SKIP_RULE,
+      },
+    ];
+  }
+  if (!wafRuleMatchesDesired(ownRule, WEBHOOK_WAF_SKIP_RULE)) {
+    return [
+      {
+        kind: 'update-waf-rule',
+        summary: `WAF custom rules: restore the skip rule ${ownRule.id} to its declared form`,
+        rulesetId: live.wafRulesetId,
+        ruleId: ownRule.id,
+        rule: WEBHOOK_WAF_SKIP_RULE,
+      },
+    ];
+  }
+  return [];
 };
+
+export const planInstall = (live: LiveState): Array<Action> => [
+  ...planAccessInstall(live.webhookApp),
+  ...planWafInstall(live),
+];
 
 export const planRemoval = (live: LiveState): Array<Action> => {
   const actions: Array<Action> = [];
-  const destination = findHubDestination(live.hubApp);
-  const currentOverrides = destination.overrides ?? [];
-  const remainingOverrides = currentOverrides.filter(
-    (entry) => !sameOverride(entry, WEBHOOK_PUBLIC_PATH_OVERRIDE),
-  );
-  if (remainingOverrides.length !== currentOverrides.length) {
+  if (live.webhookApp !== null) {
     actions.push({
-      kind: 'update-access-app',
-      appId: live.hubApp.id,
-      summary: `Access app ${live.hubApp.name}: remove public path override ${WEBHOOK_PUBLIC_PATH_OVERRIDE.path_pattern} from ${HUB_HOST}`,
-      body: accessAppUpdateBody(live.hubApp, remainingOverrides),
+      kind: 'delete-access-app',
+      summary: `Access: delete app ${ACCESS_APP_NAME} (${live.webhookApp.id})`,
+      appId: live.webhookApp.id,
     });
   }
   const ownRule = singleOwnWafRule(live);
@@ -196,23 +238,21 @@ export const planRemoval = (live: LiveState): Array<Action> => {
   return actions;
 };
 
-export const accessFieldsChangedBeyondOverride = (
-  before: LiveAccessApp,
-  after: LiveAccessApp,
-): Array<string> => {
-  const ignored = [...READ_ONLY_APP_FIELDS, 'destinations'];
-  const fields = new Set([...Object.keys(before), ...Object.keys(after)]);
-  const changed = [...fields].filter(
-    (field) => !ignored.includes(field) && !isDeepStrictEqual(before[field], after[field]),
-  );
-  const otherDestinationsBefore = before.destinations.filter(
-    (destination) => destination.uri !== HUB_HOST,
-  );
-  const otherDestinationsAfter = after.destinations.filter(
-    (destination) => destination.uri !== HUB_HOST,
-  );
-  if (!isDeepStrictEqual(otherDestinationsBefore, otherDestinationsAfter)) {
-    changed.push('destinations (other than the hub host)');
-  }
-  return changed;
+const withoutUpdateTime = (app: LiveAccessApp): Record<string, unknown> => {
+  const { updated_at: _updatedAt, ...rest } = app;
+  return rest;
 };
+
+export const protectedAppsChanged = (
+  before: Array<LiveAccessApp>,
+  after: Array<LiveAccessApp>,
+): Array<string> =>
+  before
+    .filter((beforeApp) => {
+      const afterApp = after.find((candidate) => candidate.id === beforeApp.id);
+      return (
+        afterApp === undefined ||
+        !isDeepStrictEqual(withoutUpdateTime(beforeApp), withoutUpdateTime(afterApp))
+      );
+    })
+    .map((app) => `${app.name} (${app.id})`);

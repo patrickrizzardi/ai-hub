@@ -224,13 +224,18 @@ through. Every other path and method on `hub.redact.digital` keeps the Access si
 protections. Three objects in Cloudflare make the exception, and `scripts/cloudflare-webhook-ingress.ts`
 declares and applies them:
 
-| Object                                         | What it does                                                                                                                                                                                             |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Access app `ai-hub-main`, public path override | `/api/v1/webhooks/github` on the destination `hub.redact.digital` is public. The override is an exact match: no trailing slash and no subpaths. The app's policy and every other field stay as they are. |
-| WAF custom rule (zone `redact.digital`)        | For host `hub.redact.digital`, path `/api/v1/webhooks/github`, method POST: skip the managed rules, Security Level and Browser Integrity Check, which would otherwise challenge a non-browser POST.      |
-| Caddy, the tunnel                              | No change: Caddy already forwards `/api/*` to the hub, and the tunnel route is the existing one.                                                                                                         |
+| Object                                  | What it does                                                                                                                                                                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access app `ai-hub-github-webhook`      | A second self-hosted app, destination `hub.redact.digital/api/v1/webhooks/github`, with one Bypass policy (everyone). Access picks the most specific path, so the login app `ai-hub-main` keeps every other path. The script never writes to `ai-hub-main`. |
+| WAF custom rule (zone `redact.digital`) | For host `hub.redact.digital`, path `/api/v1/webhooks/github`, method POST: skip the managed rules, Security Level and Browser Integrity Check, which would otherwise challenge a non-browser POST.                                                         |
+| Caddy, the tunnel                       | No change: Caddy already forwards `/api/*` to the hub, and the tunnel route is the existing one.                                                                                                                                                            |
 
-The hub itself answers 405 to any method but POST on that path. There is no allow-list of GitHub's
+Access cannot match on method, and an Access app's path also covers the subpaths under it. That
+costs nothing here: the hub serves nothing under that path except the receiver, which answers 405 to
+any method but POST, and the WAF skip rule applies to the exact path and POST only, so a subpath
+keeps the edge's checks.
+
+There is no allow-list of GitHub's
 addresses: the list (`https://api.github.com/meta`, `hooks`) changes several times a year, a stale
 list silently drops real deliveries, and the signature is what authenticates the sender.
 
@@ -245,10 +250,13 @@ bun scripts/cloudflare-webhook-ingress.ts           # the plan: reads Cloudflare
 bun scripts/cloudflare-webhook-ingress.ts --apply   # applies it, then reads Cloudflare back and fails on any mismatch
 ```
 
-It is idempotent: a second run plans nothing, and a hand edit to the rule is put back. It rewrites
-the Access app as it read it, with only the override added, and the read-back fails if any other
-field of the app changed. It refuses to run if the app has a policy that is not reusable, if more
-than one app has the destination `hub.redact.digital`, or if two WAF rules carry its description.
+It is idempotent: a second run plans nothing, a hand edit to the rule, the app's path or its policy is
+put back, and an app whose path was widened is deleted and created again. It only ever creates,
+changes or deletes the `ai-hub-github-webhook` app and its own WAF rule: any write whose address is
+an Access app with the destination `hub.redact.digital` (the login app) is refused before it is
+sent, and the read-back fails if that app differs from before. It also refuses to run if more than
+one app is named `ai-hub-github-webhook`, if that name belongs to an app covering the whole host, or
+if two WAF rules carry its description.
 
 **Check from outside.** The home network resolves `hub.redact.digital` to `10.1.4.4` and skips
 Cloudflare, so a plain `curl` from the LAN proves nothing. Send the request to a Cloudflare edge
@@ -265,7 +273,7 @@ deployed), with no `cf-mitigated` header and no Cloudflare page. The second must
 `cloudflareaccess.com`.
 
 **Rolling back the webhook path.** `bun scripts/cloudflare-webhook-ingress.ts --remove --apply`
-deletes the override and the WAF rule and reads Cloudflare back. GitHub's deliveries then fail at
+deletes the `ai-hub-github-webhook` app and the WAF rule and reads Cloudflare back. GitHub's deliveries then fail at
 the Access sign-in; nothing on the hub changes.
 
 ### Rolling back the tunnel

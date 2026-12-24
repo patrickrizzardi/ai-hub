@@ -12,10 +12,10 @@ import type {
 } from './cloudflare-webhook-ingress/cloudflareApi';
 import { HUB_HOST, WEBHOOK_PATH } from './cloudflare-webhook-ingress/desired';
 import {
-  accessFieldsChangedBeyondOverride,
   PlanError,
   planInstall,
   planRemoval,
+  protectedAppsChanged,
 } from './cloudflare-webhook-ingress/plan';
 import type { Action, LiveState } from './cloudflare-webhook-ingress/plan';
 
@@ -50,14 +50,14 @@ const verifyAfterApply = async (
 ): Promise<void> => {
   const after = await readLiveState(client, ids);
   const remaining = flags.remove ? planRemoval(after) : planInstall(after);
-  const changedFields = accessFieldsChangedBeyondOverride(before.hubApp, after.hubApp);
+  const changedFields = protectedAppsChanged(before.protectedApps, after.protectedApps);
   if (remaining.length > 0 || changedFields.length > 0) {
     throw new PlanError(
-      `read-back from Cloudflare does not match: still to change:\n${describeActions(remaining)}\nAccess app fields that changed besides the override: ${changedFields.join(', ') || 'none'}`,
+      `read-back from Cloudflare does not match: still to change:\n${describeActions(remaining)}\nAccess apps protecting the hub host that changed: ${changedFields.join(', ') || 'none'}`,
     );
   }
   console.log(
-    `read back from Cloudflare: ${flags.remove ? 'removed' : 'in place'}, no other Access app field changed`,
+    `read back from Cloudflare: ${flags.remove ? 'removed' : 'in place'}, the Access app protecting the hub host is unchanged`,
   );
 };
 
@@ -73,7 +73,7 @@ const main = async (): Promise<void> => {
     return;
   }
   for (const action of actions) {
-    await applyAction(client, ids, action);
+    await applyAction(client, ids, action, live.protectedApps);
     console.log(`applied: ${action.summary}`);
   }
   await verifyAfterApply(client, ids, live);

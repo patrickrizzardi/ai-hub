@@ -1,5 +1,5 @@
 import { HUB_HOST, ZONE_NAME } from './desired';
-import { PlanError } from './plan';
+import { classifyApps, PlanError } from './plan';
 import type { Action, LiveAccessApp, LiveState, LiveWafRule } from './plan';
 
 const API_BASE = 'https://api.cloudflare.com/client/v4';
@@ -77,10 +77,10 @@ export const readZoneAndAccountIds = async (
   return { accountId: zone.account.id, zoneId: zone.id };
 };
 
-export const readLiveState = async (
+const readAccessApps = async (
   client: CloudflareClient,
   ids: ZoneAndAccountIds,
-): Promise<LiveState> => {
+): Promise<Array<LiveAccessApp>> => {
   const apps: Array<LiveAccessApp> = [];
   for (let page = 1; ; page += 1) {
     const envelope = await client.request<Array<LiveAccessApp>>(
@@ -90,18 +90,19 @@ export const readLiveState = async (
     apps.push(...envelope.result);
     if (page >= (envelope.result_info?.total_pages ?? 1)) break;
   }
-  const hubApps = apps.filter((app) =>
-    app.destinations.some(
-      (destination) => destination.type === 'public' && destination.uri === HUB_HOST,
-    ),
-  );
-  const [hubApp] = hubApps;
-  if (hubApps.length !== 1 || hubApp === undefined) {
+  return apps;
+};
+
+export const readLiveState = async (
+  client: CloudflareClient,
+  ids: ZoneAndAccountIds,
+): Promise<LiveState> => {
+  const { protectedApps, webhookApp } = classifyApps(await readAccessApps(client, ids));
+  if (protectedApps.length === 0) {
     throw new PlanError(
-      `expected exactly one Access app with the public destination ${HUB_HOST}, found ${hubApps.length}`,
+      `no Access app has the public destination ${HUB_HOST}; the hub is not published the way docs/lan.md says, so nothing is changed`,
     );
   }
-
   let wafRulesetId: string | null = null;
   let wafRules: Array<LiveWafRule> = [];
   try {
@@ -116,7 +117,7 @@ export const readLiveState = async (
   } catch (error) {
     if (!(error instanceof CloudflareApiError) || error.status !== 404) throw error;
   }
-  return { hubApp, wafRulesetId, wafRules };
+  return { protectedApps, webhookApp, wafRulesetId, wafRules };
 };
 
 interface WriteRequest {
@@ -127,12 +128,19 @@ interface WriteRequest {
 
 const writeRequestFor = (ids: ZoneAndAccountIds, action: Action): WriteRequest => {
   const zonePath = `/zones/${ids.zoneId}`;
+  const appsPath = `/accounts/${ids.accountId}/access/apps`;
   switch (action.kind) {
-    case 'update-access-app':
+    case 'create-access-app':
+      return { method: 'POST', path: appsPath, body: action.app };
+    case 'delete-access-app':
+      return { method: 'DELETE', path: `${appsPath}/${action.appId}` };
+    case 'create-access-policy':
+      return { method: 'POST', path: `${appsPath}/${action.appId}/policies`, body: action.policy };
+    case 'update-access-policy':
       return {
         method: 'PUT',
-        path: `/accounts/${ids.accountId}/access/apps/${action.appId}`,
-        body: action.body,
+        path: `${appsPath}/${action.appId}/policies/${action.policyId}`,
+        body: action.policy,
       };
     case 'create-waf-ruleset':
       return {
@@ -162,11 +170,37 @@ const writeRequestFor = (ids: ZoneAndAccountIds, action: Action): WriteRequest =
   }
 };
 
+const assertNoWriteToProtectedApp = (
+  request: WriteRequest,
+  protectedApps: Array<LiveAccessApp>,
+): void => {
+  const touched = protectedApps.find((app) => request.path.includes(`/access/apps/${app.id}`));
+  if (request.method !== 'GET' && touched !== undefined) {
+    throw new PlanError(
+      `refusing ${request.method} ${request.path}: it writes to the Access app ${touched.name}, which protects ${HUB_HOST} and is never changed by this script`,
+    );
+  }
+};
+
 export const applyAction = async (
   client: CloudflareClient,
   ids: ZoneAndAccountIds,
   action: Action,
+  protectedApps: Array<LiveAccessApp>,
 ): Promise<void> => {
-  const { method, path, body } = writeRequestFor(ids, action);
-  await client.request(method, path, body);
+  const request = writeRequestFor(ids, action);
+  assertNoWriteToProtectedApp(request, protectedApps);
+  const { result } = await client.request<{ id: string }>(
+    request.method,
+    request.path,
+    request.body,
+  );
+  if (action.kind === 'create-access-app') {
+    const policyRequest = {
+      method: 'POST',
+      path: `/accounts/${ids.accountId}/access/apps/${result.id}/policies`,
+    };
+    assertNoWriteToProtectedApp(policyRequest, protectedApps);
+    await client.request(policyRequest.method, policyRequest.path, action.policy);
+  }
 };

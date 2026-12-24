@@ -1,33 +1,36 @@
 import { describe, expect, test } from 'bun:test';
-import { CloudflareApiError, createCloudflareClient, readLiveState } from './cloudflareApi';
 import {
+  applyAction,
+  CloudflareApiError,
+  createCloudflareClient,
+  readLiveState,
+} from './cloudflareApi';
+import type { FetchFunction } from './cloudflareApi';
+import {
+  ACCESS_APP_NAME,
   HUB_HOST,
   WAF_RULE_DESCRIPTION,
-  WEBHOOK_PUBLIC_PATH_OVERRIDE,
+  WEBHOOK_ACCESS_APP,
+  WEBHOOK_BYPASS_POLICY,
   WEBHOOK_WAF_SKIP_RULE,
 } from './desired';
-import {
-  accessAppUpdateBody,
-  accessFieldsChangedBeyondOverride,
-  PlanError,
-  planInstall,
-  planRemoval,
-} from './plan';
+import { classifyApps, PlanError, planInstall, planRemoval, protectedAppsChanged } from './plan';
 import type { LiveAccessApp, LiveState, LiveWafRule } from './plan';
 
-const hubApp = (
-  overrides: LiveAccessApp['destinations'][number]['overrides'] = [],
-): LiveAccessApp => ({
-  id: 'app-1',
-  uid: 'app-1',
-  aud: 'secret-audience-tag',
+const loginApp = (): LiveAccessApp => ({
+  id: 'login-app',
   name: 'ai-hub-main',
-  type: 'self_hosted',
-  domain: HUB_HOST,
-  session_duration: '336h',
-  updated_at: '2026-12-22T15:26:16Z',
-  destinations: [{ type: 'public', uri: HUB_HOST, overrides }],
-  policies: [{ id: 'policy-1', precedence: 1, reusable: true, name: 'Patrick only' }],
+  updated_at: 'then',
+  destinations: [{ type: 'public', uri: HUB_HOST }],
+  policies: [{ id: 'patrick-only', decision: 'allow' }],
+});
+
+const webhookApp = (changes: Partial<LiveAccessApp> = {}): LiveAccessApp => ({
+  id: 'webhook-app',
+  name: ACCESS_APP_NAME,
+  destinations: WEBHOOK_ACCESS_APP.destinations.map((destination) => ({ ...destination })),
+  policies: [{ id: 'bypass-1', ...WEBHOOK_BYPASS_POLICY }],
+  ...changes,
 });
 
 const ownRule = (changes: Partial<LiveWafRule> = {}): LiveWafRule => ({
@@ -41,17 +44,20 @@ const ownRule = (changes: Partial<LiveWafRule> = {}): LiveWafRule => ({
 });
 
 const installedState = (): LiveState => ({
-  hubApp: hubApp([WEBHOOK_PUBLIC_PATH_OVERRIDE]),
+  protectedApps: [loginApp()],
+  webhookApp: webhookApp(),
   wafRulesetId: 'ruleset-1',
   wafRules: [ownRule()],
 });
 
+const kinds = (actions: ReturnType<typeof planInstall>): Array<string> =>
+  actions.map((action) => action.kind);
+
 describe('what the install opens', () => {
-  test('is exactly one path on one host, POST only, and skips only three things', () => {
-    expect(WEBHOOK_PUBLIC_PATH_OVERRIDE).toEqual({
-      behavior: 'public',
-      path_pattern: '/api/v1/webhooks/github',
-    });
+  test('High: opens one exact path on one host, and only POST skips the edge checks', () => {
+    expect(WEBHOOK_ACCESS_APP.destinations).toEqual([
+      { type: 'public', uri: 'hub.redact.digital/api/v1/webhooks/github' },
+    ]);
     expect(WEBHOOK_WAF_SKIP_RULE.expression).toBe(
       '(http.host eq "hub.redact.digital" and http.request.uri.path eq "/api/v1/webhooks/github" and http.request.method eq "POST")',
     );
@@ -63,32 +69,50 @@ describe('what the install opens', () => {
 });
 
 describe('planInstall', () => {
-  test('on a hub with nothing opened adds the override and creates the WAF entry point', () => {
-    const live: LiveState = { hubApp: hubApp(), wafRulesetId: null, wafRules: [] };
-    const actions = planInstall(live);
-    expect(actions.map((action) => action.kind)).toEqual([
-      'update-access-app',
-      'create-waf-ruleset',
-    ]);
-  });
-
-  test('keeps the other WAF rules by adding to an existing entry point', () => {
+  test('creates the app and the WAF entry point when nothing is there', () => {
     const live: LiveState = {
-      hubApp: hubApp([WEBHOOK_PUBLIC_PATH_OVERRIDE]),
-      wafRulesetId: 'ruleset-1',
-      wafRules: [ownRule({ id: 'someone-elses', description: 'block bad bots' })],
+      protectedApps: [loginApp()],
+      webhookApp: null,
+      wafRulesetId: null,
+      wafRules: [],
     };
-    expect(planInstall(live).map((action) => action.kind)).toEqual(['create-waf-rule']);
+    expect(kinds(planInstall(live))).toEqual(['create-access-app', 'create-waf-ruleset']);
   });
 
-  test('plans nothing when everything is already in place', () => {
+  test('plans nothing when everything is in place', () => {
     expect(planInstall(installedState())).toEqual([]);
   });
 
-  test('puts a hand-widened rule back to its declared form', () => {
+  test('adds to an existing WAF entry point and keeps the rules of others', () => {
+    const live = installedState();
+    live.wafRules = [ownRule({ id: 'someone-elses', description: 'block bad bots' })];
+    expect(kinds(planInstall(live))).toEqual(['create-waf-rule']);
+  });
+
+  test('High: a bypass app whose path was widened by hand is replaced, not trusted', () => {
+    const live = installedState();
+    live.webhookApp = webhookApp({ destinations: [{ type: 'public', uri: HUB_HOST }] });
+    expect(kinds(planInstall(live))).toEqual(['delete-access-app', 'create-access-app']);
+  });
+
+  test('High: a bypass policy changed to allow something else is put back', () => {
+    const live = installedState();
+    live.webhookApp = webhookApp({
+      policies: [{ id: 'bypass-1', ...WEBHOOK_BYPASS_POLICY, decision: 'allow' }],
+    });
+    expect(kinds(planInstall(live))).toEqual(['update-access-policy']);
+  });
+
+  test('re-adds a missing bypass policy to the app', () => {
+    const live = installedState();
+    live.webhookApp = webhookApp({ policies: [] });
+    expect(kinds(planInstall(live))).toEqual(['create-access-policy']);
+  });
+
+  test('puts a hand-widened WAF rule back to its declared form', () => {
     const live = installedState();
     live.wafRules = [ownRule({ expression: 'http.host eq "hub.redact.digital"' })];
-    expect(planInstall(live).map((action) => action.kind)).toEqual(['update-waf-rule']);
+    expect(kinds(planInstall(live))).toEqual(['update-waf-rule']);
   });
 
   test('accepts the expression as Cloudflare reformats it', () => {
@@ -97,129 +121,126 @@ describe('planInstall', () => {
     expect(planInstall(live)).toEqual([]);
   });
 
-  test('refuses when two rules carry the script description', () => {
+  test('refuses when two WAF rules carry the script description', () => {
     const live = installedState();
     live.wafRules = [ownRule(), ownRule({ id: 'rule-2' })];
     expect(() => planInstall(live)).toThrow(PlanError);
   });
-
-  test('keeps every other override already on the host', () => {
-    const live: LiveState = {
-      hubApp: hubApp([{ behavior: 'public', path_pattern: '/api/v1/health' }]),
-      wafRulesetId: 'ruleset-1',
-      wafRules: [ownRule()],
-    };
-    const [action] = planInstall(live);
-    const destinations = (
-      action?.kind === 'update-access-app' ? action.body['destinations'] : []
-    ) as Array<{
-      overrides: Array<unknown>;
-    }>;
-    expect(destinations[0]?.overrides).toEqual([
-      { behavior: 'public', path_pattern: '/api/v1/health' },
-      WEBHOOK_PUBLIC_PATH_OVERRIDE,
-    ]);
-  });
 });
 
 describe('planRemoval', () => {
-  test('removes only its override and its rule', () => {
+  test('High: deletes only its own app and its own rule, never the login app or others rules', () => {
     const live = installedState();
     live.wafRules = [ownRule(), ownRule({ id: 'someone-elses', description: 'block bad bots' })];
     const actions = planRemoval(live);
-    expect(actions.map((action) => action.kind)).toEqual(['update-access-app', 'delete-waf-rule']);
-    expect(actions[1]).toMatchObject({ ruleId: 'rule-1' });
-    const update = actions[0];
-    const destinations = (
-      update?.kind === 'update-access-app' ? update.body['destinations'] : []
-    ) as Array<{
-      overrides: Array<unknown>;
-    }>;
-    expect(destinations[0]?.overrides).toEqual([]);
+    expect(actions).toMatchObject([
+      { kind: 'delete-access-app', appId: 'webhook-app' },
+      { kind: 'delete-waf-rule', ruleId: 'rule-1' },
+    ]);
   });
 
   test('plans nothing when nothing of ours is there', () => {
-    expect(planRemoval({ hubApp: hubApp(), wafRulesetId: 'ruleset-1', wafRules: [] })).toEqual([]);
+    const live: LiveState = {
+      protectedApps: [loginApp()],
+      webhookApp: null,
+      wafRulesetId: 'ruleset-1',
+      wafRules: [],
+    };
+    expect(planRemoval(live)).toEqual([]);
   });
 });
 
-describe('accessAppUpdateBody', () => {
-  test('keeps the app as it is and sends its policies as references', () => {
-    const body = accessAppUpdateBody(hubApp(), [WEBHOOK_PUBLIC_PATH_OVERRIDE]);
-    expect(body['name']).toBe('ai-hub-main');
-    expect(body['session_duration']).toBe('336h');
-    expect(body['policies']).toEqual([{ id: 'policy-1', precedence: 1 }]);
-    expect(body).not.toHaveProperty('aud');
-    expect(body).not.toHaveProperty('domain');
-    expect(body).not.toHaveProperty('updated_at');
+describe('the login app is never written', () => {
+  test('High: classifyApps refuses an app of our name that covers the whole host', () => {
+    const clash = { ...loginApp(), name: ACCESS_APP_NAME };
+    expect(() => classifyApps([clash])).toThrow(PlanError);
   });
 
-  test('refuses an app whose policy is not reusable, since rewriting would lose it', () => {
-    const app = hubApp();
-    app.policies = [{ id: 'inline', reusable: false }];
-    expect(() => accessAppUpdateBody(app, [])).toThrow(PlanError);
+  test('High: applyAction refuses a write aimed at the login app and sends nothing', async () => {
+    const sent: Array<string> = [];
+    const client = createCloudflareClient('token', async (url) => {
+      sent.push(url);
+      return new Response('{}');
+    });
+    const ids = { accountId: 'acct', zoneId: 'zone' };
+    const writes = [
+      { kind: 'delete-access-app', summary: '', appId: 'login-app' },
+      {
+        kind: 'create-access-policy',
+        summary: '',
+        appId: 'login-app',
+        policy: WEBHOOK_BYPASS_POLICY,
+      },
+      {
+        kind: 'update-access-policy',
+        summary: '',
+        appId: 'login-app',
+        policyId: 'patrick-only',
+        policy: WEBHOOK_BYPASS_POLICY,
+      },
+    ] as const;
+    for (const write of writes) {
+      await expect(applyAction(client, ids, write, [loginApp()])).rejects.toBeInstanceOf(PlanError);
+    }
+    expect(sent).toEqual([]);
+  });
+
+  test('High: the read-back names a login app that changed, ignoring its update time', () => {
+    const touched = { ...loginApp(), policies: [] };
+    expect(protectedAppsChanged([loginApp()], [touched])).toEqual(['ai-hub-main (login-app)']);
+    expect(protectedAppsChanged([loginApp()], [{ ...loginApp(), updated_at: 'now' }])).toEqual([]);
   });
 });
 
-describe('accessFieldsChangedBeyondOverride', () => {
-  test('names a field that changed besides the destination overrides', () => {
-    const before = hubApp();
-    const after = { ...hubApp([WEBHOOK_PUBLIC_PATH_OVERRIDE]), session_duration: '24h' };
-    expect(accessFieldsChangedBeyondOverride(before, after)).toEqual(['session_duration']);
-  });
+describe('Cloudflare API boundary', () => {
+  const respond = (status: number, result: unknown, errors: Array<unknown> = []) =>
+    new Response(
+      JSON.stringify({ success: status < 400, errors, result, result_info: { total_pages: 1 } }),
+      { status },
+    );
 
-  test('reports nothing when only the override and the update time changed', () => {
-    const after = { ...hubApp([WEBHOOK_PUBLIC_PATH_OVERRIDE]), updated_at: 'later' };
-    expect(accessFieldsChangedBeyondOverride(hubApp(), after)).toEqual([]);
-  });
-});
-
-describe('readLiveState', () => {
-  const answers = (entryPointStatus: number) =>
-    createCloudflareClient('token', async (url) => {
-      const respond = (status: number, result: unknown, errors: Array<unknown> = []) =>
-        new Response(
-          JSON.stringify({
-            success: status < 400,
-            errors,
-            result,
-            result_info: { total_pages: 1 },
-          }),
-          { status },
-        );
+  const fakeCloudflare =
+    (entryPointStatus: number): FetchFunction =>
+    async (url) => {
       if (url.includes('/zones?name='))
         return respond(200, [{ id: 'zone-1', account: { id: 'acct-1' } }]);
-      if (url.includes('/access/apps')) return respond(200, [hubApp()]);
-      if (entryPointStatus === 404)
-        return respond(404, null, [{ code: 10003, message: 'not found' }]);
+      if (url.includes('/access/apps')) return respond(200, [loginApp(), webhookApp()]);
+      if (entryPointStatus === 404) return respond(404, null, [{ code: 10003, message: 'none' }]);
       return respond(200, { id: 'ruleset-1', rules: [ownRule()] });
-    });
+    };
+  const ids = { accountId: 'acct-1', zoneId: 'zone-1' };
 
-  test('reads a missing WAF entry point as none', async () => {
-    const live = await readLiveState(answers(404), { accountId: 'acct-1', zoneId: 'zone-1' });
+  test('reads a missing WAF entry point as none, and tells the apps apart', async () => {
+    const live = await readLiveState(createCloudflareClient('t', fakeCloudflare(404)), ids);
     expect(live.wafRulesetId).toBeNull();
-    expect(live.hubApp.id).toBe('app-1');
-  });
-
-  test('reads the rules of an existing entry point', async () => {
-    const live = await readLiveState(answers(200), { accountId: 'acct-1', zoneId: 'zone-1' });
-    expect(live.wafRulesetId).toBe('ruleset-1');
-    expect(live.wafRules).toHaveLength(1);
+    expect(live.protectedApps.map((app) => app.id)).toEqual(['login-app']);
+    expect(live.webhookApp?.id).toBe('webhook-app');
   });
 
   test('passes any other API failure on', async () => {
-    const client = createCloudflareClient(
-      'token',
-      async () =>
-        new Response(
-          JSON.stringify({ success: false, errors: [{ code: 9109, message: 'no' }], result: null }),
-          {
-            status: 403,
-          },
-        ),
+    const client = createCloudflareClient('t', async () =>
+      respond(403, null, [{ code: 9109, message: 'no' }]),
     );
-    await expect(readLiveState(client, { accountId: 'a', zoneId: 'z' })).rejects.toBeInstanceOf(
-      CloudflareApiError,
-    );
+    await expect(readLiveState(client, ids)).rejects.toBeInstanceOf(CloudflareApiError);
+  });
+
+  test('creating the app then adds its policy to the id Cloudflare returned', async () => {
+    const calls: Array<string> = [];
+    const client = createCloudflareClient('t', async (url, init) => {
+      calls.push(`${init.method} ${url.replace('https://api.cloudflare.com/client/v4', '')}`);
+      return respond(200, { id: 'new-app' });
+    });
+    const [create] = planInstall({
+      protectedApps: [loginApp()],
+      webhookApp: null,
+      wafRulesetId: 'r',
+      wafRules: [ownRule()],
+    });
+    if (create === undefined) throw new Error('expected a create action');
+    await applyAction(client, ids, create, [loginApp()]);
+    expect(calls).toEqual([
+      'POST /accounts/acct-1/access/apps',
+      'POST /accounts/acct-1/access/apps/new-app/policies',
+    ]);
   });
 });
