@@ -373,7 +373,6 @@ exports server/modules/images/decode.ts MAX_PIXELS
 exports server/modules/images/media.ts GETS_PER_MINUTE
 exports server/modules/images/media.ts PUTS_PER_MINUTE
 exports server/modules/images/send.ts LINK_RETRIES_MS
-exports server/modules/images/send.ts linkAttachments
 exports server/modules/images/send.ts releaseClaim
 exports server/modules/images/store.ts ABANDONED_AFTER_MS
 exports server/modules/images/store.ts UPLOADS_PER_USER

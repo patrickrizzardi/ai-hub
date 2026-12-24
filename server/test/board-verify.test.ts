@@ -306,6 +306,7 @@ const finishedBy = async (
   card: number,
   above?: Run,
   beforeFinishing: () => void = () => undefined,
+  finishTo: 'done' | 'needsReview' = 'done',
 ): Promise<{ lead: Run; worker: Run }> => {
   const lead =
     above === undefined
@@ -317,7 +318,7 @@ const finishedBy = async (
   await until(() => (lead.sent.length > 0 ? true : undefined));
   lead.sent.splice(0);
   beforeFinishing();
-  await workerCall('move_task', { id: card, to: 'done', claims: CLAIMS });
+  await workerCall('move_task', { id: card, to: finishTo, claims: CLAIMS });
   return { lead, worker };
 };
 
@@ -812,6 +813,23 @@ describe('verification on finish', () => {
     const woke = await until(() => lead.sent.find((text) => text.includes('Verification failed')));
     expect(woke).toContain('the test file does not exist');
     expect(woke).toContain('ended without a verdict');
+  });
+
+  // Bug caught (card #3851): a worker finishing a lens-none card with needsReview left it there for
+  // good, as no verifier round starts for it and nothing else moves it.
+  test('a lens-none card finished to needsReview lands on done at once, and a lensed one still waits for its verifiers', async () => {
+    const none = await queuedCard('Finish none', { verifyLenses: ['none'] });
+    await finishedBy('fn', none, undefined, undefined, 'needsReview');
+    expect((await cardOf(none)).status).toBe('done');
+    expect(await TaskVerification.count({ where: { taskId: none } })).toBe(0);
+    const events = await TaskEvent.findAll({ where: { taskId: none }, order: [['id', 'ASC']] });
+    expect(events.at(-1)?.toStatus).toBe('done');
+    expect(events.at(-1)?.note).toContain('Verify lens none');
+
+    const lensed = await queuedCard('Finish lensed', { verifyLenses: ['code'] });
+    await finishedBy('fl', lensed, undefined, undefined, 'needsReview');
+    expect((await cardOf(lensed)).status).toBe('needsReview');
+    await verifierRuns(lensed, 1);
   });
 
   test('lenses no allowed agent carries leave the card with its leader', async () => {

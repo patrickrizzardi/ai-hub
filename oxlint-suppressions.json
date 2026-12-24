@@ -7058,6 +7058,9 @@
   "server/modules/artifacts/proof/cleanup.ts": {
     "boundaries/module-boundaries": {
       "count": 4
+    },
+    "events/no-unlisted-timers": {
+      "count": 1
     }
   },
   "server/modules/artifacts/proof/view.ts": {
@@ -7193,6 +7196,9 @@
     }
   },
   "server/modules/backup/scheduler.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 3
     }
@@ -7436,6 +7442,9 @@
     "boundaries/module-boundaries": {
       "count": 6
     },
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 22
     }
@@ -7499,6 +7508,11 @@
   "server/modules/browserDriver/reach.ts": {
     "boundaries/module-boundaries": {
       "count": 2
+    }
+  },
+  "server/modules/ciRunWatch/collector.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
     }
   },
   "server/modules/ciWake/ciWake.ts": {
@@ -8424,6 +8438,9 @@
     "boundaries/module-boundaries": {
       "count": 14
     },
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 5
     }
@@ -8462,6 +8479,9 @@
     }
   },
   "server/modules/editor/extension/extension.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 5
     }
@@ -8529,6 +8549,9 @@
     "boundaries/module-boundaries": {
       "count": 3
     },
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 34
     }
@@ -8541,6 +8564,11 @@
   "server/modules/editor/workspace.ts": {
     "local/no-prose-comments": {
       "count": 3
+    }
+  },
+  "server/modules/eventWork/fsWatch.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
     }
   },
   "server/modules/files/convert.ts": {
@@ -8645,6 +8673,11 @@
   },
   "server/modules/github/pause.ts": {
     "local/no-prose-comments": {
+      "count": 1
+    }
+  },
+  "server/modules/github/usageLog.ts": {
+    "events/no-unlisted-timers": {
       "count": 1
     }
   },
@@ -8921,6 +8954,9 @@
     "boundaries/module-boundaries": {
       "count": 4
     },
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 34
     }
@@ -9168,6 +9204,9 @@
     "boundaries/module-boundaries": {
       "count": 3
     },
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 24
     }
@@ -9403,6 +9442,9 @@
     }
   },
   "server/modules/notes/expiry.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 6
     }
@@ -9854,6 +9896,9 @@
     "boundaries/module-boundaries": {
       "count": 1
     },
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 8
     }
@@ -9993,6 +10038,9 @@
     }
   },
   "server/modules/sandbox/relay.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 3
     }
@@ -10104,6 +10152,9 @@
     }
   },
   "server/modules/scheduler/sweep.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 3
     }
@@ -10309,6 +10360,9 @@
     }
   },
   "server/modules/services/keeper.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 20
     }
@@ -11158,6 +11212,9 @@
     "boundaries/module-boundaries": {
       "count": 11
     },
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 15
     }
@@ -11726,6 +11783,9 @@
     "boundaries/module-boundaries": {
       "count": 7
     },
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 40
     }
@@ -12186,6 +12246,9 @@
     }
   },
   "server/transport/ws/register.ts": {
+    "events/no-unlisted-timers": {
+      "count": 1
+    },
     "local/no-prose-comments": {
       "count": 24
     }

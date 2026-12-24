@@ -1,5 +1,5 @@
 const DIRECTIVE = /^\s*(?:oxlint|eslint)-disable(-next-line|-line)?(?:\s+([^]*))?$/;
-const GUARDED_RULE_PREFIXES = ['boundaries/', 'local/', 'guard/'];
+const GUARDED_RULE_PREFIXES = ['boundaries/', 'local/', 'guard/', 'events/'];
 const MESSAGE =
   'Disabling a guarded rule (a blanket disable, or a boundaries/, local/ or guard/ rule) hides the problem it reports. Fix what the rule reports. If the rule itself is wrong, say so in your report.';
 
