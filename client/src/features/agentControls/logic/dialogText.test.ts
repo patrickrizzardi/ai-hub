@@ -22,7 +22,7 @@ const agentName = (agentId: number): string => names[agentId] ?? 'agent';
 const agentLabel = (agentId: number): string => `${agentName(agentId)} #${agentId}`;
 
 // Bug: the setter's name lowercased ("paused by lead agent #12") and an agent's hold not saying that
-// Resume all leaves it.
+// Resume all releases it.
 test('alsoHeldText says what holds each agent, keeping the setter’s name as written', () => {
   const held = [
     sessionFor(12, { state: 'waiting' }),
@@ -30,6 +30,6 @@ test('alsoHeldText says what holds each agent, keeping the setter’s name as wr
     sessionFor(60, { hold: { owner: true, agentId: null, agentHold: false, stopped: true } }),
   ];
   expect(alsoHeldText(held, agentName, agentLabel, () => 3)).toBe(
-    'Lead Agent #12 (waiting on 3 agents) · Fixer #52 stays paused by Lead Agent #12 and stays paused after Resume all · Researcher #60 (stopped by you)',
+    'Lead Agent #12 (waiting on 3 agents) · Fixer #52 is paused by Lead Agent #12 and Resume all releases it · Researcher #60 (stopped by you)',
   );
 });

@@ -243,9 +243,9 @@ describe('Stop all and Pause all', () => {
     expect(turns.heldCount(sessionId)).toBe(0);
   });
 
-  // Bug caught: Resume all (or an agent's resume_agent during Pause all) releasing a session that
-  // an agent held on its own.
-  test('a session an agent holds stays held through Resume all, and resume_agent releases nothing under Pause all', async () => {
+  // Bug caught: an agent's resume_agent during Pause all releasing a session the owner-wide hold
+  // still covers; and (Chief, 2026-12-24) Resume all leaving a session an agent holds frozen.
+  test('Resume all releases a session an agent holds, and resume_agent releases nothing under Pause all', async () => {
     const own = await newSession();
     const other = await newSession();
     const run = recorder();
@@ -257,14 +257,47 @@ describe('Stop all and Pause all', () => {
     expect(await pauseModule.resumeSession(userId, other, 'agent')).toMatchObject({ count: 0 });
     expect(run.prompts).toHaveLength(0);
     await pauseAllModule.resumeAll(userId);
-    expect(run.prompts).toEqual(['for other']);
-    expect(turns.isPaused(own)).toBe(true);
-    expect(turns.heldCount(own)).toBe(1);
-    expect(await pauseModule.resumeSession(userId, own, 'agent')).toMatchObject({
-      count: 1,
-      started: true,
-    });
-    expect(run.prompts).toEqual(['for other', 'for own']);
+    expect(run.prompts).toEqual(['for own', 'for other']);
+    expect(turns.isPaused(own)).toBe(false);
+    expect(turns.heldCount(own)).toBe(0);
+  });
+
+  // High: a sub-agent its lead held with pause_agent (cascade root, setter and stop mark stored) stays
+  // frozen after Resume all, or is released with its stored markers left behind, or with its held
+  // messages delivered twice or out of order. Authorization: the owner releases any hold.
+  test('High: Resume all releases a lead-held sub-agent, clears its hold, and delivers its held messages once, in order', async () => {
+    const lead = await newSession();
+    const worker = await newSession();
+    const run = recorder();
+    await pauseModule.pauseSession(userId, lead, { by: 'agent', agentId: 1 }, { stopped: true });
+    await pauseModule.pauseSession(
+      userId,
+      worker,
+      { by: 'agent', agentId: 1 },
+      { root: lead, stopped: true },
+    );
+    await pauseAllModule.pauseAll(userId);
+    deliverTo(worker, 'first', run.start);
+    deliverTo(worker, 'second', run.start);
+    deliverTo(worker, 'third', run.start);
+    expect(turns.heldCount(worker)).toBe(3);
+    await pauseAllModule.resumeAll(userId);
+    expect(run.prompts).toEqual([['first', 'second', 'third']]);
+    expect(turns.isPaused(worker)).toBe(false);
+    expect(turns.isPaused(lead)).toBe(false);
+    expect(turns.heldCount(worker)).toBe(0);
+    for (const id of [lead, worker]) {
+      expect((await Session.findByPk(id))?.get()).toMatchObject({
+        paused: false,
+        ownerHold: false,
+        agentHold: false,
+        pausedBy: null,
+        pausedByAgentId: null,
+        holdStopped: false,
+      });
+    }
+    await pauseAllModule.resumeAll(userId);
+    expect(run.prompts).toHaveLength(1);
   });
 
   // Bug caught: Resume all leaving the owner's own per-agent hold in place, so the agent stays held

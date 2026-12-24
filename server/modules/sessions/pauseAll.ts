@@ -40,8 +40,10 @@ import { runningLeadIdsOf } from './runningLeads';
  * so Resume all starts one run with them. A turn that ended on its own before the stop reached it is
  * not cut short and gets no note.
  *
- * Resume all ends the owner-wide hold and the owner's own holds on every session of the user, and
- * hands every held queue over in order; a session an agent holds stays held (holdRules.ts).
+ * Resume all ends the owner-wide hold and every hold on every session of the user, the owner's own
+ * and the ones agents set with pause_agent or stop_agent, and hands every held queue over in order
+ * (holdRules.ts: the owner releases anything). Only the owner's per-agent Resume and a lead's
+ * resume_agent are narrower: they act on one session and what it held.
  *
  * The hold is held in process memory (turns.ts) where every delivery checks it, and stored in
  * users.allPausedAt (migration 125) so a restart comes back held (restoreAllPauses); which verb set
@@ -321,9 +323,9 @@ export const killAll = async (
   });
 
 /*
- * Resume all (see the header): ends the owner-wide hold and the owner's own holds on every session of
- * the user and hands every held queue over, in order, so the agents carry on; a session an agent
- * holds stays held, with its flag.
+ * Resume all (see the header): ends the owner-wide hold and every stored hold on the user's sessions,
+ * the agents' included (flags, cascade marker, setter and stop mark), and hands every held queue over,
+ * in order, so the agents carry on.
  */
 export const resumeAll = async (userId: number): Promise<PauseAllState> =>
   inUserOrder(userId, async () => {
@@ -332,17 +334,10 @@ export const resumeAll = async (userId: number): Promise<PauseAllState> =>
     await sequelize.query(`UPDATE "users" SET "allPausedAt" = NULL WHERE "id" = :userId`, {
       replacements: { userId },
     });
-    const freed = await sequelize.query<{ id: string }>(
-      `UPDATE "sessions"
-         SET "ownerHold" = false, "paused" = "agentHold",
-             "holdStopped" = ("agentHold" AND "holdStopped")
-       WHERE "userId" = :userId AND "ownerHold"
-       RETURNING "id"`,
-      { replacements: { userId }, type: QueryTypes.SELECT },
-    );
+    const freed = await clearStoredHolds(userId);
     resumeAllDeliveries(userId);
     endPauseProgress(userId);
-    for (const { id } of freed) publishSessionUpdated(userId, id);
+    for (const id of freed) publishSessionUpdated(userId, id);
     return publishState(userId);
   });
 

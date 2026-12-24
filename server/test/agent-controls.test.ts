@@ -709,7 +709,7 @@ describe('hold release', () => {
     finish('h-lead');
   });
 
-  test("an agent's hold is released by its lead; the owner's wins; Resume all spares agents' holds", async () => {
+  test("an agent's hold is released by its lead; the owner's wins; Resume all releases both", async () => {
     const w = await setUp();
     const mgrRun = await ownerStart(w, w.manager, 'TOOL a-mgr');
     const mgr = toolsOf(mgrRun);
@@ -732,16 +732,13 @@ describe('hold release', () => {
     expect(r1).toContain('started a new run');
     const second = await until(() => runsOf(workerId)[1], 'worker run after lead resume');
     expect(second.blocks.join('|')).toContain('owner-msg');
-    // owner hold + agent hold; Resume all releases only owner holds
+    // owner hold + agent hold; Resume all releases both
     await lead('pause_agent', { sessionId: workerId });
     await control(w, workerId, 'pause');
     expect((await session(w, workerId)).hold).toMatchObject({ owner: true, agentHold: true });
     const all = await h.api(w.user, 'POST', '/api/v1/pause-all/resume');
     expect(all.status).toBe(200);
     await settle();
-    const afterAll = await session(w, workerId);
-    expect(afterAll.hold).toMatchObject({ owner: false, agentHold: true });
-    await lead('resume_agent', { sessionId: workerId });
     expect((await session(w, workerId)).hold).toBeNull();
     // the manager holds the lead and (by cascade) the worker; the lead may release itself
     await mgr('pause_agent', { sessionId: leadId });

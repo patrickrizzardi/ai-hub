@@ -8,7 +8,7 @@ import * as v from 'valibot';
  * wakes, observer wakes and dispatches are held, in order, per session. An idle session is listed only
  * once something waits for it. Resume all ends the hold and hands every held queue over in order, so the agents carry on;
  * a session paused on its own (a session's `pause`, shared/validation/Session.ts, or pause_agent)
- * stays paused. Held messages are process memory, so a hub restart keeps the hold (stored, migration
+ * is released too. Held messages are process memory, so a hub restart keeps the hold (stored, migration
  * 125) as a Stop all covering every session and loses what was held.
  *
  * Pause all, and Resume all, answer the fresh state and also push it to the user's clients as a
@@ -43,8 +43,7 @@ import * as v from 'valibot';
  *               own is not listed once stopped; its own pause shows it. The agents that start on
  *               Resume all are the listed sessions with something waiting
  *  - pausedOwn  how many of the user's sessions are held on their own (a per-agent hold of the owner's,
- *               or an agent's), not counting retired sessions; Resume all releases the owner's and
- *               leaves an agent's
+ *               or an agent's), not counting retired sessions; Resume all releases both
  *  - ownPaused  those sessions, each with how many messages it holds (waiting), for their rows on the
  *               Sessions page; held, in all, counts these messages too. Filled whether or not
  *               allPaused is true
@@ -52,7 +51,7 @@ import * as v from 'valibot';
 const OwnPausedSessionSchema = v.object({
   sessionId: v.pipe(v.string(), v.uuid()),
   waiting: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  // the owner's hold stands on it (Resume all releases it) rather than an agent's alone (it stays)
+  // the owner's hold stands on it rather than an agent's alone
   owner: v.boolean(),
   // the hold came from a Stop, so its step was cut
   stopped: v.boolean(),

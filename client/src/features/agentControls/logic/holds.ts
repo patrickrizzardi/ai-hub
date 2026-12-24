@@ -23,7 +23,7 @@ export const holdTitle = (hold: SessionHold, agentLabel: AgentLabel): string =>
 export const holdRowLine = (hold: SessionHold, agentLabel: AgentLabel): string =>
   hold.owner
     ? `${holdTitle(hold, agentLabel)} · its lead can’t resume it`
-    : `${holdTitle(hold, agentLabel)} · stays paused after Resume all`;
+    : `${holdTitle(hold, agentLabel)} · Resume all releases it`;
 
 /**
  * The line under the header's verbs: a hold you set cannot be released by its lead, a hold an agent
@@ -54,7 +54,7 @@ export const holdLockLine = (
     locked: false,
     text:
       leads.length === 0
-        ? 'You can resume it. Resume all leaves it paused.'
-        : `You or its leads (${leads.join(', ')}) can resume it. Resume all leaves it paused.`,
+        ? 'You can resume it, and so does Resume all.'
+        : `You or its leads (${leads.join(', ')}) can resume it, and so does Resume all.`,
   };
 };

@@ -17,13 +17,13 @@ export interface AgentNode {
   readonly status: AgentStatus;
   /** Its current step: "▸ Reading client/state/sessions.ts". */
   readonly step: string;
-  /** What follows the step on a wide screen and is dropped on a phone: " · stays paused after Resume all". */
+  /** What follows the step on a wide screen and is dropped on a phone: " · Resume all releases it". */
   readonly stepDetail?: string;
   /** "3:41". */
   readonly elapsed: string;
   /** Messages a held agent holds until Resume all; shown as a chip in place of the clock. */
   readonly waiting?: number;
-  /** Held by an agent's own pause or stop (not yours): its chip is grey, and Resume all leaves it held. */
+  /** Held by an agent's own pause or stop (not yours): its chip is grey, and its lead or Resume all releases it. */
   readonly agentHold?: boolean;
   /**
    * An ancestor of a row the panel's filter keeps, shown only so the tree holds together: dimmed,
