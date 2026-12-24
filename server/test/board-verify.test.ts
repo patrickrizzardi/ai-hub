@@ -1,9 +1,10 @@
 import { withDispatchCard } from './dispatchCard';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { predictedLine, timeBoxLine } from '../modules/board/spike';
+import * as hubSettingsModule from '../modules/settings/hubSettings';
 import { hubSettings, updateHubSettings } from '../modules/settings/hubSettings';
 import { runningCount } from '../modules/sessions/turns';
 import { holdAllDeliveries } from '../modules/sessions/allHold';
@@ -304,6 +305,7 @@ const finishedBy = async (
   gate: string,
   card: number,
   above?: Run,
+  beforeFinishing: () => void = () => undefined,
 ): Promise<{ lead: Run; worker: Run }> => {
   const lead =
     above === undefined
@@ -314,6 +316,7 @@ const finishedBy = async (
   await workerCall('accept_task', { id: card });
   await until(() => (lead.sent.length > 0 ? true : undefined));
   lead.sent.splice(0);
+  beforeFinishing();
   await workerCall('move_task', { id: card, to: 'done', claims: CLAIMS });
   return { lead, worker };
 };
@@ -620,6 +623,45 @@ describe('verification on finish', () => {
       expect(await hasSession(row.sessionId)).toBe(false);
       await updateHubSettings({ maxRunningSessions: 20 });
       await until(async () => ((await hasSession(row.sessionId)) ? true : undefined));
+    }));
+
+  // Bug caught: a settings write that landed while the first start pass of a queued launch was still
+  // running woke nobody, because the user was recorded as having a waiting launch only after that
+  // pass; the launch then waited for an unrelated run to open or close. The pass is held here right
+  // after it read the old limit, the limit is raised, and only then does the pass finish.
+  test('a limit raised while the first start pass is still running starts the waiting verifier', async () =>
+    withLimit(2, async () => {
+      const card = await queuedCard('Raised during the pass', { verifyLenses: ['security'] });
+      const read = Promise.withResolvers<undefined>();
+      const letPassFinish = Promise.withResolvers<undefined>();
+      let holdNextRead = false;
+      const realRead = hubSettingsModule.hubSettings;
+      const spy = spyOn(hubSettingsModule, 'hubSettings').mockImplementation(async () => {
+        const settings = await realRead();
+        if (holdNextRead && (await TaskVerification.count({ where: { taskId: card } })) > 0) {
+          holdNextRead = false;
+          read.resolve(undefined);
+          await letPassFinish.promise;
+        }
+        return settings;
+      });
+      try {
+        await finishedBy('rp', card, undefined, () => {
+          holdNextRead = true;
+        });
+        const row = await queuedRow(card);
+        await read.promise;
+        await updateHubSettings({ maxRunningSessions: 20 });
+        letPassFinish.resolve(undefined);
+        const started = await Promise.race([
+          until(async () => ((await hasSession(row.sessionId)) ? true : undefined)),
+          Bun.sleep(5000).then(() => false),
+        ]);
+        expect(started).toBe(true);
+      } finally {
+        letPassFinish.resolve(undefined);
+        spy.mockRestore();
+      }
     }));
 
   // Bug caught (Chief, 2026-12-11): Pause, Stop and Kill did not reach the card's verifiers, and a
