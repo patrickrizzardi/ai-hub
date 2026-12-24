@@ -7472,7 +7472,7 @@
       "count": 6
     },
     "local/no-prose-comments": {
-      "count": 25
+      "count": 22
     }
   },
   "server/modules/board/verify.ts": {
@@ -8557,7 +8557,7 @@
   },
   "server/modules/editor/settings.ts": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 16
     }
   },
   "server/modules/editor/signIn.ts": {
@@ -9052,7 +9052,7 @@
   },
   "server/modules/library/countWorker.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "server/modules/library/errors.ts": {
@@ -9204,7 +9204,7 @@
       "count": 3
     },
     "local/no-prose-comments": {
-      "count": 27
+      "count": 24
     }
   },
   "server/modules/liveWork/presenceStore.ts": {

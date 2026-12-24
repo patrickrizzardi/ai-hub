@@ -355,7 +355,6 @@ exports server/modules/editor/extension/presenceModel.ts liveEntries
 exports server/modules/editor/launch.ts RECONNECTION_GRACE_SECONDS
 exports server/modules/editor/paths.ts editorDataRoot
 exports server/modules/editor/place.ts isLiveRow
-exports server/modules/editor/settings.ts SYNC_EVERY_MS
 exports server/modules/editor/signIn.ts EDITOR_COOKIE
 exports server/modules/editor/signIn.ts ENDED_KEEP_MS
 exports server/modules/editor/signIn.ts MAX_SESSIONS
@@ -482,7 +481,6 @@ exports server/modules/sessions/sessionTitleModel.ts TITLE_CALL_INSTRUCTIONS
 exports server/modules/sessions/sessionTitleModel.ts TITLE_CALL_TIMEOUT_MS
 exports server/modules/sessions/sshAccessRequests.ts changedByOwner
 exports server/modules/sessions/transcript.ts hubBlock
-exports server/modules/sessions/verifiers.ts SWEEP_INTERVAL_MS
 exports server/modules/sessions/waitStalled.ts cannotReport
 exports server/modules/toolchains/appimage.ts squashfsOffset
 exports server/modules/toolchains/definitions/blender.ts RELEASES
