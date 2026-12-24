@@ -201,6 +201,8 @@ const ageSession = async (sessionId: string, ms: number): Promise<void> => {
   );
 };
 
+type Row = import('../database/models/Worktree').default;
+
 const old = new Date(Date.now() - 20 * 60_000);
 
 describe('the path guards', () => {
@@ -820,4 +822,175 @@ describe('round two: what one pass costs, and what waits', () => {
     await two.reload();
     expect([one.status, two.status]).toEqual(['removed', 'removed']);
   });
+});
+
+describe('a verified project: the reconcile pass judges pull requests from the stored table', () => {
+  const pullPayload = (
+    slug: string,
+    branch: string,
+    number: number,
+    extra: Record<string, unknown> = {},
+  ): object => ({
+    number,
+    state: 'open',
+    title: `Pull request ${number}`,
+    draft: false,
+    html_url: `https://github.com/${slug}/pull/${number}`,
+    updated_at: new Date().toISOString(),
+    merged_at: null,
+    closed_at: null,
+    labels: [],
+    head: { sha: 'a'.repeat(40), ref: branch, repo: { full_name: slug } },
+    base: { ref: 'main' },
+    ...extra,
+  });
+
+  const endedPayload = (
+    slug: string,
+    branch: string,
+    number: number,
+    endedAt: string,
+    merged: boolean,
+    extra: Record<string, unknown> = {},
+  ): object =>
+    pullPayload(slug, branch, number, {
+      state: 'closed',
+      merged_at: merged ? endedAt : null,
+      closed_at: endedAt,
+      updated_at: endedAt,
+      ...extra,
+    });
+
+  const deliverPull = async (
+    slug: string,
+    action: string,
+    pull: object,
+  ): ReturnType<typeof deliverSigned> =>
+    deliverSigned(world.user, 'pull_request', {
+      action,
+      repository: { full_name: slug },
+      pull_request: pull,
+    });
+
+  const pullRequestsAsked = (slug: string): number =>
+    api.requests.filter(({ path }) => path.startsWith(`/repos/${slug}/pulls`)).length;
+
+  const verifiedWorktree = async (
+    name: string,
+  ): Promise<{ project: { id: number; slug: string; bare: string }; branch: string; row: Row }> => {
+    const project = await ownProject(name);
+    const branch = `${name}/${crypto.randomUUID().slice(0, 8)}`;
+    await git(project.bare, ['update-ref', `refs/heads/${branch}`, 'refs/heads/main']);
+    const { row } = await worktreeOn(branch, project.id);
+    expect(row.pushedSha).not.toBeNull();
+    return { project, branch, row };
+  };
+
+  // The project stays verified for the whole test: a signed `closed` delivery makes the hub reconcile
+  // the project by itself two seconds later, and that pass, not a call made here, is what judges the
+  // row, so the flag must still be set whenever it runs.
+  const whileVerified = async (projectId: number, work: () => Promise<void>): Promise<void> => {
+    const { setWebhookVerified } = await import('../modules/githubEvents');
+    setWebhookVerified(projectId, true);
+    try {
+      await work();
+    } finally {
+      setWebhookVerified(projectId, false);
+    }
+  };
+
+  const untilRow = async (row: Row, done: () => boolean): Promise<void> => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      await row.reload();
+      if (done()) return;
+      if (Date.now() > deadline) throw new Error('the pass did not judge the worktree in time');
+      await Bun.sleep(100);
+    }
+  };
+
+  test('High: a worktree whose merged pull request was delivered not being removed by the hub, or the pass asking GitHub for a pull request', async () => {
+    const { project, branch, row } = await verifiedWorktree('stored-merged');
+    await whileVerified(project.id, async () => {
+      const asked = pullRequestsAsked(project.slug);
+      const answer = await deliverPull(
+        project.slug,
+        'closed',
+        endedPayload(project.slug, branch, 31, new Date().toISOString(), true),
+      );
+      expect(answer).toEqual({ status: 202, handled: true });
+      await untilRow(row, () => row.status !== 'active');
+      expect([row.status, row.mergedAt === null, pullRequestsAsked(project.slug) - asked]).toEqual([
+        'merged',
+        false,
+        0,
+      ]);
+    });
+  });
+
+  test('High: a merge while another pull request stays open from the same branch removing the worktree, or not recording the open one', async () => {
+    const { project, branch, row } = await verifiedWorktree('stored-sibling');
+    await row.update({ prNumber: 36 });
+    await whileVerified(project.id, async () => {
+      await deliverPull(
+        project.slug,
+        'opened',
+        pullPayload(project.slug, branch, 37, { base: { ref: 'release' } }),
+      );
+      await deliverPull(
+        project.slug,
+        'closed',
+        endedPayload(project.slug, branch, 36, new Date().toISOString(), true),
+      );
+      await untilRow(row, () => row.prNumber === 37);
+      expect([row.status, row.prNumber]).toEqual(['active', 37]);
+    });
+  });
+
+  const rowMadeAt = new Date('2026-06-01T00:00:00Z');
+  const before = '2026-05-01T00:00:00Z';
+  const after = '2026-07-01T00:00:00Z';
+
+  // Bug caught: a merged pull request of an earlier use of the branch name removing the new
+  // worktree on that name, or a pull request that ended while this worktree lived not counting as
+  // its own (the table holds no creation time, so ownership reads the end time).
+  test.each<
+    [string, { prNumber: number | null; ended: string | null; merged: boolean }, boolean | null]
+  >([
+    ['ended before the worktree was made', { prNumber: null, ended: before, merged: true }, null],
+    ['ended after the worktree was made', { prNumber: null, ended: after, merged: true }, true],
+    ['ended before, but the row recorded it', { prNumber: 1, ended: before, merged: true }, true],
+    [
+      'closed unmerged after the worktree was made',
+      { prNumber: null, ended: after, merged: false },
+      false,
+    ],
+    ['still open', { prNumber: null, ended: null, merged: false }, false],
+  ])(
+    'High: a pull request %s judged the wrong worktree owner, or merged when it is not',
+    async (_name, given, merged) => {
+      const project = await ownProject('stored-owner');
+      const branch = `owner/${crypto.randomUUID().slice(0, 8)}`;
+      const number = 1;
+      const payload =
+        given.ended === null
+          ? pullPayload(project.slug, branch, number)
+          : endedPayload(project.slug, branch, number, given.ended, given.merged);
+      await deliverPull(project.slug, given.ended === null ? 'opened' : 'closed', payload);
+      const { gitProjectOf } = await import('../modules/worktrees/project');
+      const { reconcilePullOf } = await import('../modules/worktrees/reconcilePulls');
+      const github = {
+        token: TEST_GITHUB_TOKEN,
+        project: await gitProjectOf(world.user, project.id),
+      };
+      await whileVerified(project.id, async () => {
+        const pull = await reconcilePullOf(github, {
+          branch,
+          prNumber: given.prNumber,
+          createdAt: rowMadeAt,
+        });
+        expect(pull === null ? null : pull.merged).toBe(merged);
+      });
+    },
+  );
 });

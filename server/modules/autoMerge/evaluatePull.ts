@@ -7,7 +7,7 @@ import {
 } from '../doorVerdict';
 import { asBackground } from '../github';
 import { readPublicOrigin, syncProofComment } from '../proofComment';
-import { listOpenPulls } from '../pullList';
+import { openPullsOf } from '../githubPulls';
 import type { ListedPull } from '../pullList';
 import { isRulesSyncHead } from '../rulesSync';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees';
@@ -66,7 +66,7 @@ const evaluateOnce = async (
   }
   const project = asGithub(repoProject);
   const token = await gitTokenOf(userId);
-  const pull = (await listOpenPulls(token, project.slug)).find(({ number }) => number === prNumber);
+  const pull = (await openPullsOf(project, token)).find(({ number }) => number === prNumber);
   if (pull === undefined) return { kind: 'skipped', why: 'the pull request is not open' };
   if (isRulesSyncHead({ ref: pull.headRef, repoSlug: pull.headRepoSlug }, project.slug)) {
     return { kind: 'skipped', why: 'a rules-sync pull request is never merged by the hub' };
@@ -171,9 +171,7 @@ export const evaluatePullsAtHeadSoon = (
         if (row === null) return;
         const project = asGithub(repoProjectFrom(row));
         const token = await gitTokenOf(userId);
-        const pulls = await asBackground('mergeEvent', async () =>
-          listOpenPulls(token, project.slug),
-        );
+        const pulls = await asBackground('mergeEvent', async () => openPullsOf(project, token));
         for (const pull of pulls.filter(({ headSha: openHead }) => openHead.startsWith(headSha))) {
           logFailure(
             `pull request #${pull.number} of project ${projectId}`,
