@@ -32,7 +32,9 @@ import { queuedVerifications, usersWithQueuedVerifications } from './verifierQue
  * Pause all ends (the same count change), when a seat cap or the running-agents limit is written (a
  * write to the agents or hubSettings table), and once the hub starts, so a restart loses nothing. No
  * timer stands in for those. A write to those tables reads nothing when no launch waits: the users
- * whose launches still wait after a pass are kept in memory, and only they get a pass. A launch also waits while Pause all or a hold on its
+ * with a pass requested or not yet finished, or whose launches still wait after a pass, are kept in
+ * memory (from the request, so a write during the first pass is not missed), and only they get a
+ * pass. A launch also waits while Pause all or a hold on its
  * lead stands, and starts after the release; a Kill of the lead (or Kill all) ends it as ending without a
  * verdict, as it does a running verifier. A launch whose card moved on or got a newer round meanwhile
  * ends the same way. Any other failure to start (the agent is not attached to the card's project, no
@@ -146,19 +148,20 @@ const tryStart = async (row: TaskVerification): Promise<void> => {
 };
 
 const usersWithWaitingLaunches = new Set<number>();
+const scheduled = new Set<number>();
 
 const startQueuedFor = async (userId: number): Promise<void> => {
   for (const row of await queuedVerifications(userId)) await tryStart(row);
   if ((await queuedVerifications(userId)).length > 0) usersWithWaitingLaunches.add(userId);
-  else usersWithWaitingLaunches.delete(userId);
+  else if (!scheduled.has(userId)) usersWithWaitingLaunches.delete(userId);
 };
 
-const scheduled = new Set<number>();
 const tails = new Map<number, Promise<void>>();
 
 // One pass over the user's waiting launches, after any pass already under way; requests that come
 // while one is waiting to begin join it.
 export const requestVerifierStarts = async (userId: number): Promise<void> => {
+  usersWithWaitingLaunches.add(userId);
   const tail = tails.get(userId) ?? Promise.resolve();
   if (scheduled.has(userId)) return tail;
   scheduled.add(userId);
