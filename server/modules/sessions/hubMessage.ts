@@ -413,7 +413,7 @@ export const aarWakeMessage = (
   hubBlock(
     `Every card of plan #${plan.id} "${escapePromptText(plan.title)}", which your planning session made, is now done or cancelled, so its after action review begins. This message is from the hub, not from the user.`,
     ...packWithQuestions.split('\n'),
-    'After submit_aar, record_lesson records lessons from the review.',
+    'After submit_aar, record_lesson records lessons from the review, each naming the review item it answers with aarItem.',
   );
 
 // A run whose planning sessions held their commit on a plan, when the owner moves that plan into

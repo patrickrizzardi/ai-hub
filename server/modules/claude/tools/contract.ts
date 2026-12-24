@@ -8,6 +8,7 @@ import type {
   TaskTodoView,
   TaskView,
 } from '../../../../shared/validation/Board';
+import type { AarItemKind } from '../../../../shared/validation/Aar';
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { HubSuggestionView } from '../../../../shared/validation/HubSuggestion';
 import type { LessonView } from '../../../../shared/validation/Lesson';
@@ -547,6 +548,7 @@ export interface HubOps
     endState: string;
     cost?: string | undefined;
     fromPlanId: number;
+    aarItem?: { kind: AarItemKind; number: number } | undefined;
     instanceTaskId?: number | undefined;
     instanceSessionId?: string | undefined;
   }) => Promise<LessonView>;

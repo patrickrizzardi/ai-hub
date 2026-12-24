@@ -37,7 +37,6 @@ export interface BoardPlanAttributes {
   intentReading: IntentReading | null;
   // when the hub woke the leader with the after action review (migration 83), set by the hub only
   aarStartedAt: Date | null;
-  // when the owner skipped the review (migration 2026_12_24_045338; board/aarAsk.ts); null when never or undone
   aarSkippedAt: Date | null;
   // the leader's submitted review (migration 83; board/aar.ts)
   aar: StoredAar | null;

@@ -219,6 +219,7 @@ const elsewhereKinds = [
   'lesson',
   'planReview',
   'hubSuggestion',
+  'planReview',
   'secret',
   'account',
   'serviceInstance',

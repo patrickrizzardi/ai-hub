@@ -7271,10 +7271,10 @@
   },
   "server/modules/board/lessonSend.ts": {
     "boundaries/module-boundaries": {
-      "count": 4
+      "count": 1
     },
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "server/modules/board/lessons.ts": {

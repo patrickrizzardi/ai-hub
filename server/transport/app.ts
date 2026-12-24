@@ -3,6 +3,7 @@ import type { Context } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { watchProjectRules } from '../modules/rulesSync/trigger';
+import { setLeaderAsker } from '../modules/board/leaderAsker';
 import { evaluateAfterDriveSoon, evaluatePullSoon } from '../modules/autoMerge';
 import { setDriveFinishedListener } from '../modules/browserDriver/driveLog';
 import { setVerdictSavedListener } from '../modules/doorVerdict';
@@ -13,7 +14,8 @@ import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/libr
 import { askAuthorsToRedo, tellReplaced } from '../modules/sessions/changeDecisions';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { watchSshAccessEnds } from '../modules/sessions/sshAccessBoardEnds';
-import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
+import { setFollowDispatched, setHubAttach, sendHubMessage } from '../modules/sessions/dispatch';
+import { aarWakeMessage } from '../modules/sessions/hubMessage';
 import { handOffSession } from '../modules/sessions/handOff';
 import { setPullReadyListener } from '../modules/sessions/pullReadyListener';
 import { setHandOffSession } from '../modules/sessions/hubHandOff';
@@ -201,6 +203,9 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   watchSessions();
   // and the task board's watches and its end-of-task gate
   watchTaskBoard();
+  setLeaderAsker(async (userId, sessionId, plan, packWithQuestions) =>
+    sendHubMessage(userId, sessionId, aarWakeMessage(plan, packWithQuestions), null),
+  );
   // and the SSH access that ends with a card or plan
   watchSshAccessEnds();
   // and the sync of a project's rules with its repository after each rule write

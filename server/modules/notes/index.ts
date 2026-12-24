@@ -1,2 +1,2 @@
-export { escapePromptText } from './promptText';
+export { escapePromptText, neutralizePromptTags } from './promptText';
 export { forgetNoteInjections } from './injections';

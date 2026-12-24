@@ -180,7 +180,6 @@ exports server/modules/backup/s3.ts PART_BYTES
 exports server/modules/backup/s3.ts PART_QUEUE
 exports server/modules/bashIdle/refusal.ts withoutHeredocBodies
 exports server/modules/board/aar.ts kindOf
-exports server/modules/board/aar.ts packWithQuestions
 exports server/modules/board/aar.ts questionsOf
 exports server/modules/board/aar.ts quoteProblems
 exports server/modules/board/execution.ts citedPath

@@ -102,12 +102,9 @@ Lesson.init(
     dispatchedAt: { type: DataTypes.DATE, allowNull: true },
     // the agent that marked it applied (migration 144); null when the owner did, and once it is deleted
     appliedByAgentId: { type: DataTypes.BIGINT, allowNull: true },
-    // the review item it answers (migration 2026_12_24_045338): both set or both null
     aarItemKind: { type: DataTypes.TEXT, allowNull: true },
     aarItemNumber: { type: DataTypes.INTEGER, allowNull: true },
-    // the card the owner made from it; the card's delete nulls it
     cardTaskId: { type: DataTypes.BIGINT, allowNull: true },
-    // what a reject archived it out of, so a reopen restores it; only on an archived lesson
     rejectedFromStatus: { type: DataTypes.TEXT, allowNull: true },
     rejectedFromReason: { type: DataTypes.TEXT, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },

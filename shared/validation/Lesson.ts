@@ -81,8 +81,7 @@ export const lessonReviewerKinds = ['owner', 'agent'] as const;
 
 export type LessonStatus = (typeof lessonStatuses)[number];
 
-// The statuses a reject can archive a lesson out of, and a reopen restores.
-export const rejectedFromStatuses = ['pending', 'parked', 'approved'] as const;
+const rejectedFromStatuses = ['pending', 'parked', 'approved'] as const;
 export type RejectedFromStatus = (typeof rejectedFromStatuses)[number];
 export type ChangeTargetKind = (typeof changeTargetKinds)[number];
 export type LessonReviewerKind = (typeof lessonReviewerKinds)[number];
@@ -219,15 +218,10 @@ export const LessonViewSchema = v.object({
   appliedByAgentId: v.nullable(v.number()),
   fromPlanId: v.number(),
   appliedPlanIds: v.array(v.number()),
-  // the review item it answers; null when none (every lesson from before the link existed)
   aarItem: v.nullable(AarItemRefSchema),
-  // the card the owner made from it; null when none, and once that card is deleted
   cardTaskId: v.nullable(v.number()),
-  // the project of that card, which is its from plan's project
   cardProjectId: v.nullable(v.number()),
-  // pending, parked, or approved with no card and never sent: what the Lessons page can still decide
   toDecide: v.boolean(),
-  // the status a reopen restores (pending, parked or approved); null unless a reject archived it
   reopensTo: v.nullable(v.picklist(rejectedFromStatuses)),
   version: v.number(),
   createdAt: v.string(),

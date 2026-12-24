@@ -15,6 +15,7 @@ import {
 import type { AarKind, StoredAar } from '../../../shared/validation/Aar';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import { delegateReach } from '../org/reach';
+import { itemLines } from './aarItems';
 import { BoardError } from './errors';
 import { publishPlan } from './plans';
 import { spikeOf, TIME_BOX_HIT_NOTE } from './spike';
@@ -396,7 +397,10 @@ export const readAarPack = async (
   const stored =
     plan.aar === null
       ? []
-      : [`This plan's review was submitted already:\n${JSON.stringify(plan.aar, null, 2)}`];
+      : [
+          `This plan's review was submitted already:\n${JSON.stringify(plan.aar, null, 2)}`,
+          `Items a lesson can answer (record_lesson aarItem, kind and number):\n${itemLines(plan.aar).join('\n')}`,
+        ];
   return [...open, packWithQuestions(pack), ...stored].join('\n\n');
 };
 

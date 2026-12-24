@@ -29,6 +29,7 @@ const stringTimeKinds = new Set([
   'lesson',
   'planReview',
   'hubSuggestion',
+  'planReview',
   'secret',
   'account',
   'worktree',
