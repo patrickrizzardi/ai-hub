@@ -104,7 +104,13 @@ export const boundary = (): { fence: Fence; note: () => string | null } => {
   };
 };
 
-export const pullLine = (pull: PullSummary, fence: Fence): string =>
+export const pullLine = (
+  pull: Pick<
+    PullSummary,
+    'number' | 'state' | 'merged' | 'draft' | 'title' | 'url' | 'headSha' | 'headRef' | 'baseRef'
+  >,
+  fence: Fence,
+): string =>
   `#${pull.number} ${pull.merged ? 'merged' : pull.state}${pull.draft ? ' (draft)' : ''}: ${fence(pull.title)} (${fence(pull.headRef)} into ${fence(pull.baseRef)}, head ${short(pull.headSha)}) ${fence(pull.url)}`;
 
 // The open pull requests of a branch, each with its base, for a refusal that asks for a choice.

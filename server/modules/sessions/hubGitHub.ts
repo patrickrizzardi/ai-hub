@@ -13,7 +13,8 @@ import { readPull, repoInfo } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
 import { repoPath } from '../worktrees/paths';
 import { gitTokenOf } from '../worktrees/project';
-import { pickPull, siblingOpenPull } from '../worktrees/pull';
+import { reconcileSiblingOpenPull } from '../worktrees';
+import { pickPull } from '../worktrees/pull';
 import { ciOps } from './hubGitCi';
 import { pullReadOps } from './hubGitPulls';
 import { heldProofSuffix, proofOps } from './hubGitProof';
@@ -298,7 +299,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         }
         // read now and again when the merge runs: deleting the head branch closes every other pull
         // request from it, so while one is open the branch and the worktree are kept
-        const sibling = await siblingOpenPull(token, project.slug, row.branch, pull.number);
+        const sibling = await reconcileSiblingOpenPull({ token, project }, row.branch, pull.number);
         const keptText =
           sibling === null
             ? ''

@@ -22,7 +22,8 @@ import { gitProjectOf, gitTokenOf, repoProjectOf, unpublishedDefault } from './p
 import type { GitProject, RepoProject } from './project';
 import { recordSessionPull } from '../sessionPulls/store';
 import { openPull, prCreateOfBranch } from './pullOpen';
-import { pickPull, siblingOpenPull } from './pull';
+import { pickPull } from './pull';
+import { reconcileSiblingOpenPull } from './reconcilePulls';
 import {
   assertMergeable,
   assertSamePull,
@@ -273,7 +274,7 @@ const mergePull = async (userId: number, fields: GitChangeFields): Promise<GitAc
   if (row !== null && row.removedAt !== null) {
     return mergeOfRemoved(row, fields, { token, slug: project.slug });
   }
-  const pull = await pullOfRequest(token, project.slug, row, fields);
+  const pull = await pullOfRequest({ token, project }, row, fields);
   if (pull === null) {
     throw new WorktreeError(`The branch ${row?.branch ?? ''} has no pull request to merge.`);
   }
@@ -291,7 +292,7 @@ const mergePull = async (userId: number, fields: GitChangeFields): Promise<GitAc
   const notes: Array<string> = [`Merged pull request #${pull.number} (${pull.url}).`];
   // Deleting the head branch on GitHub closes every other pull request from it, and the worktree
   // holds the branch those pull requests are about: read now, at the moment of deleting.
-  const sibling = await siblingOpenPull(token, project.slug, branch, pull.number);
+  const sibling = await reconcileSiblingOpenPull({ token, project }, branch, pull.number);
   if (sibling !== null) {
     notes.push(
       `The branch ${branch} was kept on GitHub${fields.deleteBranch === true ? ' although deleting it was asked for' : ''}${row === null ? `: pull request #${sibling.number} (into ${sibling.baseRef}) is still open from it.` : `, and so were your worktree and its local branch: pull request #${sibling.number} (into ${sibling.baseRef}) is still open from it.`}`,

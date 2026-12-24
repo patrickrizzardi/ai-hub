@@ -4,10 +4,10 @@ import { shortSha as short } from '../git/git';
 import { GithubError, githubApi } from '../github/client';
 import { WorktreeError } from './errors';
 import { branchPath, isProtectedBranch, readPull, remoteBranchTip, repoInfo } from './github';
-import type { PullSummary } from './github';
 import type { GitActionDone } from './gated';
 import type { GitProject } from './project';
 import { pullToMerge } from './pullToMerge';
+import type { ReconcileGithub, ReconciledPull } from './reconcilePulls';
 
 // Why GitHub did not do something, in the hub's words: GitHub's own text is not quoted here, since
 // this line reaches the agent inside an answer, outside the fence.
@@ -93,7 +93,7 @@ export const mergeOfRemoved = async (
 };
 
 // The pull request still the one asked about: the same number, into the same base.
-export const assertSamePull = (pull: PullSummary, fields: GitChangeFields): void => {
+export const assertSamePull = (pull: ReconciledPull, fields: GitChangeFields): void => {
   if (fields.prNumber !== null && pull.number !== fields.prNumber) {
     throw new WorktreeError(
       `The branch's pull request is now #${pull.number}, not #${fields.prNumber} that the merge was asked for; nothing was merged. Ask again.`,
@@ -107,12 +107,13 @@ export const assertSamePull = (pull: PullSummary, fields: GitChangeFields): void
 };
 
 export const pullOfRequest = async (
-  token: string,
-  slug: string,
+  github: ReconcileGithub,
   row: Worktree | null,
   fields: GitChangeFields,
-): Promise<PullSummary | null> => {
-  if (row !== null) return pullToMerge(token, slug, row, fields);
+): Promise<ReconciledPull | null> => {
+  const { token } = github;
+  const { slug } = github.project;
+  if (row !== null) return pullToMerge(github, row, fields);
   if (fields.prNumber === null) {
     throw new Error('A pr merge with no worktree names its pull request');
   }
@@ -125,7 +126,7 @@ export const pullOfRequest = async (
   return pull;
 };
 
-export const assertMergeable = (pull: PullSummary, fields: GitChangeFields): void => {
+export const assertMergeable = (pull: ReconciledPull, fields: GitChangeFields): void => {
   if (pull.state !== 'open') {
     throw new WorktreeError(`Pull request #${pull.number} is closed, so it cannot be merged.`);
   }
