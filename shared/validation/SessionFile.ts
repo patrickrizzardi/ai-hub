@@ -42,12 +42,14 @@ import * as v from 'valibot';
  *            sandbox /tmp or HOME or its tool-results folder when it called. It goes through the
  *            same kind, size and conversion checks as an upload, so it is a pdf, text, docx, xlsx or
  *            pptx file of the same caps, or a video or archive (above). It rides in no message: its messageId is always null, it
- *            is in no GET /sessions/:id/files list and no `send` frame can take it, the sweep leaves
- *            it, and DELETE /files/:fileId answers 409 for it. A client shows it where the agent
- *            put it: as a `file` entry of the transcript right after the result of its share_file
- *            call (Transcript.ts), and live as a `fileAdded` event (SessionEvent.ts) whose file has
- *            source `agent`, which a client that fills its message files from `fileAdded` must not
- *            put in any message. GET /media/files/:fileId serves it like any other file.
+ *            is in the GET /sessions/:id/files list (below), no `send` frame can take it, the
+ *            sweep leaves it, and DELETE /files/:fileId answers 409 for it. A client shows it
+ *            where the agent put it: as a `file` entry of the transcript right after the result of
+ *            its share_file call (Transcript.ts), and live as a `fileAdded` event
+ *            (SessionEvent.ts) whose file has source `agent`. A client that fills a message's
+ *            files from the list or from `fileAdded` matches by messageId, so it never puts an
+ *            agent's file (messageId null) in a message. GET /media/files/:fileId serves it like
+ *            any other file.
  *   forward  a file passed to this session by another session's agent (forward_file, or
  *            dispatch_agent's attachmentIds): its own copy of the bytes, riding in the hub message
  *            that carried it like an upload does (messageId set, in the list, `files` of that
@@ -78,10 +80,18 @@ import * as v from 'valibot';
  * DELETE /files/:fileId                     -> 204: removes a file not yet sent (messageId null);
  *                                           409 once it rides in a message.
  * GET    /sessions/:id/files                -> SessionFileList: every file a message of the session
- *                                           or its hand-off chain carried, messages oldest first and each message's
- *                                           files in the order attached. A client reads it on load and
- *                                           after every reconnect, and adds `fileAdded` events
- *                                           (SessionEvent.ts) to it between reads.
+ *                                           or its hand-off chain carried (source `user` or
+ *                                           `forward`, messageId set), and every file an agent of
+ *                                           any session of the chain shared (source `agent`,
+ *                                           messageId null, videos included), oldest first: a
+ *                                           message's files together, in the order attached, at
+ *                                           the message's earliest file; an agent's file at its own
+ *                                           time. `sessionId` is the session whose agent shared it
+ *                                           (or the one that received a forward), as for an image.
+ *                                           An upload not sent yet is not in it. A client reads it
+ *                                           on load and after every reconnect, and adds
+ *                                           `fileAdded` events (SessionEvent.ts) to it between
+ *                                           reads, agent's files included.
  * GET    /media/files/:fileId               -> the original bytes, for the file's owner; 404 for any
  *                                           other user. What a browser may do with it is the file's
  *                                           kind, never its name or an announced type:
@@ -274,7 +284,7 @@ export const SessionFileSchema = v.object({
   // directory, or absolute in its sandbox /tmp or HOME; null for any other source. `name` is the
   // file name of this path for an agent's file.
   path: v.nullable(v.string()),
-  // the transcript message it rides in; null while it waits to be sent, and always for an agent's file
+  // the transcript message it rides in; null while it waits to be sent, and for an agent's file
   messageId: v.nullable(v.pipe(v.string(), v.uuid())),
   // A forward only, null for any other file. The sender's session and agent name are text kept
   // with the file, so the tag survives the sender's session being deleted; the original file is
