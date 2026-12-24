@@ -1,15 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import { SessionPullsSchema } from '../../shared/validation/SessionPulls';
+import { storePull } from '../modules/githubPulls';
+import { listedPullOf } from '../modules/pullList/githubPulls';
 import { recordSessionPull } from '../modules/sessionPulls/store';
 import { startFakeGithub } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
-import { GITHUB_API_ORIGIN } from './routeGithubOrigins';
 
 const SLUG = 'octo/shop';
-const OPEN_PATH = `/repos/${SLUG}/pulls?state=open&sort=updated&direction=desc&per_page=100`;
 const SHA = (digit: string): string => digit.repeat(40);
 
 let h: Harness;
@@ -65,6 +65,13 @@ beforeAll(async () => {
   await Session.update({ replacedBySessionId: world.leader }, { where: { id: world.predecessor } });
 });
 
+beforeEach(async () => {
+  const { sequelize } = await import('../database/models');
+  await sequelize.query(`DELETE FROM "githubPulls" WHERE "projectId" = $1`, {
+    bind: [world.project],
+  });
+});
+
 afterAll(async () => {
   await h.stop();
   await api.stop();
@@ -87,20 +94,29 @@ const githubPull = (number: number, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+const storeFromGithub = async (...answers: Array<ReturnType<typeof githubPull>>): Promise<void> => {
+  for (const answer of answers) {
+    await storePull(world.user, world.project, listedPullOf(answer));
+  }
+};
+
 const readPulls = async (sessionId: string, userId = world.user) =>
   h.api(userId, 'GET', `/api/v1/sessions/${sessionId}/pulls`);
 
 describe('the pull requests a session tree opened', () => {
-  test('High: a merged or unrelated pull listed, or a dispatched or hand-off pull missed, or one GitHub read per row: lists the open and draft pulls of the tree, one list call', async () => {
+  test('High: a merged or unrelated pull listed, or a dispatched or hand-off pull missed, or a GitHub read per row: lists the open and draft pulls of the tree from the database', async () => {
     await opened(world.leader, 1);
     await opened(world.dispatched, 2);
     await opened(world.predecessor, 3);
     await opened(world.dispatched, 4);
     await opened(world.unrelated, 5);
     await opened(world.leader, 6);
-    api.route('GET', OPEN_PATH, {
-      body: [githubPull(1), githubPull(2, { draft: true }), githubPull(3), githubPull(5)],
-    });
+    await storeFromGithub(
+      githubPull(1),
+      githubPull(2, { draft: true }),
+      githubPull(3),
+      githubPull(5),
+    );
     const { saveVerdict } = await import('../modules/doorVerdict/store');
     await saveVerdict({
       userId: world.user,
@@ -133,7 +149,7 @@ describe('the pull requests a session tree opened', () => {
     const answer = await readPulls(world.leader);
 
     expect(answer.status).toBe(200);
-    expect(api.requests.slice(requestsBefore).map(({ path }) => path)).toEqual([OPEN_PATH]);
+    expect(api.requests.slice(requestsBefore)).toEqual([]);
     const view = v.parse(SessionPullsSchema, answer.json);
     expect(view.pulls.map((row) => [row.number, row.draft, row.openedByAgent, row.state])).toEqual([
       [3, false, 'Director', 'open'],
@@ -162,7 +178,7 @@ describe('the pull requests a session tree opened', () => {
 
   test('High: a first opener replaced by a later session, or a pull opened a second time: keeps the first opener', async () => {
     await opened(world.unrelated, 1);
-    api.route('GET', OPEN_PATH, { body: [githubPull(1)] });
+    await storeFromGithub(githubPull(1));
 
     const view = v.parse(SessionPullsSchema, (await readPulls(world.leader)).json);
 
@@ -171,47 +187,8 @@ describe('the pull requests a session tree opened', () => {
     ]);
   });
 
-  test('Medium: an open list longer than the hub reads shown as whole: reports the project failed, never a partial list', async () => {
-    const lastPage = 21;
-    const page = (number: number) => ({
-      body: [githubPull(number)],
-      headers: {
-        link: `<${GITHUB_API_ORIGIN}/repos/${SLUG}/pulls?page=${number + 1}>; rel="next"`,
-      },
-    });
-    api.route('GET', OPEN_PATH, page(1));
-    for (let number = 2; number <= lastPage; number += 1) {
-      api.route('GET', `/repos/${SLUG}/pulls?page=${number}`, page(number));
-    }
-
-    const view = v.parse(SessionPullsSchema, (await readPulls(world.leader)).json);
-
-    expect(view.pulls).toEqual([]);
-    expect(view.projects[0]).toMatchObject({ state: 'failed' });
-    expect(view.projects[0]?.error).toContain('more open pull requests');
-  });
-
-  test("Medium: GitHub's failure blanking the menu: answers 200 with the project failed and GitHub's words", async () => {
-    api.route('GET', OPEN_PATH, { status: 502, body: { message: 'Bad Gateway' } });
-
-    const answer = await readPulls(world.leader);
-
-    expect(answer.status).toBe(200);
-    expect(v.parse(SessionPullsSchema, answer.json)).toMatchObject({
-      pulls: [],
-      projects: [
-        {
-          projectId: world.project,
-          name: 'Shop',
-          state: 'failed',
-          error: 'GitHub refused it (HTTP 502): Bad Gateway.',
-        },
-      ],
-    });
-  });
-
   test("High: another user reading a session's pulls: 404, the same as a missing session", async () => {
-    api.route('GET', OPEN_PATH, { body: [githubPull(1)] });
+    await storeFromGithub(githubPull(1));
     expect((await readPulls(world.leader, world.stranger)).status).toBe(404);
     expect((await readPulls(crypto.randomUUID())).status).toBe(404);
     expect((await readPulls(world.leader)).status).toBe(200);

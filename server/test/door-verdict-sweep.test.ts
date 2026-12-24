@@ -79,6 +79,7 @@ const routePull = (pull: Pull): void => {
       number: pull.number,
       title: `Pull request ${pull.number}`,
       state: 'open',
+      updated_at: '2026-12-09T10:00:00Z',
       head: { ref: 'feature', sha: pull.sha },
       base: { ref: pull.baseRef ?? 'main' },
       labels: (pull.labels ?? []).map((name) => ({ name })),

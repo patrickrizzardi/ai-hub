@@ -1,10 +1,18 @@
 import { asBackground, GithubError, githubApi } from '../github';
+import { setWebhookVerified } from '../githubEvents';
 import { readPublicOrigin } from '../proofComment';
 import { ensureWebhookSecret } from '../secrets';
 import type { GitProject } from '../worktrees';
 
 const WEBHOOK_PATH = '/api/v1/webhooks/github';
-const WEBHOOK_EVENTS = ['check_suite', 'check_run', 'workflow_run', 'pull_request'] as const;
+const WEBHOOK_EVENTS = [
+  'check_suite',
+  'check_run',
+  'workflow_run',
+  'status',
+  'pull_request',
+  'push',
+] as const;
 
 const RECHECK_AFTER_MS = 60 * 60_000;
 
@@ -35,11 +43,13 @@ const hookIsCurrent = (hook: Hook): boolean =>
   hook.config?.content_type === 'json' &&
   WEBHOOK_EVENTS.every((event) => hook.events?.includes(event) === true);
 
-const registerOnGithub = async (project: GitProject, token: string, url: string): Promise<void> => {
+const hookWritten = async (
+  project: GitProject,
+  token: string,
+  existing: Hook | undefined,
+  url: string,
+): Promise<Hook> => {
   const { slug } = project;
-  const hooks = await githubApi.list<Hook>(token, `/repos/${slug}/hooks?per_page=100`);
-  const existing = hooks.items.find((hook) => hook.config?.url === url);
-  if (existing !== undefined && hookIsCurrent(existing)) return;
   const body = {
     active: true,
     events: [...WEBHOOK_EVENTS],
@@ -51,10 +61,24 @@ const registerOnGithub = async (project: GitProject, token: string, url: string)
     },
   };
   if (existing === undefined) {
-    await githubApi.request(token, 'POST', `/repos/${slug}/hooks`, { name: 'web', ...body });
-  } else {
-    await githubApi.request(token, 'PATCH', `/repos/${slug}/hooks/${existing.id}`, body);
+    return githubApi.request<Hook>(token, 'POST', `/repos/${slug}/hooks`, { name: 'web', ...body });
   }
+  return githubApi.request<Hook>(token, 'PATCH', `/repos/${slug}/hooks/${existing.id}`, body);
+};
+
+// Registers or updates the hook, reads it back from GitHub, and answers whether what GitHub stores is
+// active, JSON and subscribed to every event the hub needs.
+const registerOnGithub = async (
+  project: GitProject,
+  token: string,
+  url: string,
+): Promise<boolean> => {
+  const { slug } = project;
+  const hooks = await githubApi.list<Hook>(token, `/repos/${slug}/hooks?per_page=100`);
+  const existing = hooks.items.find((hook) => hook.config?.url === url);
+  if (existing !== undefined && hookIsCurrent(existing)) return true;
+  const written = await hookWritten(project, token, existing, url);
+  return hookIsCurrent(await githubApi.request<Hook>(token, 'GET', `/repos/${slug}/hooks/${written.id}`));
 };
 
 const keepOnce = async (project: GitProject, token: string): Promise<void> => {
@@ -65,10 +89,21 @@ const keepOnce = async (project: GitProject, token: string): Promise<void> => {
   const checkedAt = lastCheckedAt.get(key);
   if (checkedAt !== undefined && Date.now() - checkedAt < RECHECK_AFTER_MS) return;
   try {
-    await asBackground('webhookRegistration', async () => registerOnGithub(project, token, url));
+    const verified = await asBackground('webhookRegistration', async () =>
+      registerOnGithub(project, token, url),
+    );
+    setWebhookVerified(project.id, verified);
+    if (!verified) {
+      noteProblem(
+        project.id,
+        `GitHub did not keep the hub's webhook on ${project.slug} as written (it must be active, JSON, and subscribed to ${WEBHOOK_EVENTS.join(', ')}); the hub keeps polling that repository`,
+      );
+      return;
+    }
     lastCheckedAt.set(key, Date.now());
     noteProblem(project.id, null);
   } catch (error) {
+    setWebhookVerified(project.id, false);
     if (!(error instanceof GithubError)) {
       noteProblem(
         project.id,
@@ -87,8 +122,6 @@ const keepOnce = async (project: GitProject, token: string): Promise<void> => {
 };
 
 export const keepWebhookRegistered = async (project: GitProject, token: string): Promise<void> => {
-  const { merge } = project.gitApprovals;
-  if (merge !== 'gated' && merge !== 'never') return;
   const held = running.get(project.id);
   if (held !== undefined) return held;
   const entry = keepOnce(project, token).finally(() => running.delete(project.id));

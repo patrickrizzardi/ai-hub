@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../database/models';
 import { saveVerdict } from '../modules/doorVerdict/store';
-import { forgetListedPulls, LIST_MEMO_MS } from '../modules/pullList/githubPulls';
+import { syncOpenPulls } from '../modules/githubPulls';
+import { gitTokenOf } from '../modules/worktrees/project';
 import { rulesSyncBody } from '../modules/rulesSync/syncPullRequest';
 import { ProjectPullsSchema } from '../../shared/validation/PullList';
 import type { ProjectPulls } from '../../shared/validation/PullList';
@@ -50,9 +51,28 @@ beforeAll(async () => {
   });
 });
 
-beforeEach(() => {
-  forgetListedPulls();
+beforeEach(async () => {
+  await sequelize.query(`DELETE FROM "githubPulls" WHERE "projectId" = $1`, { bind: [world.project] });
+  await sequelize.query(`DELETE FROM "githubPullSyncs" WHERE "projectId" = $1`, {
+    bind: [world.project],
+  });
+  for (const digit of '0123456789abcdef') {
+    const sha = SHA(digit);
+    api.route('GET', `/repos/${SLUG}/commits/${sha}/check-runs`, { body: { check_runs: [] } });
+    api.route('GET', `/repos/${SLUG}/commits/${sha}/status`, { body: { statuses: [] } });
+  }
+  api.route('GET', `/repos/${SLUG}/actions/runs`, { body: { workflow_runs: [] } });
 });
+
+// The backup path fills the stored table from GitHub (the verdict sweep does this every pass).
+const fillFromGithub = async (): Promise<void> => {
+  await syncOpenPulls({
+    userId: world.user,
+    projectId: world.project,
+    slug: SLUG,
+    token: await gitTokenOf(world.user),
+  });
+};
 
 afterAll(async () => {
   await h.stop();
@@ -139,7 +159,7 @@ const insertDrive = async (number: number | null, sha: string, status: string): 
 };
 
 describe('the pull request list of a project', () => {
-  test('Medium: merged read as closed, or a verdict or drive count of another head or pull, or a GitHub read per pull: lists every state with the stored verdict and finished drives', async () => {
+  test('Medium: merged read as closed, or a verdict or drive count of another head or pull, or a GitHub read on read: lists every state from the database with the stored verdict and finished drives', async () => {
     routeList([
       { number: 1, sha: SHA('1'), updated: '2026-12-09T12:00:00Z' },
       { number: 2, draft: true, sha: SHA('2') },
@@ -166,15 +186,13 @@ describe('the pull request list of a project', () => {
     await insertDrive(4, SHA('4'), 'finished');
     await insertDrive(null, SHA('2'), 'finished');
     await insertDrive(null, SHA('9'), 'finished');
+    await fillFromGithub();
     const requestsBefore = api.requests.length;
 
     const answer = await readPulls();
 
     expect(answer.status).toBe(200);
-    expect(api.requests.slice(requestsBefore).map(({ path }) => path)).toEqual([
-      OPEN_PATH,
-      CLOSED_PATH,
-    ]);
+    expect(api.requests.slice(requestsBefore)).toEqual([]);
     const view = v.parse(ProjectPullsSchema, answer.json);
     expect(view).toMatchObject({
       projectId: world.project,
@@ -193,7 +211,7 @@ describe('the pull request list of a project', () => {
     ]);
     expect(rowOf(view, 1)).toMatchObject({
       title: 'Pull request 1',
-      updatedAt: '2026-12-09T12:00:00Z',
+      updatedAt: '2026-12-09T12:00:00.000Z',
       endedAt: null,
       headSha: SHA('1'),
       htmlUrl: `https://github.com/${SLUG}/pull/1`,
@@ -203,11 +221,11 @@ describe('the pull request list of a project', () => {
     });
     expect(rowOf(view, 2)).toMatchObject({ verdict: null, driveCount: 1 });
     expect(rowOf(view, 3)).toMatchObject({
-      endedAt: '2026-12-08T09:00:00Z',
+      endedAt: '2026-12-08T09:00:00.000Z',
       verdict: { kind: 'noProof', onOlderHead: false },
     });
     expect(rowOf(view, 4)).toMatchObject({
-      endedAt: '2026-12-07T09:00:00Z',
+      endedAt: '2026-12-07T09:00:00.000Z',
       verdict: null,
       driveCount: 1,
     });
@@ -228,6 +246,7 @@ describe('the pull request list of a project', () => {
     ]);
     await storeVerdict(10, SHA('d'), 'needsChief');
     await storeVerdict(12, SHA('f'), 'noProof');
+    await fillFromGithub();
 
     const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
 
@@ -261,6 +280,7 @@ describe('the pull request list of a project', () => {
       body: [pullAnswer({ number: 363, draft: true, updated: '2026-11-10T09:00:00Z' })],
     });
     api.route('GET', CLOSED_PATH, { body: [] });
+    await fillFromGithub();
 
     const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
 
@@ -285,15 +305,18 @@ describe('the pull request list of a project', () => {
     api.route('GET', `/repos/${SLUG}/pulls?state=closed&page=3`, page(203, 4));
     api.route('GET', `/repos/${SLUG}/pulls?state=closed&page=4`, page(204, null));
     const requestsBefore = api.requests.length;
+    await fillFromGithub();
+    const readsToFill = api.requests.length - requestsBefore;
 
     const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
 
-    expect(view.pulls.map((row) => row.number)).toEqual([201, 202, 203]);
+    expect(view.pulls.map((row) => row.number).toSorted()).toEqual([201, 202, 203]);
     expect(view.closedTruncated).toBe(true);
-    expect(api.requests.length - requestsBefore).toBe(4);
+    expect(readsToFill).toBe(4);
+    expect(api.requests.length - requestsBefore).toBe(readsToFill);
   });
 
-  test('Medium: closed pages read one after another, or a repeat load asking GitHub again inside the memo: reads the pages after the first at once and answers a repeat from the hub', async () => {
+  test('Medium: closed pages read one after another: reads the pages after the first at once', async () => {
     const closedPage = (number: number, withLast: boolean) => ({
       body: [pullAnswer({ number, state: 'closed', closed: '2026-12-01T00:00:00Z' })],
       headers: withLast
@@ -322,39 +345,21 @@ describe('the pull request list of a project', () => {
     api.route('GET', `/repos/${SLUG}/pulls?state=closed&page=3`, secondOrThird(303));
     const requestsBefore = api.requests.length;
 
-    const first = v.parse(ProjectPullsSchema, (await readPulls()).json);
-    const askedFirst = api.requests.length - requestsBefore;
-    const repeat = v.parse(ProjectPullsSchema, (await readPulls()).json);
+    await fillFromGithub();
 
-    expect(first.pulls.map((row) => row.number)).toEqual([301, 302, 303]);
-    expect(first.closedTruncated).toBe(true);
-    expect(askedFirst).toBe(4);
-    expect(repeat).toEqual(first);
-    expect(api.requests.length - requestsBefore).toBe(askedFirst);
-
-    const startedAt = Date.now();
-    setSystemTime(startedAt + LIST_MEMO_MS + 1);
-    try {
-      await readPulls();
-    } finally {
-      setSystemTime();
-    }
-    expect(api.requests.length - requestsBefore).toBeGreaterThan(askedFirst);
+    expect(api.requests.length - requestsBefore).toBe(4);
+    const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
+    expect(view.pulls.map((row) => row.number).toSorted()).toEqual([301, 302, 303]);
+    expect(view.closedTruncated).toBe(true);
   });
 
-  test("Medium: one project's GitHub failure failing the whole page: answers 200 with the project failed and GitHub's words", async () => {
-    api.route('GET', OPEN_PATH, { status: 502, body: { message: 'Bad Gateway' } });
+  test('Medium: a project the hub has not synced yet shown as having no pull requests: answers ok with syncedAt null, and no GitHub read', async () => {
+    const requestsBefore = api.requests.length;
 
-    const answer = await readPulls();
+    const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
 
-    expect(answer.status).toBe(200);
-    expect(v.parse(ProjectPullsSchema, answer.json)).toMatchObject({
-      projectId: world.project,
-      state: 'failed',
-      error: 'GitHub refused it (HTTP 502): Bad Gateway.',
-      pulls: [],
-      closedTruncated: false,
-    });
+    expect(view).toMatchObject({ state: 'ok', syncedAt: null, pulls: [], closedTruncated: false });
+    expect(api.requests.length).toBe(requestsBefore);
   });
 
   test('Medium: a GitHub read or an error for a project with no repository: answers noGithub', async () => {
@@ -376,6 +381,7 @@ describe('the pull request list of a project', () => {
 
   test("High: another user reading a project's pulls, verdicts and drives: 404, the same as a missing project", async () => {
     routeList([{ number: 1 }]);
+    await fillFromGithub();
     expect((await readPulls(world.project, world.stranger)).status).toBe(404);
     expect((await readPulls(world.project + 100_000)).status).toBe(404);
     expect((await readPulls()).status).toBe(200);

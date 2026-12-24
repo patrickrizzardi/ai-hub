@@ -9,7 +9,8 @@ export type BackgroundCaller =
   | 'proofCleanup'
   | 'requiredChecks'
   | 'mergeEvent'
-  | 'webhookRegistration';
+  | 'webhookRegistration'
+  | 'githubPullSync';
 
 export type GithubCaller = BackgroundCaller | 'interactive';
 

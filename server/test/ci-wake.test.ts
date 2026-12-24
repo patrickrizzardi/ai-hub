@@ -110,6 +110,7 @@ const open = (...pulls: Array<Pull>): void => {
         number: pull.number,
         title: `Pull request ${pull.number}`,
         state: 'open',
+        updated_at: '2026-12-14T10:00:00Z',
         head: { ref: 'feature', sha: pull.sha },
         base: { ref: 'main' },
         labels: [],

@@ -1,12 +1,12 @@
 import type { ProjectPulls, PullRow, PullVerdict } from '../../../shared/validation/PullList';
 import { finishedDriveCounts } from '../doorVerdict';
 import { GithubError } from '../github/client';
+import { projectSync, storedPullsForList } from '../githubPulls/store';
+import type { StoredPullDetail } from '../githubPulls/store';
 import { findProject } from '../projects/projects';
 import { isRulesSyncHead, pathsListedIn, ruleNameOf } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';
-import { gitTokenOf, repoProjectFrom } from '../worktrees/project';
-import { listPulls } from './githubPulls';
-import type { ListedPull } from './githubPulls';
+import { repoProjectFrom } from '../worktrees/project';
 import { verdictsByPull } from './store';
 import type { StoredVerdictSummary } from './store';
 
@@ -26,7 +26,7 @@ const verdictOf = (
   };
 };
 
-const ruleSyncOf = (pull: ListedPull, slug: string): PullRow['ruleSync'] => {
+const ruleSyncOf = (pull: StoredPullDetail, slug: string): PullRow['ruleSync'] => {
   if (!isRulesSyncHead({ ref: pull.headRef, repoSlug: pull.headRepoSlug }, slug)) return null;
   const paths = pathsListedIn(pull.body);
   return {
@@ -44,7 +44,7 @@ export const pullRowsOf = async (
   userId: number,
   projectId: number,
   slug: string,
-  pulls: ReadonlyArray<ListedPull>,
+  pulls: ReadonlyArray<StoredPullDetail>,
 ): Promise<Array<PullRow>> => {
   const numbers = pulls.map((pull) => pull.number);
   const [verdicts, drives] = await Promise.all([
@@ -61,7 +61,11 @@ export const pullRowsOf = async (
       updatedAt: pull.updatedAt,
       endedAt: pull.endedAt,
       headSha: pull.headSha,
+      headRef: pull.headRef,
+      baseRef: pull.baseRef,
       htmlUrl: pull.htmlUrl,
+      ci: pull.ci,
+      syncedAt: pull.syncedAt,
       verdict: ruleSync === null ? verdictOf(verdicts.get(pull.number), pull.headSha) : null,
       driveCount: drives.get(pull.number) ?? 0,
       ruleSync,
@@ -79,14 +83,28 @@ export const projectPulls = async (userId: number, projectId: number): Promise<P
       state: 'noGithub',
       error: null,
       closedTruncated: false,
+      syncedAt: null,
       pulls: [],
     };
   }
   const { slug } = project.github;
   try {
-    const { pulls, closedTruncated } = await listPulls(await gitTokenOf(userId), slug);
-    const rows = await pullRowsOf(userId, project.id, slug, pulls);
-    return { ...base, slug, state: 'ok', error: null, closedTruncated, pulls: rows };
+    const sync = await projectSync(project.userId, project.id);
+    const rows = await pullRowsOf(
+      userId,
+      project.id,
+      slug,
+      await storedPullsForList(userId, project.id),
+    );
+    return {
+      ...base,
+      slug,
+      state: 'ok',
+      error: null,
+      closedTruncated: sync?.closedTruncated ?? false,
+      syncedAt: sync === null ? null : sync.syncedAt.toISOString(),
+      pulls: rows,
+    };
   } catch (error) {
     return {
       ...base,
@@ -94,6 +112,7 @@ export const projectPulls = async (userId: number, projectId: number): Promise<P
       state: 'failed',
       error: failureOf(error),
       closedTruncated: false,
+      syncedAt: null,
       pulls: [],
     };
   }

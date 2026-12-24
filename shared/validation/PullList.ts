@@ -35,6 +35,60 @@ export const RuleSyncSchema = v.object({
 
 export type RuleSync = v.InferOutput<typeof RuleSyncSchema>;
 
+export const ciStatuses = ['none', 'pending', 'pass', 'fail'] as const;
+
+/*
+ * The CI of a pull request's head commit as the hub last stored it (modules/githubPulls): `status`
+ * is none when no check has registered, pending while any check or workflow run is unfinished, fail
+ * when any finished check failed, else pass. `headSha` is the head those counts were computed for;
+ * after a push it differs from the row's headSha until the new head's checks are stored.
+ */
+export const PullCiSchema = v.object({
+  status: v.picklist(ciStatuses),
+  passed: v.number(),
+  failed: v.number(),
+  pending: v.number(),
+  skipped: v.number(),
+  headSha: v.string(),
+});
+
+export type PullCi = v.InferOutput<typeof PullCiSchema>;
+
+/*
+ * The fields of a pull request the hub stores from GitHub's deliveries (never read from GitHub when
+ * a client asks): the row the pulls list holds, less the verdict, drive count and rule sync, which
+ * the hub computes at read time. `syncedAt` is when a delivery or a backup pass last confirmed it.
+ */
+export const StoredPullSchema = v.object({
+  number: v.number(),
+  title: v.string(),
+  state: v.picklist(pullStates),
+  draft: v.boolean(),
+  updatedAt: v.string(),
+  endedAt: v.nullable(v.string()),
+  headSha: v.string(),
+  headRef: v.string(),
+  baseRef: v.string(),
+  htmlUrl: v.string(),
+  ci: PullCiSchema,
+  syncedAt: v.string(),
+});
+
+export type StoredPull = v.InferOutput<typeof StoredPullSchema>;
+
+/*
+ * `rowUpdated` kind `pull` (RowUpdated.ts): a pull request's stored row changed (a delivery or a
+ * backup pass changed its state, draft, head, title, CI or merged/closed time), pushed to the
+ * project's owner. The client swaps it into its list by (projectId, pull.number), keeping the
+ * verdict and drive count it holds; a number it does not hold is a new row.
+ */
+export const PullPushSchema = v.object({
+  projectId: v.number(),
+  pull: StoredPullSchema,
+});
+
+export type PullPush = v.InferOutput<typeof PullPushSchema>;
+
 export const PullRowSchema = v.object({
   number: v.number(),
   title: v.string(),
@@ -43,7 +97,11 @@ export const PullRowSchema = v.object({
   updatedAt: v.string(),
   endedAt: v.nullable(v.string()),
   headSha: v.string(),
+  headRef: v.string(),
+  baseRef: v.string(),
   htmlUrl: v.string(),
+  ci: PullCiSchema,
+  syncedAt: v.string(),
   verdict: v.nullable(PullVerdictSchema),
   driveCount: v.number(),
   ruleSync: v.nullable(RuleSyncSchema),
@@ -58,6 +116,8 @@ export const ProjectPullsSchema = v.object({
   state: v.picklist(pullListStates),
   error: v.nullable(v.string()),
   closedTruncated: v.boolean(),
+  // when the hub last confirmed this project's pull requests from GitHub; null before the first sync
+  syncedAt: v.nullable(v.string()),
   pulls: v.array(PullRowSchema),
 });
 
