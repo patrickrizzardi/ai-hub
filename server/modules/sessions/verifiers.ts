@@ -1,4 +1,5 @@
 import Agent from '../../database/models/Agent';
+import { onTableWritten } from '../../database/tableWrites';
 import Task from '../../database/models/Task';
 import TaskVerification from '../../database/models/TaskVerification';
 import { endedWithoutVerdict } from '../board/verify';
@@ -27,8 +28,10 @@ import { queuedVerifications, usersWithQueuedVerifications } from './verifierQue
  *
  * A launch starts when it can take a place under the hub's running-agents limit and the agent's seat
  * cap, as a dispatch does (places.ts). When none is free it waits, never failing the round: its row
- * (verifierQueue.ts) is the queue, tried again when a run opens or closes, every SWEEP_INTERVAL_MS, and
- * once the hub starts, so a restart loses nothing. A launch also waits while Pause all or a hold on its
+ * (verifierQueue.ts) is the queue, tried again when a run opens or closes, when a hold on a session or
+ * Pause all ends (the same count change), when a seat cap or the running-agents limit is written (a
+ * write to the agents or hubSettings table), and once the hub starts, so a restart loses nothing. No
+ * timer stands in for those. A launch also waits while Pause all or a hold on its
  * lead stands, and starts after the release; a Kill of the lead (or Kill all) ends it as ending without a
  * verdict, as it does a running verifier. A launch whose card moved on or got a newer round meanwhile
  * ends the same way. Any other failure to start (the agent is not attached to the card's project, no
@@ -39,8 +42,6 @@ import { queuedVerifications, usersWithQueuedVerifications } from './verifierQue
  * it (a Kill drops that message, so a killed verifier ends the round). A settle of any other session
  * finds no open row and does nothing.
  */
-
-export const SWEEP_INTERVAL_MS = 30_000;
 
 const failed =
   (what: string) =>
@@ -193,9 +194,9 @@ export const watchVerifiers = (): void => {
   onCountsChange((userId) => {
     requestVerifierStarts(userId).catch(failed('Starting the waiting verifiers failed'));
   });
-  setInterval(() => {
+  onTableWritten(['agents', 'hubSettings'], () => {
     sweep().catch(failed('Sweeping the waiting verifiers failed'));
-  }, SWEEP_INTERVAL_MS).unref();
+  });
   sweep().catch(failed('Starting the waiting verifiers at boot failed'));
   onSettled(async (sessionId) => {
     if (heldCount(sessionId) > 0) return;
