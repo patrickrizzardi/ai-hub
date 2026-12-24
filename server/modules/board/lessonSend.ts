@@ -1,10 +1,8 @@
 import Agent from '../../database/models/Agent';
 import Session from '../../database/models/Session';
 import type { LessonSend, LessonView } from '../../../shared/validation/Lesson';
-import { TurnError } from '../claude/runError';
-import { ImageError } from '../images/errors';
-import { LibraryError } from '../library/errors';
 import { dispatch, hubAttachOf } from '../sessions/dispatch';
+import { dispatchReasonOf } from './dispatchReason';
 import { BoardError } from './errors';
 import { findLesson, readyToSend, recordSent } from './lessons';
 
@@ -45,20 +43,6 @@ const assertTarget = async (userId: number, target: LessonSend['target']): Promi
   }
 };
 
-// What a dispatch refusal says, when it was written to be shown; anything else is logged.
-const reasonOf = (error: unknown): string => {
-  if (
-    error instanceof LibraryError ||
-    error instanceof TurnError ||
-    error instanceof ImageError ||
-    error instanceof BoardError
-  ) {
-    return error.message;
-  }
-  console.error('Sending a lesson failed', error);
-  return 'Something went wrong';
-};
-
 // Closing line the hub adds to every sent lesson, after the owner's own message: it tells the
 // receiving agent how to close the lesson itself (mark_lesson_applied), which the message the owner
 // edits cannot be relied on to say.
@@ -96,7 +80,7 @@ export const sendLesson = async (
       text: `${send.message}\n\n${markAppliedLine(id)}`,
       attach: hubAttachOf,
     }).catch(async (error: unknown) => {
-      const reason = sentence(reasonOf(error));
+      const reason = sentence(dispatchReasonOf(error, 'Sending a lesson'));
       throw new BoardError(
         approvedNow
           ? `The lesson is approved, but it was not sent: ${reason} Send it again from the lesson.`

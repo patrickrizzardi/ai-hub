@@ -6,6 +6,8 @@ import Lesson from '../../database/models/Lesson';
 import type { LessonAttributes } from '../../database/models/Lesson';
 import LessonPlan from '../../database/models/LessonPlan';
 import Session from '../../database/models/Session';
+import Task from '../../database/models/Task';
+import type { AarItemRef, StoredAar } from '../../../shared/validation/Aar';
 import { AGENT_MOVES, LESSONS_PER_PLAN, OWNER_MOVES } from '../../../shared/validation/Lesson';
 import type {
   LessonRecord,
@@ -16,6 +18,7 @@ import type {
 } from '../../../shared/validation/Lesson';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { delegateReach } from '../org/reach';
+import { hasItem, itemLines } from './aarItems';
 import { BoardError } from './errors';
 import { assertSees } from './visibility';
 
@@ -60,8 +63,15 @@ type Reviewer =
 
 const PARKED_REASON = `Its plan already had ${LESSONS_PER_PLAN} lessons, so this one was stored as parked`;
 
-// The lessons as views, in the order given, with their plan links read once for all of them.
-const viewsOf = async (
+export const isToDecide = (
+  lesson: Pick<Lesson, 'status' | 'cardTaskId' | 'dispatchedAt'>,
+): boolean =>
+  lesson.status === 'pending' ||
+  lesson.status === 'parked' ||
+  (lesson.status === 'approved' && lesson.cardTaskId === null && lesson.dispatchedAt === null);
+
+// The lessons as views, in the order given, with their plan links and cards' projects read once for all of them.
+export const viewsOf = async (
   userId: number,
   lessons: ReadonlyArray<Lesson>,
   transaction?: Transaction,
@@ -72,6 +82,15 @@ const viewsOf = async (
     order: [['planId', 'ASC']],
     ...(transaction === undefined ? {} : { transaction }),
   });
+  const cardIds = lessons.flatMap(({ cardTaskId }) => (cardTaskId === null ? [] : [cardTaskId]));
+  const cards =
+    cardIds.length === 0
+      ? []
+      : await Task.findAll({
+          attributes: ['id', 'projectId'],
+          where: { userId, id: { [Op.in]: cardIds } },
+          ...(transaction === undefined ? {} : { transaction }),
+        });
   return lessons.map((lesson) => {
     const own = links.filter((link) => link.lessonId === lesson.id);
     const from = own.find((link) => link.kind === 'from');
@@ -98,6 +117,14 @@ const viewsOf = async (
       appliedByAgentId: lesson.appliedByAgentId,
       fromPlanId: from.planId,
       appliedPlanIds: own.filter((link) => link.kind === 'applied').map((link) => link.planId),
+      aarItem:
+        lesson.aarItemKind === null || lesson.aarItemNumber === null
+          ? null
+          : { kind: lesson.aarItemKind, number: lesson.aarItemNumber },
+      cardTaskId: lesson.cardTaskId,
+      cardProjectId: cards.find((card) => card.id === lesson.cardTaskId)?.projectId ?? null,
+      toDecide: isToDecide(lesson),
+      reopensTo: lesson.status === 'archived' ? lesson.rejectedFromStatus : null,
       version: lesson.version,
       createdAt: lesson.createdAt.toISOString(),
       updatedAt: lesson.updatedAt.toISOString(),
@@ -105,7 +132,7 @@ const viewsOf = async (
   });
 };
 
-const viewOf = async (
+export const viewOf = async (
   userId: number,
   lesson: Lesson,
   transaction?: Transaction,
@@ -115,8 +142,23 @@ const viewOf = async (
   return view;
 };
 
-const publish = (userId: number, row: LessonView): void => {
+export const publishLesson = (userId: number, row: LessonView): void => {
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'lesson', row });
+};
+
+const assertItemExists = (planId: number, aar: StoredAar | null, item: AarItemRef): void => {
+  if (aar === null) {
+    throw new BoardError(
+      `Plan ${planId} has no stored review yet, so a lesson cannot name the item ${item.kind} ${item.number}: submit_aar first, or leave aarItem out`,
+      'invalid',
+    );
+  }
+  if (!hasItem(aar, item)) {
+    throw new BoardError(
+      `Plan ${planId}'s review has no ${item.kind} item ${item.number}. Its items: ${itemLines(aar).join(' | ') || 'none'}`,
+      'invalid',
+    );
+  }
 };
 
 export const recordLesson = async (
@@ -126,12 +168,14 @@ export const recordLesson = async (
 ): Promise<LessonView> => {
   const view = await sequelize.transaction(async (transaction) => {
     const plan = await BoardPlan.findOne({
-      attributes: ['id'],
+      attributes: ['id', 'aar'],
       where: { id: input.fromPlanId, userId },
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
     if (plan === null) throw new BoardError(`Plan ${input.fromPlanId} not found`, 'invalid');
+    const item = input.aarItem ?? null;
+    if (item !== null) assertItemExists(plan.id, plan.aar, item);
     if (input.instanceTaskId !== undefined && input.instanceTaskId !== null) {
       await assertSees(userId, writer.agentId, input.instanceTaskId);
     }
@@ -149,13 +193,15 @@ export const recordLesson = async (
       transaction,
     });
     const parked = earlier >= LESSONS_PER_PLAN;
-    const { fromPlanId: _from, ...fields } = input;
+    const { fromPlanId: _from, aarItem: _aarItem, ...fields } = input;
     const lesson = await Lesson.create(
       {
         ...fields,
         cost: fields.cost ?? null,
         instanceTaskId: fields.instanceTaskId ?? null,
         instanceSessionId: fields.instanceSessionId ?? null,
+        aarItemKind: item?.kind ?? null,
+        aarItemNumber: item?.number ?? null,
         userId,
         writtenByAgentId: writer.agentId,
         status: parked ? 'parked' : 'pending',
@@ -169,7 +215,7 @@ export const recordLesson = async (
     );
     return viewOf(userId, lesson, transaction);
   });
-  publish(userId, view);
+  publishLesson(userId, view);
   return view;
 };
 
@@ -297,6 +343,8 @@ const moveLessonWithOutcome = async (
       {
         status: change.status,
         statusReason: change.reason ?? keptReason(lesson),
+        rejectedFromStatus: null,
+        rejectedFromReason: null,
         ...reviewerColumns(reviewer, change.status),
         version: lesson.version + 1,
       },
@@ -304,7 +352,7 @@ const moveLessonWithOutcome = async (
     );
     return { view: await current(), changed: true };
   });
-  if (outcome.changed) publish(userId, outcome.view);
+  if (outcome.changed) publishLesson(userId, outcome.view);
   return outcome;
 };
 
@@ -410,7 +458,7 @@ export const recordSent = async (
     );
     return viewOf(userId, lesson, transaction);
   });
-  publish(userId, view);
+  publishLesson(userId, view);
   return view;
 };
 

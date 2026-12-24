@@ -59,7 +59,7 @@ export type BoardScope = (typeof boardScopes)[number];
 const StatusSchema = v.picklist(taskStatuses);
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 const VersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
-const BOARD_TITLE_MAX = 300;
+export const BOARD_TITLE_MAX = 300;
 export const BoardTitleSchema = v.pipe(
   v.string(),
   v.trim(),

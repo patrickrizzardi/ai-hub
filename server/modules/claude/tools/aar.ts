@@ -11,7 +11,7 @@ import type { HubOps } from './contract';
  * attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
  */
 
-export const READ_AAR_PACK_DESCRIPTION = `Read-only: the after action review pack of a plan, its records as plain text, one line each starting with its source label in square brackets, such as [card #12 event 3] or [card #12 claim 2]. It holds the plan's intent word for word with its measures, and per card the exit test, claims, verifier verdicts and findings, escalations, blocks with reasons, a spike's prediction beside its findings, and the status history with time in each status. A plan with a verifier fail, an escalation, a block or a time-box hit is troubled and gets four questions (what was supposed to happen, what happened, why it differed, what to sustain and improve); any other plan is clean and gets one (what went right, and why). The answer lists the questions with the pack, and the stored review once there is one. It works for a plan still running, and then the pack is the plan so far. To answer, call submit_aar.`;
+export const READ_AAR_PACK_DESCRIPTION = `Read-only: the after action review pack of a plan, its records as plain text, one line each starting with its source label in square brackets, such as [card #12 event 3] or [card #12 claim 2]. It holds the plan's intent word for word with its measures, and per card the exit test, claims, verifier verdicts and findings, escalations, blocks with reasons, a spike's prediction beside its findings, and the status history with time in each status. A plan with a verifier fail, an escalation, a block or a time-box hit is troubled and gets four questions (what was supposed to happen, what happened, why it differed, what to sustain and improve); any other plan is clean and gets one (what went right, and why). The answer lists the questions with the pack, and the stored review once there is one, with its items numbered for record_lesson's aarItem. It works for a plan still running, and then the pack is the plan so far. To answer, call submit_aar.`;
 
 export const SUBMIT_AAR_DESCRIPTION = `Submit the after action review of a plan whose cards are all done or cancelled; it is stored on the plan once and cannot be edited. The pack and the questions come from read_aar_pack. Fill answers by the kind of plan the questions name. Troubled plan: supposed, happened, causes, sustain, improve, all required. Clean plan: wentRight. Every cause, sustain item and wentRight entry needs a quote, text copied exactly from a pack line, and its source, that line's label; the hub compiles the pack again, refuses a quote that is not under that label, and says which one failed. Also refused: a plan with open cards, answers holding the other kind's fields, and a plan that has its review already.`;
 
@@ -67,7 +67,7 @@ export const submitAarTool = (ops: HubOps): ReturnType<typeof tool<typeof submit
     try {
       const stored = await ops.aarSubmit({ planId: id, answers });
       return toolText(
-        `After action review of plan ${id} stored as ${stored.kind}. Record lessons with record_lesson (fromPlanId ${id}), each tied to a cause or sustain item you quoted.`,
+        `After action review of plan ${id} stored as ${stored.kind}. Record lessons with record_lesson (fromPlanId ${id}), each naming the item it answers with aarItem (cause, sustain, improve or wentRight, counting from 1 in the order you submitted them).`,
       );
     } catch (error) {
       return failure('After action review refused', error);

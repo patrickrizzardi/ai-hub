@@ -1,12 +1,13 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { aarItemKinds } from '../../../../shared/validation/Aar';
 import { changeTargetKinds, LESSONS_PER_PLAN } from '../../../../shared/validation/Lesson';
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
 export const RECORD_LESSON_DESCRIPTION =
-  "Record one lesson from a plan's after action review: a class of problem, not one instance, with its cause, a change target and an end state that shows the change was made. The answer says whether it was stored as pending or parked. A plan, card or session you may not use is refused with the id named, and nothing is stored; the lesson can't be edited or deleted afterwards.";
+  "Record one lesson from a plan's after action review: a class of problem, not one instance, with its cause, a change target and an end state that shows the change was made. The answer says whether it was stored as pending or parked. Name the review item it answers with aarItem so the owner reads it beside that item. A plan, card, session or review item you may not use is refused with it named, and nothing is stored; the lesson can't be edited or deleted afterwards.";
 
 export const REVIEW_LESSON_DESCRIPTION =
   'Approve or archive a pending or parked lesson written by an agent you lead, meaning one your delegate lines reach (view_org shows them). Any other lesson is refused, your own and one whose writer was deleted included. Approving does not make the change. A lesson that is not pending or parked, one that does not exist, and a status left out with lessonId are refused. Leave lessonId out to list the lessons you may review; status and reason are then ignored.';
@@ -32,6 +33,15 @@ const recordInput = {
   endState: text.describe('How anyone can check the change was made'),
   cost: text.describe('What the problem cost, such as fix rounds or time').optional(),
   fromPlanId: id.describe("The plan whose review this is; any of the owner's plans (read_board)"),
+  aarItem: z
+    .object({
+      kind: z.enum(aarItemKinds),
+      number: id.describe("The item's place in its list, counting from 1"),
+    })
+    .optional()
+    .describe(
+      "The item of the plan's stored review this lesson answers: cause, sustain or improve of a troubled review, or wentRight of a clean one, numbered as read_aar_pack lists them. The plan must have its stored review (submit_aar) and that item must exist. Left out, the lesson answers no item.",
+    ),
   instanceTaskId: id.optional().describe('The card it came from; one you can see on read_board'),
   instanceSessionId: z
     .uuid()

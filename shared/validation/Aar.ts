@@ -14,6 +14,17 @@ export const aarKinds = ['clean', 'troubled'] as const;
 
 export type AarKind = (typeof aarKinds)[number];
 
+export const aarItemKinds = ['cause', 'sustain', 'improve', 'wentRight'] as const;
+
+export type AarItemKind = (typeof aarItemKinds)[number];
+
+export const AarItemRefSchema = v.strictObject({
+  kind: v.picklist(aarItemKinds),
+  number: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+});
+
+export type AarItemRef = v.InferOutput<typeof AarItemRefSchema>;
+
 const Text = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(4000));
 
 // The shortest quote taken as evidence: shorter ones match almost any pack.

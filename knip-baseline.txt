@@ -183,7 +183,6 @@ exports server/modules/backup/s3.ts PART_BYTES
 exports server/modules/backup/s3.ts PART_QUEUE
 exports server/modules/bashIdle/refusal.ts withoutHeredocBodies
 exports server/modules/board/aar.ts kindOf
-exports server/modules/board/aar.ts packWithQuestions
 exports server/modules/board/aar.ts questionsOf
 exports server/modules/board/aar.ts quoteProblems
 exports server/modules/board/execution.ts citedPath
@@ -737,7 +736,6 @@ exports shared/validation/Org.ts OrgSeatDeleteAnswerSchema
 exports shared/validation/Org.ts OrgSeatViewSchema
 exports shared/validation/Org.ts OrgShapeGroupSchema
 exports shared/validation/PlanPlanning.ts PlanHardToUndoSchema
-exports shared/validation/PlanReview.ts PlanReviewRowSchema
 exports shared/validation/PlanSession.ts planSessionStatuses
 exports shared/validation/PlanSession.ts planWaits
 exports shared/validation/Project.ts VerifyFailLimitSchema
