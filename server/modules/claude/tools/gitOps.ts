@@ -23,7 +23,11 @@ export const WORKFLOW_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export type PullListState = 'open' | 'closed' | 'all';
 
 export interface GitOps extends GitReadOps {
-  worktreeCreate: (input: { branch: string; base?: string | undefined }) => Promise<string>;
+  worktreeCreate: (input: {
+    branch?: string | undefined;
+    base?: string | undefined;
+    pull?: number | undefined;
+  }) => Promise<string>;
   worktreeStatus: () => Promise<string>;
   worktreeRemove: (input: { reason?: string | undefined }) => Promise<string>;
   status: () => Promise<string>;
