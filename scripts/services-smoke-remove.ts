@@ -14,7 +14,7 @@ import type { Attached } from './services-smoke';
  * grant of the project user on those names and on the session copy's, and leaves Smoke Shop's
  * first. On Smoke Shop's own Postgres 18, which lets one attachment hold a name and one that
  * extends it: the removal is refused while a launch holds the instance, then drops the added
- * smoke_pg_extra and the scratch database the project's role made from it, and keeps
+ * smoke_pg_extra and the scratch database made under that database's own role, and keeps
  * smoke_pg_extra_test (the attachment's, extending it) with its own scratch database, and one the
  * admin made under a name that extends it; then removing an added `smoke` keeps smoke_shop, the
  * attachment's first database, which extends it. Each throws when what it shows does not hold.
@@ -124,10 +124,17 @@ const postgresRemove = async (
     max: 1,
   });
   const launch = await runtime.projectRuntimeEnv(at.shop, { consumer: 'hub', sessionId: null });
-  const asProject = new SQL(launch.env['PG_URL'] ?? '');
   try {
-    await asProject.unsafe('CREATE DATABASE "smoke_pg_extra_t1"');
-    await asProject.unsafe('CREATE DATABASE "smoke_pg_extra_test_t1"');
+    for (const [base, scratch] of [
+      ['smoke_pg_extra', 'smoke_pg_extra_t1'],
+      ['smoke_pg_extra_test', 'smoke_pg_extra_test_t1'],
+    ] as const) {
+      const [owner] = await asAdmin<Array<{ owner: string }>>`
+        SELECT r.rolname AS owner FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+         WHERE d.datname = ${base}`;
+      if (owner === undefined) throw new Error(`Postgres has no database ${base}`);
+      await asAdmin.unsafe(`CREATE DATABASE "${scratch}" OWNER "${owner.owner}"`);
+    }
     await asAdmin.unsafe('CREATE DATABASE "smoke_pg_extra_admin"');
     expectCode(
       'Postgres removing while a launch holds the instance',
@@ -137,7 +144,6 @@ const postgresRemove = async (
       'attachmentInUse',
     );
   } finally {
-    await asProject.close();
     launch.release();
   }
   try {
