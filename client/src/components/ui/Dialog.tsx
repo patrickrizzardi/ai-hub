@@ -51,7 +51,7 @@ interface DialogProps {
    * The control to open on, found in the dialog's body (the variable a row was clicked for); when
    * it finds none, `focusFirstField` or the default applies.
    */
-  readonly focusOn?: (body: HTMLElement) => HTMLElement | null;
+  readonly focusOn?: ((body: HTMLElement) => HTMLElement | null) | undefined;
 }
 
 // The controls a form can open on, in the order they appear: a field typed into, or the chosen

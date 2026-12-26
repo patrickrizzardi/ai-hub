@@ -73,7 +73,15 @@ const ConnectionResult = ({
  * A uid 0 login shows the root advice in the popup of the first-connect advice; it never blocks.
  * Both key dialogs (the SSH entry's and Settings › Secrets) show this.
  */
-export const KeyConnectStage = ({ result }: { readonly result: KeySetResult }): ReactElement => {
+export const KeyConnectStage = ({
+  result,
+  confirmLabel = 'Confirm and connect',
+  onConfirmed,
+}: {
+  readonly result: KeySetResult;
+  readonly confirmLabel?: string;
+  readonly onConfirmed?: (confirmed: HostKeyConfirmResult) => void;
+}): ReactElement => {
   const confirm = useConfirmHostKey(result.id);
   const [confirmed, setConfirmed] = useState<HostKeyConfirmResult | null>(null);
   const [offer, setOffer] = useState<HostKeyOffer | null>(result.hostKeyOffer);
@@ -95,6 +103,7 @@ export const KeyConnectStage = ({ result }: { readonly result: KeySetResult }): 
         setConfirmed(done);
         setOffer(null);
         setAdviceOpen(isRootLogin(done.connection));
+        onConfirmed?.(done);
       },
       onError: (error) => {
         if (codeOf(error) === 'hostKeyMismatch') {
@@ -129,7 +138,7 @@ export const KeyConnectStage = ({ result }: { readonly result: KeySetResult }): 
               disabled={confirm.isPending}
               onClick={confirmAndConnect}
             >
-              {confirm.isPending ? 'Connecting…' : 'Confirm and connect'}
+              {confirm.isPending ? 'Connecting…' : confirmLabel}
             </Button>
           </div>
         </div>

@@ -10,7 +10,7 @@ import { describeFailure } from '@/lib/failure';
 
 import { footAlert } from '../../secrets/components/dialogParts';
 import { useCreateServer, useSetServerKey, useUpdateServer } from '../api/queries';
-import type { KeySetResult, ServerRow } from '../api/types';
+import type { HostKeyConfirmResult, KeySetResult, ServerRow } from '../api/types';
 import { fieldRefusal } from '../logic/refusals';
 import type { ServerDraft, ServerField, ServerProblems } from '../logic/serverForm';
 import {
@@ -58,9 +58,9 @@ const changedBody = (
   };
 };
 
-const keyLabelFor = (stored: ServerRow | null): string => {
+const keyLabelFor = (stored: ServerRow | null, bastion: boolean): string => {
   if (stored === null) {
-    return 'Private key (optional, you can set it later)';
+    return bastion ? 'Private key' : 'Private key (optional, you can set it later)';
   }
   return stored.hasKey ? 'New private key' : 'Private key';
 };
@@ -74,6 +74,11 @@ const keyHintFor = (stored: ServerRow | null, sshUser: string): string => {
   }
   return `${stored.name} has no key yet, so agents can’t connect. Paste the private key for ${sshUser}; after saving you see only its fingerprint.`;
 };
+
+const addTitleOf = (bastion: boolean): string => (bastion ? 'Add SSH server' : 'Add server');
+
+const bastionDescription =
+  'The same SSH server as in Settings › Toolchains › SSH. Once added it is picked as this database’s bastion.';
 
 const submitLabelFor = (saving: boolean, stored: ServerRow | null, connecting: boolean): string => {
   if (saving) {
@@ -96,11 +101,13 @@ const submitLabelFor = (saving: boolean, stored: ServerRow | null, connecting: b
 export const ServerDialog = ({
   server,
   focusKey = false,
+  asBastion,
   onClose,
   onSaved,
 }: {
   readonly server: ServerRow | null;
   readonly focusKey?: boolean;
+  readonly asBastion?: { readonly onTrusted: (server: ServerRow) => void };
   readonly onClose: () => void;
   readonly onSaved: (server: ServerRow, keySet: boolean) => void;
 }): ReactElement => {
@@ -124,6 +131,9 @@ export const ServerDialog = ({
 
   const save = async (): Promise<void> => {
     const found = serverProblems(draft);
+    if (asBastion !== undefined && stored === null && draft.privateKey.trim() === '') {
+      found.privateKey = 'A bastion needs its private key: paste the one the hub signs in with.';
+    }
     setProblems(found);
     setFailure(null);
     if (Object.keys(found).length > 0) {
@@ -176,7 +186,7 @@ export const ServerDialog = ({
   const listed = serverFields.filter((field) => problems[field] !== undefined);
   const adding = stored === null;
   const keyHint = keyHintFor(stored, draft.sshUser);
-  const keyLabel = keyLabelFor(stored);
+  const keyLabel = keyLabelFor(stored, asBastion !== undefined);
   const submitLabel = submitLabelFor(saving, stored, draft.privateKey.trim() !== '');
   return (
     <Dialog
@@ -186,7 +196,9 @@ export const ServerDialog = ({
           onClose();
         }
       }}
-      title={adding ? 'Add server' : `Edit ${stored.name}`}
+      title={adding ? addTitleOf(asBastion !== undefined) : `Edit ${stored.name}`}
+      {...(asBastion === undefined || !adding ? {} : { description: bastionDescription })}
+      size={asBastion === undefined ? 'default' : 'narrow'}
       busy={saving}
       focusFirstField
       focusOn={(root) => (focusKey ? root.querySelector<HTMLElement>('textarea') : null)}
@@ -206,7 +218,22 @@ export const ServerDialog = ({
       }
       notice={footAlert(failure)}
     >
-      {keyResult === null ? null : <KeyConnectStage result={keyResult} />}
+      {keyResult === null ? null : (
+        <KeyConnectStage
+          result={keyResult}
+          {...(asBastion === undefined
+            ? {}
+            : {
+                confirmLabel: 'Trust and use as bastion',
+                onConfirmed: (confirmed: HostKeyConfirmResult) => {
+                  if (confirmed.connection.ok) {
+                    asBastion.onTrusted(confirmed);
+                    onClose();
+                  }
+                },
+              })}
+        />
+      )}
       <div
         hidden={keyResult !== null}
         ref={body}

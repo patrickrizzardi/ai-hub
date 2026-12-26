@@ -400,9 +400,13 @@ export const useDeleteFlow = ({
   adviceFor,
   error,
   onDelete,
+  warning,
+  confirmLabel,
 }: {
   /** What is deleted, as the confirm names it: "NPM_TOKEN", "the GitHub token". */
   readonly thing: string;
+  readonly warning?: ReactNode;
+  readonly confirmLabel?: string;
   readonly pending: boolean;
   /** The dialog's other write is on its way: Delete waits for it (`aria-disabled`). */
   readonly locked?: boolean;
@@ -506,7 +510,7 @@ export const useDeleteFlow = ({
             }
           }}
         >
-          {pending ? 'Deleting…' : `Delete ${thing}`}
+          {pending ? 'Deleting…' : (confirmLabel ?? `Delete ${thing}`)}
         </Button>
         <Button
           ref={keepButton}
@@ -518,11 +522,21 @@ export const useDeleteFlow = ({
         </Button>
       </span>
     ),
-    notice: (
-      <p id={warningId} role="status" className="m-0 text-small leading-[1.45] text-warn">
-        Deleting {thing} cannot be undone, and its value is gone with it.
-      </p>
-    ),
+    notice:
+      warning === undefined ? (
+        <p id={warningId} role="status" className="m-0 text-small leading-[1.45] text-warn">
+          Deleting {thing} cannot be undone, and its value is gone with it.
+        </p>
+      ) : (
+        <div
+          id={warningId}
+          role="alert"
+          className="flex items-start gap-2.5 rounded-control bg-warn-wash px-3 py-2.5 text-ui leading-normal text-warn ring-1 ring-warn-hair ring-inset"
+        >
+          <Icon name="warn" size={14} className="mt-0.5 flex-none" />
+          <span>{warning}</span>
+        </div>
+      ),
   };
 };
 
