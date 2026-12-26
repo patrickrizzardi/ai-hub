@@ -138,7 +138,16 @@ describe('card and plan text reaches an agent with the hub tags made inert', () 
     ['read_board', () => callWith(readBoardTool(ops), {})],
     ['read_task', () => callWith(readTaskTool(ops), { id: 7 })],
     ['read_plan', () => callWith(readPlanTool(ops), { id: 9 })],
-    ['create_task', () => callWith(createTaskTool(ops), { title: 'x' })],
+    [
+      'create_task',
+      () =>
+        callWith(createTaskTool(ops), {
+          title: 'x',
+          kind: 'chore',
+          intent: { quote: 'q', source: 'the owner' },
+          facts: [{ claim: 'c', source: 'unverified' }],
+        }),
+    ],
     ['edit_plan', () => callWith(editPlanTool(ops), { planId: 9, version: 4 })],
     ['archive_plan', () => callWith(archivePlanTool(ops), { planId: 9, reason: 'x' })],
     ['read_cancelled_plans', () => callWith(readCancelledPlansTool(ops), {})],

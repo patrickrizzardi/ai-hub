@@ -700,7 +700,10 @@ describe('hold release', () => {
       text: 'child-of-held',
     });
     expect(afterHold).not.toContain('created held');
-    await until(() => runs.find((r) => r.prompt === 'child-of-held'), 'child of the held lead');
+    await until(
+      () => runs.find((r) => r.prompt.startsWith('child-of-held')),
+      'child of the held lead',
+    );
     await control(w, leadRun.sessionId, 'resume');
     await control(w, workerId, 'resume');
     await until(() => runsOf(workerId)[1], 'worker run after owner resume');
@@ -772,10 +775,10 @@ describe('hold release', () => {
     expect(answer).toContain("the owner's Resume all releases it");
     expect(answer).not.toContain('resume_agent');
     await settle();
-    expect(runs.find((run) => run.prompt === 'born-in-pause-all')).toBeUndefined();
+    expect(runs.find((run) => run.prompt.startsWith('born-in-pause-all'))).toBeUndefined();
     await h.api(w.user, 'POST', '/api/v1/pause-all/resume');
     await until(
-      () => runs.find((run) => run.prompt === 'born-in-pause-all'),
+      () => runs.find((run) => run.prompt.startsWith('born-in-pause-all')),
       'new agent after Resume all',
     );
     finish('pa-lead');

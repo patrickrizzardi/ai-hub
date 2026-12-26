@@ -19,13 +19,24 @@ import { isBusy } from './turns';
 
 // A new session along a line: its mode, its first message, and its title when the message is not
 // to make it (a back brief's opens with the hub's block, so the title is made from the task).
+const BACK_BRIEF_MENTION = /back[\s-]?brief/iu;
+
+const HUB_ASKS_FOR_THE_PLAN =
+  "text asks for a back brief. The hub's own request already asks the agent for its plan, how it will do the work, what it will check, its assumptions and its questions. Design questions from you belong to the specialist, which knows its field. Remove them from text and state the task, the intent and the facts.";
+
 export const briefedStart = (
   backBrief: boolean,
   task: string,
-): { mode: SessionMode; text: string; title?: string } =>
-  backBrief
-    ? { mode: 'brief', text: backBriefMessage(task), title: task }
-    : { mode: 'work', text: task };
+  statedBrief?: string,
+): { mode: SessionMode; text: string; title?: string } => {
+  if (backBrief && statedBrief !== undefined && BACK_BRIEF_MENTION.test(task)) {
+    throw new HubToolError(HUB_ASKS_FOR_THE_PLAN);
+  }
+  const given = statedBrief === undefined ? task : `${task}\n\n${statedBrief}`;
+  return backBrief
+    ? { mode: 'brief', text: backBriefMessage(given), title: task }
+    : { mode: 'work', text: given };
+};
 
 // A send to a session the caller dispatched: the text it receives, and the mode it switches to.
 export const briefedSend = (

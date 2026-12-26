@@ -1,0 +1,1 @@
+export { issuesText } from './issueText';

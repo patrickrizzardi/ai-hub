@@ -8,6 +8,12 @@ import { parseHandoff } from '../../sessions/replacementHandoff';
 import type { Handoff } from '../../sessions/replacementHandoff';
 import { attachmentIdsField } from './attachmentIds';
 import { handoffFieldSchemas } from './handOff';
+import {
+  BRIEF_ONLY_FOR_NEW_WORK,
+  briefFieldSchemas,
+  briefMessageText,
+  parseBrief,
+} from './briefFields';
 
 /*
  * dispatch_agent: start an agent on a task in one of its projects, or with no project (no projectId:
@@ -35,7 +41,8 @@ import { handoffFieldSchemas } from './handOff';
 
 export const DISPATCH_AGENT_DESCRIPTION = [
   'Starts one of your agents on a task, or sends a message to an agent you started.',
-  "New agent: agentId, text and taskId (the card it is sent for; a new agent without one is refused, so file the card with create_task or pick an existing one first), with projectId for one of the agent's projects (list_agents shows the agents you may dispatch, their projects and caps). With no projectId the agent has no project: it works in a scratch folder of its own, emptied after every run, so nothing it writes persists, no other agent sees it, and it has no project files to read.",
+  "New agent: agentId, text, taskId (the card it is sent for; a new agent without one is refused, so file the card with create_task or pick an existing one first), intent and facts, with projectId for one of the agent's projects (list_agents shows the agents you may dispatch, their projects and caps). With no projectId the agent has no project: it works in a scratch folder of its own, emptied after every run, so nothing it writes persists, no other agent sees it, and it has no project files to read.",
+  'A replacement takes no intent or facts. On a delegate line with the back brief switch on, the hub itself asks the agent for its plan, so a text that asks for a back brief is refused: leave the design and its questions to the agent.',
   "Continue: sessionId and text instead. Only a session you started, while your seat still has a delegate line to its agent (any other: 'No such session'). It keeps its memory of earlier work and runs in the project it is in now (change_project may have moved it). With the hub's refuse-at-context-limit setting on, a worker's session past the context limit refuses the message and says what to do; a lead's continues.",
   "Where a new agent in a project works: without worktree, in the project's shared folder, which is read-only; it must make a git worktree of its own (worktree_create) before it changes a file. With worktree, the hub first makes a worktree for it, with worktree_create's refusals, and the agent starts inside it, able to write; the call answers once it is made, and is refused with no agent started when it cannot be. You get no access to the agent's worktree. Agents that hand each other files must share a branch (push and pick it up) or work in the same project: no-project agents never see each other's files.",
   "Replacing a worktree: replacesSessionId with agentId, projectId, text and handoff. The new agent takes over that session's worktree: the same folder and branch, uncommitted changes included, with every untracked and ignored file kept, such as a Rust target/ or node_modules/. The old session loses it at once (its next message runs in the read-only shared folder). Your text comes first in the new agent's first message. Refused, with no agent started, when the session is not one you started, is in another project than projectId, has a run going (wait for it or stop it first), has no worktree, or its worktree is being removed or gone.",
@@ -111,6 +118,7 @@ const inputSchema = {
     .describe(
       "Required for a new agent (refused without it, and no agent is started), including a replacement; not with sessionId, where a continued session keeps the card it was sent for. The number of the board card you send it for (read_board lists them, create_task files one). The new agent is not the card's assignee; it can read_task that card, and only that card (not its dependencies, siblings or plan), and cannot change it. Refused with 'Card not found', and no agent is started, for a card you do not see",
     ),
+  ...briefFieldSchemas,
   handoff: z
     .strictObject(handoffFieldSchemas)
     .optional()
@@ -160,7 +168,11 @@ const newAgentOnlyRefusal = ({
   worktree,
   replacesSessionId,
   taskId,
-}: Pick<Input, 'worktree' | 'replacesSessionId' | 'taskId'>): string | null => {
+  intent,
+  facts,
+}: Pick<Input, 'worktree' | 'replacesSessionId' | 'taskId' | 'intent' | 'facts'>):
+  string | null => {
+  if (intent !== undefined || facts !== undefined) return BRIEF_ONLY_FOR_NEW_WORK;
   if (worktree !== undefined) {
     return 'worktree is only for a new agent; a session you continue keeps the folder it works in.';
   }
@@ -171,6 +183,30 @@ const newAgentOnlyRefusal = ({
     return 'taskId is only for a new agent; a session you continue keeps the card it was sent for.';
   }
   return null;
+};
+
+const briefOf = ({
+  replacesSessionId,
+  intent,
+  facts,
+}: Pick<Input, 'replacesSessionId' | 'intent' | 'facts'>): { statedBrief?: string } | string => {
+  if (replacesSessionId !== undefined) {
+    return intent === undefined && facts === undefined ? {} : BRIEF_ONLY_FOR_NEW_WORK;
+  }
+  const checked = parseBrief({ intent, facts });
+  return 'refused' in checked ? checked.refused : { statedBrief: briefMessageText(checked.brief) };
+};
+
+const extrasOf = (
+  input: Pick<
+    Input,
+    'projectId' | 'worktree' | 'replacesSessionId' | 'handoff' | 'intent' | 'facts'
+  >,
+): ReturnType<typeof replacementOf> & ReturnType<typeof briefOf> => {
+  const replacement = replacementOf(input);
+  if (typeof replacement === 'string') return replacement;
+  const briefed = briefOf(input);
+  return typeof briefed === 'string' ? briefed : { ...replacement, ...briefed };
 };
 
 // The request's attachmentIds, or nothing when it gives none.
@@ -187,6 +223,8 @@ const requestOf = ({
   replacesSessionId,
   taskId,
   handoff,
+  intent,
+  facts,
   attachmentIds,
   interrupt = false,
   approve = false,
@@ -199,7 +237,7 @@ const requestOf = ({
     if (agentId !== undefined || projectId !== undefined) {
       return 'give either agentId, with or without projectId (a new agent), or sessionId (an agent you started), not both.';
     }
-    const newOnly = newAgentOnlyRefusal({ worktree, replacesSessionId, taskId });
+    const newOnly = newAgentOnlyRefusal({ worktree, replacesSessionId, taskId, intent, facts });
     if (newOnly !== null) return newOnly;
     if (handoff !== undefined) return HANDOFF_ONLY_WITH_REPLACEMENT;
     return { sessionId, text, interrupt, approve, ...passed };
@@ -213,14 +251,14 @@ const requestOf = ({
   if (worktree !== undefined && projectId === undefined) {
     return 'worktree needs a projectId: an agent with no project has no repository to make one in.';
   }
-  const replacement = replacementOf({ projectId, worktree, replacesSessionId, handoff });
-  if (typeof replacement === 'string') return replacement;
+  const extras = extrasOf({ projectId, worktree, replacesSessionId, handoff, intent, facts });
+  if (typeof extras === 'string') return extras;
   return {
     agentId,
     projectId: projectId ?? null,
     text,
     ...(worktree === undefined ? {} : { worktree }),
-    ...replacement,
+    ...extras,
     taskId,
     ...passed,
   };

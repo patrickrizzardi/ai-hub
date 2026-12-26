@@ -1,3 +1,4 @@
+import { FACT_SOURCE_FORMS } from '../tools/briefFields';
 import { CARRIED_CONVERSATION_TOKENS, HANDOFF_FIELD_MAX } from '../../sessions/replacementHandoff';
 import type { ToolBlock } from './toolBlocks';
 
@@ -15,6 +16,8 @@ const TAKEOVER = `A session that takes over another's work (a replacement from d
 
 const HANDOFF_FIELDS = `A handoff is state, remaining and traps: what the successor needs that the conversation and worktree do not show. Each is required, non-empty and at most ${HANDOFF_FIELD_MAX} characters; a field that is missing, empty or too long refuses the call, naming it (such as handoff.traps). state: the branch, the head SHA, whether it is pushed, the uncommitted work, what is verified and what is not, each job run with its result and where its output is, every id in full (artifacts, cards, sessions, commits, change requests), never a shortened prefix, and anything waiting on someone else (the owner's approvals, questions to the lead, other agents' work), each with its id and what it waits for. remaining: the work left to do, including any job that has not run to its end, what the task is for and what proves it done, from the brief. traps: the pitfalls already hit or known.`;
 
+const BRIEF_FIELDS = `New work states its intent and facts, and a call without them is refused with an example, starting nothing. intent is {quote, source}: the outcome wanted, quoted from the owner's words or from your own brief, and whose words they are and where. facts is a list of {claim, source}, at least one: what the work relies on, each source being ${FACT_SOURCE_FORMS}. A new agent in dispatch_agent receives them in its first message after your text; create_task writes them, with kind, at the end of the card's notes, which the agent that works the card reads. A source is checked for its form, not its truth: state only what you have seen.`;
+
 const BELOW_SIGHT = `It may be given the sessionId of any agent below the ones you dispatched, at any depth, to look at it; a session outside your dispatch tree answers "No such session". Seeing a session gives you no right to send to, kill, stop or pause it. Open questions from agents you dispatched (ask_agent) are listed first; answer each with answer_agent.`;
 
 const REPORT_SHAPE = `Its answer gives the agent's report: how the run ended (finished, failed, stopped, interrupted, stalled), how long it ran, the tokens it used and its closing reply, followed by a hub note when the agent's context is large. A failed run says why, as a kind and a short reason, for example FAILED (overloaded: API overloaded (529)). The kinds are overloaded, rate_limit, auth, context_overflow, max_turns (the owner's Max turns setting), api_error, tool_error, crash, restart, no_result, service and unknown; a stalled run says stall. A service failure means a database or other service the project attaches did not start or could not be used, so the agent never ran: its reason names the service and ends with the last lines of the service's log.`;
@@ -31,7 +34,7 @@ const HOLD_ENDS_WAIT = `A pause or stop on an agent, from a lead, the owner or P
 
 export const agentsBlock: ToolBlock = {
   id: 'agentTools',
-  version: 6,
+  version: 7,
   sections: [
     {
       tools: ['dispatch_agent', 'consult_agent', 'ask_agent', 'answer_agent'],
@@ -61,6 +64,7 @@ export const agentsBlock: ToolBlock = {
       tools: ['dispatch_agent', 'hand_off'],
       text: HANDOFF_FIELDS,
     },
+    { tools: ['dispatch_agent', 'create_task'], text: BRIEF_FIELDS },
     { tools: ['agent_status', 'wait_for_agents'], text: BELOW_SIGHT },
     { tools: ['wait_for_agents', 'kill_agent'], text: REPORT_SHAPE },
     { tools: ['kill_agent', 'stop_agent', 'pause_agent', 'resume_agent'], text: REACH },
