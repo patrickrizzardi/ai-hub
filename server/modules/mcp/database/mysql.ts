@@ -7,6 +7,7 @@ import type { Dialer } from './dial';
 import type { DriverCall, SqlDriver } from './driver';
 import { STATEMENT_GRACE_MS, STOP_TIMEOUT_MS } from './limits';
 import type { QueryLimits } from './limits';
+import { loginOf } from './target';
 import type { DatabaseTarget } from './target';
 
 const configOf = (
@@ -15,7 +16,7 @@ const configOf = (
   limits: QueryLimits,
   onSocket: (socket: net.Socket) => void,
 ): mysql.ConnectionOptions => ({
-  user: target.username,
+  user: loginOf(target),
   ...(target.password === null ? {} : { password: target.password }),
   ...(target.name === null ? {} : { database: target.name }),
   host: target.host,
@@ -46,9 +47,22 @@ const exec = async (connection: mysql.Connection, sql: string): Promise<void> =>
     connection.query(sql, (error) => (error === null ? resolve() : reject(error)));
   });
 
+const NEEDS_TLS_MESSAGE =
+  "MySQL asked this login to finish with the server's RSA key (caching_sha2_password, a first login the server has not cached), which the hub only does over TLS because the key would travel unprotected. Turn TLS on for this entry (with its CA certificate if the server's is self-signed), or log in once as this user over TLS so the server caches it";
+
 const connect = async (connection: mysql.Connection): Promise<void> =>
   new Promise((resolve, reject) => {
-    connection.connect((error) => (error === null ? resolve() : reject(error)));
+    connection.connect((error) => {
+      if (error === null) {
+        resolve();
+        return;
+      }
+      reject(
+        (error as { code?: string }).code === 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED'
+          ? new Error(NEEDS_TLS_MESSAGE)
+          : error,
+      );
+    });
   });
 
 const readRows = async (
@@ -60,6 +74,7 @@ const readRows = async (
     connection,
     `SET SESSION max_execution_time = ${limits.deadlineMs + STATEMENT_GRACE_MS}`,
   ).catch(() => undefined);
+  await exec(connection, 'SET SESSION TRANSACTION READ ONLY');
   await exec(connection, 'START TRANSACTION READ ONLY');
   return new Promise<RowAnswer>((resolve, reject) => {
     const sink = new RowSink(limits);

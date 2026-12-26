@@ -23,16 +23,30 @@ const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 10);
 const database = `probe_${suffix}`;
 const readerUser = `reader_${suffix}`;
 const writerUser = `writer_${suffix}`;
+const freshUser = `fresh_${suffix}`;
 const readerPassword = `pw${crypto.randomUUID().replaceAll('-', '')}`;
 const writerPassword = `pw${crypto.randomUUID().replaceAll('-', '')}`;
+const freshPassword = `pw${crypto.randomUUID().replaceAll('-', '')}`;
 
-const admin = await mysql.createConnection({
-  host,
-  port,
-  user: needed('MYSQL_ADMIN_USER'),
-  password: needed('MYSQL_ADMIN_PASSWORD'),
-  multipleStatements: true,
-});
+const openConnection = async (
+  user: string,
+  password: string,
+  multipleStatements = false,
+): Promise<mysql.Connection> => {
+  const options = { host, port, user, password, multipleStatements };
+  try {
+    return await mysql.createConnection(options);
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') throw error;
+    return mysql.createConnection({ ...options, ssl: { rejectUnauthorized: false } });
+  }
+};
+
+const admin = await openConnection(
+  needed('MYSQL_ADMIN_USER'),
+  needed('MYSQL_ADMIN_PASSWORD'),
+  true,
+);
 
 const target = (
   username: string,
@@ -71,7 +85,22 @@ interface RowsAnswer {
   truncated: boolean;
 }
 
+const ORDER_COUNT = 5000;
+const DIGITS = Array.from({ length: 10 }, (_, digit) => `SELECT ${digit} AS n`).join(' UNION ');
+const HUGE_CELL_LENGTH = 3_000_000;
+
 const proofs: Array<[string, () => Promise<void>]> = [
+  [
+    'a login the server has not cached is read, or refused with the advice to turn TLS on, and never fetches the RSA key',
+    async () => {
+      const outcome = await runDatabaseQuery(target(freshUser, freshPassword), 'SELECT 1', quick());
+      if (outcome.ok) return;
+      assert.ok(
+        outcome.error.includes('Turn TLS on for this entry'),
+        `a first login failed for another reason: ${outcome.error}`,
+      );
+    },
+  ],
   [
     'a read returns its columns and rows, big numbers as text',
     async () => {
@@ -108,6 +137,9 @@ const proofs: Array<[string, () => Promise<void>]> = [
         `UPDATE orders SET note = 'changed'`,
         `DELETE FROM orders`,
         `CREATE TABLE sneaky (id int)`,
+        `DROP TABLE orders`,
+        `ALTER TABLE orders ADD COLUMN sneaky int`,
+        `TRUNCATE TABLE orders`,
         `SELECT 1; INSERT INTO orders VALUES (9002, 'x', 1)`,
         `COMMIT; INSERT INTO orders VALUES (9003, 'x', 1)`,
       ];
@@ -123,7 +155,14 @@ const proofs: Array<[string, () => Promise<void>]> = [
         `SELECT (SELECT count(*) FROM ${database}.orders) AS orders,
                 (SELECT count(*) FROM ${database}.orders WHERE note = 'changed') AS changed`,
       );
-      assert.deepEqual(JSON.parse(JSON.stringify(rows)), [{ orders: 5000, changed: 0 }]);
+      assert.deepEqual(JSON.parse(JSON.stringify(rows)), [{ orders: ORDER_COUNT, changed: 0 }]);
+      const [shape] = await admin.query(
+        `SELECT
+           (SELECT count(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = 'sneaky') AS sneakyTables,
+           (SELECT count(*) FROM information_schema.columns WHERE table_schema = ? AND table_name = 'orders' AND column_name = 'sneaky') AS sneakyColumns`,
+        [database, database],
+      );
+      assert.deepEqual(JSON.parse(JSON.stringify(shape)), [{ sneakyTables: 0, sneakyColumns: 0 }]);
     },
   ],
   [
@@ -173,7 +212,7 @@ const proofs: Array<[string, () => Promise<void>]> = [
       const huge = rowsOf(
         await runDatabaseQuery(
           target(readerUser, readerPassword),
-          `SELECT REPEAT('y', 5000000)`,
+          `SELECT REPEAT('y', ${HUGE_CELL_LENGTH})`,
           quick(),
         ),
       );
@@ -203,19 +242,22 @@ await admin.query(
 );
 await admin.query(
   `INSERT INTO \`${database}\`.orders
-     SELECT a.n + b.n * 100 + c.n * 10000 + 1, CONCAT('order ', a.n + b.n * 100 + c.n * 10000 + 1),
-            (a.n + b.n * 100 + c.n * 10000 + 1) * 10000000000
-       FROM (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
-       CROSS JOIN (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9
-                   UNION SELECT 10 UNION SELECT 11 UNION SELECT 12 UNION SELECT 13 UNION SELECT 14 UNION SELECT 15 UNION SELECT 16 UNION SELECT 17 UNION SELECT 18 UNION SELECT 19
-                   UNION SELECT 20 UNION SELECT 21 UNION SELECT 22 UNION SELECT 23 UNION SELECT 24 UNION SELECT 25 UNION SELECT 26 UNION SELECT 27 UNION SELECT 28 UNION SELECT 29
-                   UNION SELECT 30 UNION SELECT 31 UNION SELECT 32 UNION SELECT 33 UNION SELECT 34 UNION SELECT 35 UNION SELECT 36 UNION SELECT 37 UNION SELECT 38 UNION SELECT 39
-                   UNION SELECT 40 UNION SELECT 41 UNION SELECT 42 UNION SELECT 43 UNION SELECT 44 UNION SELECT 45 UNION SELECT 46 UNION SELECT 47 UNION SELECT 48 UNION SELECT 49) b
-       CROSS JOIN (SELECT 0 n) c
-      WHERE a.n + b.n * 100 + c.n * 10000 < 5000`,
+     SELECT numbers.id, CONCAT('order ', numbers.id), numbers.id * 10000000000
+       FROM (SELECT a.n + b.n * 10 + c.n * 100 + d.n * 1000 + 1 AS id
+               FROM (${DIGITS}) a CROSS JOIN (${DIGITS}) b CROSS JOIN (${DIGITS}) c
+                    CROSS JOIN (${DIGITS}) d) numbers
+      WHERE numbers.id <= ${ORDER_COUNT}`,
 );
 await admin.query(`GRANT SELECT ON \`${database}\`.* TO '${readerUser}'@'%'`);
 await admin.query(`GRANT ALL ON \`${database}\`.* TO '${writerUser}'@'%'`);
+await admin.query(`CREATE USER '${freshUser}'@'%' IDENTIFIED BY '${freshPassword}'`);
+await admin.query(`GRANT SELECT ON \`${database}\`.* TO '${freshUser}'@'%'`);
+for (const [user, password] of [
+  [readerUser, readerPassword],
+  [writerUser, writerPassword],
+] as const) {
+  await (await openConnection(user, password)).end();
+}
 
 const failures: Array<string> = [];
 try {
@@ -232,6 +274,7 @@ try {
   await admin.query(`DROP DATABASE IF EXISTS \`${database}\``);
   await admin.query(`DROP USER IF EXISTS '${readerUser}'@'%'`);
   await admin.query(`DROP USER IF EXISTS '${writerUser}'@'%'`);
+  await admin.query(`DROP USER IF EXISTS '${freshUser}'@'%'`);
   await admin.end();
 }
 console.log(
