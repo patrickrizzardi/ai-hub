@@ -15,7 +15,7 @@ import { RiskDialog } from './RiskDialog';
 const hostKeyMovedWords =
   'The server’s host key changed while you compared it. Set the key again to fetch the new one.';
 
-const ConnectionResult = ({
+export const ConnectionResult = ({
   connection,
   sshUser,
   onReadAdvice,
@@ -73,15 +73,7 @@ const ConnectionResult = ({
  * A uid 0 login shows the root advice in the popup of the first-connect advice; it never blocks.
  * Both key dialogs (the SSH entry's and Settings › Secrets) show this.
  */
-export const KeyConnectStage = ({
-  result,
-  confirmLabel = 'Confirm and connect',
-  onConfirmed,
-}: {
-  readonly result: KeySetResult;
-  readonly confirmLabel?: string;
-  readonly onConfirmed?: (confirmed: HostKeyConfirmResult) => void;
-}): ReactElement => {
+export const KeyConnectStage = ({ result }: { readonly result: KeySetResult }): ReactElement => {
   const confirm = useConfirmHostKey(result.id);
   const [confirmed, setConfirmed] = useState<HostKeyConfirmResult | null>(null);
   const [offer, setOffer] = useState<HostKeyOffer | null>(result.hostKeyOffer);
@@ -103,7 +95,6 @@ export const KeyConnectStage = ({
         setConfirmed(done);
         setOffer(null);
         setAdviceOpen(isRootLogin(done.connection));
-        onConfirmed?.(done);
       },
       onError: (error) => {
         if (codeOf(error) === 'hostKeyMismatch') {
@@ -138,7 +129,7 @@ export const KeyConnectStage = ({
               disabled={confirm.isPending}
               onClick={confirmAndConnect}
             >
-              {confirm.isPending ? 'Connecting…' : confirmLabel}
+              {confirm.isPending ? 'Connecting…' : 'Confirm and connect'}
             </Button>
           </div>
         </div>

@@ -135,12 +135,55 @@ test('a bastion is added inline, trusted, and picked without leaving the dialog'
     '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----',
   );
   await user.click(within(stacked).getByRole('button', { name: 'Add server' }));
-  await user.click(
-    await within(stacked).findByRole('button', { name: 'Trust and use as bastion' }),
+  const hostKeyStep = await screen.findByRole('dialog', { name: 'Confirm the host key' });
+  expect(within(hostKeyStep).getByText('Host key of bastion.prod.example.net')).toBeDefined();
+  expect(hub.sshServers.map((server) => server.name)).toEqual(['prod-bastion']);
+
+  await user.click(within(hostKeyStep).getByRole('button', { name: 'Back' }));
+  const again = await screen.findByRole('dialog', { name: 'Add SSH server' });
+  expect(hub.sshServers).toEqual([]);
+  expect(within(again).getByLabelText(/^Private key/)).toHaveProperty(
+    'value',
+    '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----',
   );
+  await user.click(within(again).getByRole('button', { name: 'Add server' }));
+  await user.click(await screen.findByRole('button', { name: 'Trust and use as bastion' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add SSH server' })).toBeNull());
   expect(within(dialog).getByRole('combobox', { name: 'SSH bastion' }).textContent).toContain(
+    'prod-bastion',
+  );
+});
+
+test('a bastion whose host key can’t be read is not left saved, and its form keeps what was typed', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub();
+  hub.hostKeyUnreadable = 'connect ECONNREFUSED 52.18.4.77:22';
+  render(<McpHarness transport={hub.transport} />);
+
+  await user.click(await screen.findByRole('button', { name: 'Add a server or database' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add Postgres database' });
+  await user.click(within(dialog).getByRole('radio', { name: 'Through an SSH bastion' }));
+  await within(dialog).findByText(/You have no SSH servers yet/);
+  await user.click(within(dialog).getByRole('combobox', { name: 'SSH bastion' }));
+  await user.click(await screen.findByRole('option', { name: '+ Add an SSH server…' }));
+  const stacked = await screen.findByRole('dialog', { name: 'Add SSH server' });
+  await fill(user, within(stacked).getByRole('textbox', { name: 'Name' }), 'prod-bastion');
+  await fill(user, within(stacked).getByRole('textbox', { name: 'Host' }), '52.18.4.77');
+  await fill(user, within(stacked).getByRole('textbox', { name: 'SSH user' }), 'ec2-user');
+  await fill(
+    user,
+    within(stacked).getByLabelText(/^Private key/),
+    '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----',
+  );
+  await user.click(within(stacked).getByRole('button', { name: 'Add server' }));
+
+  expect((await within(stacked).findByRole('alert')).textContent).toBe(
+    'The hub could not read the host key: connect ECONNREFUSED 52.18.4.77:22. Check the host and port, and that the bastion’s security group lets the hub in.',
+  );
+  expect(hub.sshServers).toEqual([]);
+  expect(within(stacked).getByRole('textbox', { name: 'Name' })).toHaveProperty(
+    'value',
     'prod-bastion',
   );
 });

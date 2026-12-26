@@ -1,16 +1,16 @@
 import type { ReactElement } from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { Field } from '@/components/ui/Field';
-import { TextInput } from '@/components/ui/TextInput';
+import { Icon } from '@/components/ui/Icon';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
 
 import { footAlert } from '../../secrets/components/dialogParts';
-import { useCreateServer, useSetServerKey, useUpdateServer } from '../api/queries';
+import { useCreateServer, useDeleteServer, useSetServerKey, useUpdateServer } from '../api/queries';
 import type { HostKeyConfirmResult, KeySetResult, ServerRow } from '../api/types';
+import { hostKeyReadFailure } from '../logic/bastionStage';
 import { fieldRefusal } from '../logic/refusals';
 import type { ServerDraft, ServerField, ServerProblems } from '../logic/serverForm';
 import {
@@ -21,9 +21,15 @@ import {
   serverProblems,
   withProblem,
 } from '../logic/serverForm';
-import { FieldError, FieldHint } from './FieldNote';
+import type { BastionStage } from './BastionHostKeyStage';
+import {
+  BastionHostKeyBody,
+  BastionHostKeyFooter,
+  bastionStageDescription,
+  bastionStageTitle,
+} from './BastionHostKeyStage';
 import { KeyConnectStage } from './KeyConnectStage';
-import { KeyField } from './KeyField';
+import { ServerFormFields } from './ServerFormFields';
 
 const fieldLabels: Record<ServerField, string> = {
   name: 'Name',
@@ -114,6 +120,7 @@ export const ServerDialog = ({
   const create = useCreateServer();
   const update = useUpdateServer();
   const setKey = useSetServerKey();
+  const remove = useDeleteServer();
   // the server this dialog edits: the one it was opened on, or the one its first save created
   const [stored, setStored] = useState<ServerRow | null>(server);
   const [draft, setDraft] = useState<ServerDraft>(() => draftOf(server));
@@ -121,6 +128,9 @@ export const ServerDialog = ({
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [keyResult, setKeyResult] = useState<KeySetResult | null>(null);
+  const [stage, setStage] = useState<BastionStage | null>(null);
+  const [scanFailure, setScanFailure] = useState<string | null>(null);
+  const leftStage = useRef(false);
   const body = useRef<HTMLDivElement>(null);
   const edit = (field: ServerField, value: string): void => {
     setDraft((held) => ({ ...held, [field]: value }));
@@ -128,20 +138,48 @@ export const ServerDialog = ({
   };
   const focusField = (field: ServerField): void =>
     body.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
-
-  const save = async (): Promise<void> => {
-    const found = serverProblems(draft);
-    if (asBastion !== undefined && stored === null && draft.privateKey.trim() === '') {
-      found.privateKey = 'A bastion needs its private key: paste the one the hub signs in with.';
+  useEffect(() => {
+    if (stage === null && leftStage.current) {
+      leftStage.current = false;
+      focusField('name');
     }
-    setProblems(found);
-    setFailure(null);
-    if (Object.keys(found).length > 0) {
+  }, [stage]);
+
+  const discardSaved = async (saved: ServerRow): Promise<boolean> => {
+    try {
+      await remove.mutateAsync(saved.id);
+      setStored(null);
+      return true;
+    } catch (error) {
+      setFailure(
+        `${describeFailure(error).message} “${saved.name}” is still saved: remove it in Settings › Toolchains › SSH.`,
+      );
+      return false;
+    }
+  };
+
+  const leaveStage = async (andClose: boolean): Promise<void> => {
+    if (stage === null) {
       return;
     }
     setSaving(true);
-    let target = stored;
+    setFailure(null);
+    const undone = await discardSaved(stage.server);
+    setSaving(false);
+    if (!undone) {
+      return;
+    }
+    if (andClose) {
+      onClose();
+      return;
+    }
+    leftStage.current = true;
+    setStage(null);
+  };
+
+  const saveFields = async (): Promise<ServerRow | null> => {
     try {
+      let target = stored;
       if (target === null) {
         target = await create.mutateAsync(serverBody(draft));
       } else {
@@ -151,6 +189,7 @@ export const ServerDialog = ({
         }
       }
       setStored(target);
+      return target;
     } catch (error) {
       const refused = fieldRefusal(error);
       if (refused === null) {
@@ -158,85 +197,153 @@ export const ServerDialog = ({
       } else {
         setProblems(withProblem({}, refused.field, refused.message));
       }
+      return null;
+    }
+  };
+
+  const keyAnswer = async (
+    id: number,
+    privateKey: string,
+  ): Promise<{ readonly keySet: KeySetResult } | { readonly message: string }> => {
+    try {
+      return { keySet: await setKey.mutateAsync({ id, privateKey }) };
+    } catch (error) {
+      return { message: describeFailure(error).message };
+    }
+  };
+
+  const sendBastionKey = async (target: ServerRow, keyText: string): Promise<void> => {
+    const answer = await keyAnswer(target.id, keyText);
+    if ('message' in answer) {
+      await discardSaved(target);
+      setProblems(withProblem({}, 'privateKey', answer.message));
+      return;
+    }
+    const { keySet } = answer;
+    if (keySet.hostKeyOffer === null) {
+      setScanFailure(hostKeyReadFailure(keySet.connection));
+      await discardSaved(keySet);
+      return;
+    }
+    setStage({
+      server: keySet,
+      offer: keySet.hostKeyOffer,
+      connection: null,
+      failure: null,
+      trusting: false,
+    });
+  };
+
+  const sendKey = async (target: ServerRow, keyText: string): Promise<void> => {
+    const answer = await keyAnswer(target.id, keyText);
+    if ('message' in answer) {
+      setProblems(withProblem({}, 'privateKey', answer.message));
+      onSaved(target, false);
+      return;
+    }
+    setKeyResult(answer.keySet);
+    setDraft((held) => ({ ...held, privateKey: '' }));
+    onSaved(answer.keySet, true);
+  };
+
+  const save = async (): Promise<void> => {
+    const found = serverProblems(draft);
+    if (asBastion !== undefined && stored === null && draft.privateKey.trim() === '') {
+      found.privateKey = 'A bastion needs its private key: paste the one the hub signs in with.';
+    }
+    setProblems(found);
+    setFailure(null);
+    setScanFailure(null);
+    if (Object.keys(found).length > 0) {
+      return;
+    }
+    setSaving(true);
+    const target = await saveFields();
+    const keyText = draft.privateKey.trim() === '' ? null : draft.privateKey;
+    if (target === null) {
       setSaving(false);
       return;
     }
-    const keyText = draft.privateKey.trim() === '' ? null : draft.privateKey;
-    if (keyText !== null) {
-      try {
-        const keySet = await setKey.mutateAsync({ id: target.id, privateKey: keyText });
-        target = keySet;
-        setKeyResult(keySet);
-        setDraft((held) => ({ ...held, privateKey: '' }));
-      } catch (error) {
-        const { message } = describeFailure(error);
-        setProblems(withProblem({}, 'privateKey', message));
-        onSaved(target, false);
-        setSaving(false);
-        return;
-      }
-    }
-    onSaved(target, keyText !== null);
-    setSaving(false);
     if (keyText === null) {
+      onSaved(target, false);
+      setSaving(false);
       onClose();
+      return;
     }
+    await (asBastion === undefined ? sendKey(target, keyText) : sendBastionKey(target, keyText));
+    setSaving(false);
   };
 
   const listed = serverFields.filter((field) => problems[field] !== undefined);
   const adding = stored === null;
+  const formTitle = adding ? addTitleOf(asBastion !== undefined) : `Edit ${stored.name}`;
+  const formDescription = asBastion === undefined || !adding ? undefined : bastionDescription;
   const keyHint = keyHintFor(stored, draft.sshUser);
   const keyLabel = keyLabelFor(stored, asBastion !== undefined);
   const submitLabel = submitLabelFor(saving, stored, draft.privateKey.trim() !== '');
+  const formFooter =
+    keyResult === null ? (
+      <>
+        <Button variant="secondary" disabled={saving} onClick={onClose}>
+          Cancel
+        </Button>
+        <Button disabled={saving} onClick={() => inBackground(save())}>
+          {submitLabel}
+        </Button>
+      </>
+    ) : (
+      <Button onClick={onClose}>Close</Button>
+    );
+  const dialogTitle = stage === null ? formTitle : bastionStageTitle;
+  const dialogDescription = stage === null ? formDescription : bastionStageDescription;
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) {
+        if (open) {
+          return;
+        }
+        if (stage === null) {
           onClose();
+        } else {
+          inBackground(leaveStage(true));
         }
       }}
-      title={adding ? addTitleOf(asBastion !== undefined) : `Edit ${stored.name}`}
-      {...(asBastion === undefined || !adding ? {} : { description: bastionDescription })}
+      title={dialogTitle}
+      {...(dialogDescription === undefined ? {} : { description: dialogDescription })}
       size={asBastion === undefined ? 'default' : 'narrow'}
-      busy={saving}
+      busy={saving || stage?.trusting === true}
       tallForm={asBastion !== undefined}
       focusFirstField
       focusOn={(root) => (focusKey ? root.querySelector<HTMLElement>('textarea') : null)}
       footer={
-        keyResult === null ? (
-          <>
-            <Button variant="secondary" disabled={saving} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button disabled={saving} onClick={() => inBackground(save())}>
-              {submitLabel}
-            </Button>
-          </>
+        stage === null ? (
+          formFooter
         ) : (
-          <Button onClick={onClose}>Close</Button>
+          <BastionHostKeyFooter
+            stage={stage}
+            leaving={saving}
+            onBack={() => inBackground(leaveStage(false))}
+            onTrusting={() => setStage({ ...stage, trusting: true, failure: null })}
+            onLoginFailed={(connection) =>
+              setStage({ ...stage, offer: null, trusting: false, connection })
+            }
+            onFailed={(message) =>
+              setStage({ ...stage, offer: null, trusting: false, failure: message })
+            }
+            onTrusted={(trusted: HostKeyConfirmResult) => {
+              asBastion?.onTrusted(trusted);
+              onClose();
+            }}
+          />
         )
       }
       notice={footAlert(failure)}
     >
-      {keyResult === null ? null : (
-        <KeyConnectStage
-          result={keyResult}
-          {...(asBastion === undefined
-            ? {}
-            : {
-                confirmLabel: 'Trust and use as bastion',
-                onConfirmed: (confirmed: HostKeyConfirmResult) => {
-                  if (confirmed.connection.ok) {
-                    asBastion.onTrusted(confirmed);
-                    onClose();
-                  }
-                },
-              })}
-        />
-      )}
+      {keyResult === null ? null : <KeyConnectStage result={keyResult} />}
+      {stage === null ? null : <BastionHostKeyBody stage={stage} />}
       <div
-        hidden={keyResult !== null}
+        hidden={keyResult !== null || stage !== null}
         ref={body}
         className="grid gap-3.5"
         role="form"
@@ -265,129 +372,26 @@ export const ServerDialog = ({
             ))}
           </div>
         )}
-        <Field label="Name">
-          {(controlId) => (
-            <>
-              <TextInput
-                id={controlId}
-                name="name"
-                value={draft.name}
-                className="max-w-[220px]"
-                aria-invalid={problems.name !== undefined}
-                aria-describedby={`${controlId}-note`}
-                autoComplete="off"
-                onChange={(event) => edit('name', event.target.value)}
-              />
-              {problems.name === undefined ? null : (
-                <FieldError id={`${controlId}-note`}>{problems.name}</FieldError>
-              )}
-            </>
-          )}
-        </Field>
-        <div className="grid grid-cols-[minmax(0,1fr)_110px] items-start gap-2.5">
-          <Field label="Host">
-            {(controlId) => (
-              <>
-                <TextInput
-                  id={controlId}
-                  name="host"
-                  value={draft.host}
-                  className="font-mono text-label"
-                  placeholder="web2.example.net"
-                  aria-invalid={problems.host !== undefined}
-                  aria-describedby={`${controlId}-note`}
-                  autoCapitalize="off"
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => edit('host', event.target.value)}
-                />
-                {problems.host === undefined ? null : (
-                  <FieldError id={`${controlId}-note`}>{problems.host}</FieldError>
-                )}
-              </>
-            )}
-          </Field>
-          <Field label="Port">
-            {(controlId) => (
-              <>
-                <TextInput
-                  id={controlId}
-                  name="port"
-                  value={draft.port}
-                  inputMode="numeric"
-                  className="font-mono text-label"
-                  aria-invalid={problems.port !== undefined}
-                  aria-describedby={`${controlId}-note`}
-                  autoComplete="off"
-                  onChange={(event) => edit('port', event.target.value)}
-                />
-                {problems.port === undefined ? null : (
-                  <FieldError id={`${controlId}-note`}>{problems.port}</FieldError>
-                )}
-              </>
-            )}
-          </Field>
-        </div>
-        <Field label="SSH user">
-          {(controlId) => (
-            <>
-              <TextInput
-                id={controlId}
-                name="sshUser"
-                value={draft.sshUser}
-                className="max-w-[220px] font-mono text-label"
-                placeholder="deploy"
-                aria-invalid={problems.sshUser !== undefined}
-                aria-describedby={`${controlId}-note`}
-                autoCapitalize="off"
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => edit('sshUser', event.target.value)}
-              />
-              {problems.sshUser === undefined ? (
-                <FieldHint id={`${controlId}-note`}>
-                  A user made for agents, with only the rights the work needs.
-                </FieldHint>
-              ) : (
-                <FieldError id={`${controlId}-note`}>{problems.sshUser}</FieldError>
-              )}
-            </>
-          )}
-        </Field>
-        {stored?.keyFingerprint === null || stored === null ? null : (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-dim">
-            <span>Current key</span>
-            <span className="font-mono [overflow-wrap:anywhere] text-prose">
-              {stored.keyFingerprint}
-            </span>
-            {draft.privateKey === '' ? null : (
-              <button
-                type="button"
-                className="border-0 bg-transparent p-0 text-label text-acc underline decoration-acc-dash underline-offset-2"
-                onClick={() => {
-                  edit('privateKey', '');
-                }}
-              >
-                Keep current key
-              </button>
-            )}
-          </div>
-        )}
-        <KeyField
-          label={keyLabel}
-          value={draft.privateKey}
-          onValueChange={(value) => edit('privateKey', value)}
-          onBlur={() => {
+        <ServerFormFields
+          draft={draft}
+          problems={problems}
+          stored={stored}
+          keyLabel={keyLabel}
+          keyHint={keyHint}
+          onEdit={edit}
+          onKeyBlur={() => {
             const problem = keyProblem(draft.privateKey);
             setProblems((held) => withProblem(held, 'privateKey', problem ?? undefined));
           }}
-          problem={problems.privateKey}
-          hint={keyHint}
         />
-        {adding ? null : (
-          <FieldHint>
-            Changing host or port fetches the host key again: confirm it once more.
-          </FieldHint>
+        {scanFailure === null ? null : (
+          <div
+            role="alert"
+            className="flex gap-2.5 rounded-control bg-crit-wash px-3 py-2.5 text-label leading-normal text-prose ring-1 ring-crit-edge ring-inset"
+          >
+            <Icon name="close" size={13} className="mt-0.5 flex-none text-crit" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{scanFailure}</span>
+          </div>
         )}
       </div>
     </Dialog>

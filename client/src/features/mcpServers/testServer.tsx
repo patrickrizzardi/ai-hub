@@ -171,6 +171,7 @@ export interface FakeMcpHub {
   readonly discoveries: Map<string, McpOAuthDiscovered>;
   /** The owner's SSH servers (the picker's list), as `GET /servers` answers them. */
   sshServers: Array<SshServerRow>;
+  hostKeyUnreadable: string | null;
   databaseRefusal: { status: 400 | 409; message: string } | null;
   readonly passwordsSent: Array<string>;
   /** What saving a place on an SSH server is refused with (status and message), or null to accept it. */
@@ -247,12 +248,20 @@ const answerSshServer = (
   const body: Record<string, unknown> =
     typeof rawBody === 'string' ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
   if (path === '/servers' && method === 'POST') {
+    if (hub.sshServers.some((held) => held.name === body['name'])) {
+      return json({ error: 'You already have a server with that name', code: 'nameTaken' }, 409);
+    }
     const created = sshServerView(
       Math.max(0, ...hub.sshServers.map((server) => server.id)) + 1,
       body,
     );
     hub.sshServers.push(created);
     return json(created, 201);
+  }
+  const removal = /^\/servers\/(\d+)$/.exec(path);
+  if (removal !== null && method === 'DELETE') {
+    hub.sshServers = hub.sshServers.filter((held) => held.id !== Number(removal[1]));
+    return new Response(null, { status: 204 });
   }
   const match = /^\/servers\/(\d+)\/(key|host-key\/confirm)$/.exec(path);
   const index = hub.sshServers.findIndex((server) => server.id === Number(match?.[1]));
@@ -266,6 +275,13 @@ const answerSshServer = (
   if (match[2] === 'key') {
     const keyed = { ...held, hasKey: true, keyFingerprint: 'SHA256:keyfingerprint' };
     hub.sshServers[index] = keyed;
+    if (hub.hostKeyUnreadable !== null) {
+      return json({
+        ...keyed,
+        connection: { ok: false, kind: 'unreachable', message: hub.hostKeyUnreadable },
+        hostKeyOffer: null,
+      });
+    }
     return json({
       ...keyed,
       connection: null,
@@ -300,6 +316,7 @@ export const fakeMcpHub = (
     discoveries: new Map(),
     discoverFailure: null,
     sshServers: [],
+    hostKeyUnreadable: null,
     sshRefusal: null,
     databaseRefusal: null,
     passwordsSent: [],
