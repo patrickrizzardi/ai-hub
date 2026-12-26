@@ -5,7 +5,6 @@ import { Link } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { DenseHeaderRow, DenseList, DenseRow } from '@/components/ui/DenseRow';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { NoteTag } from '@/components/ui/NoteTag';
 import { Spinner } from '@/components/ui/Spinner';
 import { ToolChip } from '@/components/ui/ToolChip';
 import { TokenSummary } from '@/components/ui/TokenSummary';
@@ -16,6 +15,7 @@ import { useMcpServers } from '../../mcpServers/api/queries';
 import { McpTestState } from '../../mcpServers/components/McpTestState';
 import { ChevronCell, NameCell, RowDetails, ScopeCell, TagCell } from '../components/ListParts';
 import { byName } from '../logic/libraryLists';
+import { McpRowNotes, McpToolWords, scopeOf, useBastionName } from './McpEntryParts';
 import { toolColumns } from './ToolsTab';
 
 const McpRow = ({
@@ -28,7 +28,7 @@ const McpRow = ({
   readonly onToggle: () => void;
 }): ReactElement => {
   const [open, setOpen] = useState(false);
-  const failed = server.testResult?.ok === false;
+  const bastionName = useBastionName(server);
   const tools = server.testResult?.ok === true ? server.testResult.tools : [];
   return (
     <>
@@ -45,19 +45,9 @@ const McpRow = ({
         expanded={open}
         onSelect={() => setOpen(!open)}
       >
-        <NameCell
-          name={server.name}
-          on={attached}
-          notes={
-            failed ? (
-              <NoteTag tone="warn" tip={server.testResult?.error ?? 'The last Test failed'}>
-                test failed
-              </NoteTag>
-            ) : null
-          }
-        />
+        <NameCell name={server.name} on={attached} notes={<McpRowNotes server={server} />} />
         <TagCell tag={attached ? 'attached' : ''} tip="The agent can use this server’s tools" />
-        <ScopeCell>{server.url}</ScopeCell>
+        <ScopeCell>{scopeOf(server, bastionName)}</ScopeCell>
         <ChevronCell open={open} />
       </DenseRow>
       {open ? (
@@ -73,9 +63,7 @@ const McpRow = ({
             </ul>
           )}
           <span>
-            Agents see its tools as{' '}
-            <code className="font-mono">mcp__{server.name}__&lt;tool&gt;</code>. Add or edit servers
-            in{' '}
+            <McpToolWords server={server} /> Add or edit it in{' '}
             <Link
               to="/settings/mcp"
               className="text-acc underline decoration-acc-dash underline-offset-2"

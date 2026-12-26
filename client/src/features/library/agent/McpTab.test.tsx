@@ -86,3 +86,44 @@ test('deleting a server removes it from an open agent’s tab without a reload',
   // the agent holds no deleted id, so nothing is waiting to be saved
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 });
+
+// Bug: a database shows as an MCP server (no kind tag, no route, the wrong tool name in its
+// details), or its failed Test is hidden on the list. Tier: Medium (user flow).
+test('a database row shows its kind, its route, its tool name and a failed Test', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub([
+    mcpServerView(1, {
+      name: 'prod_orders',
+      url: 'postgres://orders.internal:5432',
+      hasKey: false,
+      auth: 'none',
+      testedAt: new Date().toISOString(),
+      testResult: { ok: false, tools: [], error: 'connect ETIMEDOUT 10.0.3.41:5432' },
+      database: {
+        kind: 'postgres',
+        host: 'orders.internal',
+        port: 5432,
+        name: 'orders',
+        username: 'hub_readonly',
+        tls: true,
+        caPem: null,
+        bastionServerId: 4,
+        hasPassword: true,
+      },
+    }),
+  ]);
+  hub.sshServers = [
+    { id: 4, name: 'prod-bastion', host: 'bastion.prod.example.net', sshUser: 'ec2-user' },
+  ];
+  render(<McpHarness transport={hub.transport} entry={entry} withLibrary />);
+  await openMcpTab(user);
+
+  const list = await screen.findByRole('table', { name: 'MCP servers' });
+  expect(within(list).getByText('Postgres')).toBeDefined();
+  expect(within(list).getByText('test failed')).toBeDefined();
+  expect(await within(list).findByText(/via prod-bastion/)).toBeDefined();
+
+  await user.click(within(list).getByText('prod_orders'));
+  expect(within(list).getByText('mcp__prod_orders__query')).toBeDefined();
+  expect(within(list).getByText(/One SQL statement per call/)).toBeDefined();
+});
