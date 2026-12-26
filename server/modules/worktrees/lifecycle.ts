@@ -12,6 +12,7 @@ import { repoGit } from '../git/repoGit';
 import type { Identity } from '../git/repoGit';
 import { WorktreeError } from './errors';
 import { isProtectedBranch, repoInfo } from './github';
+import { fetchedPullHead, reviewBranchOf } from './review';
 import { fetchHeld, fetchRepo } from './fetch';
 import { withProjectLock } from './lock';
 import { seedEmptyRepo } from './seedEmpty';
@@ -140,8 +141,11 @@ export const assessLoss = async (row: Worktree, safe: Array<string> = []): Promi
   const state = present ? await repoGit.status(repoDir, row.path) : null;
   const head =
     state === null ? await repoGit.tipOf(repoDir, `refs/heads/${row.branch}`) : state.head;
-  const unpushedIds = head === null ? [] : await repoGit.commitsNotIn(repoDir, head, keep);
-  const beyondBase = head === null ? 0 : await repoGit.countNotIn(repoDir, head, [baseRef]);
+  const reviewing = row.reviewPull !== null;
+  const unpushedIds =
+    head === null || reviewing ? [] : await repoGit.commitsNotIn(repoDir, head, keep);
+  const beyondBase =
+    head === null || reviewing ? 0 : await repoGit.countNotIn(repoDir, head, [baseRef]);
   const loss = {
     head,
     changes: state?.entries.length ?? 0,
@@ -415,6 +419,80 @@ export const createWorktree = async ({
       }
     } catch (error) {
       await abandonCreate(row, repoDir, { keepBranch: !ours });
+      throw error;
+    }
+    publishWorktree(row);
+    await editors().worktreeAdded(project.id, rootOf(row));
+    return row;
+  });
+};
+
+export const reviewReadyText = (
+  row: Pick<Worktree, 'branch' | 'baseBranch' | 'path' | 'reviewPull'>,
+): string =>
+  `Your read-only review worktree of pull request #${row.reviewPull} on the branch ${row.branch} (the pull request's head, against its base ${row.baseBranch}) is ready at ${sandboxCwdOf(row.path)}, and from this message on you work in it: your files there, git status, diff and log read it, and git_commit commits there. Nothing in it can be pushed, turned into a pull request or merged. Its dependencies are not installed: run the project's install (bun install, npm install or the like) before you build or test.`;
+
+export interface ReviewRequest {
+  userId: number;
+  sessionId: string;
+  project: RepoProject;
+  pullNumber: number;
+}
+
+export const createReviewWorktree = async ({
+  userId,
+  sessionId,
+  project,
+  pullNumber,
+}: ReviewRequest): Promise<Worktree> => {
+  const github = asGithub(project);
+  const live = await liveWorktreeOf(userId, sessionId);
+  if (live !== null) {
+    throw new WorktreeError(
+      `This session already has a worktree, on branch ${live.branch}. One session has one worktree: remove it first (worktree_remove), or keep working in it.`,
+    );
+  }
+  const token = await gitTokenOf(userId);
+  const branch = reviewBranchOf(pullNumber);
+  return withProjectLock(project.id, async () => {
+    const repoDir = repoPath(project.id);
+    await mkdir(reposRoot(), { recursive: true });
+    await repoGit.ensureRepo(repoDir);
+    await fetchRepo(project, token);
+    const { pull, head } = await fetchedPullHead(repoDir, {
+      slug: github.github.slug,
+      token,
+      pullNumber,
+    });
+    const clash = await repoGit.refClash(repoDir, branch);
+    if (clash !== null) {
+      throw new WorktreeError(
+        `The branch ${branch} clashes with the branch ${clash}: git cannot hold a branch and a folder of it. Remove or rename that branch first.`,
+      );
+    }
+    const leftover = await repoGit.tipOf(repoDir, `refs/heads/${branch}`);
+    const row = await Worktree.create({
+      userId,
+      projectId: project.id,
+      sessionId,
+      branch,
+      baseBranch: pull.baseRef,
+      path: newWorktreePath(),
+      startSha: head,
+      reviewPull: pullNumber,
+    }).catch((error: unknown) => {
+      if (error instanceof UniqueConstraintError) {
+        throw new WorktreeError(
+          `The branch ${branch} is already checked out in another session's worktree, or this session got one meanwhile. Pull request #${pullNumber} is being reviewed elsewhere.`,
+        );
+      }
+      throw error;
+    });
+    try {
+      if (leftover !== null) await repoGit.dropWorktree(repoDir, row.path, branch);
+      await repoGit.addWorktree(repoDir, row.path, branch, head);
+    } catch (error) {
+      await abandonCreate(row, repoDir, { keepBranch: false });
       throw error;
     }
     publishWorktree(row);

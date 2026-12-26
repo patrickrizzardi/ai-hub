@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import { DEFAULT_GIT_APPROVALS } from '../../shared/validation/Project';
@@ -2560,5 +2561,120 @@ describe('worktree lifecycle', () => {
       false,
     );
     expect((await next.call('mcp__hub__git_sync')).error).toBe(false);
+  });
+});
+
+describe('a session reviews an open pull request, a fork one included, in a read-only worktree', () => {
+  const FORK_FILE = 'fork-change.ts';
+
+  const forkHead = async (number: number): Promise<string> => {
+    const bare = join(host.root, OWNER, `${REPO}.git`);
+    const work = await mkdtemp(join(tmpdir(), 'fork-head-'));
+    await git(work, ['clone', '--quiet', bare, '.']);
+    await writeFile(join(work, FORK_FILE), `export const fork = ${number};\n`);
+    await git(work, ['add', FORK_FILE]);
+    await git(work, ['commit', '--quiet', '-m', 'Fork change']);
+    const sha = await git(work, ['rev-parse', 'HEAD']);
+    await git(work, ['push', '--quiet', bare, `HEAD:refs/pull/${number}/head`]);
+    await rm(work, { recursive: true, force: true });
+    return sha;
+  };
+
+  const routePull = (number: number, sha: string, state = 'open'): void => {
+    api.route('GET', `/repos/${SLUG}/pulls/${number}`, {
+      body: {
+        number,
+        state,
+        merged: false,
+        title: 'From a fork',
+        html_url: 'u',
+        head: { sha, ref: 'patch-1', repo: { full_name: 'stranger/shop' } },
+        base: { ref: 'main' },
+      },
+    });
+  };
+
+  test('High: worktree_create with pull checks out the exact head commit, commits stay local, and nothing is sent to GitHub', async () => {
+    const sha = await forkHead(7);
+    routePull(7, sha);
+    const session = await caller();
+    const made = await session.call('mcp__hub__worktree_create', { pull: 7 });
+    expect(made.error).toBe(false);
+    const row = await worktreeOf(session.sessionId);
+    expect(await head(row.path)).toBe(sha);
+    expect(await Bun.file(join(row.path, FORK_FILE)).text()).toContain('fork = 7');
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const stored = await Worktree.findByPk(row.id);
+    expect([stored?.branch, stored?.baseBranch, stored?.reviewPull, stored?.startSha]).toEqual([
+      'review/pr-7',
+      'main',
+      7,
+      sha,
+    ]);
+    await afterMove();
+
+    await writeFile(join(row.path, 'fix.ts'), 'export const fix = true;\n');
+    expect(
+      (await session.call('mcp__hub__git_commit', { message: 'Fix', paths: ['fix.ts'] })).error,
+    ).toBe(false);
+    expect((await session.call('mcp__hub__worktree_status')).text).toContain(
+      'read-only worktree of pull request #7',
+    );
+
+    await setApproval('auto');
+    for (const [tool, input] of [
+      ['mcp__hub__git_push', {}],
+      ['mcp__hub__pr_create', { title: 'T', body: 'B' }],
+      ['mcp__hub__pr_merge', {}],
+    ] as const) {
+      const refused = await session.call(tool, input);
+      expect([tool, refused.error, refused.text]).toEqual([
+        tool,
+        true,
+        expect.stringContaining('read-only review of pull request #7'),
+      ]);
+    }
+    expect(await host.tip(OWNER, REPO, 'review/pr-7')).toBeNull();
+
+    const removed = await session.call('mcp__hub__worktree_remove');
+    expect(removed.error).toBe(false);
+    expect(removed.text).toContain('Removed your worktree on branch review/pr-7');
+    expect(existsSync(row.path)).toBe(false);
+  });
+
+  test('High: an uncommitted change in a review worktree still stops its removal', async () => {
+    const sha = await forkHead(8);
+    routePull(8, sha);
+    const session = await caller();
+    expect((await session.call('mcp__hub__worktree_create', { pull: 8 })).error).toBe(false);
+    const { path } = await worktreeOf(session.sessionId);
+    await writeFile(join(path, 'half-done.ts'), 'export const half = 1;\n');
+    const removed = await session.call('mcp__hub__worktree_remove');
+    expect(removed.text).toContain("for the owner's approval");
+    expect(removed.text).not.toContain('Removed your worktree');
+    expect(existsSync(path)).toBe(true);
+  });
+
+  test('High: a closed pull request, a head that moved, and pull with a branch are refused with no worktree made', async () => {
+    const sha = await forkHead(9);
+    const session = await caller();
+    routePull(9, sha, 'closed');
+    const closed = await session.call('mcp__hub__worktree_create', { pull: 9 });
+    expect([closed.error, closed.text]).toEqual([true, expect.stringContaining('is closed')]);
+
+    routePull(9, '0'.repeat(40));
+    const moved = await session.call('mcp__hub__worktree_create', { pull: 9 });
+    expect([moved.error, moved.text]).toEqual([true, expect.stringContaining('moved while')]);
+
+    const both = await session.call('mcp__hub__worktree_create', { pull: 9, branch: 'x' });
+    expect([both.error, both.text]).toEqual([
+      true,
+      expect.stringContaining('leave branch and base out'),
+    ]);
+
+    const neither = await session.call('mcp__hub__worktree_create', {});
+    expect(neither.error).toBe(true);
+    const { default: Worktree } = await import('../database/models/Worktree');
+    expect(await Worktree.count({ where: { sessionId: session.sessionId } })).toBe(0);
   });
 });
