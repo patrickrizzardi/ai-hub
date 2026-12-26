@@ -33,9 +33,9 @@ export const BastionHostKeyBody = ({ stage }: { readonly stage: BastionStage }):
     </p>
     {stage.offer === null ? null : (
       <div className="grid gap-1.5">
-        <span className="text-label font-medium text-fg">Host key of {stage.server.host}</span>
+        <span className="text-label text-dim">Host key of {stage.server.host}</span>
         <div className="rounded-control bg-bg px-3 py-2.5 font-mono text-small leading-normal [overflow-wrap:anywhere] text-prose ring-1 ring-line ring-inset">
-          {stage.offer.keyType.toUpperCase()} · {stage.offer.fingerprint}
+          {stage.offer.keyType.replace(/^ssh-/, '').toUpperCase()} · {stage.offer.fingerprint}
         </div>
       </div>
     )}

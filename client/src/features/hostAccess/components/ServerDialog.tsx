@@ -71,8 +71,14 @@ const keyLabelFor = (stored: ServerRow | null, bastion: boolean): string => {
   return stored.hasKey ? 'New private key' : 'Private key';
 };
 
-const keyHintFor = (stored: ServerRow | null, sshUser: string): string => {
+const bastionKeyHint =
+  'Sealed once saved, never shown again. Its public half goes in the bastion’s authorized_keys.';
+
+const keyHintFor = (stored: ServerRow | null, sshUser: string, bastion: boolean): string => {
   if (stored === null) {
+    if (bastion) {
+      return bastionKeyHint;
+    }
     return 'Kept sealed and never shown again: after saving you see only its fingerprint. The same key shows in Settings › Secrets › Server access.';
   }
   if (stored.hasKey) {
@@ -278,7 +284,7 @@ export const ServerDialog = ({
   const adding = stored === null;
   const formTitle = adding ? addTitleOf(asBastion !== undefined) : `Edit ${stored.name}`;
   const formDescription = asBastion === undefined || !adding ? undefined : bastionDescription;
-  const keyHint = keyHintFor(stored, draft.sshUser);
+  const keyHint = keyHintFor(stored, draft.sshUser, asBastion !== undefined);
   const keyLabel = keyLabelFor(stored, asBastion !== undefined);
   const submitLabel = submitLabelFor(saving, stored, draft.privateKey.trim() !== '');
   const formFooter =
