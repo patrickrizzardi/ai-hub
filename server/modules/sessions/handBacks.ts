@@ -27,6 +27,21 @@ const workerOf = async (userId: number, taskId: number): Promise<string | null> 
   return finish?.actorSessionId ?? null;
 };
 
+const announcedBlocks = new Map<number, number>();
+
+const announceBlock = (
+  held: Worktree,
+  holder: string,
+  workerSessionId: string,
+  blocker: Worktree,
+): void => {
+  if (announcedBlocks.get(held.id) === blocker.id) return;
+  announcedBlocks.set(held.id, blocker.id);
+  console.warn(
+    `Worktree ${held.id} (${held.branch}) stays with verifier session ${holder}: its worker session ${workerSessionId} already holds worktree ${blocker.id} (${blocker.branch}). It is handed back once that worktree is gone.`,
+  );
+};
+
 const handBack = async (worktree: Worktree, verification: TaskVerification): Promise<void> => {
   const holder = worktree.sessionId;
   if (holder === null || !sessionIsIdle(holder)) return;
@@ -41,6 +56,18 @@ const handBack = async (worktree: Worktree, verification: TaskVerification): Pro
     where: { id: workerSessionId, userId: verification.userId },
   });
   if (worker === null) return;
+  const workerWorktree = await Worktree.findOne({
+    where: {
+      userId: verification.userId,
+      sessionId: workerSessionId,
+      status: { [Op.in]: [...liveWorktreeStatuses] },
+    },
+  });
+  if (workerWorktree !== null) {
+    announceBlock(worktree, holder, workerSessionId, workerWorktree);
+    return;
+  }
+  announcedBlocks.delete(worktree.id);
   const { publish } = await sequelize.transaction(async (transaction) =>
     takeOverWorktree(
       { userId: worktree.userId, sessionId: workerSessionId, projectId: worktree.projectId },
