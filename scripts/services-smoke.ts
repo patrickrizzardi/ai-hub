@@ -16,6 +16,7 @@ import { registry } from '../server/modules/services/registry';
 import type { AttachmentView } from '../shared/validation/ServiceAttachment';
 import type { ServiceInstanceView } from '../shared/validation/Services';
 import { failureChecks } from './services-smoke-failures';
+import { mysqlLoginChecks } from './services-smoke-mysql-login';
 import { removeDatabaseChecks } from './services-smoke-remove';
 
 // cspell:words nopass REPLICAOF PGHOST PGUSER PGDATABASE rolsuper
@@ -33,7 +34,9 @@ import { removeDatabaseChecks } from './services-smoke-remove';
  * concurrent callers on the Postgres start; provisions one project's user (named from the project
  * id, apart from its database) and database on each, twice, to show the second changes nothing;
  * writes a table (a key in Dragonfly) as the project's user, MySQL 8.4 over TLS and 5.7 without,
- * and connects to MySQL 8.4 with the exposed URL alone; shows the Dragonfly project user runs a
+ * and connects to MySQL 8.4 with the exposed URL alone; shows the MySQL 8.4 project user holds
+ * PROCESS and no other global privilege and reads INNODB_TABLES, and gets PROCESS back from the
+ * next provision once revoked (services-smoke-mysql-login.ts); shows the Dragonfly project user runs a
  * cache's commands, KEYS, the flushes, PUBLISH and a short SUBSCRIBE, and is refused ACL, CONFIG,
  * DEBUG, REPLICAOF and SHUTDOWN; prints the answer to each CLIENT command (LIST, SETNAME, PAUSE,
  * and KILL of the hub's admin connection), which its rules leave open (definitions/dragonfly.ts)
@@ -373,27 +376,6 @@ const postgresLog = async ({ instance }: Made): Promise<void> => {
   );
 };
 
-const mysqlByUrl = async ({ instance, grant }: Made): Promise<void> => {
-  const admin = await instances.adminTarget(instance.id);
-  const { url } = registry
-    .get('mysql')
-    .exposedValues(
-      { host: admin.host, port: admin.port, version: instance.version },
-      { user: grant.user, password: grant.password, database: grant.databases[0] ?? '' },
-    );
-  const sql = new SQL(url);
-  try {
-    const [row] = await sql<Array<{ cipher: string | null }>>`
-      SELECT (SELECT variable_value FROM performance_schema.session_status
-               WHERE variable_name = 'Ssl_cipher') AS cipher`;
-    log(
-      `mysql ${instance.version} by its exposed URL (${url.replace(grant.password, '***')}): connected, TLS cipher ${row?.cipher === '' || row?.cipher === null ? 'none' : String(row?.cipher)}`,
-    );
-  } finally {
-    await sql.close();
-  }
-};
-
 const wipeAndRestart = async (made: Array<Made>): Promise<void> => {
   for (const { instance } of made) {
     const view = await instances.wipe(instance.id).done;
@@ -717,7 +699,7 @@ const run = async (): Promise<void> => {
     if (entry.instance.service === 'dragonfly') await dragonflyCommands(entry);
     if (entry.instance.service === 'postgres') await postgresLog(entry);
     if (entry.instance.service === 'mysql' && entry.instance.version === '8.4') {
-      await mysqlByUrl(entry);
+      await mysqlLoginChecks({ instances, log }, entry);
     }
   }
   await wipeAndRestart(made.filter(({ instance }) => instance.version !== '5.7'));
