@@ -1,4 +1,4 @@
-import { withDispatchCard } from './dispatchCard';
+import { TEST_BRIEF_TEXT, withDispatchCard } from './dispatchCard';
 import { storeConversationMarker } from './storingTranscript';
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { textVersion } from '../modules/library/itemText';
@@ -4156,7 +4156,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
       }),
     );
     const run = await until(() => runs.find((candidate) => candidate.sessionId === plain));
-    expect(run.prompt).toBe('GATE hf-normal-new');
+    expect(run.prompt).toBe(`GATE hf-normal-new${TEST_BRIEF_TEXT}`);
     expect(runs.some((candidate) => candidate.prompt.includes('GATE hf-normal-refused'))).toBe(
       false,
     );
@@ -4899,7 +4899,7 @@ describe('the back brief', () => {
     );
     const [first] = await until(() => (runsOf(child).length === 1 ? runsOf(child) : undefined));
     expect(first?.prompt).toStartWith('<hub-message>\nThis is a back brief.');
-    expect(first?.prompt).toEndWith('\n\nPaint it.');
+    expect(first?.prompt).toContain('\n\nPaint it.');
     expect(first?.options.hooks?.PreToolUse).toHaveLength(1);
     // its project's shared folder is read-only like every session's without a worktree; the hook
     // alone holds the brief
@@ -4951,7 +4951,7 @@ describe('the back brief', () => {
     );
     const plainRun = await until(() => runsOf(plain)[0]);
     expect([plainRun.prompt, workRunPreToolUse(plainRun.options.hooks?.PreToolUse)]).toEqual([
-      'Mow it.',
+      `Mow it.${TEST_BRIEF_TEXT}`,
       WORK_RUN_PRE_TOOL_USE,
     ]);
     await reported(5);
@@ -5159,7 +5159,7 @@ describe('pausing down the tree', () => {
     expect(textOf(await t.managerCall('resume_agent', { sessionId: t.leadId }))).toContain(
       `- ${bornId}: resumed; its 1 message started a new run.`,
     );
-    expect((await until(() => runsOf(bornId)[0])).prompt).toBe('born paused');
+    expect((await until(() => runsOf(bornId)[0])).prompt).toBe(`born paused${TEST_BRIEF_TEXT}`);
     release('cdp-m');
   });
 
@@ -5227,7 +5227,9 @@ describe('pausing down the tree', () => {
     expect(textOf(await t.managerCall('resume_agent', { sessionId: t.leadId }))).toContain(
       `- ${bornId}: resumed; its 1 message started a new run.`,
     );
-    expect((await until(() => runsOf(bornId)[0])).prompt).toBe('born in the race');
+    expect((await until(() => runsOf(bornId)[0])).prompt).toBe(
+      `born in the race${TEST_BRIEF_TEXT}`,
+    );
     release('rac-m');
   });
 
@@ -5451,7 +5453,7 @@ describe('what a follower of a dispatcher sees live', () => {
       (m) => m.sessionId === child && m.type === 'messageDelivered',
     );
     expect([delivered.text, delivered.from]).toEqual([
-      'Patch the gate.',
+      `Patch the gate.${TEST_BRIEF_TEXT}`,
       { kind: 'session', sessionId: manager.sessionId },
     ]);
     // frames to one socket arrive in order: once the pong is here, anything sent before it is too
@@ -6548,7 +6550,7 @@ describe('handing a session off to a successor', () => {
     // the worktree note, then the original brief exactly as dispatched, then the conversation word
     // for word (the owner's question and the reply, the dispatcher's mid-run message; the brief's
     // own message, the thinking, the call and its result left out), then the handoff
-    const noteEnd = firstRun.prompt.indexOf(originalBriefText('GATE ho-old'));
+    const noteEnd = firstRun.prompt.indexOf(originalBriefText(`GATE ho-old${TEST_BRIEF_TEXT}`));
     expect(noteEnd).toBeGreaterThan(0);
     expect(firstRun.prompt.slice(0, noteEnd)).toContain(
       `You took over the worktree of session ${old}`,
@@ -6556,7 +6558,7 @@ describe('handing a session off to a successor', () => {
     const { CONVERSATION_HEADER } = await import('../modules/sessions/handOffConversation');
     expect(firstRun.prompt.slice(noteEnd)).toBe(
       [
-        originalBriefText('GATE ho-old'),
+        originalBriefText(`GATE ho-old${TEST_BRIEF_TEXT}`),
         `${CONVERSATION_HEADER}\nSession ${old}:\n\nOwner:\nwhat does that mean\n\nAgent:\nIt means the page ships.\n\nDispatcher:\nGATE ho-mid-run`,
         handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
       ].join('\n\n'),

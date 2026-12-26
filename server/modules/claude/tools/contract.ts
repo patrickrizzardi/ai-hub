@@ -107,6 +107,7 @@ export type DispatchRequest =
       taskId: number;
       // what the replaced session left, required with replacesSessionId (sessions/replacementHandoff.ts)
       handoff?: Handoff;
+      statedBrief?: string;
       // ids of attachments of the caller's own session to pass on with the first message
       // (images/pass.ts)
       attachmentIds?: Array<string>;
