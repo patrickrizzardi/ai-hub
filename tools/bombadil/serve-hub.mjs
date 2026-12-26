@@ -94,6 +94,7 @@ const main = async () => {
     PROJECTS_ROOT: join(scratchRoot, 'projects'),
     WORKTREES_ROOT: join(scratchRoot, 'worktrees'),
     TOOLCHAINS_ROOT: join(scratchRoot, 'toolchains'),
+    EDITOR_DATA_ROOT: join(scratchRoot, 'editor-data'),
   };
   runMigrations(hubEnvironment);
   seedExploringAccount(hubEnvironment);

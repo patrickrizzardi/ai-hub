@@ -1,7 +1,10 @@
 {
   "serverCommand": ["bun", "tools/bombadil/serve-hub.mjs"],
   "portVariable": "BOMBADIL_PORT",
-  "serverEnvironment": { "RATE_LIMIT_MAX": "1000000" },
+  "serverEnvironment": {
+    "RATE_LIMIT_MAX": "1000000",
+    "EDITOR_PUBLIC_ORIGIN": "http://editor.localhost:3300"
+  },
   "readyPath": "/api/v1/health",
   "startPath": "/",
   "session": {
