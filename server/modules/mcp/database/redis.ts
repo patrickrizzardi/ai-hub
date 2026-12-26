@@ -97,7 +97,7 @@ export const startRedis = (
       ? { path: dialer.endpoint.path }
       : { host: dialer.endpoint.host, port: dialer.endpoint.port };
   const client = createClient({
-    username: target.username,
+    ...(target.username === null ? {} : { username: target.username }),
     ...(target.password === null ? {} : { password: target.password }),
     ...(target.name === null ? {} : { database: Number(target.name) }),
     socket: {

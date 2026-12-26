@@ -13,7 +13,7 @@ export interface DatabaseRef {
   host: string;
   port: number;
   name: string | null;
-  username: string;
+  username: string | null;
   tls: boolean;
   caPem: string | null;
   bastionServerId: number | null;
@@ -61,12 +61,11 @@ export const databaseRefOf = (
     | 'secretId'
   >,
 ): DatabaseRef | null => {
-  const { databaseKind, databaseHost, databasePort, databaseUsername, databaseTls } = server;
+  const { databaseKind, databaseHost, databasePort, databaseTls } = server;
   if (
     databaseKind === null ||
     databaseHost === null ||
     databasePort === null ||
-    databaseUsername === null ||
     databaseTls === null
   ) {
     return null;
@@ -76,7 +75,7 @@ export const databaseRefOf = (
     host: databaseHost,
     port: databasePort,
     name: server.databaseName,
-    username: databaseUsername,
+    username: server.databaseUsername,
     tls: databaseTls,
     caPem: server.databaseCaPem,
     bastionServerId: server.bastionServerId,

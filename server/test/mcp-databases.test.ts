@@ -194,6 +194,27 @@ describe('a database entry', () => {
     expect(said).not.toContain(PASSWORD);
   });
 
+  // High tier (data integrity). Bug caught: a Redis entry saved with a made-up username when none
+  // was given (the login would then be ACL user "x", not legacy AUTH), or one the view cannot show.
+  test('keeps a Redis entry without a username as none, left out or null, and edits it back', async () => {
+    const user = await adminUser();
+    const redis = { kind: 'redis', port: 6379, name: null, tls: false };
+    const withoutKey = databaseBody({}, redis);
+    delete (withoutKey['database'] as Record<string, unknown>)['username'];
+    const left = view((await harness.api(user, 'POST', `${api}/mcp-servers`, withoutKey)).json);
+    expect(left.database?.username).toBeNull();
+    const nulled = await addDatabase(user, {}, { ...redis, username: null });
+    expect(nulled.database?.username).toBeNull();
+    const named = await harness.api(user, 'PATCH', `${api}/mcp-servers/${nulled.id}`, {
+      database: { ...(databaseBody({}, redis)['database'] as object), username: 'cache_reader' },
+    });
+    expect(view(named.json).database?.username).toBe('cache_reader');
+    const cleared = await harness.api(user, 'PATCH', `${api}/mcp-servers/${nulled.id}`, {
+      database: { ...(databaseBody({}, redis)['database'] as object), username: null },
+    });
+    expect(view(cleared.json).database?.username).toBeNull();
+  });
+
   // High tier (untrusted input). Bug caught: a host or name that reaches the hub's dial or an ssh
   // forward operand with a character that changes where it goes, or an entry that mixes a database
   // with a url, ssh place or key.
@@ -209,6 +230,8 @@ describe('a database entry', () => {
     ['a name with a line break', { name: 'a\nb' }],
     ['a password with a line break', { password: 'a\nb' }],
     ['an empty user', { username: '' }],
+    ['a Postgres login with no username', { username: null }],
+    ['a MySQL login with no username', { kind: 'mysql', username: null }],
     ['a CA that is not a certificate', { caPem: 'hello' }],
     ['a field it does not know', { sslmode: 'disable' }],
   ])('refuses %s', async (_what, fields) => {

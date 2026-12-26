@@ -78,11 +78,18 @@ import { objectMessage } from './Secret';
  *
  * A database (migration 2026_12_26_213007, modules/mcp/database): instead of `url` or `ssh`, POST and
  * PATCH take `database`, a Postgres, MySQL or Redis the hub itself reads for the attached agents:
- *   { kind: 'postgres' | 'mysql' | 'redis', host, port, name?, username, password?, tls, caPem?,
+ *   { kind: 'postgres' | 'mysql' | 'redis', host, port, name?, username?, password?, tls, caPem?,
  *     bastionServerId? }
  * `name` is the database (Redis: its number, "0" to "999"), left out for the server's default.
+ * `username` is required for Postgres and MySQL (400 without it); for Redis it may be left out or
+ * null: the hub then sends the password alone (the legacy AUTH <password>), and the view shows
+ * `username: null`. An empty string is a 400, not "none".
  * `tls` true verifies the server's certificate against the system's authorities and `caPem`, a
- * public CA certificate in PEM (an RDS one); false sends the login in the clear. `bastionServerId`
+ * public CA certificate in PEM (an RDS one); false sends the login in the clear, and a MySQL 8 login
+ * on the caching_sha2_password plugin that the server has not cached yet (its first login after a
+ * server start) is refused over it, because completing that login without TLS would fetch the
+ * server's RSA key over the open connection, where anyone on the path could substitute theirs; the
+ * error says to turn TLS on. `bastionServerId`
  * is one of the owner's SSH servers (the same rules as `ssh`: the owner's, SSH switch on, a key, a
  * confirmed host key; 409 naming what is missing): the hub then reaches `host` through that
  * server, which resolves it, so a database on a private network needs no other opening. The host
@@ -485,7 +492,7 @@ const databaseFields = {
     v.maxValue(65_535, 'Must be 1 to 65535'),
   ),
   name: v.nullable(DatabaseLineSchema),
-  username: DatabaseLineSchema,
+  username: v.nullable(DatabaseLineSchema),
   tls: v.boolean('Must be true or false'),
   caPem: v.nullable(DatabaseCaSchema),
   bastionServerId: v.nullable(
@@ -497,11 +504,16 @@ const REDIS_NAME_MESSAGE = 'A Redis database is its number, such as 0';
 const redisNameIsNumber = (database: { kind: McpDatabaseKind; name: string | null }): boolean =>
   database.kind !== 'redis' || database.name === null || /^\d{1,3}$/.test(database.name);
 
+const USERNAME_MESSAGE = 'A Postgres or MySQL login needs a username';
+const usernameGiven = (database: { kind: McpDatabaseKind; username: string | null }): boolean =>
+  database.kind === 'redis' || database.username !== null;
+
 const McpDatabaseCreateSchema = v.pipe(
   v.strictObject(
     {
       ...databaseFields,
       name: v.optional(databaseFields.name, null),
+      username: v.optional(databaseFields.username, null),
       caPem: v.optional(databaseFields.caPem, null),
       bastionServerId: v.optional(databaseFields.bastionServerId, null),
       password: v.optional(DatabasePasswordSchema),
@@ -512,6 +524,10 @@ const McpDatabaseCreateSchema = v.pipe(
     v.check((database) => redisNameIsNumber(database), REDIS_NAME_MESSAGE),
     ['name'],
   ),
+  v.forward(
+    v.check((database) => usernameGiven(database), USERNAME_MESSAGE),
+    ['username'],
+  ),
 );
 export type McpDatabaseCreate = v.InferOutput<typeof McpDatabaseCreateSchema>;
 
@@ -520,6 +536,7 @@ const McpDatabasePatchSchema = v.pipe(
     {
       ...databaseFields,
       name: v.optional(databaseFields.name, null),
+      username: v.optional(databaseFields.username, null),
       caPem: v.optional(databaseFields.caPem, null),
       bastionServerId: v.optional(databaseFields.bastionServerId, null),
       password: v.optional(v.nullable(DatabasePasswordSchema)),
@@ -529,6 +546,10 @@ const McpDatabasePatchSchema = v.pipe(
   v.forward(
     v.check((database) => redisNameIsNumber(database), REDIS_NAME_MESSAGE),
     ['name'],
+  ),
+  v.forward(
+    v.check((database) => usernameGiven(database), USERNAME_MESSAGE),
+    ['username'],
   ),
 );
 

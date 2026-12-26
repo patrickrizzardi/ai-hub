@@ -6,6 +6,7 @@ import type { Dialer } from './dial';
 import type { DriverCall, SqlDriver } from './driver';
 import { STATEMENT_GRACE_MS, STOP_TIMEOUT_MS } from './limits';
 import type { QueryLimits } from './limits';
+import { loginOf } from './target';
 import type { DatabaseTarget } from './target';
 
 const FETCH_BATCH_ROWS = 200;
@@ -25,7 +26,7 @@ const configOf = (
   limits: QueryLimits,
   onSocket: (socket: net.Socket) => void,
 ): pg.ClientConfig => ({
-  user: target.username,
+  user: loginOf(target),
   ...(target.password === null ? {} : { password: target.password }),
   ...(target.name === null ? {} : { database: target.name }),
   host: target.host,

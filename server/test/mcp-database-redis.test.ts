@@ -164,3 +164,30 @@ describe('failures', () => {
     }
   });
 });
+
+describe('a Redis entry without a username', () => {
+  test('High: logs in with the password alone (AUTH <password>), not as a made-up user', async () => {
+    const received: Array<string> = [];
+    const recorder = net.createServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.on('data', (chunk) => {
+        received.push(chunk.toString());
+        socket.write('-ERR stop\r\n');
+      });
+    });
+    await new Promise<void>((resolve) => {
+      recorder.listen(0, '127.0.0.1', resolve);
+    });
+    const { port } = recorder.address() as net.AddressInfo;
+    const outcome = await runDatabaseQuery(
+      target({ host: '127.0.0.1', port, username: null, password: 'secret-pw-4471' }),
+      'GET key',
+      quick(),
+    );
+    await new Promise((resolve) => {
+      recorder.close(resolve);
+    });
+    expect(outcome.ok).toBe(false);
+    expect(received[0]?.startsWith('*2\r\n$4\r\nAUTH\r\n$14\r\nsecret-pw-4471\r\n')).toBe(true);
+  });
+});
