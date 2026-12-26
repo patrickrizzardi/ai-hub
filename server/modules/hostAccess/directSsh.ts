@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isJobId, launchCommand } from './detachedJob';
-import { forwardOperand, forwardSocketPath, isForwardablePort } from './portForward';
+import { forwardKey, forwardOperand, forwardSocketPath, forwardSpecProblem } from './portForward';
 import type { ForwardedSocket, ForwardSpec } from './portForward';
 import { checkTarget } from './serverTarget';
 import type { PinnedHostKey } from './serverTarget';
@@ -68,11 +68,16 @@ export interface DirectSshConnector extends ServerConnector {
   // like `run`, the exit code is the copy's own and only a dead connection is an error
   copyFrom(target: ServerTarget, spec: FetchSpec): Promise<Result<FetchOutput>>;
   // makes the server's connection (if there is none) carry one local forward, a unix socket in the
-  // connection's hub-only folder to 127.0.0.1:remotePort on the server (portForward.ts), and answers the
+  // connection's hub-only folder to remoteHost:remotePort from the server (portForward.ts), and answers the
   // socket's path; the same forward is answered again until the connection or the forward ends
   forwardPort(target: ServerTarget, spec: ForwardSpec): Promise<Result<ForwardedSocket>>;
   // ends that forward on the server's live connection, if any; the connection stays
-  cancelForward(userId: number, serverId: number, remotePort: number): Promise<void>;
+  cancelForward(
+    userId: number,
+    serverId: number,
+    remotePort: number,
+    remoteHost?: string,
+  ): Promise<void>;
   // ends one server's connection, as close does, when only its ids are at hand (its key, host,
   // user or port changed, or it was deleted)
   closeServer(userId: number, serverId: number): Promise<void>;
@@ -99,7 +104,7 @@ interface Opening {
 
 interface Connection {
   // remote port -> socket path of its live forward (portForward.ts)
-  forwards: Map<number, string>;
+  forwards: Map<string, string>;
   target: ServerTarget;
   master: SshChild;
   signature: string;
@@ -633,17 +638,16 @@ export const createDirectSsh = ({
     spec: ForwardSpec,
   ): Promise<Result<ForwardedSocket>> => {
     if (spec.signal.aborted) return failed({ kind: 'cancelled' });
-    if (!isForwardablePort(spec.remotePort)) return refused('the port must be 1 to 65535');
-    if (!Number.isInteger(spec.timeoutMs) || spec.timeoutMs <= 0) {
-      return refused('timeoutMs must be a positive whole number');
-    }
+    const problem = forwardSpecProblem(spec);
+    if (problem !== null) return refused(problem);
+    const key = forwardKey(spec.remotePort, spec.remoteHost);
     const limits = { deadline: Date.now() + spec.timeoutMs, signal: spec.signal };
     const connection = await connectionFor(target, limits);
     if (!connection.ok) return connection;
     const live = connection.value;
-    const known = live.forwards.get(spec.remotePort);
+    const known = live.forwards.get(key);
     if (known !== undefined && existsSync(known)) return succeeded({ socketPath: known });
-    const socketPath = forwardSocketPath(live.folder.path, spec.remotePort);
+    const socketPath = forwardSocketPath(live.folder.path, spec.remotePort, spec.remoteHost);
     if (socketPath === null) return refused('the forward socket path is too long');
     const asked = await runSsh({
       argv: [
@@ -651,7 +655,7 @@ export const createDirectSsh = ({
         '-O',
         'forward',
         '-L',
-        forwardOperand(socketPath, spec.remotePort),
+        forwardOperand(socketPath, spec.remotePort, spec.remoteHost),
         '--',
         target.address,
       ],
@@ -661,7 +665,7 @@ export const createDirectSsh = ({
     });
     if (!asked.ok) return asked;
     if (asked.value.exitCode === 0) {
-      live.forwards.set(spec.remotePort, socketPath);
+      live.forwards.set(key, socketPath);
       return succeeded({ socketPath });
     }
     // a master that has died is the connection's failure; one that is up refused this forward
@@ -676,18 +680,20 @@ export const createDirectSsh = ({
     userId: number,
     serverId: number,
     remotePort: number,
+    remoteHost?: string,
   ): Promise<void> => {
     const live = connections.get(`${userId}:${serverId}`);
-    const socketPath = live?.forwards.get(remotePort);
+    const key = forwardKey(remotePort, remoteHost);
+    const socketPath = live?.forwards.get(key);
     if (live === undefined || socketPath === undefined) return;
-    live.forwards.delete(remotePort);
+    live.forwards.delete(key);
     await runSsh({
       argv: [
         ...sessionArgs(live.target, live.controlPath, true),
         '-O',
         'cancel',
         '-L',
-        forwardOperand(socketPath, remotePort),
+        forwardOperand(socketPath, remotePort, remoteHost),
         '--',
         live.target.address,
       ],
