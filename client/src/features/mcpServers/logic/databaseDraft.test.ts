@@ -148,6 +148,14 @@ test('Replace sends the typed password, Remove sends null, an empty Replace send
   ).toBeNull();
 });
 
+test('a password typed on an entry that has none saved is sent without a Replace choice', () => {
+  const saved = savedDatabase({ hasPassword: false });
+  const typed = { ...databaseDraftOf(saved), password: 'first-one' };
+  expect(patchDatabaseBodyOf(saved, typed)?.database).toMatchObject({ password: 'first-one' });
+  const kept = savedDatabase({ hasPassword: true });
+  expect(patchDatabaseBodyOf(kept, { ...databaseDraftOf(kept), password: 'ignored' })).toBeNull();
+});
+
 test('switching the route to Directly drops the bastion from the configuration', () => {
   const saved = savedDatabase({ bastionServerId: 4 });
   const patch = patchDatabaseBodyOf(saved, { ...databaseDraftOf(saved), route: 'direct' });
