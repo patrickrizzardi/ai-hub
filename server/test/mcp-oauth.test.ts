@@ -414,7 +414,10 @@ describe('an MCP server that signs in with OAuth', () => {
     const { connectTurnServers } = await import('../modules/mcp/turnServers');
     const row = await McpServer.findByPk(scene.server.id);
     if (row === null) throw new Error('the server is missing');
-    const turn = await connectTurnServers([row], new AbortController().signal);
+    const turn = await connectTurnServers(
+      [{ ...row.toJSON(), database: null }],
+      new AbortController().signal,
+    );
     expect(turn.toolNames).toEqual([]);
     expect(turn.failures.join('\n')).toContain(GONE_MESSAGE(code));
   });

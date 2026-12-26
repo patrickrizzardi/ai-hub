@@ -32,7 +32,16 @@ import { McpConnectError } from './errors';
 import { connectServer } from './connectServer';
 import { proxyServer } from './proxyServer';
 import type { RemoteConnection } from './remoteClient';
-import { addressColumns, assertTunnelable, placeOf, releaseTunnel } from './sshPlace';
+import type { RemoteMcpRef } from './turnServers';
+import {
+  addressColumns,
+  assertTunnelable,
+  placeOf,
+  releaseDatabaseForward,
+  releaseTunnel,
+} from './sshPlace';
+import { databaseColumns, databaseRefOf, databaseViewOf } from './database/entry';
+import { testDatabaseEntry } from './database/testEntry';
 import { readState, sealableState } from './oauthState';
 import { summarizeSignIns, summaryOf } from './oauthSummary';
 import type { OAuthState } from './oauthState';
@@ -108,6 +117,7 @@ export const viewsOf = async (
     name: server.name,
     url: server.url,
     ssh: placeOf(server),
+    database: databaseViewOf(server),
     hasKey: server.secretId !== null,
     auth: authOf(server),
     oauthClientId: server.oauthClientId,
@@ -167,6 +177,22 @@ export const listMcpServers = async (userId: number): Promise<Array<McpServerVie
   viewsOf(await McpServer.findAll({ where: { userId }, order: [['name', 'ASC']] }));
 
 // The servers with these ids that are the user's, for an agent's reads (hub tools).
+export const findMcpRunRefs = async (
+  userId: number,
+  ids: Array<number>,
+): Promise<Array<RemoteMcpRef>> =>
+  (await findMcpServers(userId, ids)).map((server) => ({
+    id: server.id,
+    userId: server.userId,
+    name: server.name,
+    url: server.url,
+    secretId: server.secretId,
+    oauthSecretId: server.oauthSecretId,
+    sshServerId: server.sshServerId,
+    sshPort: server.sshPort,
+    database: databaseRefOf(server),
+  }));
+
 export const findMcpServers = async (
   userId: number,
   ids: Array<number>,
@@ -236,17 +262,29 @@ const dropKeySecret = async (
   await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'deleted')]);
 };
 
+const assertBastion = async (
+  userId: number,
+  bastionServerId: number | null | undefined,
+): Promise<void> => {
+  if (bastionServerId !== null && bastionServerId !== undefined) {
+    await assertTunnelable(userId, bastionServerId);
+  }
+};
+
 export const createMcpServer = async (userId: number, input: unknown): Promise<McpServerView> => {
   const body = v.parse(McpServerCreateSchema, input);
   const ssh = body.ssh ?? null;
-  if (ssh !== null) await assertTunnelable(userId, ssh);
+  if (ssh !== null) await assertTunnelable(userId, ssh.serverId);
+  await assertBastion(userId, body.database?.bastionServerId);
   const created = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await McpServer.create(
         {
           userId,
           name: body.name,
-          ...addressColumns(body.url, ssh),
+          ...(body.database === undefined
+            ? addressColumns(body.url, ssh)
+            : databaseColumns(body.database)),
           ...(body.oauthSettings === undefined ? {} : { oauthSettings: body.oauthSettings }),
         },
         { transaction },
@@ -254,7 +292,8 @@ export const createMcpServer = async (userId: number, input: unknown): Promise<M
       if (body.oauth !== undefined) {
         return attachOAuth(server, body.oauth.clientId, pastedState(body.oauth), transaction);
       }
-      return body.apiKey === undefined ? server : attachKey(server, body.apiKey, transaction);
+      const secretText = body.apiKey ?? body.database?.password;
+      return secretText === undefined ? server : attachKey(server, secretText, transaction);
     }),
   );
   const view = await viewOfOne(created);
@@ -317,6 +356,7 @@ const patchColumns = (
   clearsTest: boolean,
 ): Partial<McpServer> => ({
   ...(patch.name === undefined ? {} : { name: patch.name }),
+  ...(patch.database === undefined ? {} : databaseColumns(patch.database)),
   ...(patch.ssh === undefined && patch.url === undefined
     ? {}
     : addressColumns(patch.url, patch.ssh ?? null)),
@@ -331,6 +371,28 @@ const signInChanges = (server: McpServer, patch: McpServerPatch): boolean =>
   (patch.apiKey !== undefined && (patch.apiKey !== null || server.secretId !== null)) ||
   (patch.oauth !== undefined && (patch.oauth !== null || server.oauthSecretId !== null));
 
+const assertPatchFitsKind = (patch: McpServerPatch, isDatabase: boolean): void => {
+  if (patch.database !== undefined && !isDatabase) {
+    throw new LibraryError(
+      'This server is not a database. Add the database as a new server',
+      'conflict',
+    );
+  }
+  if (
+    isDatabase &&
+    (patch.url !== undefined ||
+      patch.ssh !== undefined ||
+      patch.apiKey !== undefined ||
+      patch.oauth !== undefined ||
+      patch.oauthSettings !== undefined)
+  ) {
+    throw new LibraryError(
+      'A database takes none of url, ssh, apiKey, oauth and oauthSettings: its login is database.username and database.password',
+      'conflict',
+    );
+  }
+};
+
 /*
  * Edits a server. A new url, key or OAuth sign-in is a different thing to have tested, so the last
  * Test is cleared with it. apiKey a string seals a new key (created on the first, replaced in place
@@ -344,11 +406,14 @@ export const updateMcpServer = async (
   input: unknown,
 ): Promise<McpServerView> => {
   const patch = v.parse(McpServerPatchSchema, input);
-  if (patch.ssh !== undefined) await assertTunnelable(userId, patch.ssh);
+  if (patch.ssh !== undefined) await assertTunnelable(userId, patch.ssh.serverId);
+  await assertBastion(userId, patch.database?.bastionServerId);
   const changed = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       let server = await lockServer(userId, id, transaction);
       const before = placeOf(server);
+      const databaseBefore = databaseRefOf(server);
+      assertPatchFitsKind(patch, databaseBefore !== null);
       const after = patch.ssh ?? (patch.url === undefined ? before : null);
       if (after !== null && ((patch.apiKey ?? null) !== null || (patch.oauth ?? null) !== null)) {
         throw new LibraryError(
@@ -362,14 +427,27 @@ export const updateMcpServer = async (
         server = await applySignIn(server, { apiKey: null, oauth: null }, transaction);
       }
       server = await server.update(
-        patchColumns(server, patch, placeChanged || signInChanges(server, patch)),
+        patchColumns(
+          server,
+          patch,
+          placeChanged || signInChanges(server, patch) || patch.database !== undefined,
+        ),
         { transaction },
       );
-      server = await applySignIn(server, patch, transaction);
-      return { server, released: placeChanged ? before : null };
+      server = await applySignIn(
+        server,
+        patch.database === undefined ? patch : { apiKey: patch.database.password },
+        transaction,
+      );
+      return {
+        server,
+        released: placeChanged ? before : null,
+        releasedDatabase: patch.database === undefined ? null : databaseBefore,
+      };
     }),
   );
   await releaseTunnel(userId, changed.released);
+  await releaseDatabaseForward(userId, changed.releasedDatabase);
   const updated = changed.server;
   const view = await viewOfOne(updated);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
@@ -489,7 +567,7 @@ export const saveConnectFailure = async (
 // Deletes the server with its attachments (the join rows cascade) and its key or OAuth sign-in, and ends
 // the forward it ran on when no other MCP server uses that port.
 export const deleteMcpServer = async (userId: number, id: number): Promise<void> => {
-  const place = await guardedWrite(async () =>
+  const { place, database } = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await lockServer(userId, id, transaction);
       await server.destroy({ transaction });
@@ -497,10 +575,11 @@ export const deleteMcpServer = async (userId: number, id: number): Promise<void>
       if (server.oauthSecretId !== null) {
         await dropKeySecret(userId, server.oauthSecretId, transaction);
       }
-      return placeOf(server);
+      return { place: placeOf(server), database: databaseRefOf(server) };
     }),
   );
   await releaseTunnel(userId, place);
+  await releaseDatabaseForward(userId, database);
 };
 
 export type SchemaTokenCounter = (
@@ -541,6 +620,7 @@ export const testMcpServer = async (
     `mcp:${server.id}`,
     'A Test of this MCP server is already running. Wait for its result.',
     async (): Promise<McpTestResult> => {
+      if (databaseRefOf(server) !== null) return testDatabaseEntry(server, countSchemaTokens);
       const connected = await connectServer(server);
       if (!connected.ok) return { ok: false, tools: [], error: connected.error };
       const { tools } = connected.connection;
@@ -565,6 +645,7 @@ export const testMcpServer = async (
         userId,
         url: server.url,
         sshServerId: server.sshServerId,
+        bastionServerId: server.bastionServerId,
         secretId: server.secretId,
         oauthSecretId: server.oauthSecretId,
         oauthClientId: server.oauthClientId,

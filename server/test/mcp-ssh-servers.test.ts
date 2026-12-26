@@ -107,6 +107,7 @@ describe('an MCP server that runs on an SSH server', () => {
       name: 'unreal',
       url: 'http://127.0.0.1:8123/mcp',
       ssh: { serverId, port: 8123, path: '/mcp' },
+      database: null,
       hasKey: false,
       auth: 'none',
       oauthClientId: null,
@@ -209,6 +210,7 @@ describe('an MCP server that runs on an SSH server', () => {
     expect(view(back.json)).toMatchObject({
       url: 'https://mcp.example.com/mcp',
       ssh: null,
+      database: null,
     });
   });
 

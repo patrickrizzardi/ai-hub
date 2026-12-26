@@ -11,7 +11,7 @@ import { proofSetupHooks } from '../proofSetup';
 import { modeHooks } from '../claude/modeHook';
 import { toolSearchHooks } from '../claude';
 import type { HubToolSet } from '../claude/tools';
-import { findMcpServers } from '../mcp/servers';
+import { findMcpRunRefs } from '../mcp/servers';
 import { isWorkspacePath } from '../projects/workspace';
 import { hubSettings } from '../settings/hubSettings';
 import { recordRuleInjections } from './ruleInjections';
@@ -91,20 +91,7 @@ export const buildRunOptions = async (
   const consult = mode === 'consult';
   const observe = mode === 'observe';
   const remoteMcp =
-    consult || observe
-      ? []
-      : (await findMcpServers(agent.userId, agent.mcpServerIds)).map(
-          ({ id, userId, name, url, secretId, oauthSecretId, sshServerId, sshPort }) => ({
-            id,
-            userId,
-            name,
-            url,
-            secretId,
-            oauthSecretId,
-            sshServerId,
-            sshPort,
-          }),
-        );
+    consult || observe ? [] : await findMcpRunRefs(agent.userId, agent.mcpServerIds);
   // a work session's Bash calls are guarded against freezing (bashIdle/hook.ts); consult and brief
   // sessions have Bash denied by the mode hook, which has the only PreToolUse entry there
   const hooks =
