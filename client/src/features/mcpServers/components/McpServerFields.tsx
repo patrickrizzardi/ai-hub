@@ -19,7 +19,9 @@ export const TextField = ({
   hint,
   placeholder,
   narrow = false,
+  optional = false,
 }: {
+  readonly optional?: boolean;
   readonly label: ReactNode;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -30,7 +32,7 @@ export const TextField = ({
   readonly placeholder: string;
   readonly narrow?: boolean;
 }): ReactElement => (
-  <Field label={label}>
+  <Field label={label} optional={optional}>
     {(controlId) => (
       <>
         <TextInput
@@ -47,7 +49,7 @@ export const TextField = ({
           onBlur={onBlur}
         />
         <FieldError id={`${controlId}-note`} message={error} marked />
-        <Hint>{hint}</Hint>
+        {hint === null ? null : <Hint>{hint}</Hint>}
       </>
     )}
   </Field>
@@ -95,37 +97,67 @@ export const AddressField = ({
   />
 );
 
-/** The stored key's row while the draft keeps or removes it: what the hub holds, never the key. */
+export interface KeyWords {
+  readonly label: string;
+  readonly newLabel: string;
+  readonly sealed: string;
+  readonly removing: string;
+  readonly replace: string;
+  readonly remove: string;
+  readonly keep: string;
+  readonly keepCurrent: string;
+  readonly replaceHint: string;
+  readonly newHint: ReactNode;
+  readonly optionalWhenNew: boolean;
+}
+
+const apiKeyWords: KeyWords = {
+  label: 'API key',
+  newLabel: 'New API key',
+  sealed: 'Key set · sealed, never shown again',
+  removing: 'The key is removed when you save. The server is then called with no key.',
+  replace: 'Replace key',
+  remove: 'Remove key',
+  keep: 'Keep the key',
+  keepCurrent: 'Keep the current key',
+  replaceHint: 'Replaces the saved key and clears the last Test.',
+  newHint:
+    'Sent as a Bearer key. Once saved it is sealed: it can be replaced or removed, never shown again.',
+  optionalWhenNew: true,
+};
+
 const StoredKey = ({
+  words,
   removing,
   onChoice,
 }: {
+  readonly words: KeyWords;
   readonly removing: boolean;
   readonly onChoice: (choice: KeyChoice) => void;
 }): ReactElement => (
   <div className="grid gap-[7px]">
-    <span className="text-label font-medium text-dim">API key</span>
+    <span className="text-label font-medium text-dim">{words.label}</span>
     {removing ? (
       <SealedTokenRow
-        aria-label="API key"
-        label="The key is removed when you save. The server is then called with no key."
+        aria-label={words.label}
+        label={words.removing}
         actions={
           <Button variant="ghost" size="sm" onClick={() => onChoice('keep')}>
-            Keep the key
+            {words.keep}
           </Button>
         }
       />
     ) : (
       <SealedTokenRow
-        aria-label="API key"
-        label="Key set · sealed, never shown again"
+        aria-label={words.label}
+        label={words.sealed}
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={() => onChoice('replace')}>
-              Replace key
+              {words.replace}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => onChoice('remove')}>
-              Remove key
+              {words.remove}
             </Button>
           </>
         }
@@ -134,11 +166,6 @@ const StoredKey = ({
   </div>
 );
 
-/**
- * The write-only key. A new server, or one with no key, takes an optional key in a password field.
- * A server with a key shows "Key set" with Replace and Remove; Replace opens the password field
- * for the new key, and "Keep the current key" closes it again.
- */
 export const KeyFields = ({
   server,
   value,
@@ -146,35 +173,33 @@ export const KeyFields = ({
   choice,
   onChoice,
   error,
+  words = apiKeyWords,
+  held = server?.auth === 'key',
 }: {
-  /** The server being edited; null for a new one. */
   readonly server: McpServerView | null;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly choice: KeyChoice;
   readonly onChoice: (choice: KeyChoice) => void;
   readonly error: string | null;
+  readonly words?: KeyWords;
+  readonly held?: boolean;
 }): ReactElement => {
-  if (server?.auth === 'key' && choice !== 'replace') {
-    return <StoredKey removing={choice === 'remove'} onChoice={onChoice} />;
+  if (held && choice !== 'replace') {
+    return <StoredKey words={words} removing={choice === 'remove'} onChoice={onChoice} />;
   }
-  const replacing = server?.auth === 'key';
   return (
     <div className="grid gap-2">
       <TokenField
-        label={replacing ? 'New API key' : 'API key'}
-        optional={!replacing}
+        label={held ? words.newLabel : words.label}
+        optional={!held && words.optionalWhenNew}
         value={value}
         onChange={onChange}
         error={error}
         markError
-        hint={
-          replacing
-            ? 'Replaces the saved key and clears the last Test.'
-            : 'Sent as a Bearer key. Once saved it is sealed: it can be replaced or removed, never shown again.'
-        }
+        hint={held ? words.replaceHint : words.newHint}
       />
-      {replacing ? (
+      {held ? (
         <div>
           <Button
             variant="ghost"
@@ -184,7 +209,7 @@ export const KeyFields = ({
               onChange('');
             }}
           >
-            Keep the current key
+            {words.keepCurrent}
           </Button>
         </div>
       ) : null}

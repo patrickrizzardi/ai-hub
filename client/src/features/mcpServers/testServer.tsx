@@ -8,6 +8,7 @@ import * as v from 'valibot';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import type {
   McpConnectResult,
+  McpDatabaseView,
   McpOAuthDiscovered,
   McpOAuthSettings,
   McpServerView,
@@ -73,8 +74,19 @@ const json = (body: unknown, status = 200): Response =>
 const refusal = (path: string, message: string): Response =>
   json({ error: 'Invalid request', issues: [{ path, message }] }, 400);
 
+interface SshServerRow {
+  id: number;
+  name: string;
+  host: string;
+  sshUser: string;
+  [field: string]: unknown;
+}
+
+type DatabaseBody = Omit<McpDatabaseView, 'hasPassword'> & { password?: string | null };
+
 interface CreateBody {
   name: string;
+  database?: DatabaseBody;
   url?: string;
   ssh?: McpSsh;
   apiKey?: string;
@@ -102,6 +114,33 @@ const authView = (
 };
 
 /** The first refusal the shared schemas give a name or an address, or null when both pass. */
+const addressOf = (create: CreateBody): string => {
+  if (create.ssh !== undefined) {
+    return mcpSshUrl(create.ssh);
+  }
+  if (create.database !== undefined) {
+    return `${create.database.kind}://${create.database.host}:${create.database.port}`;
+  }
+  return create.url ?? '';
+};
+
+const databaseViewOf = (
+  body: DatabaseBody | undefined,
+  stored: McpDatabaseView | null,
+): McpDatabaseView | null => {
+  if (body === undefined) {
+    return stored;
+  }
+  const { password, ...configuration } = body;
+  let hasPassword = stored?.hasPassword ?? false;
+  if (typeof password === 'string') {
+    hasPassword = true;
+  } else if (password === null) {
+    hasPassword = false;
+  }
+  return { ...configuration, hasPassword };
+};
+
 const fieldRefusal = (body: { name?: string; url?: string }): Response | null => {
   if (body.name !== undefined) {
     const name = v.safeParse(McpServerNameSchema, body.name);
@@ -131,7 +170,10 @@ export interface FakeMcpHub {
   /** What discovery answers by host; a host not listed finds a sign-in that registers the hub. */
   readonly discoveries: Map<string, McpOAuthDiscovered>;
   /** The owner's SSH servers (the picker's list), as `GET /servers` answers them. */
-  sshServers: Array<{ id: number; name: string; host: string; sshUser: string }>;
+  sshServers: Array<SshServerRow>;
+  hostKeyUnreadable: string | null;
+  databaseRefusal: { status: 400 | 409; message: string } | null;
+  readonly passwordsSent: Array<string>;
   /** What saving a place on an SSH server is refused with (status and message), or null to accept it. */
   sshRefusal: { status: 404 | 409; message: string } | null;
   /** The sentence a discovery lookup is refused with (a 502: the server could not be asked), or null. */
@@ -154,6 +196,7 @@ export interface FakeMcpHub {
 
 interface PatchBody {
   name?: string;
+  database?: DatabaseBody;
   url?: string;
   /** A string replaces the key; null removes it. */
   apiKey?: string | null;
@@ -177,6 +220,86 @@ const settle = async (): Promise<void> =>
     setTimeout(resolve, 0);
   });
 
+const sshServerView = (id: number, over: Record<string, unknown>): SshServerRow => ({
+  id,
+  name: '',
+  host: '',
+  sshUser: '',
+  port: 22,
+  hasKey: false,
+  keyFingerprint: null,
+  hostKey: null,
+  hostKeyConfirmedAt: null,
+  hostKeyChangedAt: null,
+  riskAcknowledgedAt: null,
+  loginUid: null,
+  loginUidCheckedAt: null,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  ...over,
+});
+
+const answerSshServer = (
+  hub: FakeMcpHub,
+  method: string,
+  path: string,
+  rawBody: unknown,
+): Response | null => {
+  const body: Record<string, unknown> =
+    typeof rawBody === 'string' ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+  if (path === '/servers' && method === 'POST') {
+    if (hub.sshServers.some((held) => held.name === body['name'])) {
+      return json({ error: 'You already have a server with that name', code: 'nameTaken' }, 409);
+    }
+    const created = sshServerView(
+      Math.max(0, ...hub.sshServers.map((server) => server.id)) + 1,
+      body,
+    );
+    hub.sshServers.push(created);
+    return json(created, 201);
+  }
+  const removal = /^\/servers\/(\d+)$/.exec(path);
+  if (removal !== null && method === 'DELETE') {
+    hub.sshServers = hub.sshServers.filter((held) => held.id !== Number(removal[1]));
+    return new Response(null, { status: 204 });
+  }
+  const match = /^\/servers\/(\d+)\/(key|host-key\/confirm)$/.exec(path);
+  const index = hub.sshServers.findIndex((server) => server.id === Number(match?.[1]));
+  if (match === null || index === -1) {
+    return null;
+  }
+  const held = hub.sshServers[index];
+  if (held === undefined) {
+    return null;
+  }
+  if (match[2] === 'key') {
+    const keyed = { ...held, hasKey: true, keyFingerprint: 'SHA256:keyfingerprint' };
+    hub.sshServers[index] = keyed;
+    if (hub.hostKeyUnreadable !== null) {
+      return json({
+        ...keyed,
+        connection: { ok: false, kind: 'unreachable', message: hub.hostKeyUnreadable },
+        hostKeyOffer: null,
+      });
+    }
+    return json({
+      ...keyed,
+      connection: null,
+      hostKeyOffer: {
+        fingerprint: 'SHA256:q3XyB0m7kR2vT8nH1pLc4sWfZ9aJdE6uGxYo5iNbM0U',
+        keyType: 'ED25519',
+      },
+    });
+  }
+  const confirmed = {
+    ...held,
+    hostKey: 'ssh-ed25519 AAAA',
+    hostKeyConfirmedAt: '2026-12-26T00:00:00.000Z',
+  };
+  hub.sshServers[index] = confirmed;
+  return json({ ...confirmed, connection: { ok: true, uid: 1001, root: false } });
+};
+
 export const fakeMcpHub = (
   seed: ReadonlyArray<McpServerView> = [],
   library: Library = makeLibrary(),
@@ -193,7 +316,10 @@ export const fakeMcpHub = (
     discoveries: new Map(),
     discoverFailure: null,
     sshServers: [],
+    hostKeyUnreadable: null,
     sshRefusal: null,
+    databaseRefusal: null,
+    passwordsSent: [],
     startRefusal: null,
     authorizeUrl: 'https://auth.provider.example/authorize?state=abc',
     pendingUntil: null,
@@ -234,15 +360,22 @@ export const fakeMcpHub = (
     if (create.ssh !== undefined && hub.sshRefusal !== null) {
       return json({ error: hub.sshRefusal.message }, hub.sshRefusal.status);
     }
+    if (create.database !== undefined && hub.databaseRefusal !== null) {
+      return json({ error: hub.databaseRefusal.message }, hub.databaseRefusal.status);
+    }
+    if (create.database?.password !== undefined && create.database.password !== null) {
+      hub.passwordsSent.push(create.database.password);
+    }
     if (create.apiKey !== undefined) {
       hub.keysSent.push(create.apiKey);
     }
     const created = mcpServerView(Math.max(0, ...hub.servers.map((server) => server.id)) + 1, {
       name: create.name,
-      url: create.ssh === undefined ? (create.url ?? '') : mcpSshUrl(create.ssh),
+      url: addressOf(create),
       ssh: create.ssh ?? null,
+      database: databaseViewOf(create.database, null),
       oauthSettings: create.oauthSettings ?? null,
-      ...(create.ssh === undefined
+      ...(create.ssh === undefined && create.database === undefined
         ? authView(create.apiKey, undefined, { auth: 'none', oauthClientId: null })
         : { hasKey: false, auth: 'none' as const, oauthClientId: null }),
     });
@@ -263,13 +396,26 @@ export const fakeMcpHub = (
     if (typeof patch.apiKey === 'string') {
       hub.keysSent.push(patch.apiKey);
     }
+    if (patch.database !== undefined && hub.databaseRefusal !== null) {
+      return json({ error: hub.databaseRefusal.message }, hub.databaseRefusal.status);
+    }
+    if (typeof patch.database?.password === 'string') {
+      hub.passwordsSent.push(patch.database.password);
+    }
     // a new address or key clears the stored Test: it was about the old one
     const clearsTest =
       (patch.url !== undefined && patch.url !== server.url) ||
       patch.apiKey !== undefined ||
-      patch.oauth !== undefined;
+      patch.oauth !== undefined ||
+      patch.database !== undefined;
     Object.assign(server, {
       ...(patch.name === undefined ? {} : { name: patch.name }),
+      ...(patch.database === undefined
+        ? {}
+        : {
+            database: databaseViewOf(patch.database, server.database),
+            url: addressOf({ name: server.name, database: patch.database }),
+          }),
       ...(patch.url === undefined ? {} : { url: patch.url }),
       ...(patch.oauthSettings === undefined ? {} : { oauthSettings: patch.oauthSettings }),
       ...(patch.apiKey === undefined && patch.oauth === undefined
@@ -360,6 +506,10 @@ export const fakeMcpHub = (
       const method = init?.method ?? 'GET';
       if (path === '/servers' && method === 'GET') {
         return json(hub.sshServers);
+      }
+      const sshAnswer = answerSshServer(hub, method, path, init?.body);
+      if (sshAnswer !== null) {
+        return sshAnswer;
       }
       if (!path.startsWith('/mcp-')) {
         return base.transport.fetch(input, init);

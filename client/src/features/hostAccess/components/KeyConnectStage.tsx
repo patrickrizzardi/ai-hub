@@ -15,7 +15,7 @@ import { RiskDialog } from './RiskDialog';
 const hostKeyMovedWords =
   'The server’s host key changed while you compared it. Set the key again to fetch the new one.';
 
-const ConnectionResult = ({
+export const ConnectionResult = ({
   connection,
   sshUser,
   onReadAdvice,

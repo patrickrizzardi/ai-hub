@@ -11,7 +11,7 @@ import { inBackground } from '@/lib/background';
 
 import { useMcpServers } from './api/queries';
 import { McpServerCard } from './components/McpServerCard';
-import { McpServerDialog } from './components/McpServerDialog';
+import { McpEntryDialog } from './components/McpEntryDialog';
 import type { ConnectLanding } from './logic/connectLanding';
 import { landingWords, readLanding } from './logic/connectLanding';
 import type { McpServerView } from '@shared/validation/McpServer';
@@ -26,8 +26,11 @@ type OpenDialog = {
 const byName = (a: McpServerView, b: McpServerView): number =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
+const emptyPanel =
+  'rounded-control bg-surface py-14! ring-1 ring-line ring-inset max-sm:[&_button]:min-h-11 [&_p]:max-w-[52ch]';
+
 const Header = ({ onAdd }: { readonly onAdd: (() => void) | null }): ReactElement => (
-  <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+  <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 max-sm:[&_button]:min-h-11">
     <div className="flex max-w-[620px] min-w-0 flex-col gap-1.5">
       {/* where focus lands when the control that opened a dialog has gone (Dialog.tsx) */}
       <h1 data-focus-landing tabIndex={-1} className="m-0 text-title font-semibold outline-none">
@@ -35,15 +38,16 @@ const Header = ({ onAdd }: { readonly onAdd: (() => void) | null }): ReactElemen
       </h1>
       <p className="m-0 text-ui leading-normal text-dim">
         MCP servers whose tools agents can use, hosted at an address or running on one of your SSH
-        servers. The hub connects to a server for the agent, so the key never reaches an agent: it
+        servers, and Postgres, MySQL and Redis databases agents can query, directly or through an
+        SSH bastion. The hub connects for the agent, so a key or password never reaches an agent: it
         is sealed with the hub’s other secrets, and once saved it can be replaced or removed, never
-        shown. Attach a server to an agent on the agent’s MCP tab in the Library.
+        shown. Attach one to an agent on the agent’s MCP tab in the Library.
       </p>
     </div>
     {onAdd === null ? null : (
       <Button variant="secondary" onClick={onAdd}>
         <Icon name="plus" size={14} />
-        Add server
+        Add server or database
       </Button>
     )}
   </header>
@@ -75,11 +79,12 @@ export const McpServersPage = (): ReactElement => {
     setQuery({}, { replace: true });
   }, [query, serversLoaded]);
   const shell =
-    'mx-auto flex w-full max-w-[1000px] flex-col gap-5 px-4 pt-5 pb-10 sm:gap-6 sm:px-8 sm:pt-7 sm:pb-16';
+    'flex w-full flex-col gap-[clamp(20px,2vw,24px)] px-[clamp(16px,2.2vw,32px)] pt-[clamp(20px,2vw,28px)] pb-16';
   if (servers.isPending) {
     return (
-      <div className="flex h-full">
-        <Spinner className="m-auto" label="Loading the MCP servers" />
+      <div className="flex h-full flex-col items-center justify-center gap-2.5 text-ui text-dim">
+        <Spinner label="Loading the MCP servers" />
+        Loading the MCP servers
       </div>
     );
   }
@@ -88,6 +93,7 @@ export const McpServersPage = (): ReactElement => {
       <div className={shell}>
         <Header onAdd={null} />
         <EmptyState
+          className={emptyPanel}
           title="The MCP servers could not be loaded"
           description={servers.error.message}
           action={<Button onClick={() => inBackground(servers.refetch())}>Try again</Button>}
@@ -112,12 +118,13 @@ export const McpServersPage = (): ReactElement => {
       )}
       {rows.length === 0 ? (
         <EmptyState
+          className={emptyPanel}
           title="No MCP servers yet"
-          description="Add a hosted server such as Meshy with its address and API key, test it, then attach it to agents from their MCP tab."
+          description="Add a hosted server such as Meshy with its address and API key, or a Postgres, MySQL or Redis database, directly or through an SSH bastion. Test it, then attach it to agents from their MCP tab."
           action={
             <Button onClick={addServer}>
               <Icon name="plus" size={14} />
-              Add a server
+              Add a server or database
             </Button>
           }
         />
@@ -132,7 +139,7 @@ export const McpServersPage = (): ReactElement => {
         </section>
       )}
       {dialog === null ? null : (
-        <McpServerDialog
+        <McpEntryDialog
           key={dialog.server?.id ?? 'new'}
           // the server as the list holds it now, so a push while the dialog is open shows
           server={

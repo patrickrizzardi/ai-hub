@@ -150,6 +150,7 @@ export const ScopeCell = ({
   readonly prose?: boolean;
 }): ReactElement => (
   <span
+    {...(typeof children === 'string' ? { title: children } : {})}
     className={cx(
       'truncate text-faint',
       prose ? 'text-label leading-none' : 'font-mono text-small leading-none',

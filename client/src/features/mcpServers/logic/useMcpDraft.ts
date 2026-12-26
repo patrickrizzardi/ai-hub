@@ -59,10 +59,14 @@ const placeOf = (
   };
 };
 
-const draftOf = (server: McpServerView | null, nextRowId: () => number): McpDraft => {
+const draftOf = (
+  server: McpServerView | null,
+  initialName: string | undefined,
+  nextRowId: () => number,
+): McpDraft => {
   const settings = server?.oauthSettings ?? null;
   return {
-    name: server?.name ?? '',
+    name: server?.name ?? initialName ?? '',
     ...placeOf(server),
     auth: startingAuth(server),
     newKey: '',
@@ -85,13 +89,13 @@ const draftOf = (server: McpServerView | null, nextRowId: () => number): McpDraf
  * and edited without touching the cached server data. A new server starts on the API key, which
  * stays optional; a server whose OAuth sign-in is set up or begun starts on OAuth.
  */
-export const useMcpDraft = (server: McpServerView | null): McpDraftState => {
+export const useMcpDraft = (server: McpServerView | null, initialName?: string): McpDraftState => {
   const rowCounter = useRef(0);
   const nextRowId = (): number => {
     rowCounter.current += 1;
     return rowCounter.current;
   };
-  const [draft, setDraft] = useState<McpDraft>(() => draftOf(server, nextRowId));
+  const [draft, setDraft] = useState<McpDraft>(() => draftOf(server, initialName, nextRowId));
   const set = (change: Partial<McpDraft>): void => setDraft((held) => ({ ...held, ...change }));
   return {
     draft,

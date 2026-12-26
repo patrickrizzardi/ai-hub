@@ -37,41 +37,72 @@ export const PlaceField = ({
   </div>
 );
 
-/** The owner's SSH servers to pick from; the hub checks the pick (key, host key, SSH switch) on save. */
-const ServerPicker = ({
+export interface ServerPickerCopy {
+  readonly label: string;
+  readonly hint: string;
+  readonly emptyHint: string;
+  readonly loadFailedHint: (reason: string) => string;
+}
+
+const placeCopy: ServerPickerCopy = {
+  label: 'SSH server',
+  hint: 'The server the MCP service listens on. The hub reaches it over that server’s SSH connection.',
+  emptyHint: 'You have no SSH servers yet. Add one in Settings › Toolchains › SSH.',
+  loadFailedHint: (reason) => `The servers could not be loaded: ${reason}`,
+};
+
+const ADD_SERVER_VALUE = 'add-ssh-server';
+
+export const ServerPicker = ({
   value,
   onChange,
   error,
+  copy = placeCopy,
+  onAddServer,
 }: {
   readonly value: string;
   readonly onChange: (serverId: string) => void;
   readonly error: string | null;
+  readonly copy?: ServerPickerCopy;
+  readonly onAddServer?: () => void;
 }): ReactElement => {
   const servers = useServers();
   const rows = servers.data ?? [];
-  let hint =
-    'The server the MCP service listens on. The hub reaches it over that server’s SSH connection.';
+  const { hint: idleHint } = copy;
+  let hint = idleHint;
   if (servers.isError) {
-    hint = `The servers could not be loaded: ${servers.error.message}`;
+    hint = copy.loadFailedHint(servers.error.message);
   } else if (servers.data !== undefined && rows.length === 0) {
-    hint = 'You have no SSH servers yet. Add one in Settings › Toolchains › SSH.';
+    hint = copy.emptyHint;
   }
+  const options = rows.map((row) => ({
+    value: String(row.id),
+    label: row.name,
+    note: `${row.sshUser}@${row.host}`,
+  }));
   return (
-    <Field label="SSH server">
+    <Field label={copy.label}>
       {(controlId) => (
         <>
           <Select
             id={controlId}
-            options={rows.map((row) => ({
-              value: String(row.id),
-              label: row.name,
-              note: `${row.sshUser}@${row.host}`,
-            }))}
+            options={
+              onAddServer === undefined
+                ? options
+                : [...options, { value: ADD_SERVER_VALUE, label: '+ Add an SSH server…' }]
+            }
             value={value === '' ? undefined : value}
             placeholder={servers.isPending ? 'Loading servers…' : 'Pick a server'}
+            disabled={servers.isError}
             {...(error === null ? {} : { 'aria-invalid': true })}
             aria-describedby={`${controlId}-note`}
-            onValueChange={onChange}
+            onValueChange={(picked) => {
+              if (picked === ADD_SERVER_VALUE) {
+                onAddServer?.();
+              } else {
+                onChange(picked);
+              }
+            }}
           />
           <FieldError id={`${controlId}-note`} message={error} marked />
           <Hint>{hint}</Hint>
