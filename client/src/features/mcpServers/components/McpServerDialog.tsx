@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 
 import { Dialog } from '@/components/ui/Dialog';
@@ -76,15 +76,23 @@ const descriptionOf = (adding: boolean): string =>
 export const McpServerDialog = ({
   server: opened,
   landedFailure = false,
+  kindField,
+  initialName,
+  onNameChange,
+  focusOn,
   onClose,
 }: {
+  readonly kindField?: ReactNode;
+  readonly initialName?: string | undefined;
+  readonly onNameChange?: (name: string) => void;
+  readonly focusOn?: ((root: HTMLElement) => HTMLElement | null) | undefined;
   /** The server to edit; null adds one. */
   readonly server: McpServerView | null;
   /** Opened by a provider callback that failed: the failure is shown even over a working sign-in. */
   readonly landedFailure?: boolean;
   readonly onClose: () => void;
 }): ReactElement => {
-  const { draft, ...state } = useMcpDraft(opened);
+  const { draft, ...state } = useMcpDraft(opened, initialName);
   const sshChosen = draft.place === 'ssh';
   // a server on an SSH server has no sign-in, so the OAuth parts stay out of it
   const oauthOn = !sshChosen && draft.auth === 'oauth';
@@ -162,6 +170,7 @@ export const McpServerDialog = ({
       description={descriptionOf(adding)}
       busy={session.saving || remove.isPending}
       focusFirstField
+      focusOn={focusOn}
       footer={
         <McpDialogFooter
           deleteButton={adding ? null : deletion.button}
@@ -190,9 +199,13 @@ export const McpServerDialog = ({
     >
       <NameField
         value={draft.name}
-        onChange={(name) => state.set({ name })}
+        onChange={(name) => {
+          state.set({ name });
+          onNameChange?.(name);
+        }}
         error={issueFor(refusal, 'name')}
       />
+      {kindField}
       <PlaceField
         value={draft.place}
         onChange={(place) => {

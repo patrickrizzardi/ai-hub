@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { cardOf, fill, lastBody } from './mcpTestUi';
+import { cardOf, fill, lastBody, openAddServer } from './mcpTestUi';
 import { fakeMcpHub, mcpServerView, McpHarness, reachable } from './testServer';
 
 afterEach(cleanup);
@@ -18,7 +18,7 @@ test('a server is added and tested, and its key never comes back', async () => {
   render(<McpHarness transport={hub.transport} />);
 
   await screen.findByRole('heading', { name: 'No MCP servers yet' });
-  await user.click(screen.getByRole('button', { name: 'Add a server' }));
+  await openAddServer(user, 'Add a server or database');
   await fill(user, screen.getByRole('textbox', { name: 'Name' }), 'meshy');
   await fill(user, screen.getByRole('textbox', { name: 'Address' }), 'https://mcp.meshy.ai/mcp');
   await fill(user, screen.getByLabelText(/^API key/), 'msy_secret_key');
@@ -107,7 +107,7 @@ test('a refused field shows the hub’s message under it, and a failed Test show
   hub.testAnswers.set(1, { ok: false, tools: [], error: 'The server refused the key (401)' });
   render(<McpHarness transport={hub.transport} />);
 
-  await user.click(await screen.findByRole('button', { name: 'Add server' }));
+  await openAddServer(user, 'Add server or database');
   await fill(user, screen.getByRole('textbox', { name: 'Name' }), 'Bad Name');
   await fill(user, screen.getByRole('textbox', { name: 'Address' }), 'http://mcp.example.com');
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add server' }));
@@ -117,7 +117,8 @@ test('a refused field shows the hub’s message under it, and a failed Test show
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
   await user.click(within(cardOf('meshy')).getByRole('button', { name: 'Test' }));
-  await within(cardOf('meshy')).findByText(/Failed: The server refused the key \(401\)/);
+  const failure = await within(cardOf('meshy')).findByText('The server refused the key (401)');
+  expect(failure.parentElement?.textContent).toContain('Failed: ');
   expect(within(cardOf('meshy')).getByRole('button', { name: 'Test again' })).toBeDefined();
 });
 
@@ -141,7 +142,7 @@ test('a failed load says so and Try again reads the list', async () => {
   render(<McpHarness transport={hub.transport} />);
 
   await screen.findByText('The hub is down');
-  expect(screen.queryByRole('button', { name: 'Add a server' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add a server or database' })).toBeNull();
   down = false;
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(cardOf('meshy')).toBeDefined());
@@ -159,7 +160,7 @@ test('a server is put on an SSH server, and a refusal of that server shows at th
   hub.sshRefusal = { status: 409, message: 'The server has no private key yet' };
   render(<McpHarness transport={hub.transport} />);
 
-  await user.click(await screen.findByRole('button', { name: 'Add a server' }));
+  await openAddServer(user, 'Add a server or database');
   const dialog = screen.getByRole('dialog');
   await fill(user, within(dialog).getByRole('textbox', { name: 'Name' }), 'unreal');
   await user.click(within(dialog).getByRole('radio', { name: 'Runs on an SSH server' }));

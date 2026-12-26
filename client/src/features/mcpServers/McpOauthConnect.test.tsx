@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
-import { cardOf, fill, lastBody, openDialog, stubWindowOpen } from './mcpTestUi';
+import { cardOf, fill, lastBody, openAddServer, openDialog, stubWindowOpen } from './mcpTestUi';
 import { fakeMcpHub, mcpServerView, McpHarness } from './testServer';
 
 let windows = stubWindowOpen();
@@ -37,7 +37,7 @@ const connectedServer = (
   });
 
 const addLinear = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
-  await user.click(await screen.findByRole('button', { name: 'Add a server' }));
+  await openAddServer(user, 'Add a server or database');
   await fill(user, screen.getByRole('textbox', { name: 'Name' }), 'linear');
   await fill(user, screen.getByRole('textbox', { name: 'Address' }), 'https://mcp.linear.app/mcp');
   await user.click(screen.getByRole('radio', { name: 'OAuth sign-in' }));
@@ -232,7 +232,7 @@ test('with no discovery the sign-in addresses are asked for, checked, and saved'
   hub.discoveries.set('tools.acme-internal.io', { found: false });
   render(<McpHarness transport={hub.transport} />);
 
-  await user.click(await screen.findByRole('button', { name: 'Add a server' }));
+  await openAddServer(user, 'Add a server or database');
   await fill(user, screen.getByRole('textbox', { name: 'Name' }), 'acme_tools');
   await fill(
     user,
@@ -530,7 +530,7 @@ test('Advanced holds token path and registration URL, opens on a saved value, an
   hub.discoveries.set('slack.com', { found: false });
   render(<McpHarness transport={hub.transport} />);
 
-  await user.click(await screen.findByRole('button', { name: 'Add a server' }));
+  await openAddServer(user, 'Add a server or database');
   await fill(user, screen.getByRole('textbox', { name: 'Name' }), 'slack');
   await fill(user, screen.getByRole('textbox', { name: 'Address' }), 'https://slack.com/mcp');
   await user.click(screen.getByRole('radio', { name: 'OAuth sign-in' }));

@@ -78,3 +78,8 @@ export const stubWindowOpen = (): { readonly tabs: Array<OpenedTab>; restore: ()
     },
   };
 };
+
+export const openAddServer = async (user: User, buttonName: string): Promise<void> => {
+  await user.click(await screen.findByRole('button', { name: buttonName }));
+  await user.click(await screen.findByRole('radio', { name: 'MCP server' }));
+};

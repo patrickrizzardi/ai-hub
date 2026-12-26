@@ -17,7 +17,9 @@ export const McpTestState = ({
   server,
   testing = false,
   failure = null,
+  through = null,
 }: {
+  readonly through?: string | null;
   readonly server: McpServerView;
   /** A Test is on its way. */
   readonly testing?: boolean;
@@ -30,6 +32,7 @@ export const McpTestState = ({
       <span role="status" className="flex items-center gap-2 text-label leading-none text-dim">
         <Spinner size={12} label="Testing" />
         Connecting to {server.name}
+        {through === null ? null : ` through ${through}`}
       </span>
     );
   }
@@ -53,10 +56,12 @@ export const McpTestState = ({
   const ago = formatAgo(now - Date.parse(server.testedAt));
   if (server.testResult.ok) {
     const count = server.testResult.tools.length;
+    const found =
+      server.database === null ? `${count} ${count === 1 ? 'tool' : 'tools'}` : 'a test read ran';
     return (
       <span role="status" className="flex items-center gap-2 text-label leading-[1.35] text-ok">
         <StatusDot status="ok" label="reachable" pulse={false} />
-        Reachable · {count} {count === 1 ? 'tool' : 'tools'} · {ago}
+        Reachable · {found} · {ago}
       </span>
     );
   }
@@ -66,7 +71,11 @@ export const McpTestState = ({
         <StatusDot status="crit" label="failed" pulse={false} />
       </span>
       <span>
-        Failed: {server.testResult.error ?? 'no reason given'} · {ago}
+        Failed:{' '}
+        <span className="font-mono text-small [overflow-wrap:anywhere]">
+          {server.testResult.error ?? 'no reason given'}
+        </span>{' '}
+        · {ago}
       </span>
     </span>
   );

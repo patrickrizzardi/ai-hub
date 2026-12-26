@@ -2256,12 +2256,12 @@
   },
   "client/src/features/mcpServers/components/McpServerFields.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 2
     }
   },
   "client/src/features/mcpServers/components/McpSshFields.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/mcpServers/components/McpTestState.tsx": {

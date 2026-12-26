@@ -9,6 +9,8 @@ import { useServers } from '../../hostAccess/api/queries';
 import { useTestMcpServer } from '../api/queries';
 import { useNow } from '@/lib/clock';
 import { authBadgeOf } from '../logic/connectionState';
+import { McpDatabasePlace } from './McpDatabasePlace';
+import { KindBadge } from './McpKindField';
 import { McpTestState } from './McpTestState';
 import type { McpServerView } from '@shared/validation/McpServer';
 
@@ -51,6 +53,11 @@ export const McpServerCard = ({
   const sshServers = useServers();
   const serverNames = new Map((sshServers.data ?? []).map((row) => [row.id, row.name]));
   const badge = authBadgeOf(server, useNow());
+  const { database } = server;
+  const bastionName =
+    database?.bastionServerId === null || database === null
+      ? null
+      : (serverNames.get(database.bastionServerId) ?? null);
   const headingId = `mcp-server-${server.id}`;
   const tools = server.testResult?.ok === true ? server.testResult.tools : [];
   return (
@@ -59,9 +66,13 @@ export const McpServerCard = ({
         <h4 id={headingId} className="m-0 text-row leading-[1.3] font-medium">
           {server.name}
         </h4>
-        <Badge tone={badge.tone} size="sm">
-          {badge.label}
-        </Badge>
+        {database === null ? (
+          <Badge tone={badge.tone} size="sm">
+            {badge.label}
+          </Badge>
+        ) : (
+          <KindBadge kind={database.kind} />
+        )}
         <span className="ml-auto flex flex-none gap-0.5">
           <Button
             variant="ghost"
@@ -74,9 +85,13 @@ export const McpServerCard = ({
           </Button>
         </span>
       </div>
-      <span className="font-mono text-small leading-[1.4] [overflow-wrap:anywhere] text-dim">
-        {placeWords(server, serverNames)}
-      </span>
+      {database === null ? (
+        <span className="font-mono text-small leading-[1.4] [overflow-wrap:anywhere] text-dim">
+          {placeWords(server, serverNames)}
+        </span>
+      ) : (
+        <McpDatabasePlace database={database} bastionName={bastionName} />
+      )}
       <p className="m-0 text-label leading-[1.45] text-dim">
         {attachedWords(server.agentIds.length)}
       </p>
@@ -108,6 +123,7 @@ export const McpServerCard = ({
         <McpTestState
           server={server}
           testing={test.isPending}
+          through={bastionName}
           failure={test.error === null ? null : footMessage(test.error)}
         />
       </div>
