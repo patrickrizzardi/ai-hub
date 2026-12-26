@@ -4,6 +4,12 @@ import { connectServer } from './connectServer';
 import type { RemoteConnection } from './remoteClient';
 import { listedToolName, proxyServer } from './proxyServer';
 import { remoteToolLine } from './toolIndexLine';
+import {
+  databaseMcpServer,
+  databaseToolDescription,
+  databaseToolName,
+} from './database/databaseServer';
+import type { DatabaseRef } from './database/entry';
 
 /*
  * The remote MCP servers one turn of a work session runs with (migration 129, McpServer.ts). Each
@@ -27,6 +33,7 @@ export interface RemoteMcpRef {
   // where it runs on one of the owner's SSH servers (tunnel.ts); both null for a hosted server
   sshServerId: number | null;
   sshPort: number | null;
+  database: DatabaseRef | null;
 }
 
 export interface TurnMcpServers {
@@ -56,31 +63,51 @@ export const connectTurnServers = async (
 ): Promise<TurnMcpServers> => {
   const connected: Array<{ ref: RemoteMcpRef; connection: RemoteConnection }> = [];
   const failures: Array<string> = [];
+  const databases = refs.flatMap((ref) =>
+    ref.database === null ? [] : [{ ...ref, database: ref.database }],
+  );
   const attempts = await Promise.all(
-    refs.map(async (ref) => {
-      const outcome = await connectServer(ref, signal).catch((error: unknown) => {
-        console.error(`Signing in to MCP server ${ref.id} failed`, error);
-        return { ok: false as const, error: 'its sign-in could not be read', unauthorized: false };
-      });
-      return { ref, outcome };
-    }),
+    refs
+      .filter((ref) => ref.database === null)
+      .map(async (ref) => {
+        const outcome = await connectServer(ref, signal).catch((error: unknown) => {
+          console.error(`Signing in to MCP server ${ref.id} failed`, error);
+          return {
+            ok: false as const,
+            error: 'its sign-in could not be read',
+            unauthorized: false,
+          };
+        });
+        return { ref, outcome };
+      }),
   );
   for (const { ref, outcome } of attempts) {
     if (outcome.ok) connected.push({ ref, connection: outcome.connection });
     else failures.push(failureLine(ref.name, outcome.error));
   }
   return {
-    servers: Object.fromEntries(
-      connected.map(({ ref, connection }) => [ref.name, proxyServer(ref.name, connection)]),
-    ),
-    toolNames: connected.flatMap(({ ref, connection }) =>
-      connection.tools.map((tool) => listedToolName(ref.name, tool.name)),
-    ),
-    toolLines: connected.flatMap(({ ref, connection }) =>
-      connection.tools.map((tool) =>
-        remoteToolLine(listedToolName(ref.name, tool.name), tool.description),
+    servers: {
+      ...Object.fromEntries(
+        connected.map(({ ref, connection }) => [ref.name, proxyServer(ref.name, connection)]),
       ),
-    ),
+      ...Object.fromEntries(databases.map((ref) => [ref.name, databaseMcpServer(ref)])),
+    },
+    toolNames: [
+      ...connected.flatMap(({ ref, connection }) =>
+        connection.tools.map((tool) => listedToolName(ref.name, tool.name)),
+      ),
+      ...databases.map((ref) => databaseToolName(ref.name)),
+    ],
+    toolLines: [
+      ...connected.flatMap(({ ref, connection }) =>
+        connection.tools.map((tool) =>
+          remoteToolLine(listedToolName(ref.name, tool.name), tool.description),
+        ),
+      ),
+      ...databases.map((ref) =>
+        remoteToolLine(databaseToolName(ref.name), databaseToolDescription(ref.database, ref.name)),
+      ),
+    ],
     failures,
     close: async () => {
       await Promise.all(connected.map(async ({ connection }) => connection.close()));

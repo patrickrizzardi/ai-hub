@@ -3,6 +3,7 @@ import McpServer from '../../database/models/McpServer';
 import { mcpSshUrl } from '../../../shared/validation/McpServer';
 import type { McpSsh } from '../../../shared/validation/McpServer';
 import { LibraryError } from '../library/errors';
+import type { DatabaseRef } from './database/entry';
 import { serverConnector } from '../hostAccess/serverConnector';
 import { sshEnabledFor } from '../hostAccess/sshSwitch';
 
@@ -20,8 +21,8 @@ export const noSuchSshServer = (): LibraryError => new LibraryError('No such ser
  * switch off, or no key, or no confirmed host key, the hub could not tunnel, so a server saved
  * against it would only fail later. O(1): three reads.
  */
-export const assertTunnelable = async (userId: number, ssh: McpSsh): Promise<void> => {
-  const server = await Server.findOne({ where: { id: ssh.serverId, userId } });
+export const assertTunnelable = async (userId: number, serverId: number): Promise<void> => {
+  const server = await Server.findOne({ where: { id: serverId, userId } });
   if (server === null) throw noSuchSshServer();
   if (!(await sshEnabledFor(userId))) {
     throw new LibraryError(
@@ -83,5 +84,32 @@ export const releaseTunnel = async (userId: number, place: McpSsh | null): Promi
     if (stillUsed === 0) await serverConnector().cancelForward(userId, place.serverId, place.port);
   } catch (error) {
     console.error(`Ending the forward of SSH server ${place.serverId} failed`, error);
+  }
+};
+
+export const releaseDatabaseForward = async (
+  userId: number,
+  released: DatabaseRef | null,
+): Promise<void> => {
+  if (released === null || released.bastionServerId === null) return;
+  try {
+    const stillUsed = await McpServer.count({
+      where: {
+        userId,
+        bastionServerId: released.bastionServerId,
+        databaseHost: released.host,
+        databasePort: released.port,
+      },
+    });
+    if (stillUsed === 0) {
+      await serverConnector().cancelForward(
+        userId,
+        released.bastionServerId,
+        released.port,
+        released.host,
+      );
+    }
+  } catch (error) {
+    console.error(`Ending the forward of SSH server ${released.bastionServerId} failed`, error);
   }
 };

@@ -2,6 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type {
   McpConnectResult,
+  McpDatabaseKind,
   McpOAuthSettings,
   McpTestResult,
 } from '../../../shared/validation/McpServer';
@@ -30,6 +31,14 @@ export interface McpServerAttributes {
   sshServerId: number | null;
   sshPort: number | null;
   sshPath: string | null;
+  databaseKind: McpDatabaseKind | null;
+  databaseHost: string | null;
+  databasePort: number | null;
+  databaseUsername: string | null;
+  databaseTls: boolean | null;
+  databaseName: string | null;
+  databaseCaPem: string | null;
+  bastionServerId: number | null;
   testedAt: Date | null;
   testResult: McpTestResult | null;
   createdAt: Date;
@@ -37,7 +46,22 @@ export interface McpServerAttributes {
 }
 
 export type McpServerCreationAttributes = Pick<McpServerAttributes, 'userId' | 'name' | 'url'> &
-  Partial<Pick<McpServerAttributes, 'sshServerId' | 'sshPort' | 'sshPath'>>;
+  Partial<
+    Pick<
+      McpServerAttributes,
+      | 'sshServerId'
+      | 'sshPort'
+      | 'sshPath'
+      | 'databaseKind'
+      | 'databaseHost'
+      | 'databasePort'
+      | 'databaseUsername'
+      | 'databaseTls'
+      | 'databaseName'
+      | 'databaseCaPem'
+      | 'bastionServerId'
+    >
+  >;
 
 export default class McpServer
   extends Model<McpServerAttributes, McpServerCreationAttributes>
@@ -55,6 +79,14 @@ export default class McpServer
   declare readonly sshServerId: number | null;
   declare readonly sshPort: number | null;
   declare readonly sshPath: string | null;
+  declare readonly databaseKind: McpDatabaseKind | null;
+  declare readonly databaseHost: string | null;
+  declare readonly databasePort: number | null;
+  declare readonly databaseUsername: string | null;
+  declare readonly databaseTls: boolean | null;
+  declare readonly databaseName: string | null;
+  declare readonly databaseCaPem: string | null;
+  declare readonly bastionServerId: number | null;
   declare readonly testedAt: Date | null;
   declare readonly testResult: McpTestResult | null;
   declare readonly createdAt: Date;
@@ -75,6 +107,14 @@ McpServer.init(
     sshServerId: { type: DataTypes.BIGINT, allowNull: true },
     sshPort: { type: DataTypes.INTEGER, allowNull: true },
     sshPath: { type: DataTypes.TEXT, allowNull: true },
+    databaseKind: { type: DataTypes.TEXT, allowNull: true },
+    databaseHost: { type: DataTypes.TEXT, allowNull: true },
+    databasePort: { type: DataTypes.INTEGER, allowNull: true },
+    databaseUsername: { type: DataTypes.TEXT, allowNull: true },
+    databaseTls: { type: DataTypes.BOOLEAN, allowNull: true },
+    databaseName: { type: DataTypes.TEXT, allowNull: true },
+    databaseCaPem: { type: DataTypes.TEXT, allowNull: true },
+    bastionServerId: { type: DataTypes.BIGINT, allowNull: true },
     testedAt: { type: DataTypes.DATE, allowNull: true },
     testResult: { type: DataTypes.JSONB, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

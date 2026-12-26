@@ -8690,7 +8690,7 @@
   },
   "server/modules/hostAccess/portForward.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 5
     }
   },
   "server/modules/hostAccess/probes.ts": {

@@ -28,6 +28,7 @@ export interface SshTunnelTarget {
   serverId: number;
   // the port the service listens on, on the server's loopback
   port: number;
+  remoteHost?: string;
 }
 
 const transportText = (error: TransportError): string => {
@@ -45,7 +46,7 @@ const transportText = (error: TransportError): string => {
 
 // The socket that reaches the service and the server's name, or why it cannot be had. Thrown text
 // names the server.
-const socketFor = async (
+export const socketFor = async (
   tunnel: SshTunnelTarget,
   signal: AbortSignal | undefined,
 ): Promise<{ socketPath: string; serverName: string }> => {
@@ -65,6 +66,7 @@ const socketFor = async (
     { ...target, address: vetted.address },
     {
       remotePort: tunnel.port,
+      ...(tunnel.remoteHost === undefined ? {} : { remoteHost: tunnel.remoteHost }),
       timeoutMs: FORWARD_TIMEOUT_MS,
       signal: signal ?? new AbortController().signal,
     },
@@ -92,3 +94,5 @@ export const tunnelFetch =
       );
     }
   };
+
+export const vetDirectDatabaseAddress = vetServerAddress;

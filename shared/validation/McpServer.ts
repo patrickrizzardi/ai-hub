@@ -76,6 +76,39 @@ import { objectMessage } from './Secret';
  * connection. No answer, list, push, log line or agent-side environment carries it; the one thing
  * shown of it is `hasKey`. Custom header names are not supported.
  *
+ * A database (migration 2026_12_26_213007, modules/mcp/database): instead of `url` or `ssh`, POST and
+ * PATCH take `database`, a Postgres, MySQL or Redis the hub itself reads for the attached agents:
+ *   { kind: 'postgres' | 'mysql' | 'redis', host, port, name?, username?, password?, tls, caPem?,
+ *     bastionServerId? }
+ * `name` is the database (Redis: its number, "0" to "999"), left out for the server's default.
+ * `username` is required for Postgres and MySQL (400 without it); for Redis it may be left out or
+ * null: the hub then sends the password alone (the legacy AUTH <password>), and the view shows
+ * `username: null`. An empty string is a 400, not "none".
+ * `tls` true verifies the server's certificate against the system's authorities and `caPem`, a
+ * public CA certificate in PEM (an RDS one); false sends the login in the clear, and a MySQL 8 login
+ * on the caching_sha2_password plugin that the server has not cached yet (its first login after a
+ * server start) is refused over it, because completing that login without TLS would fetch the
+ * server's RSA key over the open connection, where anyone on the path could substitute theirs; the
+ * error says to turn TLS on. `bastionServerId`
+ * is one of the owner's SSH servers (the same rules as `ssh`: the owner's, SSH switch on, a key, a
+ * confirmed host key; 409 naming what is missing): the hub then reaches `host` through that
+ * server, which resolves it, so a database on a private network needs no other opening. The host
+ * is a name or IPv4 address, nothing else. The password is write-only like an API key: sealed as a
+ * secret of kind `mcp`, shown only as `database.hasPassword`; on PATCH it replaces the stored one,
+ * null removes it, left out keeps it. A PATCH `database` replaces the whole configuration; it is
+ * refused (409) for a server that is not a database, and `url`, `ssh`, `apiKey` and `oauth` are
+ * refused (409) for a database. `url` in the view is the derived <kind>://<host>:<port>, never a
+ * login. A database cannot be saved with the same name as another server (409) and an SSH server a
+ * database goes through cannot be deleted (409 naming the entry). The agent sees one tool,
+ * `mcp__<name>__query`: { query: string } (SQL for Postgres and MySQL, one command for Redis), read
+ * only. Every call is limited by the hub, whatever the session does: it is stopped at 60 seconds
+ * (cancelled on the database too), and an answer holds at most 500 rows and 256 KB, cut with
+ * `truncated: true`. The write line is the login's own grants (the owner makes it read-only, or
+ * points at a replica); the hub also opens a read-only transaction and, for Redis, allows read
+ * commands only. A Test connects, reads one trivial value and stores the answer (a database that is
+ * down is a 200 with ok false and the reason, and never delays a turn: a turn connects to nothing,
+ * each call connects for itself and reports its own failure).
+ *
  * A server that is added, changed, tested, or whose attached agents changed reaches the owner's
  * clients as a rowUpdated message of kind mcpServer carrying the McpServerView (RowUpdated.ts); a
  * delete is not pushed.
@@ -412,10 +445,131 @@ export type McpSsh = v.InferOutput<typeof McpSshSchema>;
 export const mcpSshUrl = (ssh: Pick<McpSsh, 'port' | 'path'>): string =>
   `http://127.0.0.1:${ssh.port}${ssh.path}`;
 
+const mcpDatabaseKinds = ['postgres', 'mysql', 'redis'] as const;
+export type McpDatabaseKind = (typeof mcpDatabaseKinds)[number];
+
+const MCP_DATABASE_HOST_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+const MCP_DATABASE_TEXT_MAX = 128;
+const MCP_DATABASE_PASSWORD_MAX = 1024;
+const MCP_DATABASE_CA_MAX = 20_000;
+
+const DatabaseLineSchema = v.pipe(
+  v.string('Must be text'),
+  v.trim(),
+  v.minLength(1, 'Must not be empty'),
+  v.maxLength(MCP_DATABASE_TEXT_MAX, `Must be at most ${MCP_DATABASE_TEXT_MAX} characters`),
+  v.regex(/^[^\x00-\x1F\x7F]+$/, 'Must be one line'),
+);
+
+const DatabasePasswordSchema = v.pipe(
+  v.string('Must be text'),
+  v.minLength(1, 'Must not be empty'),
+  v.maxLength(MCP_DATABASE_PASSWORD_MAX, `Must be at most ${MCP_DATABASE_PASSWORD_MAX} characters`),
+  v.regex(/^[^\x00-\x1F\x7F]+$/, 'Must be one line'),
+);
+
+const DatabaseCaSchema = v.pipe(
+  v.string('Must be text'),
+  v.trim(),
+  v.maxLength(MCP_DATABASE_CA_MAX, `Must be at most ${MCP_DATABASE_CA_MAX} characters`),
+  v.regex(
+    /^-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\r\n -]+-----END CERTIFICATE-----$/,
+    'Must be a certificate in PEM form, from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----',
+  ),
+);
+
+const databaseFields = {
+  kind: v.picklist(mcpDatabaseKinds, 'Must be postgres, mysql or redis'),
+  host: v.pipe(
+    v.string('Must be text'),
+    v.trim(),
+    v.regex(MCP_DATABASE_HOST_PATTERN, 'Must be a host name or IPv4 address, such as db.internal'),
+  ),
+  port: v.pipe(
+    v.number('Must be a number'),
+    v.integer('Must be a whole number'),
+    v.minValue(1, 'Must be 1 to 65535'),
+    v.maxValue(65_535, 'Must be 1 to 65535'),
+  ),
+  name: v.nullable(DatabaseLineSchema),
+  username: v.nullable(DatabaseLineSchema),
+  tls: v.boolean('Must be true or false'),
+  caPem: v.nullable(DatabaseCaSchema),
+  bastionServerId: v.nullable(
+    v.pipe(v.number('Must be a number'), v.integer('Must be a whole number'), v.minValue(1)),
+  ),
+};
+
+const REDIS_NAME_MESSAGE = 'A Redis database is its number, such as 0';
+const redisNameIsNumber = (database: { kind: McpDatabaseKind; name: string | null }): boolean =>
+  database.kind !== 'redis' || database.name === null || /^\d{1,3}$/.test(database.name);
+
+const USERNAME_MESSAGE = 'A Postgres or MySQL login needs a username';
+const usernameGiven = (database: { kind: McpDatabaseKind; username: string | null }): boolean =>
+  database.kind === 'redis' || database.username !== null;
+
+const McpDatabaseCreateSchema = v.pipe(
+  v.strictObject(
+    {
+      ...databaseFields,
+      name: v.optional(databaseFields.name, null),
+      username: v.optional(databaseFields.username, null),
+      caPem: v.optional(databaseFields.caPem, null),
+      bastionServerId: v.optional(databaseFields.bastionServerId, null),
+      password: v.optional(DatabasePasswordSchema),
+    },
+    objectMessage,
+  ),
+  v.forward(
+    v.check((database) => redisNameIsNumber(database), REDIS_NAME_MESSAGE),
+    ['name'],
+  ),
+  v.forward(
+    v.check((database) => usernameGiven(database), USERNAME_MESSAGE),
+    ['username'],
+  ),
+);
+export type McpDatabaseCreate = v.InferOutput<typeof McpDatabaseCreateSchema>;
+
+const McpDatabasePatchSchema = v.pipe(
+  v.strictObject(
+    {
+      ...databaseFields,
+      name: v.optional(databaseFields.name, null),
+      username: v.optional(databaseFields.username, null),
+      caPem: v.optional(databaseFields.caPem, null),
+      bastionServerId: v.optional(databaseFields.bastionServerId, null),
+      password: v.optional(v.nullable(DatabasePasswordSchema)),
+    },
+    objectMessage,
+  ),
+  v.forward(
+    v.check((database) => redisNameIsNumber(database), REDIS_NAME_MESSAGE),
+    ['name'],
+  ),
+  v.forward(
+    v.check((database) => usernameGiven(database), USERNAME_MESSAGE),
+    ['username'],
+  ),
+);
+
+const McpDatabaseViewSchema = v.object({
+  ...databaseFields,
+  hasPassword: v.boolean(),
+});
+export type McpDatabaseView = v.InferOutput<typeof McpDatabaseViewSchema>;
+
+export const mcpDatabaseUrl = (
+  database: Pick<McpDatabaseCreate, 'kind' | 'host' | 'port'>,
+): string => `${database.kind}://${database.host}:${database.port}`;
+
+const DATABASE_FIELDS_MESSAGE =
+  'A database takes none of url, ssh, apiKey and oauth: its login is database.username and database.password';
+const ADDRESS_MESSAGE =
+  'Give url (a hosted server), ssh (a server that runs on your SSH server) or database (a Postgres, MySQL or Redis), only one';
+
 const SSH_NO_SIGN_IN_MESSAGE =
   'A server that runs on an SSH server takes no apiKey or oauth: the service on its loopback has no sign-in';
-const URL_OR_SSH_MESSAGE =
-  'Give url (a hosted server) or ssh (a server that runs on your SSH server), not both and not neither';
 
 const BOTH_AUTH_MESSAGE =
   'apiKey and oauth cannot both be set: a server signs in with one, so send null for the other';
@@ -427,6 +581,7 @@ export const McpServerCreateSchema = v.pipe(
       name: McpServerNameSchema,
       url: v.optional(McpServerUrlSchema),
       ssh: v.optional(McpSshSchema),
+      database: v.optional(McpDatabaseCreateSchema),
       apiKey: v.optional(McpApiKeySchema),
       oauth: v.optional(McpOAuthSchema),
       oauthSettings: v.optional(McpOAuthSettingsSchema),
@@ -438,8 +593,12 @@ export const McpServerCreateSchema = v.pipe(
     ['oauth'],
   ),
   v.forward(
-    v.check((body) => (body.url === undefined) !== (body.ssh === undefined), URL_OR_SSH_MESSAGE),
-    ['ssh'],
+    v.check(
+      (body) =>
+        [body.url, body.ssh, body.database].filter((address) => address !== undefined).length === 1,
+      ADDRESS_MESSAGE,
+    ),
+    ['database'],
   ),
   v.forward(
     v.check(
@@ -447,6 +606,15 @@ export const McpServerCreateSchema = v.pipe(
       SSH_NO_SIGN_IN_MESSAGE,
     ),
     ['apiKey'],
+  ),
+  v.forward(
+    v.check(
+      (body) =>
+        body.database === undefined ||
+        (body.apiKey === undefined && body.oauth === undefined && body.oauthSettings === undefined),
+      DATABASE_FIELDS_MESSAGE,
+    ),
+    ['database'],
   ),
 );
 export type McpServerCreate = v.InferOutput<typeof McpServerCreateSchema>;
@@ -461,6 +629,7 @@ export const McpServerPatchSchema = v.pipe(
       name: v.optional(McpServerNameSchema),
       url: v.optional(McpServerUrlSchema),
       ssh: v.optional(McpSshSchema),
+      database: v.optional(McpDatabasePatchSchema),
       apiKey: v.optional(v.nullable(McpApiKeySchema)),
       oauth: v.optional(v.nullable(McpOAuthSchema)),
       oauthSettings: v.optional(v.nullable(McpOAuthSettingsSchema)),
@@ -475,8 +644,13 @@ export const McpServerPatchSchema = v.pipe(
     ['oauth'],
   ),
   v.forward(
-    v.check((patch) => patch.url === undefined || patch.ssh === undefined, URL_OR_SSH_MESSAGE),
-    ['ssh'],
+    v.check(
+      (patch) =>
+        [patch.url, patch.ssh, patch.database].filter((address) => address !== undefined).length <=
+        1,
+      ADDRESS_MESSAGE,
+    ),
+    ['database'],
   ),
   v.forward(
     v.check(
@@ -489,7 +663,7 @@ export const McpServerPatchSchema = v.pipe(
   ),
   v.check(
     (patch) => Object.values(patch).some((field) => field !== undefined),
-    'Give at least one of name, url, ssh, apiKey, oauth and oauthSettings',
+    'Give at least one of name, url, ssh, database, apiKey, oauth and oauthSettings',
   ),
 );
 export type McpServerPatch = v.InferOutput<typeof McpServerPatchSchema>;
@@ -536,6 +710,7 @@ export const McpServerViewSchema = v.object({
   url: v.string(),
   // where it runs on one of the owner's SSH servers; null for a hosted server
   ssh: v.nullable(McpSshSchema),
+  database: v.nullable(McpDatabaseViewSchema),
   hasKey: v.boolean(),
   auth: v.picklist(mcpAuthModes),
   oauthClientId: v.nullable(v.string()),
