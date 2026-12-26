@@ -57,6 +57,7 @@ export const McpDatabaseDialog = ({
         title={adding ? `Add ${databaseKindWords[draft.kind]} database` : `Edit ${server.name}`}
         description={adding ? addDescription : editDescription}
         busy={entry.saving || entry.removing}
+        tallForm
         focusFirstField
         focusOn={focusOn}
         footer={

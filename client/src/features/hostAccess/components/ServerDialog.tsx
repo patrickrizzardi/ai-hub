@@ -200,6 +200,7 @@ export const ServerDialog = ({
       {...(asBastion === undefined || !adding ? {} : { description: bastionDescription })}
       size={asBastion === undefined ? 'default' : 'narrow'}
       busy={saving}
+      tallForm={asBastion !== undefined}
       focusFirstField
       focusOn={(root) => (focusKey ? root.querySelector<HTMLElement>('textarea') : null)}
       footer={

@@ -29,6 +29,7 @@ interface DialogProps {
    * width. Its children lay themselves out and scroll themselves, edge to edge under the header.
    */
   readonly size?: 'default' | 'narrow' | 'large';
+  readonly tallForm?: boolean;
   /**
    * A confirm for something that cannot be undone: it is announced as an alert dialog, so a screen
    * reader reads it at once. Pair it with `focusOn` the safe button.
@@ -88,6 +89,12 @@ export const FocusReturnContext = createContext<RefObject<HTMLElement | null> | 
 const landingTarget = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-focus-landing]');
 
+const tallFrame = cx(
+  'max-h-[calc(100dvh-48px)]!',
+  'max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none! max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none',
+  'max-sm:[&_button]:min-h-11 max-sm:[&_input:not([type=checkbox]):not([type=radio])]:min-h-11',
+);
+
 const frames = {
   default:
     'max-h-[80%] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 top-1/2 left-1/2',
@@ -113,6 +120,7 @@ export const Dialog = ({
   notice,
   status,
   size = 'default',
+  tallForm = false,
   alert = false,
   actions,
   busy = false,
@@ -175,6 +183,7 @@ export const Dialog = ({
           className={cx(
             'fixed z-[21] flex flex-col rounded-control bg-surface-2 ring-1 ring-line',
             frames[size],
+            tallForm && tallFrame,
           )}
         >
           <div
@@ -198,7 +207,10 @@ export const Dialog = ({
               <RadixDialog.Close
                 aria-label="Close"
                 disabled={busy}
-                className="grid size-[30px] flex-none place-items-center rounded-control text-dim hover:bg-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+                className={cx(
+                  'grid size-[30px] flex-none place-items-center rounded-control text-dim hover:bg-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40',
+                  tallForm && 'max-sm:min-w-11',
+                )}
               >
                 <Icon name="close" size={16} />
               </RadixDialog.Close>
@@ -207,7 +219,12 @@ export const Dialog = ({
           <div
             ref={body}
             className={
-              large ? 'flex min-h-0 flex-1 flex-col' : 'grid gap-3 overflow-auto px-[18px] pb-3.5'
+              large
+                ? 'flex min-h-0 flex-1 flex-col'
+                : cx(
+                    'grid gap-3 overflow-auto px-[18px] pb-3.5',
+                    tallForm && 'max-sm:min-h-0 max-sm:flex-1 max-sm:content-start',
+                  )
             }
           >
             {children}

@@ -169,6 +169,7 @@ export const McpServerDialog = ({
       title={adding ? 'Add MCP server' : `Edit ${server.name}`}
       description={descriptionOf(adding)}
       busy={session.saving || remove.isPending}
+      tallForm
       focusFirstField
       focusOn={focusOn}
       footer={
