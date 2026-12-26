@@ -16,7 +16,9 @@ const prodBastion = {
 
 const queryTool = { name: 'query', description: 'Runs one SQL statement' };
 
-const savedPostgres = (over: Partial<Parameters<typeof mcpServerView>[1]> = {}) =>
+const savedPostgres = (
+  over: Partial<Parameters<typeof mcpServerView>[1]> = {},
+): ReturnType<typeof mcpServerView> =>
   mcpServerView(1, {
     name: 'prod_orders',
     url: 'postgres://orders.internal:5432',
@@ -158,9 +160,7 @@ test('field problems are named under their fields, and Redis needs no username',
   expect(hub.requests.filter((request) => request.method === 'POST')).toEqual([]);
 
   await user.click(within(dialog).getByRole('radio', { name: 'Redis' }));
-  expect((within(dialog).getByRole('textbox', { name: 'Port' }) as HTMLInputElement).value).toBe(
-    '6379',
-  );
+  expect(within(dialog).getByRole('textbox', { name: 'Port' })).toHaveProperty('value', '6379');
   await fill(user, within(dialog).getByRole('textbox', { name: 'Name' }), 'cache_sessions');
   await fill(user, within(dialog).getByRole('textbox', { name: 'Host' }), '10.0.8.12');
   await fill(user, within(dialog).getByRole('textbox', { name: /^DB number/ }), '16');
@@ -292,11 +292,10 @@ test('Kind switches between an MCP server and a database without losing the name
   await fill(user, within(dialog).getByRole('textbox', { name: 'Name' }), 'warehouse');
   await user.click(within(dialog).getByRole('radio', { name: 'MySQL' }));
   const database = await screen.findByRole('dialog', { name: 'Add MySQL database' });
-  expect((within(database).getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe(
+  expect(within(database).getByRole('textbox', { name: 'Name' })).toHaveProperty(
+    'value',
     'warehouse',
   );
-  expect((within(database).getByRole('textbox', { name: 'Port' }) as HTMLInputElement).value).toBe(
-    '3306',
-  );
+  expect(within(database).getByRole('textbox', { name: 'Port' })).toHaveProperty('value', '3306');
   expect(document.activeElement).toBe(within(database).getByRole('radio', { name: 'MySQL' }));
 });

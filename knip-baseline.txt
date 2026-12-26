@@ -692,7 +692,6 @@ exports shared/validation/McpServer.ts MCP_API_KEY_MAX
 exports shared/validation/McpServer.ts MCP_OAUTH_PARAM_MAX
 exports shared/validation/McpServer.ts MCP_OAUTH_RESERVED_PARAMS
 exports shared/validation/McpServer.ts MCP_OAUTH_TEXT_MAX
-exports shared/validation/McpServer.ts MCP_SERVER_NAME_PATTERN
 exports shared/validation/McpServer.ts MCP_SSH_PATH_MAX
 exports shared/validation/McpServer.ts MCP_URL_MAX
 exports shared/validation/McpServer.ts McpApiKeySchema

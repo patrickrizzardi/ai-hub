@@ -111,7 +111,7 @@ export interface KeyWords {
   readonly optionalWhenNew: boolean;
 }
 
-export const apiKeyWords: KeyWords = {
+const apiKeyWords: KeyWords = {
   label: 'API key',
   newLabel: 'New API key',
   sealed: 'Key set · sealed, never shown again',

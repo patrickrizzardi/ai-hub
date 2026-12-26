@@ -123,7 +123,9 @@ const RouteGroup = ({
             value={draft.host}
             onChange={(host) => onChange({ host })}
             error={problems.host ?? null}
-            placeholder={viaBastion ? 'mydb.abc123.eu-west-1.rds.amazonaws.com' : 'db.example.net'}
+            placeholder={
+              viaBastion ? 'orders-db.abc123.eu-west-1.rds.amazonaws.com' : 'db.example.net'
+            }
             hint={
               viaBastion
                 ? 'As the bastion sees it, such as an RDS endpoint or a private IP.'

@@ -171,9 +171,7 @@ export interface FakeMcpHub {
   readonly discoveries: Map<string, McpOAuthDiscovered>;
   /** The owner's SSH servers (the picker's list), as `GET /servers` answers them. */
   sshServers: Array<SshServerRow>;
-  /** What saving a database is refused with (status and message), or null to accept it. */
   databaseRefusal: { status: 400 | 409; message: string } | null;
-  /** The passwords the hub was sent, so a test can look for one in what the page shows. */
   readonly passwordsSent: Array<string>;
   /** What saving a place on an SSH server is refused with (status and message), or null to accept it. */
   sshRefusal: { status: 404 | 409; message: string } | null;

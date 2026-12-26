@@ -87,8 +87,6 @@ test('deleting a server removes it from an open agent’s tab without a reload',
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 });
 
-// Bug: a database shows as an MCP server (no kind tag, no route, the wrong tool name in its
-// details), or its failed Test is hidden on the list. Tier: Medium (user flow).
 test('a database row shows its kind, its route, its tool name and a failed Test', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub([
