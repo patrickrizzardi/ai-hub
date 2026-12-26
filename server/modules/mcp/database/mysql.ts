@@ -60,6 +60,7 @@ const readRows = async (
     connection,
     `SET SESSION max_execution_time = ${limits.deadlineMs + STATEMENT_GRACE_MS}`,
   ).catch(() => undefined);
+  await exec(connection, 'SET SESSION TRANSACTION READ ONLY');
   await exec(connection, 'START TRANSACTION READ ONLY');
   return new Promise<RowAnswer>((resolve, reject) => {
     const sink = new RowSink(limits);

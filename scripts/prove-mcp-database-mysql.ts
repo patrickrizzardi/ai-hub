@@ -108,6 +108,9 @@ const proofs: Array<[string, () => Promise<void>]> = [
         `UPDATE orders SET note = 'changed'`,
         `DELETE FROM orders`,
         `CREATE TABLE sneaky (id int)`,
+        `DROP TABLE orders`,
+        `ALTER TABLE orders ADD COLUMN sneaky int`,
+        `TRUNCATE TABLE orders`,
         `SELECT 1; INSERT INTO orders VALUES (9002, 'x', 1)`,
         `COMMIT; INSERT INTO orders VALUES (9003, 'x', 1)`,
       ];
@@ -124,6 +127,13 @@ const proofs: Array<[string, () => Promise<void>]> = [
                 (SELECT count(*) FROM ${database}.orders WHERE note = 'changed') AS changed`,
       );
       assert.deepEqual(JSON.parse(JSON.stringify(rows)), [{ orders: 5000, changed: 0 }]);
+      const [shape] = await admin.query(
+        `SELECT
+           (SELECT count(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = 'sneaky') AS sneakyTables,
+           (SELECT count(*) FROM information_schema.columns WHERE table_schema = ? AND table_name = 'orders' AND column_name = 'sneaky') AS sneakyColumns`,
+        [database, database],
+      );
+      assert.deepEqual(JSON.parse(JSON.stringify(shape)), [{ sneakyTables: 0, sneakyColumns: 0 }]);
     },
   ],
   [
