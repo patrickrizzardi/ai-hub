@@ -1092,6 +1092,85 @@ describe('the verification round follows each definition', () => {
     expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(worker.sessionId);
   });
 
+  // Bug caught: a settled round whose verifier holds a worktree while its worker already holds
+  // another live one retried the write the unique worktrees_session_live_key index refuses on every
+  // trigger (30-46 error logs a minute live), and never ended in a defined state.
+  test('High: a hand-back to a worker that already holds a live worktree writes nothing and logs no error, then happens once the worker is free', async () => {
+    const [fixer] = w.fixerIds;
+    if (fixer === undefined) throw new Error('a fixer');
+    const worker = await startOwn(w.workerId, 'GATE hc-w work');
+    const workerSession = await Session.findByPk(worker.sessionId);
+    if (workerSession === null) throw new Error('the worker session');
+    const { createWorktree } = await import('../modules/worktrees/lifecycle');
+    const { repoProjectOf } = await import('../modules/worktrees/project');
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const project = await repoProjectOf(w.user, w.project);
+    const workersOwn = await createWorktree({
+      userId: w.user,
+      sessionId: worker.sessionId,
+      project,
+      branch: 'feat/hc-workers-own',
+      base: undefined,
+    });
+    const fixerSession = crypto.randomUUID();
+    await Session.create({
+      id: fixerSession,
+      accountId: workerSession.accountId,
+      userId: w.user,
+      agentId: fixer,
+      projectId: w.project,
+    });
+    const held = await createWorktree({
+      userId: w.user,
+      sessionId: fixerSession,
+      project,
+      branch: 'feat/hc-held',
+      base: undefined,
+    });
+    const card = await queuedCard('Blocked hand-back', { verifyLenses: ['code'] });
+    await Task.update({ status: 'needsReview' }, { where: { id: card } });
+    await TaskEvent.create({
+      taskId: card,
+      userId: w.user,
+      fromStatus: 'inProgress',
+      toStatus: 'needsReview',
+      actorKind: 'agent',
+      actorAgentId: w.workerId,
+      actorSessionId: worker.sessionId,
+    });
+    await TaskVerification.create({
+      userId: w.user,
+      taskId: card,
+      round: 1,
+      agentId: fixer,
+      lens: 'code',
+      sessionId: fixerSession,
+      verdict: 'pass',
+      worktreeBranch: 'feat/hc-held',
+    });
+
+    const errors = spyOn(console, 'error').mockImplementation(() => undefined);
+    const warnings = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      for (let trigger = 0; trigger < 3; trigger += 1) await requestVerifierStarts(w.user);
+      expect(errors).not.toHaveBeenCalled();
+      expect(warnings).toHaveBeenCalledTimes(1);
+      expect((await Worktree.findByPk(held.id))?.sessionId).toBe(fixerSession);
+      expect((await Worktree.findByPk(workersOwn.id))?.sessionId).toBe(worker.sessionId);
+
+      await Worktree.update(
+        { status: 'removed', removedAt: new Date() },
+        { where: { id: workersOwn.id } },
+      );
+      await requestVerifierStarts(w.user);
+      expect((await Worktree.findByPk(held.id))?.sessionId).toBe(worker.sessionId);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+      warnings.mockRestore();
+    }
+  });
+
   // Bug caught: steering text in the launch ("Do not fix anything") overriding a definition that
   // fixes; the card's exit test, claims or branch missing from the first message.
   test('the first message holds the card, the exit test and the claims, and tells the verifier to follow its definition', async () => {
