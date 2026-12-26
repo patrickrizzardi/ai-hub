@@ -4,6 +4,8 @@ import type { Instances } from '../server/modules/services/instances';
 import { registry } from '../server/modules/services/registry';
 import type { ServiceInstanceView } from '../shared/validation/Services';
 
+const ER_SPECIFIC_ACCESS_DENIED_ERROR = 1227;
+
 interface Deps {
   instances: Instances;
   log: (line: string) => void;
@@ -14,13 +16,14 @@ interface MysqlLogin {
   grant: ProjectGrant;
 }
 
-const connect = (admin: AdminTarget, username: string, password: string): SQL =>
+const connect = (admin: AdminTarget, username: string, password: string, database?: string): SQL =>
   new SQL({
     adapter: 'mysql',
     hostname: admin.host,
     port: admin.port,
     username,
     password,
+    ...(database === undefined ? {} : { database }),
     max: 1,
     tls: { rejectUnauthorized: false },
   });
@@ -38,7 +41,7 @@ const processGrantChecks = async (
 ): Promise<void> => {
   const root = connect(admin, admin.user, admin.password);
   const ownTablesSeenByLogin = async (): Promise<number> => {
-    const login = connect(admin, grant.user, grant.password);
+    const login = connect(admin, grant.user, grant.password, grant.databases[0]);
     try {
       const [row] = await login<Array<{ n: number }>>`
         SELECT count(*) AS n FROM information_schema.INNODB_TABLES WHERE name LIKE 'smoke\\_app/%'`;
@@ -76,12 +79,20 @@ const processGrantChecks = async (
     log(`process grant: the project login reads ${seen} of its own tables in INNODB_TABLES`);
 
     await root.unsafe(`REVOKE PROCESS ON *.* FROM '${grant.user}'@'%'`);
-    expectEqual('INNODB_TABLES rows read without PROCESS', await ownTablesSeenByLogin(), 0);
+    const withoutProcess = await ownTablesSeenByLogin().then(
+      (seenTables) => `read ${seenTables} tables`,
+      (error: unknown) => (error as { errno?: number }).errno,
+    );
+    expectEqual(
+      'INNODB_TABLES read without PROCESS',
+      withoutProcess,
+      ER_SPECIFIC_ACCESS_DENIED_ERROR,
+    );
     await registry.get('mysql').provision(admin, grant);
     const after = await ownTablesSeenByLogin();
     if (after < 1) throw new Error('the next provision did not give PROCESS back');
     log(
-      `process grant: revoked, the login read 0 tables; after the next provision it reads ${after}`,
+      `process grant: revoked, the login was refused INNODB_TABLES; after the next provision it reads ${after}`,
     );
   } finally {
     await root.close();
