@@ -29,6 +29,7 @@ export interface WorktreeAttributes {
   removalReason: WorktreeRemovalReason | null;
   prNumber: number | null;
   pushedSha: string | null;
+  reviewPull: number | null;
   // the commit the worktree started from (its base's, or the reused branch's, tip on GitHub)
   startSha: string | null;
   createdAt: Date;
@@ -41,7 +42,7 @@ export type WorktreeCreationAttributes = Pick<
   WorktreeAttributes,
   'userId' | 'projectId' | 'sessionId' | 'branch' | 'baseBranch' | 'path' | 'startSha'
 > &
-  Partial<Pick<WorktreeAttributes, 'kind'>>;
+  Partial<Pick<WorktreeAttributes, 'kind' | 'reviewPull'>>;
 
 export default class Worktree
   extends Model<WorktreeAttributes, WorktreeCreationAttributes>
@@ -60,6 +61,7 @@ export default class Worktree
   declare readonly removalReason: WorktreeRemovalReason | null;
   declare readonly prNumber: number | null;
   declare readonly pushedSha: string | null;
+  declare readonly reviewPull: number | null;
   declare readonly startSha: string | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -83,6 +85,7 @@ Worktree.init(
     removalReason: { type: DataTypes.TEXT, allowNull: true },
     prNumber: { type: DataTypes.INTEGER, allowNull: true },
     pushedSha: { type: DataTypes.TEXT, allowNull: true },
+    reviewPull: { type: DataTypes.INTEGER, allowNull: true },
     startSha: { type: DataTypes.TEXT, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

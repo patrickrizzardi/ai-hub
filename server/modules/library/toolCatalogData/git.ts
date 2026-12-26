@@ -6,8 +6,9 @@ export const GIT_TOOLS = {
     category: 'git',
     label: 'Git Worktree Create',
     description:
-      "Creates the session's own worktree on a branch, where it works from then on; the only way to change a project's files",
-    useFor: 'use for creating your own worktree on a branch',
+      "Creates the session's own worktree on a branch, where it works from then on; the only way to change a project's files. With pull, a read-only worktree at an open pull request's head, a fork's included, to review it",
+    useFor:
+      'use for creating your own worktree on a branch, or a read-only one of a pull request to review',
     lookAlikes: [],
   },
   mcp__hub__worktree_status: {

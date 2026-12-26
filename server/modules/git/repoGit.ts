@@ -23,6 +23,7 @@ import * as hubRepo from './hubRepo';
 import * as hubRepoFolder from './hubRepoFolder';
 import type { HubRepoGit } from './hubRepo';
 import { setOriginUrl } from './originRemote';
+import { fetchPullHead } from './repoGitPull';
 import { log } from './repoGitLog';
 import { commitDiff, commitInfo } from './repoGitShow';
 import type { CommitInfo } from './repoGitShow';
@@ -140,6 +141,12 @@ export interface RepoGit extends HubRepoGit {
   ensureRepo: (repoDir: string) => Promise<void>;
   // every branch of the project's GitHub repository as refs/remotes/origin/*, pruned
   fetch: (repoDir: string, slug: string, token: string) => Promise<void>;
+  fetchPullHead: (
+    repoDir: string,
+    slug: string,
+    token: string,
+    pullNumber: number,
+  ) => Promise<string>;
   // the commit refs/remotes/origin/<branch> is on, or null
   remoteTip: (repoDir: string, branch: string) => Promise<string | null>;
   // the commit any ref or sha names, or null
@@ -660,6 +667,8 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
   const methods: RepoGit = {
     ensureRepo,
     fetch: async (repoDir, slug, token) => fetchAll(remote, repoDir, { slug, token }),
+    fetchPullHead: async (repoDir, slug, token, pullNumber) =>
+      fetchPullHead(remote, repoDir, { slug, token, pullNumber }),
     setOriginUrl: async (repoDir, slug) => setOriginUrl(remote, repoDir, slug),
     learnRemoteHead: async (repoDir, slug, token) =>
       hubRepo.learnRemoteHead(remote, repoDir, { slug, token }),

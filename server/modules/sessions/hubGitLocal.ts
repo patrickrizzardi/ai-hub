@@ -4,10 +4,12 @@ import { HubToolError } from '../claude/tools/contract';
 import type { GitOps } from '../claude/tools/contract';
 import { repoGit } from '../git/repoGit';
 import { fencedText } from '../worktrees/errors';
-import { assertPushable, requestFields } from '../worktrees/gated';
+import { assertNotReview, assertPushable, requestFields } from '../worktrees/gated';
 import {
   assessLoss,
+  createReviewWorktree,
   createWorktree,
+  reviewReadyText,
   removeWorktree,
   worktreeReadyText,
 } from '../worktrees/lifecycle';
@@ -67,6 +69,20 @@ const startText = (project: RepoProject, row: Worktree): string => {
   return row.pushedSha === null
     ? ''
     : ` (the branch already existed on GitHub; the worktree starts at its commit ${short(row.pushedSha)})`;
+};
+
+const headLine = (
+  project: RepoProject,
+  row: Worktree,
+  { head, unpushed }: { head: string | null; unpushed: number },
+): string => {
+  if (row.reviewPull !== null) {
+    return `HEAD: ${short(head)}; the pull request's head was ${short(row.startSha)}; commits beyond it are yours, kept only in this worktree`;
+  }
+  const kept = `${commits(unpushed)} ${keptWhere(project, row)}`;
+  return project.github === null
+    ? `HEAD: ${short(head)}; ${kept}`
+    : `HEAD: ${short(head)}; last pushed: ${short(row.pushedSha)}; ${kept}`;
 };
 
 // Where a branch's commits must be to count as safe, in an answer's words.
@@ -133,6 +149,7 @@ const mergeOps = (ctx: GitContext): Pick<GitOps, 'merge'> => {
     merge: async ({ reason }) =>
       guarded('mcp__hub__git_merge', async () => {
         const { project, row, repoDir } = await anyWorktreeOf();
+        assertNotReview(row, 'git_merge');
         if (project.github !== null) {
           throw new HubToolError(
             `The project ${project.name} is on GitHub: its work lands through a pull request. Push your branch (git_push), open one (pr_create) and merge it (pr_merge).`,
@@ -216,9 +233,32 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
     ...mergeOps(ctx),
     ...syncOps(ctx),
     ...attachOps(ctx),
-    worktreeCreate: async ({ branch, base }) =>
+    worktreeCreate: async ({ branch, base, pull }) =>
       guarded('mcp__hub__worktree_create', async () => {
         const project = await anyProjectOf();
+        if (pull !== undefined) {
+          if (branch !== undefined || base !== undefined) {
+            throw new HubToolError(
+              "pull is for checking out a pull request to review: leave branch and base out, the hub names the branch review/pr-<number> and takes the pull request's own base.",
+            );
+          }
+          const review = await createReviewWorktree({
+            userId,
+            sessionId,
+            project,
+            pullNumber: pull,
+          });
+          moveSoon(`${reviewReadyText(review)} Carry on with your task there.`);
+          return [
+            `Created your read-only review worktree of pull request #${pull} on branch ${review.branch}, at the pull request's head commit ${short(review.startSha)}, at ${sandboxCwdOf(review.path)}.`,
+            'Commit fixes there if you want them kept while you work; nothing in it can be pushed, turned into a pull request or merged, and it goes when you worktree_remove it. Report your findings or a patch instead.',
+            'The hub now stops this step and starts your next one inside the worktree, with a message saying so; nothing you do in this step reaches the worktree, so end it now.',
+            'The worktree has no installed dependencies: run the project install there before you build or test.',
+          ].join(' ');
+        }
+        if (branch === undefined) {
+          throw new HubToolError('worktree_create needs either branch or pull.');
+        }
         const row = await createWorktree({ userId, sessionId, project, branch, base });
         // a project kept on the hub's own default branch says why, with what the owner can do;
         // read before the move is set going, which must not fire before this answer is returned
@@ -247,7 +287,9 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         );
         const { github } = project;
         let pullText = 'Pull request: none recorded';
-        if (github === null) {
+        if (row.reviewPull !== null) {
+          pullText = `Review: read-only worktree of pull request #${row.reviewPull}; nothing in it is pushed, opened as a pull request or merged`;
+        } else if (github === null) {
           pullText = `Pull request: none; this project has no GitHub repository, and git_merge lands the branch on ${row.baseBranch}${row.mergedAt === null ? '' : ' (it was merged before)'}`;
         } else {
           try {
@@ -271,9 +313,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         return [
           `Worktree ${sandboxCwdOf(row.path)}`,
           `Project: ${project.name} (${github === null ? 'no GitHub repository' : github.slug}); branch ${row.branch}, base ${row.baseBranch}; status ${row.status}${row.attention === null ? '' : ` (${row.attention})`}`,
-          github === null
-            ? `HEAD: ${short(state.head)}; ${commits(unpushed)} ${keptWhere(project, row)}`
-            : `HEAD: ${short(state.head)}; last pushed: ${short(row.pushedSha)}; ${commits(unpushed)} ${keptWhere(project, row)}`,
+          headLine(project, row, { head: state.head, unpushed }),
           base === null
             ? `Base ${row.baseBranch}: not known ${where}`
             : `Against ${row.baseBranch} ${where}: ${base.ahead} ahead, ${base.behind} behind`,
@@ -426,6 +466,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
     push: async ({ reason }) =>
       guarded('mcp__hub__git_push', async () => {
         const { project, row, repoDir } = await worktreeOf();
+        assertNotReview(row, 'git_push');
         const token = await gitTokenOf(userId);
         await assertPushable(token, project, row.branch);
         const { head } = await repoGit.status(repoDir, row.path);

@@ -17,7 +17,11 @@ import { projectOfUser } from '../names';
  * MySQL, one container per project (like every service): each database an attachment names gets a
  * user of its own (the first the attachment's, definition.ts ProjectGrant) whose grants cover only
  * that database and its scratch databases named `<database>_*`, which a test suite may create for
- * itself: database-level ALL, never GRANT OPTION, never a global privilege. The official image's
+ * itself: database-level ALL, never GRANT OPTION, and no global privilege but PROCESS. PROCESS is
+ * granted ON *.* because MySQL has no narrower scope for it; it lets a migration read
+ * information_schema.INNODB_TABLES (a project's migration checks its table's row-version budget
+ * there) without the admin login. The instance is the project's own and the admin login is already
+ * in its agents' environment, so PROCESS shows them only what that login shows. The official image's
  * root (`root`@`%`) is the admin, and the project's admin variables carry it, for a test suite
  * that makes users and grants them (a read-only reporting login).
  *
@@ -229,6 +233,7 @@ export const mysql: ServiceDefinition = {
       await sql.unsafe(`CREATE USER IF NOT EXISTS '${grant.user}'@'%' IDENTIFIED BY ${password}`);
       // brings the password up to date on a user that existed
       await sql.unsafe(`ALTER USER '${grant.user}'@'%' IDENTIFIED BY ${password}`);
+      await sql.unsafe(`GRANT PROCESS ON *.* TO '${grant.user}'@'%'`);
       const databasesCreated: Array<string> = [];
       for (const database of grant.databases) {
         const [exists] = await sql<

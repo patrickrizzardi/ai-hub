@@ -124,6 +124,13 @@ const headStill = async (row: Worktree, commit: string | null): Promise<string> 
   return head;
 };
 
+export const assertNotReview = (row: Pick<Worktree, 'reviewPull'> | null, what: string): void => {
+  if (row === null || row.reviewPull === null) return;
+  throw new WorktreeError(
+    `Your worktree is a read-only review of pull request #${row.reviewPull}: ${what} is refused, since nothing in it is ever sent to GitHub. Report your findings or a patch instead; worktree_remove it when you are done.`,
+  );
+};
+
 // Refuses a branch that is the default or protected on GitHub: changes reach those through a PR.
 export const assertPushable = async (
   token: string,
@@ -189,6 +196,7 @@ const publishDefault = async (
 
 const push = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
   const row = await liveRow(userId, fields);
+  assertNotReview(row, 'git_push');
   const project = await gitProjectOf(userId, row.projectId);
   const token = await gitTokenOf(userId);
   await assertPushable(token, project, row.branch);
@@ -234,6 +242,7 @@ const prCreateOfWorktree = async (
   fields: GitChangeFields,
 ): Promise<GitActionDone> => {
   const row = await liveRow(userId, fields);
+  assertNotReview(row, 'pr_create');
   const project = await gitProjectOf(userId, row.projectId);
   const token = await gitTokenOf(userId);
   const head = await headStill(row, fields.commit);
@@ -269,6 +278,7 @@ const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActi
 
 const mergePull = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
   const row = fields.worktreeId === null ? null : await rowOf(userId, fields);
+  assertNotReview(row, 'pr_merge');
   const project = await gitProjectOf(userId, fields.projectId);
   const token = await gitTokenOf(userId);
   if (row !== null && row.removedAt !== null) {
@@ -461,6 +471,7 @@ const mergeIntoDefault = async (
 const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
   if (fields.worktreeId === null) return branchMerge(userId, fields);
   const row = await rowOf(userId, fields);
+  assertNotReview(row, 'git_merge');
   const project = await repoProjectOf(userId, row.projectId);
   if (project.github !== null) {
     throw new WorktreeError(

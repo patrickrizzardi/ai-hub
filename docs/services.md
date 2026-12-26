@@ -277,7 +277,11 @@ What each user can reach:
   role makes that way gets Postgres's default ACL, CONNECT for PUBLIC, so another role on the same
   project's instance can connect to it, though not read its tables, which its maker owns.
 - **MySQL**: database-level `ALL` on its one database and on its scratch pattern `<database>\_%`,
-  never `GRANT OPTION`, never a global privilege, and nothing on another database.
+  never `GRANT OPTION`, no global privilege but `PROCESS` (granted `ON *.*`, the only scope MySQL
+  has for it, on every provision so an existing login gets it on its next one), and nothing on
+  another database. `PROCESS` lets a migration read `information_schema.INNODB_TABLES` with the
+  project's own login, not the admin's; the instance is the project's alone and its agents
+  already hold the admin login, so it shows them nothing new.
 - **Dragonfly** has no databases: the attachment keeps its one ACL user, limited as the definition
   says (no `@admin`, no `@dangerous` beyond `KEYS`, `FLUSHDB`, `FLUSHALL` and `INFO`).
 

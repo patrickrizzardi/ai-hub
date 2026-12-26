@@ -8,7 +8,7 @@ import { isBranchName } from '../../../shared/validation/Worktree';
 import { heldNote, mergeGate } from '../autoMerge/autoMerge';
 import { mergeSettingLine } from './mergeSettingLine';
 import { notReadyNote } from '../autoMerge/notReadyNote';
-import { requestFields } from '../worktrees/gated';
+import { assertNotReview, requestFields } from '../worktrees/gated';
 import { readPull, repoInfo } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
 import { repoPath } from '../worktrees/paths';
@@ -100,6 +100,14 @@ const refuseBaseWithNumber = (number: number | undefined, base: string | undefin
   }
 };
 
+const siblingKeptText = (
+  sibling: { number: number; baseRef: string } | null,
+  { branch, deleteBranch }: { branch: string; deleteBranch: boolean },
+): string =>
+  sibling === null
+    ? ''
+    : `While pull request #${sibling.number} (into ${sibling.baseRef}) is open from ${branch}, the branch is kept on GitHub${deleteBranch ? ' although deleting it was asked for' : ''}, and your worktree and its local branch are kept.`;
+
 // Pull requests and issues.
 const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
   const {
@@ -140,6 +148,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
       guarded('mcp__hub__pr_create', async (fence) => {
         const target = await targetOf(branch);
         const { project, row } = target;
+        if (row !== null) assertNotReview(row, 'pr_create');
         const token = await gitTokenOf(userId);
         if (row === null) {
           return openForBranch(
@@ -280,6 +289,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
     prMerge: async ({ method, deleteBranch = true, base, reason }) =>
       guarded('mcp__hub__pr_merge', async (fence) => {
         const { project, row } = await worktreeOf();
+        assertNotReview(row, 'pr_merge');
         const token = await gitTokenOf(userId);
         const pull = await pullOrRefuse(
           token,
@@ -300,10 +310,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         // read now and again when the merge runs: deleting the head branch closes every other pull
         // request from it, so while one is open the branch and the worktree are kept
         const sibling = await reconcileSiblingOpenPull({ token, project }, row.branch, pull.number);
-        const keptText =
-          sibling === null
-            ? ''
-            : `While pull request #${sibling.number} (into ${sibling.baseRef}) is open from ${row.branch}, the branch is kept on GitHub${deleteBranch ? ' although deleting it was asked for' : ''}, and your worktree and its local branch are kept.`;
+        const keptText = siblingKeptText(sibling, { branch: row.branch, deleteBranch });
         const fields = requestFields(project, 'prMerge', {
           name: `Merge pull request #${pull.number} (${row.branch} into ${pull.baseRef}) in ${project.slug}`,
           worktreeId: row.id,
