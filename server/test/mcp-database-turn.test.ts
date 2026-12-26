@@ -140,6 +140,7 @@ afterAll(async () => {
 const PASSWORD = Bun.env['DB_ADMIN_PASSWORD'] ?? '';
 const postgresHost = Bun.env['POSTGRES_HOST'] ?? '127.0.0.1';
 const postgresPort = Number(Bun.env['POSTGRES_PORT'] ?? 5432);
+const bastionLoopbackHost = '127.0.0.1';
 
 // An agent with a Postgres entry (direct, or through `bastionServerId`), and the options a work turn of it runs with.
 const turnOptions = async (
@@ -290,7 +291,10 @@ describe('a database through a bastion', () => {
   // High tier (authorization, forwarding). Bug caught: a call that does not go through the bastion's
   // forward, or the agent being given an ssh tool along with the query tool.
   test('is read through the SSH server the owner named', async () => {
-    const options = await turnOptions('shop_jump', { bastionServerId: serverId });
+    const options = await turnOptions('shop_jump', {
+      bastionServerId: serverId,
+      host: bastionLoopbackHost,
+    });
     let result: unknown = null;
     asCli('shop_jump', async (client) => {
       result = await client.callTool({
