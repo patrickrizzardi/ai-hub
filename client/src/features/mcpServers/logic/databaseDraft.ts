@@ -159,13 +159,15 @@ export const createDatabaseBodyOf = (draft: DatabaseDraft): McpServerCreate => (
   },
 });
 
-const passwordChangeOf = (draft: DatabaseDraft): { password?: string | null } => {
+const passwordChangeOf = (
+  draft: DatabaseDraft,
+  stored: NonNullable<McpServerView['database']> | null,
+): { password?: string | null } => {
   if (draft.passwordChoice === 'remove') {
     return { password: null };
   }
-  return draft.passwordChoice === 'replace' && draft.password !== ''
-    ? { password: draft.password }
-    : {};
+  const typedIsNew = stored?.hasPassword !== true || draft.passwordChoice === 'replace';
+  return typedIsNew && draft.password !== '' ? { password: draft.password } : {};
 };
 
 const sameConfiguration = (
@@ -186,7 +188,7 @@ export const patchDatabaseBodyOf = (
   draft: DatabaseDraft,
 ): McpServerPatch | null => {
   const configuration = configurationOf(draft);
-  const passwordChange = passwordChangeOf(draft);
+  const passwordChange = passwordChangeOf(draft, stored.database);
   const passwordChanges = Object.keys(passwordChange).length > 0;
   const configurationChanges =
     stored.database === null || !sameConfiguration(stored.database, configuration);
