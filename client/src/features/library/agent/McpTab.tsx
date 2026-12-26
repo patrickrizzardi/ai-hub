@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { ToolChip } from '@/components/ui/ToolChip';
 import { TokenSummary } from '@/components/ui/TokenSummary';
 import { inBackground } from '@/lib/background';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import type { McpServerView } from '@shared/validation/McpServer';
 
 import { useMcpServers } from '../../mcpServers/api/queries';
@@ -18,13 +19,18 @@ import { byName } from '../logic/libraryLists';
 import { McpRowNotes, McpToolWords, scopeOf, useBastionName } from './McpEntryParts';
 import { toolColumns } from './ToolsTab';
 
+const PHONE_QUERY = '(max-width: 767px)';
+const phoneColumns = '16px minmax(0,1fr) 14px';
+
 const McpRow = ({
   server,
   attached,
+  phone,
   onToggle,
 }: {
   readonly server: McpServerView;
   readonly attached: boolean;
+  readonly phone: boolean;
   readonly onToggle: () => void;
 }): ReactElement => {
   const [open, setOpen] = useState(false);
@@ -33,7 +39,7 @@ const McpRow = ({
   return (
     <>
       <DenseRow
-        columns={toolColumns}
+        columns={phone ? phoneColumns : toolColumns}
         checked={attached}
         onCheckedChange={onToggle}
         checkboxLabel={`${attached ? 'Detach' : 'Attach'} ${server.name}`}
@@ -46,8 +52,12 @@ const McpRow = ({
         onSelect={() => setOpen(!open)}
       >
         <NameCell name={server.name} on={attached} notes={<McpRowNotes server={server} />} />
-        <TagCell tag={attached ? 'attached' : ''} tip="The agent can use this server’s tools" />
-        <ScopeCell>{scopeOf(server, bastionName)}</ScopeCell>
+        {phone ? null : (
+          <>
+            <TagCell tag={attached ? 'attached' : ''} tip="The agent can use this server’s tools" />
+            <ScopeCell>{scopeOf(server, bastionName)}</ScopeCell>
+          </>
+        )}
         <ChevronCell open={open} />
       </DenseRow>
       {open ? (
@@ -91,6 +101,7 @@ export const McpTab = ({
   readonly onToggle: (serverId: number, attach: boolean) => void;
 }): ReactElement => {
   const servers = useMcpServers();
+  const phone = useMediaQuery(PHONE_QUERY);
   if (servers.isPending) {
     return <Spinner label="Loading the MCP servers" />;
   }
@@ -129,11 +140,11 @@ export const McpTab = ({
         <b>{attachedCount}</b> attached · the agent can use the tools of these servers
       </TokenSummary>
       <DenseList label="MCP servers">
-        <DenseHeaderRow columns={toolColumns}>
+        <DenseHeaderRow columns={phone ? phoneColumns : toolColumns}>
           <span />
           <span>Server</span>
-          <span>State</span>
-          <span>Address</span>
+          {phone ? null : <span>State</span>}
+          {phone ? null : <span>Address</span>}
           <span />
         </DenseHeaderRow>
         {rows.map((server) => (
@@ -141,6 +152,7 @@ export const McpTab = ({
             key={server.id}
             server={server}
             attached={mcpServerIds.includes(server.id)}
+            phone={phone}
             onToggle={() => onToggle(server.id, !mcpServerIds.includes(server.id))}
           />
         ))}
