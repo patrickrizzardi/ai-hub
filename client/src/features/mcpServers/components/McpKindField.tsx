@@ -53,6 +53,7 @@ export const KindField = ({
       <SegmentedControl<EntryKind>
         aria-label="Kind"
         framed
+        className="max-sm:w-full! max-sm:*:flex-1"
         segments={kindSegments}
         value={kind}
         onValueChange={onKindChange}

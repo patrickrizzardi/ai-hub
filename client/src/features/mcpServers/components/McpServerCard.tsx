@@ -15,7 +15,7 @@ import { McpTestState } from './McpTestState';
 import type { McpServerView } from '@shared/validation/McpServer';
 
 const cardLook =
-  'flex flex-col gap-3 rounded-control bg-panel px-4 py-3.5 ring-1 ring-line ring-inset';
+  'flex flex-col gap-3 rounded-control bg-panel px-4 py-3.5 ring-1 ring-line ring-inset max-sm:[&_button]:min-h-11';
 
 /** "attached to 2 agents", "attached to no agent yet". */
 const attachedWords = (count: number): string => {
@@ -107,7 +107,7 @@ export const McpServerCard = ({
           </ul>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2.5 border-t border-line pt-2.5">
+      <div className="flex flex-wrap items-start gap-2.5 border-t border-line pt-2.5">
         <Button
           variant="secondary"
           size="sm"
@@ -120,12 +120,14 @@ export const McpServerCard = ({
         >
           {server.testResult?.ok === false ? 'Test again' : 'Test'}
         </Button>
-        <McpTestState
-          server={server}
-          testing={test.isPending}
-          through={bastionName}
-          failure={test.error === null ? null : footMessage(test.error)}
-        />
+        <div className="min-w-0 flex-[1_1_180px] pt-1.5">
+          <McpTestState
+            server={server}
+            testing={test.isPending}
+            through={bastionName}
+            failure={test.error === null ? null : footMessage(test.error)}
+          />
+        </div>
       </div>
     </article>
   );

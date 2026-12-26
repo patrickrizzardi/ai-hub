@@ -26,8 +26,11 @@ type OpenDialog = {
 const byName = (a: McpServerView, b: McpServerView): number =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
+const emptyPanel =
+  'rounded-control bg-surface py-14! ring-1 ring-line ring-inset max-sm:[&_button]:min-h-11 [&_p]:max-w-[52ch]';
+
 const Header = ({ onAdd }: { readonly onAdd: (() => void) | null }): ReactElement => (
-  <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+  <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 max-sm:[&_button]:min-h-11">
     <div className="flex max-w-[620px] min-w-0 flex-col gap-1.5">
       {/* where focus lands when the control that opened a dialog has gone (Dialog.tsx) */}
       <h1 data-focus-landing tabIndex={-1} className="m-0 text-title font-semibold outline-none">
@@ -79,8 +82,9 @@ export const McpServersPage = (): ReactElement => {
     'flex w-full flex-col gap-[clamp(20px,2vw,24px)] px-[clamp(16px,2.2vw,32px)] pt-[clamp(20px,2vw,28px)] pb-16';
   if (servers.isPending) {
     return (
-      <div className="flex h-full">
-        <Spinner className="m-auto" label="Loading the MCP servers" />
+      <div className="flex h-full flex-col items-center justify-center gap-2.5 text-ui text-dim">
+        <Spinner label="Loading the MCP servers" />
+        Loading the MCP servers
       </div>
     );
   }
@@ -89,6 +93,7 @@ export const McpServersPage = (): ReactElement => {
       <div className={shell}>
         <Header onAdd={null} />
         <EmptyState
+          className={emptyPanel}
           title="The MCP servers could not be loaded"
           description={servers.error.message}
           action={<Button onClick={() => inBackground(servers.refetch())}>Try again</Button>}
@@ -113,6 +118,7 @@ export const McpServersPage = (): ReactElement => {
       )}
       {rows.length === 0 ? (
         <EmptyState
+          className={emptyPanel}
           title="No MCP servers yet"
           description="Add a hosted server such as Meshy with its address and API key, or a Postgres, MySQL or Redis database, directly or through an SSH bastion. Test it, then attach it to agents from their MCP tab."
           action={

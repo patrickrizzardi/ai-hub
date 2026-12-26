@@ -98,6 +98,7 @@ const RouteGroup = ({
         <SegmentedControl<DatabaseRoute>
           aria-label="Route"
           framed
+          className="max-sm:w-full! max-sm:*:flex-1"
           segments={routeSegments}
           value={draft.route}
           onValueChange={(route) =>
