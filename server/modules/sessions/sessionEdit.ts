@@ -10,6 +10,7 @@ import {
   reviveObserversOf,
   sessionsToRetireBelow,
 } from './retireCascade';
+import { assertCanRebind } from './sessionRebind';
 import { findSession, ownedSession, publishSessionsUpdated } from './sessions';
 
 /*
@@ -33,8 +34,12 @@ export const editSession = async (
   const session = await ownedSession(userId, sessionId);
   const below = body.retired === true ? await sessionsToRetireBelow(userId, session.id) : [];
   const changed = await sequelize.transaction(async (transaction) => {
+    if (body.agentId !== undefined) {
+      await assertCanRebind(userId, session.id, body.agentId, transaction);
+    }
     await Session.update(
       {
+        ...(body.agentId === undefined ? {} : { agentId: body.agentId }),
         ...(body.title === undefined ? {} : { title: body.title }),
         ...(body.retired === undefined ? {} : { retired: body.retired }),
       },
