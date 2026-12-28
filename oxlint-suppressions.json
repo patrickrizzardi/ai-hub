@@ -3826,7 +3826,7 @@
   },
   "client/src/features/sessions/components/StartPanel.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "client/src/features/sessions/components/StreamRow.tsx": {

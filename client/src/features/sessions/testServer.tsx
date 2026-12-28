@@ -341,6 +341,7 @@ export const fakeSessionsServer = (
   transcripts: Readonly<Record<string, ReadonlyArray<TranscriptEntry>>> = {},
   {
     refuseHandover = false,
+    rootOver = {},
     pageLimit = pageCap,
     images = {},
     files = {},
@@ -368,6 +369,7 @@ export const fakeSessionsServer = (
     /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
     readonly questions?: Record<string, Array<SessionQuestionView>>;
     readonly walkthroughs?: Record<string, Array<WalkthroughView>>;
+    readonly rootOver?: Partial<SessionTreeEntry>;
     /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
     readonly refuseHandover?: boolean;
     /** The most entries one page of a transcript holds; a test with a long one raises it. */
@@ -379,7 +381,7 @@ export const fakeSessionsServer = (
   const started = new Map<string, SessionTreeEntry>();
   const socket = fakeSocket(started);
   const requests: SessionsServer['requests'] = [];
-  const tree = [sessionEntry(rootId), childEntry()];
+  const tree = [sessionEntry(rootId, rootOver), childEntry()];
   // another top-level session, the executor's, which GET /sessions lists beside the root's tree
   const receiver = receiverEntry();
   // the planner works in two projects, listed with the one the root session runs in second, so a
@@ -467,19 +469,14 @@ export const fakeSessionsServer = (
     }
     // the owner's rename and retire answer the session's view, as the hub does
     if (method === 'PATCH' && path === `/sessions/${rootId}`) {
-      const edit = JSON.parse(typeof requestBody === 'string' ? requestBody : '{}') as {
-        title?: string;
-        retired?: boolean;
-      };
+      const edit = JSON.parse(typeof requestBody === 'string' ? requestBody : '{}') as Partial<
+        Pick<SessionTreeEntry, 'title' | 'retired' | 'agentId'>
+      >;
       const [root] = tree;
       if (root === undefined) {
         return undefined;
       }
-      const { ownCostMicros, subtreeCostMicros, ...view } = {
-        ...root,
-        ...(edit.title === undefined ? {} : { title: edit.title }),
-        ...(edit.retired === undefined ? {} : { retired: edit.retired }),
-      };
+      const { ownCostMicros, subtreeCostMicros, ...view } = { ...root, ...edit };
       tree[0] = { ...view, ownCostMicros, subtreeCostMicros };
       return json(view);
     }

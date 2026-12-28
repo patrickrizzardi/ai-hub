@@ -208,11 +208,13 @@ export interface SessionEdit {
   readonly sessionId: string;
   readonly title?: string;
   readonly retired?: boolean;
+  readonly agentId?: number;
 }
 
 /**
- * Renames a session or sets it aside (PATCH /sessions/:id); the answer is the session's row,
- * swapped into the caches as for a hand-over. A refusal (a blank name) lands in `error`.
+ * Renames a session, sets it aside, or brings it back under a new agent (PATCH /sessions/:id,
+ * `agentId` with `retired: false`); the answer is the session's row, swapped into the caches as for
+ * a hand-over. A refusal (a blank name, an agent that cannot run the session) lands in `error`.
  */
 export const useEditSession = (): UseMutationResult<SessionView, ApiError, SessionEdit> => {
   const request = useRequest();
