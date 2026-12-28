@@ -3,6 +3,7 @@ import type { HookCallback, SessionStoreEntry } from '@anthropic-ai/claude-agent
 import * as v from 'valibot';
 import { YinzerFlow } from 'yinzerflow';
 import type Rule from '../database/models/Rules';
+import Session from '../database/models/Session';
 import type { RecordInjections } from '../modules/claude/context/globRules';
 import {
   libraryNote,
@@ -685,6 +686,102 @@ describe('the launch checks', () => {
       socket.send(message);
       expect(await nextError(socket)).toBe(refusal);
       expect(calls.length).toBe(runs);
+    } finally {
+      await socket.close();
+    }
+  });
+});
+
+describe('giving a session whose agent was deleted a new agent', () => {
+  const patch = (user: number, sessionId: string, body: object) =>
+    h.api(user, 'PATCH', `/api/v1/sessions/${sessionId}`, body);
+
+  // High tier (authorization and data integrity). Bug caught: a session that still has its agent
+  // handed to another agent, a handed-over session rebound, another user's agent given to the
+  // session, or an agent that cannot launch in the session's project bound to it, so the message
+  // after the rebind is refused. The refusals change nothing.
+  test('refuses a rebind unless the agent is gone and the session is not handed over', async () => {
+    const u = await setUpUser();
+    const stranger = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    try {
+      const sessionId = await startSession(socket, u.agentId, u.projectId);
+      const spare = await h.api(
+        u.user,
+        'POST',
+        '/api/v1/agents',
+        agentBody('Spare', [u.projectId]),
+      );
+      const spareId = spare.json.id as number;
+      const attempt = { agentId: spareId, retired: false };
+
+      expect((await patch(u.user, sessionId, attempt)).status).toBe(409);
+
+      const successorId = await startSession(socket, u.agentId, u.projectId);
+      await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
+      const unattached = await h.api(u.user, 'POST', '/api/v1/agents', agentBody('Elsewhere', []));
+      const refusals: Array<[number, string, object]> = [
+        [404, 'an agent of another user', { agentId: stranger.agentId, retired: false }],
+        [
+          404,
+          'an agent not attached to the project',
+          { agentId: unattached.json.id, retired: false },
+        ],
+        [404, 'an agent that does not exist', { agentId: 999_999_999, retired: false }],
+        [400, 'an agentId without retired: false', { agentId: spareId }],
+        [400, 'an agentId with retired: true', { agentId: spareId, retired: true }],
+      ];
+      for (const [status, caption, body] of refusals) {
+        expect([caption, (await patch(u.user, sessionId, body)).status]).toEqual([caption, status]);
+      }
+      expect((await patch(stranger.user, sessionId, attempt)).status).toBe(404);
+
+      await Session.update({ replacedBySessionId: successorId }, { where: { id: sessionId } });
+      expect((await patch(u.user, sessionId, attempt)).status).toBe(409);
+      expect((await Session.findByPk(sessionId))?.agentId).toBeNull();
+    } finally {
+      await socket.close();
+    }
+  });
+
+  // Medium tier (the endpoint, then the next message). Bug caught: the rebind saved without
+  // bringing the session back or returning the full row, or a message after it still refused, or
+  // the continued run started over, or run as the deleted agent instead of the new one.
+  test('binds the new agent, and the next message continues the conversation as that agent', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    try {
+      const sessionId = await startSession(socket, u.agentId, u.projectId);
+      const spare = await h.api(u.user, 'POST', '/api/v1/agents', {
+        ...agentBody('Spare', [u.projectId]),
+        definition: 'You are the replacement.',
+        tools: ['Read', 'Grep'],
+      });
+      const spareId = spare.json.id as number;
+      await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
+      await patch(u.user, sessionId, { retired: true });
+
+      const rebound = await patch(u.user, sessionId, { agentId: spareId, retired: false });
+      expect(rebound.status).toBe(200);
+      expect([rebound.json.agentId, rebound.json.retired, rebound.json.projectId]).toEqual([
+        spareId,
+        false,
+        u.projectId,
+      ]);
+      v.parse(SessionViewSchema, rebound.json);
+
+      const callsBefore = calls.length;
+      socket.send({ type: 'send', sessionId, text: 'carry on' });
+      await socket.next(
+        (m) => m.type === 'turnEnd' && m.sessionId === sessionId && calls.length > callsBefore,
+      );
+      const resumed = calls.slice(callsBefore).find((call) => call.session.id === sessionId);
+      expect(resumed?.session).toEqual({ userId: u.user, id: sessionId, resume: true });
+      expect(resumed?.options.systemPrompt).toBe('You are the replacement.');
+      expect(resumed?.options.tools).toContain('Grep');
+      expect((await patch(u.user, sessionId, { agentId: u.agentId, retired: false })).status).toBe(
+        409,
+      );
     } finally {
       await socket.close();
     }

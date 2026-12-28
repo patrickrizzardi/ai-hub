@@ -25,6 +25,7 @@ import {
 } from '../logic/startSession';
 import type { ProjectChoice } from '../logic/startSession';
 import type { StartState } from '../useSessionActions';
+import { agentSegment } from './agentSegment';
 
 interface StartPanelProps {
   /** Where the last send stands: in flight, or refused with a reason. */
@@ -38,28 +39,6 @@ interface StartPanelProps {
    */
   readonly projectId?: number;
 }
-
-/** An agent's tile: name, what it does, and the model and effort it starts with. */
-const agentSegment = (agent: Agent): { value: string; label: ReactElement; tip: string } => ({
-  value: String(agent.id),
-  tip: `Starts a session of ${agent.name}, with its own definition, rules and tools. Its model and effort are its own.`,
-  label: (
-    <>
-      <b className="text-row font-medium">{agent.name}</b>
-      {agent.description === null ? null : (
-        <span className="text-small leading-[1.35] font-normal text-dim">{agent.description}</span>
-      )}
-      <span className="flex flex-wrap gap-1">
-        <Badge size="sm" mono>
-          {agent.defaultModel}
-        </Badge>
-        <Badge size="sm" mono>
-          effort {agent.defaultEffort}
-        </Badge>
-      </span>
-    </>
-  ),
-});
 
 /** The agent's own model and effort, as chips that explain themselves and cannot be changed here. */
 const AgentTips = ({ agent }: { readonly agent: Agent }): ReactElement => (
@@ -164,7 +143,12 @@ export const StartPanel = ({
             aria-label="Agent"
             value={agentId}
             onValueChange={pick}
-            segments={offered.map((candidate) => agentSegment(candidate))}
+            segments={offered.map((candidate) =>
+              agentSegment(
+                candidate,
+                `Starts a session of ${candidate.name}, with its own definition, rules and tools. Its model and effort are its own.`,
+              ),
+            )}
           />
         </div>
         {fixedProject === undefined ? (

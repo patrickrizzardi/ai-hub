@@ -563,10 +563,15 @@ export const SessionEditBodySchema = v.pipe(
       ),
     ),
     retired: v.optional(v.boolean('retired must be true or false')),
+    agentId: v.optional(v.pipe(v.number('agentId must be a number'), v.integer(), v.minValue(1))),
   }),
   v.check(
-    (body) => body.title !== undefined || body.retired !== undefined,
-    'Send a title, retired, or both',
+    (body) => body.title !== undefined || body.retired !== undefined || body.agentId !== undefined,
+    'Send a title, retired, an agentId, or a mix',
+  ),
+  v.check(
+    (body) => body.agentId === undefined || body.retired === false,
+    'An agentId goes with retired: false',
   ),
 );
 
