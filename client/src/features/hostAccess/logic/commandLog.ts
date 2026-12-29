@@ -8,6 +8,7 @@ import type {
 import type { SshUntil } from '@shared/validation/SshUntil';
 
 import { assertNever } from '@/lib/assertNever';
+import { pad } from '@/lib/duration';
 
 import { accessWords } from './accessRequest';
 import { neutraliseTerminalText } from './terminal';
@@ -139,8 +140,6 @@ export const statusWords: Record<HostCommandStatus, string> = {
   interrupted: 'interrupted',
   detachedPending: 'detached, pending',
 };
-
-const pad = (value: number): string => String(value).padStart(2, '0');
 
 /** "14:39:12" for today, "12 Nov 14:39" for another day, in the browser's time zone. */
 export const startedLabel = (iso: string, now: number): string => {

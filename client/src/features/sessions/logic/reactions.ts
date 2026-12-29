@@ -1,5 +1,7 @@
 import type { ReactionTargetKind, ReactionView } from '@shared/validation/Reaction';
 
+import { pad } from '@/lib/duration';
+
 export const targetKeyOf = (kind: ReactionTargetKind, id: string): string => `${kind}:${id}`;
 
 const isActive = (reaction: ReactionView): boolean => reaction.removedAt === null;
@@ -87,7 +89,7 @@ export const clockOf = (iso: string): string => {
   if (Number.isNaN(at.getTime())) {
     return '';
   }
-  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 };
 
 export const chipTip = (reaction: ReactionView, agent: string, retired: boolean): string => {

@@ -1,4 +1,4 @@
-const pad = (n: number): string => String(n).padStart(2, '0');
+import { pad } from '@/lib/duration';
 
 /** How long ago, in the shortest word: "now", "12m", "2h", "3d". */
 export const sinceLabel = (iso: string, now: number = Date.now()): string => {
