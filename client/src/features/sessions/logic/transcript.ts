@@ -56,7 +56,6 @@ export type Part =
       /** The turn's time and tokens; only a turn seen live carries them. */
       stats?: { durationMs: number; tokens: number };
     }
-  /** The CLI's own stand-in reply ("No response requested."), not something the agent wrote. */
   | { kind: 'placeholder'; key: string; id?: string; text: string }
   /** Streamed text that never reached the model or the transcript. */
   | { kind: 'cut'; key: string; text: string; cut: CutState }

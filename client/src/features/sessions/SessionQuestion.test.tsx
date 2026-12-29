@@ -94,9 +94,6 @@ test('a pushed question shows as a form where the agent stopped; ticking, Other 
   expect(screen.queryByRole('form', { name: asked })).toBeNull();
 });
 
-// Bug: a question tool call that came back with the agent's own words (discussFirst) shows as a
-// question card or a bare tool row, so Chief never reads what the agent wanted to tell him. Tier:
-// Medium (the reloaded chat, through the page with the hub mocked at the transport).
 test('a question call that carried discussFirst words shows them as the agent reply, not a question card', async () => {
   const server = fakeSessionsServer(
     {
@@ -119,8 +116,6 @@ test('a question call that carried discussFirst words shows them as the agent re
   expect(screen.queryByRole('form')).toBeNull();
 });
 
-// Bug: the CLI's canned reply ("No response requested.") is marked Final answer like something the
-// agent wrote. Tier: Medium (the reloaded chat, through the page).
 test('a stored CLI placeholder reply shows labelled as a CLI placeholder and never as the final answer', async () => {
   const server = fakeSessionsServer(
     {
@@ -138,9 +133,6 @@ test('a stored CLI placeholder reply shows labelled as a CLI placeholder and nev
   expect(screen.queryByText('Final answer')).toBeNull();
 });
 
-// Bug: a question answered by a chat message folds to a card that reads like a pick or an Other
-// box, so after a reload Chief's own typed words appear nowhere as his. Tier: Medium (the answered
-// card, through the page).
 test('a question answered by a chat message reads as what you typed in chat', async () => {
   const typed =
     'Neither: use the existing queue, and keep the message long enough to wrap onto a second line.';
@@ -173,8 +165,6 @@ test('a question answered by a chat message reads as what you typed in chat', as
   expect(within(card).queryByText(/Other:/)).toBeNull();
 });
 
-// Bug: the live toolResult event drops discussFirst, so the words show only after a reload. Tier:
-// Medium (the live chat, through the page with the result pushed on the socket).
 test('a live question call that carries discussFirst words shows them as the agent reply at once', async () => {
   const server = fakeSessionsServer(
     { [rootId]: [stored(0, 'user', 'Plan the queue.')] },

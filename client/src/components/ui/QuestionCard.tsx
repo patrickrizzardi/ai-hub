@@ -14,7 +14,6 @@ export type QuestionKind = 'choice' | 'multi' | 'open';
 export interface QuestionPick {
   readonly picked: ReadonlyArray<number>;
   readonly text: string | null;
-  /** The owner sent `text` as an ordinary chat message while the question was open. */
   readonly typedInChat?: boolean | undefined;
 }
 
@@ -307,6 +306,10 @@ const DoneCard = ({
   const stateId = `${id}-state`;
   const answered = status.state === 'answered';
   const typedInChat = status.state === 'answered' && status.typedInChat === true;
+  let stateWords = 'Not answered';
+  if (answered) {
+    stateWords = typedInChat ? 'Answered in chat' : 'Answered';
+  }
   const line =
     status.state === 'answered'
       ? answerLine({ kind, options, ...status })
@@ -324,9 +327,7 @@ const DoneCard = ({
               <span className="h-[7px] w-[3.5px] -translate-y-px rotate-45 border-r-[1.5px] border-b-[1.5px] border-ok" />
             </span>
           ) : null}
-          <span id={stateId}>
-            {answered ? (typedInChat ? 'Answered in chat' : 'Answered') : 'Not answered'}
-          </span>
+          <span id={stateId}>{stateWords}</span>
         </span>
         <span id={askedId} className={fromClass}>
           {agent} asked

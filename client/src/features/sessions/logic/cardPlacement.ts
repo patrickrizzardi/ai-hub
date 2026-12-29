@@ -109,10 +109,6 @@ export const placeQuestions = (
   }
 };
 
-/**
- * A question tool call that came back with words for you (discussFirst) asked nothing: the words
- * are the agent's reply, so they take the call's place as an ordinary text block.
- */
 export const placeDiscussFirst = (atoms: Array<Atom>): void => {
   atoms.forEach((atom, at) => {
     if (atom.body.kind !== 'tool') {

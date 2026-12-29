@@ -27,7 +27,6 @@ export interface ToolOutcome {
   readonly childSessionId?: string | undefined;
   /** Set only on a question call's result: the question it asked you. */
   readonly questionId?: string | undefined;
-  /** Set only on a question tool's result that carried words for you instead of asking. */
   readonly discussFirst?: string | undefined;
 }
 
