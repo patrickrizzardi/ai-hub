@@ -195,4 +195,27 @@ describe('a session transcript read page by page', () => {
       );
     }
   });
+
+  test("Medium: a reply the CLI wrote itself ('<synthetic>' model) read as the model's, so the page cannot grey it", async () => {
+    const written = (model: string, text: string): Record<string, unknown> =>
+      entry('assistant', [block.text(text)], {
+        message: { role: 'assistant', model, content: [block.text(text)] },
+      });
+    const { sessionId } = await newSessionWith(() => [
+      entry('user', 'hello'),
+      written('<synthetic>', 'No response requested.'),
+      written('claude-sonnet-5-5', 'A real answer.'),
+    ]);
+    const { messages } = await readPages(sessionId, 1000);
+    expect(
+      messages.map((message) => [
+        message.type === 'message' && message.text,
+        'synthetic' in message && message.synthetic,
+      ]),
+    ).toEqual([
+      ['hello', false],
+      ['No response requested.', true],
+      ['A real answer.', false],
+    ]);
+  });
 });
