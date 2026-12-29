@@ -19,6 +19,7 @@ export const PROMPT_TAGS = {
   lessonTools: 'lesson-tools',
   ownerDecisionTools: 'owner-decision-tools',
   schedulerTools: 'scheduler-tools',
+  questionTools: 'question-tools',
   toolMap: 'tool-map',
   runbooks: 'runbooks',
   alwaysRules: 'always-rules',

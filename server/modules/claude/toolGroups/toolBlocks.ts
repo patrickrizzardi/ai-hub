@@ -8,6 +8,7 @@ import { sshBlock } from './sshBlock';
 import { libraryBlock } from './libraryBlock';
 import { noteBlock } from './noteBlock';
 import { planningBlock } from './planningBlock';
+import { questionBlock } from './questionBlock';
 import { lessonBlock } from './lessonBlock';
 import { ownerDecisionBlock } from './ownerDecisionBlock';
 import { schedulerBlock } from './schedulerBlock';
@@ -36,6 +37,7 @@ export type ToolBlockId =
   | 'fileTools'
   | 'boardTools'
   | 'planningTools'
+  | 'questionTools'
   | 'lessonTools'
   | 'ownerDecisionTools'
   | 'schedulerTools';
@@ -51,6 +53,7 @@ export const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   fileBlock,
   boardBlock,
   planningBlock,
+  questionBlock,
   lessonBlock,
   ownerDecisionBlock,
   schedulerBlock,

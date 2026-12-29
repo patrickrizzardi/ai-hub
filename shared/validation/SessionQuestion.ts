@@ -20,7 +20,9 @@ import * as v from 'valibot';
  *          Only an open question takes an answer.
  * answer   picked: the indexes into `options` the owner chose, ascending; text: what the owner
  *          typed, for Other in a choice or multi question and for the whole answer of an open
- *          one; null when Other was not chosen. Null until answered.
+ *          one; null when Other was not chosen; typedInChat: true when the owner sent `text` as an
+ *          ordinary chat message while the question was open (it answers the question, and goes to
+ *          the agent as nothing else). Null until answered.
  *
  * Routes, under /api/v1, each the session owner's only (another user's question or session is a
  * 404, the same as one that does not exist):
@@ -53,12 +55,14 @@ export const QUESTION_OPTIONS_MAX = 4;
 export const QUESTION_TEXT_MAX = 2000;
 export const QUESTION_OPTION_MAX = 200;
 export const QUESTION_ANSWER_MAX = 4000;
+export const DISCUSS_FIRST_MAX = 4000;
 // the option the hub adds after the agent's; an agent may never supply one by this name
 export const OTHER_OPTION = 'Other';
 
 export const QuestionAnswerSchema = v.object({
   picked: v.array(v.pipe(v.number(), v.integer(), v.minValue(0))),
   text: v.nullable(v.string()),
+  typedInChat: v.optional(v.boolean()),
 });
 export type QuestionAnswer = v.InferOutput<typeof QuestionAnswerSchema>;
 

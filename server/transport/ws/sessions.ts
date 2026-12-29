@@ -11,7 +11,9 @@ import { freedAttachmentsOf } from '../../modules/images/send';
 import { LibraryError } from '../../modules/library/errors';
 import { routeArtifactSend } from '../../modules/sessions/artifactChat';
 import { cancelTurn } from '../../modules/sessions/cancelTurn';
+import { answerOpenQuestionInChat } from '../../modules/sessions/chatAnswer';
 import { dispatch } from '../../modules/sessions/dispatch';
+import { releaseQuestions } from '../../modules/sessions/questionHold';
 import { runningTurn } from '../../modules/sessions/turns';
 import type { Sent } from '../../modules/sessions/dispatch';
 import { pauseSession, resumeSession } from '../../modules/sessions/pause';
@@ -252,6 +254,63 @@ const withStuckNote = async (
   return stuckWording(userId, sessionId, walkthroughStuck, words);
 };
 
+const logStuckFailure = (error: unknown): void => {
+  console.error('Marking a step stuck after its message was sent failed', error);
+};
+
+interface ChatAnswer {
+  userId: number;
+  sessionId: string;
+  text: string;
+  onSent: Sent;
+  attach: (sessionId: string) => (event: SessionEvent) => void;
+  refuse: (message: string) => void;
+  plainText: boolean;
+  giveBack: () => Promise<void>;
+  commitStuck: () => Promise<unknown>;
+}
+
+const handledAsAnswer = async ({
+  userId,
+  sessionId,
+  text,
+  onSent,
+  attach,
+  refuse,
+  plainText,
+  giveBack,
+  commitStuck,
+}: ChatAnswer): Promise<boolean> => {
+  releaseQuestions(sessionId);
+  if (!plainText || text === '') return false;
+  const outcome = await answerOpenQuestionInChat(userId, sessionId, text);
+  if (outcome.answered) {
+    const id = crypto.randomUUID();
+    onSent({ sessionId, id });
+    attach(sessionId)({ type: 'messageDelivered', sessionId, id, text, from: { kind: 'user' } });
+    await commitStuck();
+    return true;
+  }
+  if (outcome.refusal === null) return false;
+  await giveBack();
+  refuse(outcome.refusal);
+  return true;
+};
+
+const dispatchToSession = async (
+  input: Parameters<typeof dispatch>[0],
+  giveBack: () => Promise<void>,
+  commitStuck: () => Promise<unknown>,
+): Promise<void> => {
+  try {
+    await dispatch(input);
+  } catch (error) {
+    await giveBack();
+    throw error;
+  }
+  await commitStuck();
+};
+
 // A send: a message to a session that has started, or the first message of a new one.
 const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Promise<void> => {
   const { userId } = ws.data;
@@ -278,8 +337,20 @@ const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Pro
     return;
   }
   if (message.sessionId !== undefined) {
-    try {
-      await dispatch({
+    const answeredHere = await handledAsAnswer({
+      userId,
+      sessionId: message.sessionId,
+      text,
+      onSent,
+      attach,
+      refuse,
+      plainText: !interrupt && imageIds.length + fileIds.length === 0,
+      giveBack: marked.giveBack,
+      commitStuck: async () => stuck?.commit().catch(logStuckFailure),
+    });
+    if (answeredHere) return;
+    await dispatchToSession(
+      {
         userId,
         sessionId: message.sessionId,
         text,
@@ -290,14 +361,10 @@ const handleSend = async (app: YinzerFlow, ws: WsSocket, sent: SendMessage): Pro
         revive: true,
         onSent,
         attach,
-      });
-    } catch (error) {
-      await marked.giveBack();
-      throw error;
-    }
-    await stuck?.commit().catch((error: unknown) => {
-      console.error('Marking a step stuck after its message was sent failed', error);
-    });
+      },
+      marked.giveBack,
+      async () => stuck?.commit().catch(logStuckFailure),
+    );
   } else if (imageIds.length > 0 || fileIds.length > 0) {
     refuse('Images and files go with a message to a session that has started');
   } else if (text === '') {

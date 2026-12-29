@@ -128,6 +128,9 @@ export const answerText = (
   question: { kind: QuestionKind; options: ReadonlyArray<string> },
   answer: QuestionAnswer,
 ): string => {
+  if (answer.typedInChat === true) {
+    return `The owner did not use the question’s card and typed this in the chat instead, as their answer:\n${answer.text ?? ''}`;
+  }
   if (question.kind === 'open') return `The owner answered:\n${answer.text ?? ''}`;
   const count = question.options.length;
   const lines = answer.picked.map(

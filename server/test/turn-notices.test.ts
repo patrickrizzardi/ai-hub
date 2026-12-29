@@ -771,7 +771,7 @@ describe("a turn's tool calls", () => {
   // call or result missing from the live events or from a reloaded transcript; the two disagreeing
   // on a label, start time, duration, ok or output, so a page that reloads shows other steps than
   // it showed live; a subagent's calls shown as the session's own; the dispatch result not naming
-  // its child session live or after a reload; a call's whole input sent. And the turn's end not
+  // its child session live or after a reload; a call's whole input sent; a discuss-first call's words missing from its result, live or after a reload, so the page cannot show them as the agent's reply. And the turn's end not
   // carrying its time and tokens, or counting only the uncached input (a few tokens on a cached
   // turn) as the input. And an agent's report handed back by wait_for_agents cut at the 2,048
   // characters any other output is cut to, live or after a reload, so its end never shows. And a
@@ -809,6 +809,10 @@ describe("a turn's tool calls", () => {
       }),
       call('toolu_wait', 'mcp__hub__wait_for_agents', { sessionIds: [child] }, 2300),
       answer('toolu_wait', [{ type: 'text', text: report }], 2400),
+      call('toolu_discuss', 'mcp__hub__plan_answer', { discussFirst: 'the whole reply' }, 2450),
+      answer('toolu_discuss', [{ type: 'text', text: 'Not asked' }], 2480, {
+        meta: { 'hub/discussFirst': 'Before I ask: is this the right scope?' },
+      }),
     ];
     // a subagent's own call, which its parent_tool_use_id marks and the main transcript never holds
     const inSubagent = {
@@ -914,6 +918,21 @@ describe("a turn's tool calls", () => {
         startedAt: at(2300),
       },
       { type: 'toolResult', id: 'toolu_wait', ok: true, output: report, durationMs: 100 },
+      {
+        type: 'toolUse',
+        id: 'toolu_discuss',
+        name: 'mcp__hub__plan_answer',
+        label: 'plan_answer',
+        startedAt: at(2450),
+      },
+      {
+        type: 'toolResult',
+        id: 'toolu_discuss',
+        ok: true,
+        output: 'Not asked',
+        durationMs: 30,
+        discussFirst: 'Before I ask: is this the right scope?',
+      },
     ]);
     expect(report.length).toBeGreaterThan(2048);
     expect(JSON.stringify(events)).not.toContain('the whole private task');

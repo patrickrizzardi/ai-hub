@@ -409,6 +409,7 @@ const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits)
       answer: notForUse,
       questions: notForUse,
       askOwner: notForUse,
+      discussFirst: notForUse,
       stepper: notForUse,
       orgChart: notForUse,
       orgAgent: notForUse,

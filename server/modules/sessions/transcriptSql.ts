@@ -5,6 +5,7 @@ import {
 } from '../../../shared/validation/ToolEvent';
 import {
   CHILD_SESSION_META,
+  DISCUSS_META,
   LABEL_FIELD_MAX,
   LABEL_FIELDS,
   QUESTION_META,
@@ -205,7 +206,8 @@ export const itemsCte = (
     "meta"->>'${CHILD_SESSION_META}' AS "childSessionId",
     "meta"->>'${SHARED_IMAGE_META}' AS "imageId",
     "meta"->>'${SHARED_FILE_META}' AS "fileId",
-    "meta"->>'${QUESTION_META}' AS "questionId"
+    "meta"->>'${QUESTION_META}' AS "questionId",
+    "meta"->>'${DISCUSS_META}' AS "discussFirst"
   FROM "blocks"
   WHERE "type" = 'user' AND "kind" = 'tool_result'
 ), ${firstUsesCte(source)}, "items" AS (
@@ -213,7 +215,8 @@ export const itemsCte = (
     "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
     NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",
     NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName",
-    "messageUuid", NULL::text AS "imageId", NULL::text AS "questionId", NULL::text AS "fileId"
+    "messageUuid", NULL::text AS "imageId", NULL::text AS "questionId", NULL::text AS "fileId",
+    NULL::text AS "discussFirst"
   FROM "entries"
   WHERE EXISTS (
     SELECT 1 FROM jsonb_array_elements("texts") AS "t"
@@ -227,7 +230,7 @@ export const itemsCte = (
   )))
   UNION ALL
   SELECT "id", "ord", 0, 'toolUse', NULL, NULL, NULL, "timestamp", NULL, NULL, NULL, "toolId", "name", "input",
-    "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "uses"
   UNION ALL
   SELECT "results"."id", "results"."ord", 0, 'toolResult', NULL, NULL, NULL, "results"."timestamp",
@@ -235,23 +238,23 @@ export const itemsCte = (
     left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
       THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END + $2::int + 1),
     "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name", NULL, NULL,
-    "results"."questionId", NULL
+    "results"."questionId", NULL, "results"."discussFirst"
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   UNION ALL
   SELECT "results"."id", "results"."ord", 1, 'image', NULL, NULL, NULL, "results"."timestamp",
     NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    "results"."imageId", NULL, NULL
+    "results"."imageId", NULL, NULL, NULL
   FROM "results" JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   WHERE "results"."imageId" IS NOT NULL AND "firstUses"."name" = '${SHARE_IMAGE_TOOL}'
   UNION ALL
   SELECT "results"."id", "results"."ord", 1, 'file', NULL, NULL, NULL, "results"."timestamp",
     NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, "results"."fileId"
+    NULL, NULL, "results"."fileId", NULL
   FROM "results" JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   WHERE "results"."fileId" IS NOT NULL AND "firstUses"."name" = '${SHARE_FILE_TOOL}'
   UNION ALL
   SELECT "id", "ord", 0, 'thinking', NULL, NULL, jsonb_build_array("thinking"), "timestamp",
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "blocks"
   WHERE "type" = 'assistant' AND "kind" = 'thinking'
     AND trim(COALESCE("thinking", '')) <> ''

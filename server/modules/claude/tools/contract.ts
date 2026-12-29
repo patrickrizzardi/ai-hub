@@ -637,6 +637,7 @@ export type OpsMadeElsewhere =
   | 'shareFile'
   | 'handOff'
   | 'askOwner'
+  | 'discussFirst'
   | 'stepper'
   | 'boardRead'
   | 'taskRead'
