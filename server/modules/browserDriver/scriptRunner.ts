@@ -1,4 +1,5 @@
 import type { Locator, Page } from 'playwright-core';
+import { sleep } from '../time';
 import { checkDriveUrl } from './driveUrl';
 import type { HostEntry } from './hostEntry';
 import { ACTION_TIMEOUT_MS, SCRIPT_EXPECT_TIMEOUT_MS, SCRIPT_TYPING_DELAY_MS } from './limits';
@@ -25,11 +26,6 @@ export interface ScriptOptions {
   onFirstPageRendered: () => Promise<void>;
   glideTo: (target: Locator) => Promise<void>;
 }
-
-const sleep = async (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 const locate = (page: Page, target: StepTarget): Locator => {
   if ('role' in target) return page.getByRole(target.role, { name: target.name, exact: true });

@@ -1,3 +1,4 @@
+import { sleep } from '../../time';
 import type { RowAnswer } from './answer';
 import { dialerFor } from './dial';
 import type { DriverCall } from './driver';
@@ -12,11 +13,6 @@ import type { DatabaseTarget } from './target';
 export type QueryOutcome = { ok: true; text: string } | { ok: false; error: string };
 
 const MAX_ERROR_CHARS = 600;
-
-const sleep = async (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 const asText = (answer: RowAnswer | ReplyAnswer): string =>
   JSON.stringify('rows' in answer ? { ...answer, rowCount: answer.rows.length } : answer);

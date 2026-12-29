@@ -8601,11 +8601,6 @@
       "count": 26
     }
   },
-  "server/modules/github/pause.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "server/modules/github/usageLog.ts": {
     "events/no-unlisted-timers": {
       "count": 1
@@ -10238,7 +10233,7 @@
       "count": 2
     },
     "local/no-prose-comments": {
-      "count": 29
+      "count": 28
     }
   },
   "server/modules/services/daemon.ts": {
@@ -10660,7 +10655,7 @@
   },
   "server/modules/sessions/hubGitPulls.ts": {
     "boundaries/module-boundaries": {
-      "count": 6
+      "count": 5
     },
     "local/no-prose-comments": {
       "count": 9
@@ -11608,7 +11603,7 @@
   },
   "server/modules/worktrees/gatedWorkflow.ts": {
     "boundaries/module-boundaries": {
-      "count": 3
+      "count": 2
     },
     "local/no-prose-comments": {
       "count": 9

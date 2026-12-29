@@ -1,6 +1,6 @@
 import type { GitOps } from '../claude/tools/contract';
 import { githubApi } from '../github/client';
-import { pause } from '../github/pause';
+import { sleep } from '../time';
 import { readPull, pullOf } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
 import { gitTokenOf } from '../worktrees/project';
@@ -128,7 +128,7 @@ export const pullReadOps = (ctx: GitContext): Pick<GitOps, PullReadOps> => {
         for (const waitMs of UNKNOWN_RETRY_WAITS_MS) {
           const unknown = [...latest.values()].filter(isUnknown);
           if (unknown.length === 0) break;
-          await pause(waitMs);
+          await sleep(waitMs);
           rounds += 1;
           for (const pull of await inBatches(unknown, async ({ number }) =>
             readPull(token, project.slug, number),

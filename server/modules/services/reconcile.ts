@@ -1,4 +1,5 @@
 import ServiceInstance from '../../database/models/ServiceInstance';
+import { sleep } from '../time';
 import {
   CONTAINER_LABEL,
   containerName,
@@ -6,7 +7,6 @@ import {
   isVolumeBackedAgainstMemory,
   removeInstanceContainers,
   sameStart,
-  sleep,
   volumeName,
 } from './containers';
 import { DaemonError } from './daemon';
@@ -128,7 +128,7 @@ export const createReconcile = (deps: ReconcileDeps): (() => Promise<void>) => {
         if (!(error instanceof DaemonError)) throw error;
         const wait = deps.retryMs[attempt];
         if (wait === undefined) return deps.closing.aborted ? 'closed' : error;
-        const waited = await sleep(clock, wait, deps.closing).then(
+        const waited = await sleep(wait, { signal: deps.closing, clock }).then(
           () => true,
           () => false,
         );
