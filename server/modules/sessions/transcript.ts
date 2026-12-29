@@ -176,6 +176,7 @@ interface Row {
   // a question tool result's question: the id ask_user_question put in its _meta
   questionId: string | null;
   discussFirst: string | null;
+  synthetic: boolean | null;
   // a file entry's file: the id share_file put in its result's _meta
   fileId: string | null;
 }
@@ -322,6 +323,7 @@ const messageOf = (row: Row, index: number, images: PageImages): Entry | null =>
       rulesAdded: false,
       interrupted: false,
       fromHub: false,
+      ...(row.synthetic === true ? { synthetic: true } : {}),
     };
   }
   const { typed: _typed, ...words } = userWords(row.texts);
