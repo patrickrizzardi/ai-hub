@@ -97,3 +97,10 @@ export const sortRows = <Row>(
   kind: SortKind,
   direction: SortDirection,
 ): Array<Row> => sortByCell(rows, { value: cell, kind }, direction);
+
+export const compareNames = (left: string, right: string): number =>
+  left.localeCompare(right, undefined, { sensitivity: 'base' });
+
+export const byName = <Row extends { readonly name: string }>(
+  rows: ReadonlyArray<Row>,
+): Array<Row> => [...rows].sort((left, right) => compareNames(left.name, right.name));

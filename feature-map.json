@@ -278,7 +278,7 @@
       "client/src/features/settings/SettingsLayout.tsx",
       "client/src/features/toolchains/api/{cache.ts,queries.ts}",
       "client/src/features/toolchains/logic/summary.ts",
-      "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,cx.ts,duration.ts,failure.ts,socketGate.ts,useCopy.ts}",
+      "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,cx.ts,duration.ts,failure.ts,socketGate.ts,sort.ts,useCopy.ts}",
       "shared/validation/{Account.ts,Agent.ts,AgentLibrary.ts,Backup.ts,Board.ts,Claude.ts,ContextBreakdown.ts,HostCommand.ts,HubSettings.ts,McpServer.ts,Role.ts,Rule.ts,Secret.ts,Server.ts,Services.ts,Toolchains.ts}"
     ],
     "own": ["client/src/features/mcpServers/**"]

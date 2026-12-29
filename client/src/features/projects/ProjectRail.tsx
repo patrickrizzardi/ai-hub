@@ -14,6 +14,7 @@ import { SessionGlyph } from '@/features/org/running/SessionGlyph';
 import type { RunState } from '@/features/org/running/sessionTrees';
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
+import { compareNames } from '@/lib/sort';
 
 import { PinnedAllPulls } from '../pulls/list/PinnedAllPulls';
 import { projectPlace } from '../library/agent/ProjectsTab';
@@ -58,9 +59,6 @@ const railTier = ({ working, attention }: ProjectActivity): 0 | 1 | 2 => {
   return attention > 0 ? 1 : 0;
 };
 
-const byName = (left: Project, right: Project): number =>
-  left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
-
 const railColumns = (
   activity: (id: number) => ProjectActivity,
 ): ReadonlyArray<SortColumn<Project>> => [
@@ -70,7 +68,7 @@ const railColumns = (
     label: 'Running',
     kind: 'number',
     value: (project) => railTier(activity(project.id)),
-    tieBreak: byName,
+    tieBreak: (left, right) => compareNames(left.name, right.name),
   },
 ];
 

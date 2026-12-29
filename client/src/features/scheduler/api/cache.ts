@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { ScheduledJobView, ScheduledRunDetail } from '@shared/validation/Scheduler';
 
 import { inBackground } from '@/lib/background';
+import { compareNames } from '@/lib/sort';
 
 import { schedulerKeys } from './keys';
 
@@ -26,13 +27,13 @@ const upsert = <Row extends { id: number }>(
     : [...list, row];
 };
 
-const byName = (a: ScheduledJobView, b: ScheduledJobView): number =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id;
+const byNameThenId = (a: ScheduledJobView, b: ScheduledJobView): number =>
+  compareNames(a.name, b.name) || a.id - b.id;
 
 /** A job the hub wrote (a save's answer, a push): into the jobs list. */
 export const applyJob = (client: QueryClient, job: ScheduledJobView): void => {
   client.setQueryData<Array<ScheduledJobView>>(schedulerKeys.jobs, (list) =>
-    upsert(list, job)?.sort(byName),
+    upsert(list, job)?.sort(byNameThenId),
   );
 };
 

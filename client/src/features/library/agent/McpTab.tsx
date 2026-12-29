@@ -9,13 +9,13 @@ import { Spinner } from '@/components/ui/Spinner';
 import { ToolChip } from '@/components/ui/ToolChip';
 import { TokenSummary } from '@/components/ui/TokenSummary';
 import { inBackground } from '@/lib/background';
+import { byName } from '@/lib/sort';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import type { McpServerView } from '@shared/validation/McpServer';
 
 import { useMcpServers } from '../../mcpServers/api/queries';
 import { McpTestState } from '../../mcpServers/components/McpTestState';
 import { ChevronCell, NameCell, RowDetails, ScopeCell, TagCell } from '../components/ListParts';
-import { byName } from '../logic/libraryLists';
 import { McpRowNotes, McpToolWords, scopeOf, useBastionName } from './McpEntryParts';
 import { toolColumns } from './ToolsTab';
 

@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { inBackground } from '@/lib/background';
+import { byName } from '@/lib/sort';
 
 import { useMcpServers } from './api/queries';
 import { McpServerCard } from './components/McpServerCard';
@@ -22,9 +23,6 @@ type OpenDialog = {
   /** The provider's callback sent the owner here with a failed Connect for this server. */
   readonly landedFailure?: boolean;
 } | null;
-
-const byName = (a: McpServerView, b: McpServerView): number =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
 const emptyPanel =
   'rounded-control bg-surface py-14! ring-1 ring-line ring-inset max-sm:[&_button]:min-h-11 [&_p]:max-w-[52ch]';
@@ -101,7 +99,7 @@ export const McpServersPage = (): ReactElement => {
       </div>
     );
   }
-  const rows = [...servers.data].sort(byName);
+  const rows = byName(servers.data);
   const addServer = (): void => setDialog({ server: null });
   return (
     <div className={shell}>
