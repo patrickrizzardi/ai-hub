@@ -1,13 +1,9 @@
 import type { Browser, BrowserType } from 'playwright-core';
+import { sleep } from '../time';
 import { BROWSER_START_MS, SETTLE_MAX_MS } from './limits';
 import { messageOf } from './result';
 
 const RETRY_PAUSE_MS = 200;
-
-const sleep = async (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 export const connectWhenReady = async (
   chromium: BrowserType,
