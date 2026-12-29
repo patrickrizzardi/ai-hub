@@ -147,10 +147,6 @@ export const liveScope = (
     ? 'all'
     : scope;
 
-/** Sidebar order: by name, ignoring case. */
-export const byName = <Row extends { name: string }>(rows: ReadonlyArray<Row>): Array<Row> =>
-  [...rows].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-
 /** What each trigger means, for the tag and chip that name it. */
 export const triggerTips: Record<Rule['trigger']['by'], string> = {
   ALWAYS: 'In the prompt from the first message',

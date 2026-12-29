@@ -2136,7 +2136,7 @@
   },
   "client/src/features/library/logic/libraryLists.ts": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 15
     }
   },
   "client/src/features/library/logic/projectSections.ts": {

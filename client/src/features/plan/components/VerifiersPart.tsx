@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cx } from '@/lib/cx';
+import { byName } from '@/lib/sort';
 
 import { useAgents, useProjects } from '../../library/api/queries';
 import type { Agent } from '../../library/api/types';
@@ -205,14 +206,13 @@ const Pick = ({
 
 const OwnList = ({ lists, own }: { lists: Lists; own: ReadonlyArray<number> }): ReactElement => {
   const { orgIds, everyone } = lists;
-  const byName = (a: Agent, b: Agent): number => a.name.localeCompare(b.name);
   // every agent with a lens, the org's first; one with no lens only while it is on the list, so it
   // can be taken off
   const offered = everyone.filter((agent) => agent.verifierLens !== null || own.includes(agent.id));
   const onOrg = (agent: Agent): boolean => orgIds.includes(agent.id);
   const ordered = [
-    ...offered.filter(onOrg).sort(byName),
-    ...offered.filter((agent) => !onOrg(agent)).sort(byName),
+    ...byName(offered.filter(onOrg)),
+    ...byName(offered.filter((agent) => !onOrg(agent))),
   ];
   return (
     <div className="grid gap-[7px]">
