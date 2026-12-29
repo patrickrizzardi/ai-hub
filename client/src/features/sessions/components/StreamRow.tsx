@@ -462,6 +462,18 @@ const partBody = (
           onSelectAgent={onSelectAgent}
         />
       );
+    case 'placeholder':
+      return (
+        <InterimLine>
+          <span>{part.text}</span>{' '}
+          <NoteTag
+            tone="outline"
+            tip="The CLI wrote this itself when it had nothing to say. The agent did not write it."
+          >
+            CLI placeholder
+          </NoteTag>
+        </InterimLine>
+      );
     case 'cut':
       return (
         <InterimLine>

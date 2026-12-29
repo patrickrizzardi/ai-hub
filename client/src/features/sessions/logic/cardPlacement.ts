@@ -108,3 +108,21 @@ export const placeQuestions = (
     atoms.splice(after + 1, 0, atom);
   }
 };
+
+export const placeDiscussFirst = (atoms: Array<Atom>): void => {
+  atoms.forEach((atom, at) => {
+    if (atom.body.kind !== 'tool') {
+      return;
+    }
+    const words = atom.body.call.result?.discussFirst;
+    if (words === undefined) {
+      return;
+    }
+    atoms[at] = {
+      key: atom.key,
+      ms: atom.ms,
+      ...(atom.index === undefined ? {} : { index: atom.index }),
+      body: { kind: 'say', text: words, cut: null },
+    };
+  });
+};

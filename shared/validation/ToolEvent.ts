@@ -23,6 +23,10 @@ import { REPLY_MAX_LENGTH } from './Run';
  *              created or continued. `questionId` is set only on the result of the question tool
  *              (mcp__hub__ask_user_question) that asked the owner one: that question
  *              (SessionQuestion.ts), whose card the page shows in the place of the call.
+ *              `discussFirst` is set only on the result of a question tool call (ask_user_question or
+ *              plan_answer) that filled its discussFirst field: the agent's own words to the owner,
+ *              which the page shows as the agent's reply in the place of the call. Such a call asked
+ *              nothing, so it has no `questionId`.
  *
  * Calls inside a subagent (the Task tool's own conversation) are not included.
  */
@@ -94,6 +98,7 @@ export const ToolResultSchema = v.object({
   durationMs: v.number(),
   childSessionId: v.optional(v.string()),
   questionId: v.optional(v.string()),
+  discussFirst: v.optional(v.string()),
 });
 
 export type ToolUse = v.InferOutput<typeof ToolUseSchema>;

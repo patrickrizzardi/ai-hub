@@ -1,6 +1,8 @@
 import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
+import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
+
 import { assertNever } from '@/lib/assertNever';
 
 import { setHeight } from './imageLayout';
@@ -187,6 +189,8 @@ const sameWords = (a: Narration, b: Part): boolean => {
   switch (a.kind) {
     case 'interim':
       return b.kind === 'interim' && a.text === b.text && a.id === b.id;
+    case 'placeholder':
+      return b.kind === 'placeholder' && a.text === b.text && a.id === b.id;
     case 'cut':
       return b.kind === 'cut' && a.text === b.text && a.cut === b.cut;
     case 'thinking':
@@ -239,6 +243,7 @@ const samePart = (a: Part, b: Part): boolean => {
     case 'walkthrough':
       return sameWalkthrough(a, b);
     case 'interim':
+    case 'placeholder':
     case 'cut':
     case 'thinking':
     case 'notice':
@@ -332,6 +337,9 @@ const estimateShared = (part: Extract<Part, { kind: 'images' | 'files' }>): numb
     : part.files.reduce((total, file) => total + sharedFileHeights[file.kind] + sharedFooter, 0) +
       sharedFileGap * (part.files.length - 1);
 
+const estimateQuestion = (question: SessionQuestionView): number =>
+  question.state === 'open' ? 110 + 46 * (question.options.length + 1) : 72;
+
 /**
  * What a row is likely to take before it has been drawn and measured: close enough that the
  * scrollbar and the blocks standing in for rows are about right, and replaced by the measured
@@ -355,6 +363,7 @@ export const estimateRow = (row: Row, compact: boolean): number => {
     case 'final':
       return gap + (compact ? 28 : 96 + 24 * linesOf(part.text, 100));
     case 'cut':
+    case 'placeholder':
       return gap + 24;
     case 'notice':
       return gap + 40;
@@ -368,10 +377,7 @@ export const estimateRow = (row: Row, compact: boolean): number => {
     case 'files':
       return gap + estimateShared(part);
     case 'question':
-      // the form: its head, question, a row per option and Other, and its foot; or the one line
-      return (
-        gap + (part.question.state === 'open' ? 110 + 46 * (part.question.options.length + 1) : 72)
-      );
+      return gap + estimateQuestion(part.question);
     case 'walkthrough':
       return gap + (part.display.as === 'card' ? 420 : 40);
     default:

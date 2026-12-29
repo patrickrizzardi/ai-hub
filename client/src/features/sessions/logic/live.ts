@@ -323,6 +323,7 @@ const toolAnswered = (
     durationMs: event.durationMs,
     childSessionId: event.childSessionId,
     questionId: event.questionId,
+    discussFirst: event.discussFirst,
   };
   return {
     ...running(s, at),

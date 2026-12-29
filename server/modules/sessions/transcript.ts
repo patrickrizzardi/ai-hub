@@ -9,13 +9,20 @@ import {
 import type { Sender, Transcript } from '../../../shared/validation/Transcript';
 import type { SessionFile } from '../../../shared/validation/SessionFile';
 import type { SessionImage } from '../../../shared/validation/SessionImage';
+import { DISCUSS_FIRST_MAX } from '../../../shared/validation/SessionQuestion';
 import { outputMaxFor } from '../../../shared/validation/ToolEvent';
 import { withoutLibraryNote } from '../claude/context/libraryNote';
 import { withoutNotes } from '../claude/context/relevanceNotes';
 import { withoutRules } from '../claude/context/relevanceRules';
 import { isAttachmentBlock } from '../claude/turnInput';
 import { PROMPT_TAGS } from '../../../shared/utils/promptTags';
-import { ASK_USER_TOOL, DISPATCH_TOOL, durationBetween, toolLabel } from '../claude/toolEvents';
+import {
+  ASK_USER_TOOL,
+  DISPATCH_TOOL,
+  durationBetween,
+  isDiscussTool,
+  toolLabel,
+} from '../claude/toolEvents';
 import { FILE_COLUMNS, toFile } from '../files/store';
 import type { FileRow } from '../files/store';
 import { IMAGE_COLUMNS, toImage } from '../images/store';
@@ -168,6 +175,8 @@ interface Row {
   imageId: string | null;
   // a question tool result's question: the id ask_user_question put in its _meta
   questionId: string | null;
+  discussFirst: string | null;
+  synthetic: boolean | null;
   // a file entry's file: the id share_file put in its result's _meta
   fileId: string | null;
 }
@@ -314,6 +323,7 @@ const messageOf = (row: Row, index: number, images: PageImages): Entry | null =>
       rulesAdded: false,
       interrupted: false,
       fromHub: false,
+      ...(row.synthetic === true ? { synthetic: true } : {}),
     };
   }
   const { typed: _typed, ...words } = userWords(row.texts);
@@ -363,6 +373,7 @@ const toolOf = (row: Row, index: number, redactor: Redactor): Entry | null => {
   }
   const child = row.useName === DISPATCH_TOOL ? row.childSessionId : null;
   const question = row.useName === ASK_USER_TOOL ? row.questionId : null;
+  const discussion = isDiscussTool(row.useName ?? undefined) ? row.discussFirst : null;
   return {
     type: 'toolResult',
     index,
@@ -372,6 +383,7 @@ const toolOf = (row: Row, index: number, redactor: Redactor): Entry | null => {
     durationMs: row.useTimestamp === null ? 0 : durationBetween(row.useTimestamp, timestamp),
     ...(child === null ? {} : { childSessionId: child }),
     ...(question === null ? {} : { questionId: question }),
+    ...(discussion === null ? {} : { discussFirst: redactor.cut(discussion, DISCUSS_FIRST_MAX) }),
   };
 };
 

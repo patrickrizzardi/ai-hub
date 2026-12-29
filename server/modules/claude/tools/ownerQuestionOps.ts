@@ -20,7 +20,10 @@ export type OwnerAskOutcome = { questionId: string } & (
   | { state: 'expired' | 'ended'; waitedMs: number }
 );
 
+export type DiscussTool = 'mcp__hub__ask_user_question' | 'mcp__hub__plan_answer';
+
 export interface OwnerQuestionOps {
+  discussFirst: (tool: DiscussTool, words: string) => Promise<string>;
   // asks the owner a question in the caller's own session, and answers once the owner answers, the
   // cap runs out or the run ends
   askOwner: (

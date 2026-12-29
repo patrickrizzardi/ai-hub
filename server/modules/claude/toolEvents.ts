@@ -5,6 +5,7 @@ import {
   TOOL_TYPING_MAX,
 } from '../../../shared/validation/ToolEvent';
 import type { ToolResult, ToolTyping, ToolUse } from '../../../shared/validation/ToolEvent';
+import { DISCUSS_FIRST_MAX } from '../../../shared/validation/SessionQuestion';
 import { typedText } from './typedText';
 import type { Redactor } from '../secrets/redact';
 
@@ -46,6 +47,11 @@ export const SHARED_FILE_META = 'hub/fileId';
 // shows that question's card in the place of the call.
 export const ASK_USER_TOOL = 'mcp__hub__ask_user_question';
 export const QUESTION_META = 'hub/questionId';
+
+const PLAN_ANSWER_TOOL = 'mcp__hub__plan_answer';
+export const DISCUSS_META = 'hub/discussFirst';
+export const isDiscussTool = (name: string | undefined): boolean =>
+  name === ASK_USER_TOOL || name === PLAN_ANSWER_TOOL;
 
 const HUB_TOOL_PREFIX = 'mcp__hub__';
 
@@ -174,9 +180,14 @@ export const childSessionOf = (meta: unknown): string | undefined =>
 const linksOf = (
   name: string | undefined,
   meta: unknown,
-): { childSessionId?: string; questionId?: string } => {
+  redactor: Redactor,
+): { childSessionId?: string; questionId?: string; discussFirst?: string } => {
   const child = name === DISPATCH_TOOL ? childSessionOf(meta) : undefined;
   if (child !== undefined) return { childSessionId: child };
+  const discussion = isDiscussTool(name) ? metaString(meta, DISCUSS_META) : undefined;
+  if (discussion !== undefined) {
+    return { discussFirst: redactor.cut(discussion, DISCUSS_FIRST_MAX) };
+  }
   const question = name === ASK_USER_TOOL ? metaString(meta, QUESTION_META) : undefined;
   return question === undefined ? {} : { questionId: question };
 };
@@ -332,7 +343,7 @@ export const createToolTracker = (
         ok: block.is_error !== true,
         output: toolOutput(block.content, call?.name, redactor),
         durationMs: call === undefined ? 0 : durationBetween(call.startedAt, endedAt),
-        ...linksOf(call?.name, metaOf(message.tool_use_result)),
+        ...linksOf(call?.name, metaOf(message.tool_use_result), redactor),
       });
     }
   };

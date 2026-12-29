@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
-import { QUESTION_META } from '../modules/claude/toolEvents';
+import { DISCUSS_META, QUESTION_META } from '../modules/claude/toolEvents';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -89,17 +89,25 @@ const until = async <T>(find: () => Promise<T | undefined>): Promise<T> => {
 };
 
 // The run's question tool, called as its CLI would call it.
-const ask = async (
+const callTool = async (
   run: Run,
+  name: string,
   input: Record<string, unknown>,
   signal: AbortSignal = new AbortController().signal,
 ): Promise<ToolText> => {
   const tool = (run.options.hubTools?.tools ?? []).find(
-    (candidate: HubToolDefinition) => candidate.name === 'ask_user_question',
+    (candidate: HubToolDefinition) => candidate.name === name,
   );
-  if (tool === undefined) throw new Error('the run has no ask_user_question');
+  if (tool === undefined) throw new Error(`the run has no ${name}`);
   return (await tool.handler(input, { signal })) as ToolText;
 };
+
+const ask = async (
+  run: Run,
+  input: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<ToolText> =>
+  callTool(run, 'ask_user_question', { discussFirst: null, ...input }, signal);
 
 const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
 
@@ -235,4 +243,128 @@ test('a dispatched session is refused, and a second question is refused while on
   });
   expect(answered.status).toBe(200);
   expect(textOf(await waiting)).toContain('Yes');
+});
+
+const questionsOf = async (
+  owner: number,
+  sessionId: string,
+): Promise<Array<{ id: string; state: string }>> =>
+  (await h.api(owner, 'GET', `/api/v1/sessions/${sessionId}/questions`)).json.questions;
+
+const startAsker = async (
+  name: string,
+): Promise<{ owner: number; sessionId: string; run: Run }> => {
+  const owner = await h.newUser();
+  await h.newAccount(owner);
+  const project = await h.newProject(owner, name);
+  const agent = await h.newAgent(owner, {
+    name,
+    tools: ['Read', 'mcp__hub__ask_user_question', 'mcp__hub__plan_answer'],
+    projectIds: [project],
+  });
+  const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
+  const sessionId = await dispatch({
+    userId: owner,
+    agentId: agent,
+    projectId: project,
+    text: 'Ask.',
+    attach: hubAttachOf,
+  });
+  const run = await until(async () =>
+    Promise.resolve(runs.find((candidate) => candidate.sessionId === sessionId)),
+  );
+  return { owner, sessionId, run };
+};
+
+// Bug caught: the agent's pushback before a question card (the incident of card #4371) reaching the
+// owner as nothing, because a question call that holds words either asked anyway, asked nothing and
+// said nothing the page could show, or left the agent free to ask again before the owner replied;
+// and the hold outliving the owner's next message. One filled call must post the words in the
+// result's _meta (read live and on reload as discussFirst), create no question, and refuse both
+// tools until the owner's next chat message, after which a null call asks as before. Tier: Medium.
+test('a filled discussFirst asks nothing, refuses both question tools until the owner writes, then null asks again', async () => {
+  const { owner, sessionId, run } = await startAsker('Discusser');
+
+  const posted = await ask(run, {
+    kind: 'open',
+    question: 'Ignored?',
+    discussFirst: ' Wait: is this scoped right? ',
+  });
+  expect(posted.isError).toBeUndefined();
+  expect(posted['_meta']).toEqual({ [DISCUSS_META]: 'Wait: is this scoped right?' });
+  expect(textOf(posted)).toStartWith('Not asked:');
+  expect(await questionsOf(owner, sessionId)).toEqual([]);
+
+  const refusals = await Promise.all([
+    ask(run, { kind: 'open', question: 'Now?' }),
+    callTool(run, 'plan_answer', {
+      discussFirst: null,
+      planSessionId: 1,
+      questionKey: 'B1',
+      answer: {},
+    }),
+    callTool(run, 'plan_answer', {
+      discussFirst: 'More words',
+      planSessionId: 1,
+      questionKey: 'B1',
+      answer: {},
+    }),
+  ]);
+  for (const refused of refusals) {
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('you filled discussFirst earlier');
+  }
+  expect(await questionsOf(owner, sessionId)).toEqual([]);
+
+  const socket = await h.connect(owner);
+  await socket.opened;
+  socket.send({ type: 'send', sessionId, text: 'Scope is fine, go on.' });
+  await socket.next((message) => message.type === 'sent' && message.sessionId === sessionId);
+  await socket.close();
+
+  const asking = ask(run, { kind: 'open', question: 'Name?' });
+  const open = await until(async () => {
+    const [first] = await questionsOf(owner, sessionId);
+    return first?.state === 'open' ? first : undefined;
+  });
+  const answered = await h.api(owner, 'POST', `/api/v1/questions/${open.id}/answer`, {
+    picked: [],
+    text: 'Gina',
+  });
+  expect(answered.status).toBe(200);
+  expect(textOf(await asking)).toContain('Gina');
+});
+
+// Bug caught: an owner's chat message sent while a question is open being queued into the turn,
+// where the CLI rejects the pending call ('User rejected tool use') and writes a synthetic reply, so
+// the question ended unanswered (incident of card #4371). It must answer the question with the typed
+// text, marked typedInChat, close it answered, and start or feed no turn. Tier: Medium.
+test('a plain chat message while a question is open answers it, marked as typed in chat, and reaches no turn', async () => {
+  const { owner, sessionId, run } = await startAsker('Chatty');
+  const asking = ask(run, {
+    kind: 'choice',
+    question: 'Which one?',
+    options: ['Red', 'Blue'],
+  });
+  await until(async () => {
+    const [first] = await questionsOf(owner, sessionId);
+    return first?.state === 'open' ? first : undefined;
+  });
+  const runsBefore = runs.filter((candidate) => candidate.sessionId === sessionId).length;
+
+  const socket = await h.connect(owner);
+  await socket.opened;
+  socket.send({ type: 'send', sessionId, text: 'Neither: let us talk about it first.' });
+  await socket.next((message) => message.type === 'sent' && message.sessionId === sessionId);
+  await socket.close();
+
+  const [question] = await questionsOf(owner, sessionId);
+  expect(question).toMatchObject({
+    state: 'answered',
+    answer: { picked: [], text: 'Neither: let us talk about it first.', typedInChat: true },
+  });
+  expect(textOf(await asking)).toBe(
+    'The owner did not use the question’s card and typed this in the chat instead, as their answer:\nNeither: let us talk about it first.',
+  );
+  expect(runs.filter((candidate) => candidate.sessionId === sessionId)).toHaveLength(runsBefore);
 });

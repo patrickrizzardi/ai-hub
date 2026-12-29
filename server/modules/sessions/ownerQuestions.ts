@@ -2,7 +2,10 @@ import { QueryTypes, UniqueConstraintError } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import TaskVerification from '../../database/models/TaskVerification';
-import { QuestionAnswerBodySchema } from '../../../shared/validation/SessionQuestion';
+import {
+  DISCUSS_FIRST_MAX,
+  QuestionAnswerBodySchema,
+} from '../../../shared/validation/SessionQuestion';
 import type {
   QuestionAnswer,
   QuestionKind,
@@ -18,6 +21,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { stillGranted } from './hubGrant';
 import { timeOrAbort } from './timeOrAbort';
 import { answerText, checkAnswer, checkQuestion } from './ownerQuestionRules';
+import { holdQuestions, refuseWhileHeld } from './questionHold';
 import { QuestionError } from './questionError';
 import { markSessionWaiting, ownedSession } from './sessions';
 
@@ -254,10 +258,29 @@ export const askInSession = async (
 export const ownerQuestionOps = (
   caller: HubCaller & { agentId: number },
   limits: HubToolLimits,
-): Pick<HubOps, 'askOwner'> => ({
+): Pick<HubOps, 'askOwner' | 'discussFirst'> => ({
   askOwner: async (input, signal) => {
     await stillGranted(caller, TOOL);
+    refuseWhileHeld(caller.sessionId);
     return askInSession(caller, limits, input, { signal });
+  },
+  discussFirst: async (tool, words) => {
+    await stillGranted(caller, tool);
+    refuseWhileHeld(caller.sessionId);
+    await mayAskOwner(caller);
+    const trimmed = words.trim();
+    if (trimmed === '') {
+      throw new HubToolError(
+        'discussFirst is empty. Put your words to the owner in it, or pass null to ask the question.',
+      );
+    }
+    if (trimmed.length > DISCUSS_FIRST_MAX) {
+      throw new HubToolError(
+        `discussFirst is ${trimmed.length} characters; it is at most ${DISCUSS_FIRST_MAX}. Say it in fewer words.`,
+      );
+    }
+    holdQuestions(caller.sessionId);
+    return trimmed;
   },
 });
 
@@ -271,6 +294,7 @@ export const answerQuestion = async (
   userId: number,
   questionId: string,
   body: unknown,
+  { typedInChat = false }: { typedInChat?: boolean } = {},
 ): Promise<SessionQuestionView> => {
   if (!UUID.test(questionId)) throw noQuestion();
   const id = questionId.toLowerCase();
@@ -284,7 +308,7 @@ export const answerQuestion = async (
     `UPDATE "sessionQuestions" SET "state" = 'answered', "answer" = $3::jsonb, "closedAt" = now()
        WHERE "id" = $1 AND "userId" = $2 AND "state" = 'open'
      RETURNING ${COLUMNS}`,
-    [id, userId, JSON.stringify(checked.value)],
+    [id, userId, JSON.stringify(typedInChat ? { ...checked.value, typedInChat } : checked.value)],
   );
   if (answered === undefined) {
     const now = await readRow(userId, id);
@@ -293,6 +317,18 @@ export const answerQuestion = async (
   waiters.get(id)?.();
   publish(answered);
   return toView(answered);
+};
+
+export const openQuestionIdOf = async (
+  userId: number,
+  sessionId: string,
+): Promise<string | null> => {
+  const [row] = await rowsOf(
+    `SELECT ${COLUMNS} FROM "sessionQuestions"
+       WHERE "sessionId" = $1 AND "userId" = $2 AND "state" = 'open'`,
+    [sessionId, userId],
+  );
+  return row?.id ?? null;
 };
 
 // Every question of one of the user's sessions, oldest first; another user's session is notFound.

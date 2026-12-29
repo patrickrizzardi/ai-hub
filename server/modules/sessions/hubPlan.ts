@@ -19,6 +19,7 @@ import { planPageText } from '../claude/tools/planEdit';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { stillGranted } from './hubGrant';
 import { planChat } from './planChat';
+import { refuseWhileHeld } from './questionHold';
 
 /*
  * The hub operations behind the planning tools (claude/tools/planning.ts), bound to the calling
@@ -79,14 +80,15 @@ export const planOps = (
   planStart: async (line) =>
     guarded(caller, 'mcp__hub__plan_start', async () => startSession(caller, line)),
   planAnswer: async ({ planSessionId, questionKey, answer }, signal) =>
-    guarded(caller, 'mcp__hub__plan_answer', async () =>
-      answerQuestion(
+    guarded(caller, 'mcp__hub__plan_answer', async () => {
+      refuseWhileHeld(caller.sessionId);
+      return answerQuestion(
         { ...caller, chat: planChat(caller, limits, signal) },
         planSessionId,
         questionKey,
         answer,
-      ),
-    ),
+      );
+    }),
   planDefer: async ({ planSessionId, questionKey }) =>
     guarded(caller, 'mcp__hub__plan_defer', async () =>
       deferQuestion(caller, planSessionId, questionKey),

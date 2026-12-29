@@ -115,6 +115,13 @@ const SendSchema = v.variant('interrupt', [
  *            the message is the owner's word that they are stuck on that step of a live walkthrough: the
  *            hub names the step in the words the agent reads and marks the step stuck once the message
  *            is accepted. `text` may be empty then. A step that is not the current one is an `error`.
+ *            A send to a session with a question open (SessionQuestion.ts) that has text, no images or
+ *            files and no interrupt does not go to the agent: its text answers that question, marked
+ *            `typedInChat`, and the send is answered by a `sent` with a fresh `id` and a
+ *            `messageDelivered` of that id carrying the text, with no turn started or fed. The
+ *            question's `rowUpdated` carries the answer. A text too long for an answer is an `error`.
+ *            Any send to the session also ends a hold the agent put on its question tools by filling
+ *            discussFirst (ToolEvent.ts).
  *            Each accepted send with text, images or files is answered with one `sent` message (below), to
  *            this connection only.
  *            `clientId` (1 to CLIENT_ID_MAX characters, optional) is a label the client picks for
