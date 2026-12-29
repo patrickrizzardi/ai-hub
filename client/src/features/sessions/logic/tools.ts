@@ -27,6 +27,7 @@ export interface ToolOutcome {
   readonly childSessionId?: string | undefined;
   /** Set only on a question call's result: the question it asked you. */
   readonly questionId?: string | undefined;
+  readonly discussFirst?: string | undefined;
 }
 
 export interface ToolCall {
@@ -90,6 +91,7 @@ export const storedToolCalls = (
         durationMs: entry.durationMs,
         childSessionId: entry.childSessionId,
         questionId: entry.questionId,
+        discussFirst: entry.discussFirst,
       });
     } else if (entry.type === 'message' && entry.role === 'user' && !entry.midTurn) {
       pending.forEach((id) => over.add(id));

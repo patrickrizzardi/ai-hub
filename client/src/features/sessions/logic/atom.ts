@@ -24,7 +24,7 @@ export interface Atom {
         undelivered: boolean;
         midTurn?: boolean;
       }
-    | { kind: 'say'; text: string; cut: CutState | null }
+    | { kind: 'say'; text: string; cut: CutState | null; synthetic?: true }
     | { kind: 'image'; image: SessionImage }
     | { kind: 'file'; file: SessionFile }
     | { kind: 'question'; question: SessionQuestionView }

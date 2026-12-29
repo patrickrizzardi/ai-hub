@@ -3956,7 +3956,7 @@
   },
   "client/src/features/sessions/logic/rows.ts": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 15
     }
   },
   "client/src/features/sessions/logic/sessionList.ts": {

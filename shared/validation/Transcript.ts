@@ -8,10 +8,7 @@ import { ToolResultSchema, ToolUseSchema } from './ToolEvent';
  * GET /api/v1/sessions/:id/messages?limit=<1..1000, default 200>&after=<index>: what a session's
  * conversation said and did, in order, for a client that opens the session or reconnects and must
  * reload what it missed (shared/validation/Socket.ts). Each entry is one of, by `type`:
- *  - message     the user's or the agent's words. An agent message has `synthetic` true when the CLI
- *                wrote it itself and not the model (stored message.model '<synthetic>', such as
- *                'No response requested.' after a rejected tool call); absent otherwise. Never sent
- *                live, since the live answer events come from the model's own stream;
+ *  - message     the user's or the agent's words;
  *  - toolUse     a tool call of the main conversation, the same fields and values as the live
  *                toolUse event (ToolEvent.ts);
  *  - toolResult  its answer, the same as the live toolResult event;
