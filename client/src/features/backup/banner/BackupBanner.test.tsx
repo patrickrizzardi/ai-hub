@@ -13,6 +13,8 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+const PINNED_WHOLE_SECOND_RUN_STARTED_AT_MS = Date.parse('2026-12-29T03:00:00.000Z');
+
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
@@ -80,14 +82,13 @@ const runningStatus = (
 // or clock stands still, the finished banner stays up for good or goes while the pointer is on it,
 // or anyone but the admin gets a banner. Tier: Medium (the banner's contract with the backup push).
 test('the admin sees a run go from running to finished and clear itself; a non-admin sees no banner', async () => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ now: PINNED_WHOLE_SECOND_RUN_STARTED_AT_MS });
   const hub = fakeBackupHub(backupView(configured));
   render(<BackupHarness transport={hub.transport} path="/sessions" />);
   await tick(0);
   expect(screen.queryByRole('status')).toBeNull();
 
-  // on a whole second, as the clock reads whole seconds
-  const startedAt = new Date(Math.floor(Date.now() / 1_000) * 1_000).toISOString();
+  const startedAt = new Date(PINNED_WHOLE_SECOND_RUN_STARTED_AT_MS).toISOString();
   act(() => hub.push(backupView({ ...configured, status: runningStatus(startedAt, 0, null) })));
   await tick(0);
   expect(screen.getByText('Backing up the database.')).toBeDefined();

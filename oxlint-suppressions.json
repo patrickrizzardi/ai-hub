@@ -861,7 +861,7 @@
   },
   "client/src/features/backup/banner/BackupBanner.test.tsx": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 15
     }
   },
   "client/src/features/backup/banner/BackupBanner.tsx": {
@@ -2186,7 +2186,7 @@
   },
   "client/src/features/mcpServers/McpOauthConnect.test.tsx": {
     "local/no-prose-comments": {
-      "count": 55
+      "count": 54
     }
   },
   "client/src/features/mcpServers/McpServersPage.test.tsx": {
