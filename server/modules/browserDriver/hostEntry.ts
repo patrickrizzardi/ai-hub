@@ -5,6 +5,7 @@ import { hostRefusal } from '../sandbox';
 
 export const DEFAULT_HTTPS_PORT = 443;
 const WILDCARD_PREFIX = '*.';
+const TRAILING_DOT = /\.$/;
 
 export interface HostEntry {
   host: string;
@@ -56,9 +57,9 @@ export const parseHostEntry = (text: string): HostEntryParse => {
   if (parsed === null || parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '') {
     return refused('Not a host name, such as dev.example.com');
   }
-  const { hostname } = parsed;
-  const hostProblem = hostRefusal(hostname);
-  if (hostProblem !== null) return refused(`${hostname} is refused: ${hostProblem}`);
+  const hostProblem = hostRefusal(parsed.hostname);
+  if (hostProblem !== null) return refused(`${parsed.hostname} is refused: ${hostProblem}`);
+  const hostname = parsed.hostname.replace(TRAILING_DOT, '');
   if (wildcard && !isRegistrableOrDeeper(hostname)) {
     return refused(
       `${WILDCARD_PREFIX}${hostname} is refused: ${hostname} is a public suffix, shared by many unrelated sites`,
@@ -95,7 +96,7 @@ export const listedEntryFor = (
   host: string,
   port: number,
 ): HostEntry | null => {
-  const name = host.toLowerCase().replace(/\.$/, '');
+  const name = host.toLowerCase().replace(TRAILING_DOT, '');
   return (
     entries.find((entry) => {
       if (entry.port !== port) return false;
