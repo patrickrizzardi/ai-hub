@@ -236,6 +236,7 @@ export const renderAuthApp = (
         { path: 'hub', element: <p>Hub page</p> },
         { path: 'library', element: <LibraryProbe /> },
         { path: 'settings/account', element: <AccountPage /> },
+        { path: '*', element: <p>Page not found</p> },
       ],
     }),
     { initialEntries: [path] },
