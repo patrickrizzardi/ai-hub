@@ -238,6 +238,8 @@ export const readSubmissions = async (
   const submissions: Array<Submission> = [];
   for (const found of read) submissions.push(...found);
   return submissions.sort(
-    (first, second) => Date.parse(first.createdAt) - Date.parse(second.createdAt),
+    (first, second) =>
+      Date.parse(first.createdAt) - Date.parse(second.createdAt) ||
+      first.id.localeCompare(second.id),
   );
 };
