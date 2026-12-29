@@ -2,6 +2,8 @@ import { cronProblem } from '@shared/utils/schedule';
 import type { ScheduleInput, ScheduledJobView } from '@shared/validation/Scheduler';
 import { EVERY_N_HOURS_MAX, JOB_BRIEF_MAX, JOB_NAME_MAX } from '@shared/validation/Scheduler';
 
+import { pad } from '@/lib/duration';
+
 import { cronRefusal } from './words';
 
 /*
@@ -65,8 +67,6 @@ export interface JobDraft {
 }
 
 export const NO_PROJECT = 'none';
-
-const pad = (value: number): string => String(value).padStart(2, '0');
 
 /** A date input's value for an instant, in the browser's zone: 2026-12-02. */
 export const dateInputOf = (at: Date): string =>

@@ -1,7 +1,6 @@
-import { formatAgo } from '@/lib/duration';
+import { formatAgo, pad } from '@/lib/duration';
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const pad = (value: number): string => String(value).padStart(2, '0');
 
 /** "14 Sep" in the browser's time zone. */
 export const dayMonth = (iso: string): string => {

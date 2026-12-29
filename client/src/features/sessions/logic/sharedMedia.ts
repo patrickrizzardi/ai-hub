@@ -1,5 +1,7 @@
 import type { SessionFile } from '@shared/validation/SessionFile';
 
+import { pad } from '@/lib/duration';
+
 import type { ToolCall } from './tools';
 import { formatBytes } from './upload';
 
@@ -38,9 +40,9 @@ export const shareRefusal = (call: ToolCall): ShareRefusal | null => {
 
 export const clockOfSeconds = (seconds: number): string => {
   const whole = Math.max(0, Math.round(seconds));
-  const rest = String(whole % 60).padStart(2, '0');
+  const rest = pad(whole % 60);
   return whole >= 3600
-    ? `${Math.floor(whole / 3600)}:${String(Math.floor((whole % 3600) / 60)).padStart(2, '0')}:${rest}`
+    ? `${Math.floor(whole / 3600)}:${pad(Math.floor((whole % 3600) / 60))}:${rest}`
     : `${Math.floor(whole / 60)}:${rest}`;
 };
 

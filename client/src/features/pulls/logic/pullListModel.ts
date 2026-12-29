@@ -1,5 +1,7 @@
 import type { PullRow } from '@shared/validation/PullList';
 
+import { pad } from '@/lib/duration';
+
 import { matchesSearch } from '../../library/logic/libraryLists';
 
 export const pullTabs = ['open', 'merged', 'closed'] as const;
@@ -65,7 +67,7 @@ export const matchesPullSearch = (listed: ListedPull, query: string): boolean =>
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export const clockOf = (moment: Date): string =>
-  `${String(moment.getHours()).padStart(2, '0')}:${String(moment.getMinutes()).padStart(2, '0')}`;
+  `${pad(moment.getHours())}:${pad(moment.getMinutes())}`;
 
 const dayOf = (moment: Date): string => `${moment.getDate()} ${MONTHS[moment.getMonth()]}`;
 

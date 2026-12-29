@@ -1,5 +1,7 @@
 import type { ScheduleInput } from '@shared/validation/Scheduler';
 
+import { pad } from '@/lib/duration';
+
 /*
  * The Scheduler's words: schedules, next runs, durations and cron expressions, in plain English
  * (docs/mockups frames 8-12, card #451). Everything is a pure function of its arguments: the time
@@ -75,8 +77,6 @@ export const zonedParts = (at: Date, timeZone: string): ZonedParts => {
     minute: number('minute'),
   };
 };
-
-const pad = (value: number): string => String(value).padStart(2, '0');
 
 /** "09:00" */
 export const clockLabel = (at: Date, timeZone: string): string => {

@@ -7,14 +7,13 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Spinner } from '@/components/ui/Spinner';
 import { BudgetStrip } from '@/components/ui/TokenSummary';
 import { cx } from '@/lib/cx';
+import { pad } from '@/lib/duration';
 import { formatTokens } from '@/lib/tokens';
 
 import type { AgentDetailView } from '../api/types';
 import { OnDemandTag } from './BudgetItems';
 import type { BudgetItem, PromptTexts } from './usePromptTexts';
 import { isCliOwned, isDeferred, itemKey, upFrontParts } from './usePromptTexts';
-
-const pad = (n: number): string => String(n).padStart(2, '0');
 
 const prefersReducedMotion = (): boolean =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
