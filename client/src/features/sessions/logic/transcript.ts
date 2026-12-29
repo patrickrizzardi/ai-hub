@@ -13,7 +13,7 @@ import type { Block } from './storedCopies';
 import { joinedSet } from './joinedSet';
 import { deliveredMessageKey, withStableKeys, withUniqueKeys } from './messageKey';
 import type { Atom } from './atom';
-import { placeCards, linkQuestions, placeQuestions } from './cardPlacement';
+import { placeCards, linkQuestions, placeDiscussFirst, placeQuestions } from './cardPlacement';
 import { identityOf } from './rowIdentity';
 import type { WalkthroughDisplay } from './walkthroughPlacement';
 import { placeWalkthroughs } from './walkthroughPlacement';
@@ -56,6 +56,8 @@ export type Part =
       /** The turn's time and tokens; only a turn seen live carries them. */
       stats?: { durationMs: number; tokens: number };
     }
+  /** The CLI's own stand-in reply ("No response requested."), not something the agent wrote. */
+  | { kind: 'placeholder'; key: string; id?: string; text: string }
   /** Streamed text that never reached the model or the transcript. */
   | { kind: 'cut'; key: string; text: string; cut: CutState }
   /** `seconds` only for thinking seen live: the transcript does not store how long it took. */
@@ -201,7 +203,12 @@ const storedAtom = (
     return {
       ...base,
       ...(entry.id === undefined ? {} : { id: entry.id }),
-      body: { kind: 'say', text: entry.text, cut: null },
+      body: {
+        kind: 'say',
+        text: entry.text,
+        cut: null,
+        ...(entry.synthetic === true ? { synthetic: true as const } : {}),
+      },
     };
   }
   return {
@@ -445,6 +452,14 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
       if (body.text.trim() === '') {
         return null;
       }
+      if (body.synthetic === true) {
+        return {
+          kind: 'placeholder',
+          key,
+          ...(atom.id === undefined ? {} : { id: atom.id }),
+          text: body.text,
+        };
+      }
       return body.cut === null
         ? {
             kind: 'interim',
@@ -623,6 +638,7 @@ export const assembleTranscript = ({
   if (!claiming) {
     placeCards(atoms, children);
   }
+  placeDiscussFirst(atoms);
   placeQuestions(atoms, questions, linkQuestions(atoms, questions, active));
   placeWalkthroughs(atoms, walkthroughs);
 

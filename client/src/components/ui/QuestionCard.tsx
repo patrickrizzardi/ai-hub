@@ -14,6 +14,8 @@ export type QuestionKind = 'choice' | 'multi' | 'open';
 export interface QuestionPick {
   readonly picked: ReadonlyArray<number>;
   readonly text: string | null;
+  /** The owner sent `text` as an ordinary chat message while the question was open. */
+  readonly typedInChat?: boolean | undefined;
 }
 
 export type QuestionStatus =
@@ -248,11 +250,12 @@ const answerLine = ({
   options,
   picked,
   text,
+  typedInChat = false,
 }: { readonly kind: QuestionKind; readonly options: ReadonlyArray<string> } & QuestionPick): {
   readonly plain: string;
   readonly shown: ReactElement;
 } => {
-  if (kind === 'open') {
+  if (kind === 'open' || typedInChat) {
     return {
       plain: text ?? '',
       shown: (
@@ -303,6 +306,7 @@ const DoneCard = ({
   const textId = `${id}-text`;
   const stateId = `${id}-state`;
   const answered = status.state === 'answered';
+  const typedInChat = status.state === 'answered' && status.typedInChat === true;
   const line =
     status.state === 'answered'
       ? answerLine({ kind, options, ...status })
@@ -320,7 +324,9 @@ const DoneCard = ({
               <span className="h-[7px] w-[3.5px] -translate-y-px rotate-45 border-r-[1.5px] border-b-[1.5px] border-ok" />
             </span>
           ) : null}
-          <span id={stateId}>{answered ? 'Answered' : 'Not answered'}</span>
+          <span id={stateId}>
+            {answered ? (typedInChat ? 'Answered in chat' : 'Answered') : 'Not answered'}
+          </span>
         </span>
         <span id={askedId} className={fromClass}>
           {agent} asked
@@ -334,10 +340,15 @@ const DoneCard = ({
         <Markdown source={question} size="bubble" />
       </div>
       <p
-        className="m-0 truncate px-3 pt-1 pb-2.5 text-row leading-normal text-fg"
+        className={cx(
+          'm-0 px-3 pt-1 pb-2.5 text-row leading-normal text-fg',
+          typedInChat ? 'break-words whitespace-pre-wrap' : 'truncate',
+        )}
         title={line.plain}
       >
-        {answered ? <span className="mr-1.5 text-small text-faint">You</span> : null}
+        {answered ? (
+          <span className="mr-1.5 text-small text-faint">{typedInChat ? 'You typed' : 'You'}</span>
+        ) : null}
         {line.shown}
       </p>
     </div>

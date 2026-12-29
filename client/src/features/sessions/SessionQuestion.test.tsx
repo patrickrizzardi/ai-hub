@@ -10,6 +10,7 @@ import {
   sessionEntry,
   SessionsHarness,
   stored,
+  toolResultEntry,
   toolUseEntry,
 } from './testServer';
 import { sessionQuestion } from './sessionQuestionFixture';
@@ -91,4 +92,119 @@ test('a pushed question shows as a form where the agent stopped; ticking, Other 
     },
   ]);
   expect(screen.queryByRole('form', { name: asked })).toBeNull();
+});
+
+// Bug: a question tool call that came back with the agent's own words (discussFirst) shows as a
+// question card or a bare tool row, so Chief never reads what the agent wanted to tell him. Tier:
+// Medium (the reloaded chat, through the page with the hub mocked at the transport).
+test('a question call that carried discussFirst words shows them as the agent reply, not a question card', async () => {
+  const server = fakeSessionsServer(
+    {
+      [rootId]: [
+        stored(0, 'user', 'Plan the queue.'),
+        toolUseEntry(1, 'ask-1', 'ask_user_question', 'mcp__hub__ask_user_question'),
+        toolResultEntry(2, 'ask-1', 'Not asked: the agent wants to discuss first.', {
+          discussFirst: 'Before I ask: do you want the queue in Postgres at all?',
+        }),
+      ],
+    },
+    { pageLimit: 10 },
+  );
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+
+  await screen.findByText('Before I ask: do you want the queue in Postgres at all?');
+  expect(screen.queryByText('Not asked: the agent wants to discuss first.')).toBeNull();
+  expect(screen.queryByText('ask_user_question')).toBeNull();
+  expect(screen.queryByRole('group', { name: /asked/ })).toBeNull();
+  expect(screen.queryByRole('form')).toBeNull();
+});
+
+// Bug: the CLI's canned reply ("No response requested.") is marked Final answer like something the
+// agent wrote. Tier: Medium (the reloaded chat, through the page).
+test('a stored CLI placeholder reply shows labelled as a CLI placeholder and never as the final answer', async () => {
+  const server = fakeSessionsServer(
+    {
+      [rootId]: [
+        stored(0, 'user', 'Anything else?'),
+        { ...stored(1, 'assistant', 'No response requested.'), synthetic: true },
+      ],
+    },
+    { pageLimit: 10 },
+  );
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+
+  await screen.findByText('No response requested.');
+  expect(screen.getByText('CLI placeholder')).toBeDefined();
+  expect(screen.queryByText('Final answer')).toBeNull();
+});
+
+// Bug: a question answered by a chat message folds to a card that reads like a pick or an Other
+// box, so after a reload Chief's own typed words appear nowhere as his. Tier: Medium (the answered
+// card, through the page).
+test('a question answered by a chat message reads as what you typed in chat', async () => {
+  const typed =
+    'Neither: use the existing queue, and keep the message long enough to wrap onto a second line.';
+  const server = fakeSessionsServer(
+    {
+      [rootId]: [
+        stored(0, 'user', 'Plan the queue.'),
+        toolUseEntry(1, 'ask-1', 'ask_user_question', 'mcp__hub__ask_user_question'),
+        toolResultEntry(2, 'ask-1', 'answered', { questionId }),
+      ],
+    },
+    {
+      pageLimit: 10,
+      questions: {
+        [rootId]: [
+          sessionQuestion(questionId, {
+            state: 'answered',
+            closedAt: '2026-10-30T12:05:00.000Z',
+            answer: { picked: [], text: typed, typedInChat: true },
+          }),
+        ],
+      },
+    },
+  );
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+
+  const card = await screen.findByRole('group', { name: /Answered in chat/ });
+  expect(within(card).getByText('You typed')).toBeDefined();
+  expect(within(card).getByText(typed)).toBeDefined();
+  expect(within(card).queryByText(/Other:/)).toBeNull();
+});
+
+// Bug: the live toolResult event drops discussFirst, so the words show only after a reload. Tier:
+// Medium (the live chat, through the page with the result pushed on the socket).
+test('a live question call that carries discussFirst words shows them as the agent reply at once', async () => {
+  const server = fakeSessionsServer(
+    { [rootId]: [stored(0, 'user', 'Plan the queue.')] },
+    {
+      pageLimit: 10,
+    },
+  );
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  await server.socket.open();
+  await screen.findByText('Plan the queue.');
+
+  await server.socket.push({
+    type: 'toolUse',
+    sessionId: rootId,
+    id: 'ask-live',
+    name: 'mcp__hub__ask_user_question',
+    label: 'ask_user_question',
+    startedAt: '2026-10-30T12:00:00.000Z',
+  });
+  await server.socket.push({
+    type: 'toolResult',
+    sessionId: rootId,
+    id: 'ask-live',
+    ok: true,
+    output: 'Not asked: the agent wants to discuss first.',
+    durationMs: 12,
+    discussFirst: 'Before I ask: is Postgres even the right home for the queue?',
+  });
+
+  await screen.findByText('Before I ask: is Postgres even the right home for the queue?');
+  expect(screen.queryByText('ask_user_question')).toBeNull();
+  expect(screen.queryByRole('form')).toBeNull();
 });

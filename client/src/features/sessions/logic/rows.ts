@@ -187,6 +187,8 @@ const sameWords = (a: Narration, b: Part): boolean => {
   switch (a.kind) {
     case 'interim':
       return b.kind === 'interim' && a.text === b.text && a.id === b.id;
+    case 'placeholder':
+      return b.kind === 'placeholder' && a.text === b.text && a.id === b.id;
     case 'cut':
       return b.kind === 'cut' && a.text === b.text && a.cut === b.cut;
     case 'thinking':
@@ -239,6 +241,7 @@ const samePart = (a: Part, b: Part): boolean => {
     case 'walkthrough':
       return sameWalkthrough(a, b);
     case 'interim':
+    case 'placeholder':
     case 'cut':
     case 'thinking':
     case 'notice':
@@ -355,6 +358,7 @@ export const estimateRow = (row: Row, compact: boolean): number => {
     case 'final':
       return gap + (compact ? 28 : 96 + 24 * linesOf(part.text, 100));
     case 'cut':
+    case 'placeholder':
       return gap + 24;
     case 'notice':
       return gap + 40;
