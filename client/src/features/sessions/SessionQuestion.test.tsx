@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
+import type { TranscriptMessage } from '@shared/validation/Transcript';
 
 import {
   fakeSessionsServer,
@@ -16,6 +17,19 @@ import {
 import { sessionQuestion } from './sessionQuestionFixture';
 
 afterEach(cleanup);
+
+const cliPlaceholder = (index: number, text: string): TranscriptMessage => ({
+  type: 'message',
+  index,
+  role: 'assistant',
+  text,
+  timestamp: '2026-10-30T12:00:00.000Z',
+  midTurn: false,
+  rulesAdded: false,
+  interrupted: false,
+  fromHub: false,
+  synthetic: true,
+});
 
 const questionId = 'cccccccc-cccc-4ccc-8ccc-000000000001';
 const asked = 'Which places should show that an agent is waiting on you?';
@@ -119,10 +133,7 @@ test('a question call that carried discussFirst words shows them as the agent re
 test('a stored CLI placeholder reply shows labelled as a CLI placeholder and never as the final answer', async () => {
   const server = fakeSessionsServer(
     {
-      [rootId]: [
-        stored(0, 'user', 'Anything else?'),
-        { ...stored(1, 'assistant', 'No response requested.'), synthetic: true },
-      ],
+      [rootId]: [stored(0, 'user', 'Anything else?'), cliPlaceholder(1, 'No response requested.')],
     },
     { pageLimit: 10 },
   );
