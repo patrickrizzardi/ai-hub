@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
-import type { TranscriptMessage } from '@shared/validation/Transcript';
+import type { TranscriptEntry, TranscriptMessage } from '@shared/validation/Transcript';
 
 import {
   fakeSessionsServer,
@@ -208,4 +208,27 @@ test('a live question call that carries discussFirst words shows them as the age
   await screen.findByText('Before I ask: is Postgres even the right home for the queue?');
   expect(screen.queryByText('ask_user_question')).toBeNull();
   expect(screen.queryByRole('form')).toBeNull();
+});
+
+test('a CLI placeholder the server stores during a turn arrives at turn end labelled as a placeholder, never as the final answer', async () => {
+  const entries: Array<TranscriptEntry> = [stored(0, 'user', 'Anything else?')];
+  const server = fakeSessionsServer({ [rootId]: entries }, { pageLimit: 10 });
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  await server.socket.open();
+  await screen.findByText('Anything else?');
+
+  entries.push(cliPlaceholder(1, 'No response requested.'));
+  await server.socket.push({
+    type: 'turnEnd',
+    sessionId: rootId,
+    isError: false,
+    cancelled: false,
+    durationMs: 1_000,
+    inputTokens: 10,
+    outputTokens: 5,
+  });
+
+  await screen.findByText('No response requested.');
+  expect(screen.getByText('CLI placeholder')).toBeDefined();
+  expect(screen.queryByText('Final answer')).toBeNull();
 });
