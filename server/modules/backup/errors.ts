@@ -1,5 +1,5 @@
-import * as v from 'valibot';
-import { issueText } from '../validation/issueText';
+import { resultKit } from '../validation';
+import type { KitResult } from '../validation';
 
 /*
  * How the backup module reports a refusal: as a value, never thrown across the module's boundary
@@ -33,41 +33,22 @@ export class BackupError extends Error {
   }
 }
 
-export type BackupResult<T> = { ok: true; value: T } | { ok: false; error: BackupError };
+export type BackupResult<T> = KitResult<BackupError, T>;
 
-export const succeed = <T>(value: T): BackupResult<T> => ({ ok: true, value });
+const kit = resultKit(BackupError, 'The backup settings could not be read or written');
 
-export const fail = <T>(error: BackupError): BackupResult<T> => ({ ok: false, error });
+export const { succeed, fail, invalidInput } = kit;
 
 export const notAllowed = (): BackupError => new BackupError('Not allowed', 'forbidden');
 
-export const invalidInput = (issues: ReadonlyArray<v.BaseIssue<unknown>>): BackupError =>
-  new BackupError('Invalid input', 'invalid', {
-    issues: issues.map((issue) => ({ path: v.getDotPath(issue) ?? '', message: issueText(issue) })),
-  });
-
-/*
- * Runs the work and answers its result; a database or other error becomes a 'failed' refusal
- * holding the original, so nothing throws past the module's boundary.
- */
 export const attempt = async <T>(
   work: () => Promise<BackupResult<T>>,
 ): Promise<BackupResult<T>> => {
   try {
     return await work();
   } catch (error) {
-    return fail(
-      new BackupError('The backup settings could not be read or written', 'failed', {
-        cause: error,
-      }),
-    );
+    return fail(kit.failed(error));
   }
 };
 
-// The value of a result, or throws its refusal for the route's onError (transport/errors.ts); a
-// 'failed' refusal throws what it holds, so onError logs the cause and answers with the fixed text.
-export const unwrapBackup = <T>(result: BackupResult<T>): T => {
-  if (result.ok) return result.value;
-  const { error } = result;
-  throw error.kind === 'failed' && error.cause !== undefined ? error.cause : error;
-};
+export const unwrapBackup = kit.unwrap;

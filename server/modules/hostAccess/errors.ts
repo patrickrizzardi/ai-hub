@@ -1,5 +1,5 @@
-import * as v from 'valibot';
-import { issueText } from '../validation/issueText';
+import { resultKit } from '../validation';
+import type { KitResult } from '../validation';
 
 /*
  * How the host access module reports a refusal: as a value, never thrown across the module's
@@ -33,61 +33,16 @@ export class HostAccessError extends Error {
   }
 }
 
-export type HostAccessResult<T> = { ok: true; value: T } | { ok: false; error: HostAccessError };
+export type HostAccessResult<T> = KitResult<HostAccessError, T>;
 
-export const succeed = <T>(value: T): HostAccessResult<T> => ({ ok: true, value });
+const kit = resultKit(HostAccessError, 'The host command log could not be read or written');
 
-export const fail = <T>(error: HostAccessError): HostAccessResult<T> => ({ ok: false, error });
+export const { succeed, fail, parseInput, attempt } = kit;
+
+export const unwrapHostAccess = kit.unwrap;
 
 export const noSuchCommand = (): HostAccessError =>
   new HostAccessError('No such host command', 'notFound');
 
 export const alreadyEnded = (): HostAccessError =>
   new HostAccessError('This host command has already ended', 'conflict');
-
-/*
- * Runs the work and answers its result. A HostAccessError thrown inside it becomes that refusal;
- * anything else (a database error) becomes a 'failed' refusal holding the original, so nothing
- * throws past the module's boundary.
- */
-export const attempt = async <T>(work: () => Promise<T>): Promise<HostAccessResult<T>> => {
-  try {
-    return succeed(await work());
-  } catch (error) {
-    if (error instanceof HostAccessError) return fail(error);
-    return fail(
-      new HostAccessError('The host command log could not be read or written', 'failed', {
-        cause: error,
-      }),
-    );
-  }
-};
-
-/*
- * The value of a result, or throws its refusal, for a caller with no value path (a route, whose
- * onError turns the throw into a response). A 'failed' refusal throws what it holds (the database's
- * own error), so onError logs the cause and answers with the fixed text.
- */
-export const unwrapHostAccess = <T>(result: HostAccessResult<T>): T => {
-  if (result.ok) return result.value;
-  const { error } = result;
-  throw error.kind === 'failed' && error.cause !== undefined ? error.cause : error;
-};
-
-// Parses input through a schema and answers the output, or the refusal naming each failing field.
-export const parseInput = <TSchema extends v.GenericSchema>(
-  schema: TSchema,
-  input: unknown,
-): HostAccessResult<v.InferOutput<TSchema>> => {
-  const parsed = v.safeParse(schema, input);
-  return parsed.success
-    ? succeed(parsed.output)
-    : fail(
-        new HostAccessError('Invalid input', 'invalid', {
-          issues: parsed.issues.map((issue) => ({
-            path: v.getDotPath(issue) ?? '',
-            message: issueText(issue),
-          })),
-        }),
-      );
-};

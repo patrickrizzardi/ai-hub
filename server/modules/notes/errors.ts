@@ -1,5 +1,5 @@
-import * as v from 'valibot';
-import { issueText } from '../validation/issueText';
+import { resultKit } from '../validation';
+import type { KitResult } from '../validation';
 import type { NoteView } from '../../../shared/validation/Note';
 import type { NoteCleanupView } from '../../../shared/validation/NoteCleanup';
 
@@ -41,54 +41,15 @@ export class NoteError extends Error {
   }
 }
 
-export type NoteResult<T> = { ok: true; value: T } | { ok: false; error: NoteError };
+export type NoteResult<T> = KitResult<NoteError, T>;
 
-export const succeed = <T>(value: T): NoteResult<T> => ({ ok: true, value });
+const kit = resultKit(NoteError, 'Notes could not be read or written');
 
-export const fail = <T>(error: NoteError): NoteResult<T> => ({ ok: false, error });
+export const { succeed, fail, invalidInput, parseInput, attempt } = kit;
+
+export const unwrapNote = kit.unwrap;
 
 export const noSuchNote = (): NoteError => new NoteError('No such note', 'notFound');
 
 export const invalidField = (path: string, message: string): NoteError =>
   new NoteError('Invalid input', 'invalid', { issues: [{ path, message }] });
-
-// A schema's refusal as a 400's list of issues, each by its dotted path.
-export const invalidInput = (issues: ReadonlyArray<v.BaseIssue<unknown>>): NoteError =>
-  new NoteError('Invalid input', 'invalid', {
-    issues: issues.map((issue) => ({ path: v.getDotPath(issue) ?? '', message: issueText(issue) })),
-  });
-
-/*
- * Runs the work and answers its result. A NoteError thrown inside it (the module throws one to
- * abandon a transaction, so nothing half-written commits) becomes that refusal; anything else
- * (a database error) becomes a 'failed' refusal holding the original, so nothing throws past the
- * module's boundary.
- */
-export const attempt = async <T>(work: () => Promise<T>): Promise<NoteResult<T>> => {
-  try {
-    return succeed(await work());
-  } catch (error) {
-    if (error instanceof NoteError) return fail(error);
-    return fail(new NoteError('Notes could not be read or written', 'failed', { cause: error }));
-  }
-};
-
-/*
- * The value of a result, or throws its refusal, for a caller with no value path (a route, whose
- * onError turns the throw into a response, or the prompt's note read). A 'failed' refusal throws
- * what it holds (the database's own error), so onError logs the cause and answers with the fixed text.
- */
-export const unwrapNote = <T>(result: NoteResult<T>): T => {
-  if (result.ok) return result.value;
-  const { error } = result;
-  throw error.kind === 'failed' && error.cause !== undefined ? error.cause : error;
-};
-
-// Parses input through a schema and answers the output, or the refusal naming each failing field.
-export const parseInput = <TSchema extends v.GenericSchema>(
-  schema: TSchema,
-  input: unknown,
-): NoteResult<v.InferOutput<TSchema>> => {
-  const parsed = v.safeParse(schema, input);
-  return parsed.success ? succeed(parsed.output) : fail(invalidInput(parsed.issues));
-};
