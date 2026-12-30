@@ -2,6 +2,7 @@ import { ATTENTION } from '../../org/running/runStates';
 import { runState } from '../../org/running/sessionTrees';
 import { matchesSearch, sortedBy } from '../../library/logic/libraryLists';
 import type { SortState } from '@/lib/sort';
+import { newestBy } from '@/lib/sort';
 import type { SortColumn } from '../../library/logic/libraryLists';
 import type { SessionView } from '../api/types';
 import type { ContextFill } from './present';
@@ -65,8 +66,7 @@ const runningTier = ({ session }: SessionRow): 0 | 1 | 2 => {
   return ATTENTION.has(state) ? 1 : 0;
 };
 
-const newestFirst = (left: SessionRow, right: SessionRow): number =>
-  recency(right.session) - recency(left.session);
+const newestFirst = newestBy((row: SessionRow) => lastActivityAt(row.session), { idTie: false });
 
 export const sessionColumns: ReadonlyArray<SortColumn<SessionRow>> = [
   { key: 'recent', label: 'Recent', kind: 'number', value: (row) => recency(row.session) },

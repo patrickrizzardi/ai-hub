@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
 
 import { inBackground } from '@/lib/background';
+import { newestBy } from '@/lib/sort';
 
 /** Every key the Inbox caches under; one place, so a swap and a fetch never disagree. */
 export const inboxKeys = {
@@ -45,8 +46,7 @@ export const entryOf = (detail: LibraryChangeDetail): LibraryChangeEntry => {
 };
 
 /** The order the server lists in: last written to first, the later id first among equal times. */
-const newestFirst = (a: LibraryChangeEntry, b: LibraryChangeEntry): number =>
-  Date.parse(b.revisedAt) - Date.parse(a.revisedAt) || b.id - a.id;
+const newestFirst = newestBy((entry: LibraryChangeEntry) => entry.revisedAt);
 
 /**
  * Puts `entry` into a cached list in place of the entry with its id, or where it belongs in the

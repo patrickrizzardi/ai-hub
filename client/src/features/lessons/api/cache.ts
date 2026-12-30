@@ -5,6 +5,7 @@ import type { LessonReviewPlan } from '@shared/validation/LessonReview';
 
 import { inBackground } from '@/lib/background';
 import { applyVersioned } from '@/lib/liveCache';
+import { newestBy } from '@/lib/sort';
 
 import type { ReviewsData } from '../logic/reviewsView';
 import { allPlans, withLesson, withPlanRow } from '../logic/reviewsView';
@@ -15,8 +16,7 @@ export const lessonsKeys = {
   reviews: ['lessons', 'reviews'] as const,
 };
 
-const newestFirst = (a: LessonView, b: LessonView): number =>
-  Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id;
+const newestFirst = newestBy((lesson: LessonView) => lesson.createdAt);
 
 const readAgainWhenOut = (client: QueryClient, queryKey: ReadonlyArray<string>): void => {
   if (client.isFetching({ queryKey }) > 0) {

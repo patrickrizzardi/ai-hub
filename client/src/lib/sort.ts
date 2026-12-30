@@ -104,3 +104,35 @@ export const compareNames = (left: string, right: string): number =>
 export const byName = <Row extends { readonly name: string }>(
   rows: ReadonlyArray<Row>,
 ): Array<Row> => [...rows].sort((left, right) => compareNames(left.name, right.name));
+
+interface NewestByOptions {
+  readonly idTie?: boolean;
+}
+
+export function newestBy<Row extends { readonly id: number }>(
+  timestampOf: (row: Row) => string,
+): (left: Row, right: Row) => number;
+export function newestBy<Row>(
+  timestampOf: (row: Row) => string,
+  options: { readonly idTie: false },
+): (left: Row, right: Row) => number;
+export function newestBy<Row extends { readonly id?: number }>(
+  timestampOf: (row: Row) => string,
+  { idTie = true }: NewestByOptions = {},
+): (left: Row, right: Row) => number {
+  return (left, right) =>
+    Date.parse(timestampOf(right)) - Date.parse(timestampOf(left)) ||
+    (idTie ? (right.id ?? 0) - (left.id ?? 0) : 0);
+}
+
+export const newestOf = <Row>(
+  rows: ReadonlyArray<Row>,
+  timestampOf: (row: Row) => string,
+): Row | undefined =>
+  rows.reduce<Row | undefined>(
+    (newest, row) =>
+      newest === undefined || Date.parse(timestampOf(row)) > Date.parse(timestampOf(newest))
+        ? row
+        : newest,
+    undefined,
+  );
