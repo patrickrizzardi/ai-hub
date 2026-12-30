@@ -5,7 +5,7 @@ import { failure, signalOf, toolText } from './contract';
 import type { HubOps } from './contract';
 import type { HubToolLimits } from './settings';
 import { sshAnswerText } from './ssh';
-import { serverField, timeoutField } from './sshFields';
+import { maxCallSeconds, serverField, timeoutField } from './sshFields';
 
 /*
  * The ssh_probe tool: one fixed, read-only look at one of the user's own servers (the work is
@@ -20,7 +20,7 @@ const describeTool = (): string =>
   `Run one fixed, read-only probe over SSH; it changes nothing on the server. A probe is a command the hub builds from the probe's name and arguments: you cannot give a command, a flag or a shell line, and a name or an argument not listed here is refused and nothing runs. The probes are:
 ${probeCatalogText()}`;
 
-const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
+const inputShape = (callCapSeconds: number): Record<string, z.ZodType> => ({
   server: serverField,
   probe: z.string().min(1).max(100).describe("The probe's name from the list in the description"),
   args: z
@@ -29,15 +29,14 @@ const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
     .describe(
       `The probe's arguments by name, as the list gives them (for example {"unit": "nginx.service", "lines": 200}). Left out: none, right for a probe that takes none. A missing argument, an argument the probe does not take or a value that does not match is refused naming the argument`,
     ),
-  timeoutSeconds: timeoutField(maxCallSeconds),
+  timeoutSeconds: timeoutField(callCapSeconds),
 });
 
 export const sshProbeTool = (
   ops: HubOps,
   limits: HubToolLimits,
-): ReturnType<typeof tool<ReturnType<typeof inputShape>>> => {
-  const maxCallSeconds = Math.floor(limits.waitMs / 1000);
-  return tool('ssh_probe', describeTool(), inputShape(maxCallSeconds), async (input, extra) => {
+): ReturnType<typeof tool<ReturnType<typeof inputShape>>> =>
+  tool('ssh_probe', describeTool(), inputShape(maxCallSeconds(limits)), async (input, extra) => {
     try {
       const { server, probe, args, timeoutSeconds } = input as {
         server: string;
@@ -54,4 +53,3 @@ export const sshProbeTool = (
       return failure('ssh_probe refused', error);
     }
   });
-};

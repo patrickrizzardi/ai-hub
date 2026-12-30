@@ -4,7 +4,7 @@ import { SSH_MAX_COMMAND_CHARACTERS, SSH_STREAM_MAX_BYTES } from '../../hostAcce
 import { failure, signalOf, toolText } from './contract';
 import type { HubOps, SshAnswer } from './contract';
 import type { HubToolLimits } from './settings';
-import { serverField, timeoutField } from './sshFields';
+import { maxCallSeconds, serverField, timeoutField } from './sshFields';
 
 /*
  * The ssh tool: one command on one of the user's own servers (the work is sessions/hubSsh.ts over
@@ -24,11 +24,11 @@ const describeTool = (): string =>
 
 With detached true the command is started on the server so that it keeps running after this call returns and after a hub restart, and the call answers at once with a job id, no output and no exit code. It has no time limit and no input; each stream is kept up to ${SSH_STREAM_MAX_BYTES / KIB} KiB, past which it is ended the next time it writes. When it ends, the hub reads its exit code and output from the server and sends them to you as a hub message naming the job id, even when this run or your access has ended meanwhile; the message waits while the owner's SSH switch is off or the server cannot be reached. The server needs sh, base64 and head, and the job keeps its files in the SSH user's home under .cache/chief-hub-jobs until the hub has read them. You cannot stop, list or read a detached job: you can only wait for the message.`;
 
-const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
+const inputShape = (callCapSeconds: number): Record<string, z.ZodType> => ({
   server: serverField,
   command: z.string().min(1).max(SSH_MAX_COMMAND_CHARACTERS).describe('The command line to run'),
   timeoutSeconds: timeoutField(
-    maxCallSeconds,
+    callCapSeconds,
     'With detached true it limits only the connecting and the start, never the command.',
   ),
   detached: z
@@ -66,9 +66,8 @@ const attachedAnswerText = (answer: SshAnswer): string =>
 export const sshTool = (
   ops: HubOps,
   limits: HubToolLimits,
-): ReturnType<typeof tool<ReturnType<typeof inputShape>>> => {
-  const maxCallSeconds = Math.floor(limits.waitMs / 1000);
-  return tool('ssh', describeTool(), inputShape(maxCallSeconds), async (input, extra) => {
+): ReturnType<typeof tool<ReturnType<typeof inputShape>>> =>
+  tool('ssh', describeTool(), inputShape(maxCallSeconds(limits)), async (input, extra) => {
     try {
       const { server, command, timeoutSeconds, detached } = input as {
         server: string;
@@ -85,4 +84,3 @@ export const sshTool = (
       return failure('ssh refused', error);
     }
   });
-};

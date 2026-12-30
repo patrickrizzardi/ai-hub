@@ -4,7 +4,7 @@ import { SSH_FETCH_FOLDER, SSH_FETCH_MAX_BYTES } from '../../hostAccess/sshLimit
 import { failure, signalOf, toolText } from './contract';
 import type { HubOps, SshFetchAnswer } from './contract';
 import type { HubToolLimits } from './settings';
-import { serverField, timeoutField } from './sshFields';
+import { maxCallSeconds, serverField, timeoutField } from './sshFields';
 
 /*
  * The ssh_fetch tool: one file copied from one of the user's own servers into the agent's sandbox
@@ -23,7 +23,7 @@ const MAX_PATH_CHARACTERS = 4096;
 const describeTool = (): string =>
   `Copy one file from one of the owner's servers into your own sandbox over SFTP, changing nothing on the server and nothing on the hub but the copy, and answer with the path of the copy and its size in bytes. It needs no shell on the server and works against Windows OpenSSH and Linux alike. The file is copied as it is, whatever its type, to /tmp/${SSH_FETCH_FOLDER}/<id>/<name>, in a folder of its own for each call, where <name> is the remote file's name with every character outside letters, digits, dot, dash and underscore changed to an underscore. The copy is removed when your run ends. It copies one regular file, at most ${SSH_FETCH_MAX_BYTES / MIB} MB; a larger file, a path that names no file, a directory and a file the SSH user may not read are refused, and no copy is made. It is also refused when your session has no running sandbox, or when /tmp/${SSH_FETCH_FOLDER} exists as anything but a real folder (a symlink, a file).`;
 
-const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
+const inputShape = (callCapSeconds: number): Record<string, z.ZodType> => ({
   server: serverField,
   path: z
     .string()
@@ -32,7 +32,7 @@ const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
     .describe(
       "One file's path as the server's own file system names it, with no wildcard (* ? [) and no control character: /home/me/shot.png on Linux, C:/Users/me/shot.png on Windows (forward slashes are safest), ~/shot.png for the SSH user's home. A relative path starts at that home",
     ),
-  timeoutSeconds: timeoutField(maxCallSeconds),
+  timeoutSeconds: timeoutField(callCapSeconds),
 });
 
 export const sshFetchAnswerText = (answer: SshFetchAnswer): string =>
@@ -45,9 +45,8 @@ export const sshFetchAnswerText = (answer: SshFetchAnswer): string =>
 export const sshFetchTool = (
   ops: HubOps,
   limits: HubToolLimits,
-): ReturnType<typeof tool<ReturnType<typeof inputShape>>> => {
-  const maxCallSeconds = Math.floor(limits.waitMs / 1000);
-  return tool('ssh_fetch', describeTool(), inputShape(maxCallSeconds), async (input, extra) => {
+): ReturnType<typeof tool<ReturnType<typeof inputShape>>> =>
+  tool('ssh_fetch', describeTool(), inputShape(maxCallSeconds(limits)), async (input, extra) => {
     try {
       const { server, path, timeoutSeconds } = input as {
         server: string;
@@ -63,4 +62,3 @@ export const sshFetchTool = (
       return failure('ssh_fetch refused', error);
     }
   });
-};
