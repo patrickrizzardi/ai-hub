@@ -1,11 +1,10 @@
 import type { UUID } from 'node:crypto';
-import type { Options, Query, SDKResultMessage, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
-import Session from '../../database/models/Session';
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
 import { hubSettings } from '../settings/hubSettings';
 import { nudgeContent } from '../sessions/nudgeContent';
-import type { SessionEvent, SessionEventBody } from '../../../shared/validation/SessionEvent';
+import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { composeSystemPrompt, launchBlocks } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
 import { claimSession, markContextNudged } from './sessionRow';
@@ -13,9 +12,7 @@ import { sessionStore } from './sessionStore';
 import { spawnCli } from './spawnCli';
 import { createBlockStream } from './blockStream';
 import { createDrainReply } from './drainReply';
-import { trackMainFrame } from './mainFrame';
-import type { DrainReply } from './drainReply';
-import type { BlockStream, TurnBlock } from './blockStream';
+import type { BlockStream } from './blockStream';
 import { bashTimeoutEnv } from './bashTimeout';
 import { cliEnv } from './settings';
 import { accessOf, NO_SERVICES, redactingStore, turnAccount, turnRedaction } from './turnAccess';
@@ -26,59 +23,36 @@ import { projectOrStopped, stoppedBeforeSpawn } from './stopBeforeSpawn';
 import { connectTurnServers } from '../mcp/turnServers';
 import type { RemoteMcpRef, TurnMcpServers } from '../mcp/turnServers';
 import type { TurnServices } from './turnAccess';
-import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
-import type { TurnControl } from './turnControl';
 import { attachmentEvents, pushStamper } from '../images/send';
 import { createTurnInput, promptOf } from './turnInput';
-import type { Message, TurnInput, TurnPrompt } from './turnInput';
-import { createContextTracker, contextEvent, contextWindowOfModel } from './contextTracker';
-import type { ContextTracker } from './contextTracker';
+import type { Message, TurnPrompt } from './turnInput';
+import { createContextTracker, contextWindowOfModel } from './contextTracker';
 import { classifyRunError, TurnError } from './runError';
-import type { RunFailure } from './runError';
 import { firstContextNudgeTokens } from './contextNudgeLevels';
 import { createRunWatch } from './runWatch';
 import type { RunWatch, RunWatchActions } from './runWatch';
-import { createModelWatch, stallNotice, unrecordedUsageNotice } from './turnNotice';
-import type { ModelWatch } from './turnNotice';
+import { createModelWatch, stallNotice } from './turnNotice';
 import { createRequestLog } from './requestLog';
 import type { RequestLog } from './requestLog';
 import { toolObserverFor } from '../liveWork/ingest';
 import { createToolTracker } from './toolEvents';
-import type { ToolTracker } from './toolEvents';
 import type { HubToolSet } from './tools';
 import { toolchainsBlock } from '../toolchains/prompt';
-import { isCommandLifecycle } from './commandLifecycle';
-import { trackDelivery } from './turnDelivery';
 import { modelFamily, trackUsage } from './usage';
-import { addResult } from './runOutcome';
-import { recordUsageWithRetry } from './retriedUsage';
-import type { Outcome } from './runOutcome';
-import type { TurnTokens, UsageTracker } from './usage';
+import { consume, openQuery } from './readTurn';
+import type {
+  Emit,
+  ExecuteExtras,
+  HubNudge,
+  LiveSession,
+  SessionRef,
+  Turn,
+  TurnResult,
+} from './turnTypes';
 
-/*
- * SessionRef: which conversation a call belongs to, and whose. `id` is a uuid the caller mints for
- * a new session and keeps for every later call. `resume` decides new vs existing: true continues
- * the transcript stored under `id`, absent or false starts a fresh conversation with that id. The
- * transcript is loaded from the sessionMessages table, so a resume does not depend on `cwd`.
- * An id that already belongs to another user is refused, for a fresh start and a resume alike.
- *
- * The Claude account is not the caller's to give: every turn works it out as it starts
- * (sessions/account.ts accountForTurn: the session's pin, an ancestor's, its project's, the
- * default), runs on that account's token from the secrets store, and writes it on the session row
- * as the account its latest turn used. So the account can change between turns of one session; a
- * turn already running finishes on the one it started with, and each usage row carries its own.
- */
-export interface SessionRef {
-  userId: number;
-  id: string;
-  resume?: boolean;
-}
-
-// A session once its turn has started: the account the turn runs on is known.
-interface LiveSession extends SessionRef {
-  accountId: number;
-}
+export type { ExecuteExtras, HubNudge, SessionRef, Turn, TurnResult, TurnRun } from './turnTypes';
+export type { Message, TurnPrompt } from './turnInput';
 
 /*
  * RunOptions: the everyday knobs, different on almost every call, so there are no defaults:
@@ -117,89 +91,6 @@ export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'ti
     context: Array<PromptPart>;
   };
 
-const usd = (micros: number): number => micros / 1_000_000;
-
-export interface TurnResult {
-  blocks: Array<TurnBlock>;
-  // the run's last result; each result of the run has usage rows under its own uuid
-  resultUuid: string;
-  // a cancelled turn is not an error; any errored result of the run makes it one
-  isError: boolean;
-  // why the run ended in error, classified from its errored result (runError.ts); null when
-  // isError is false
-  failure: RunFailure | null;
-  // true when the turn was stopped by cancel() (or by a client that went away)
-  cancelled: boolean;
-  // the SDK's reason for ending the turn (the errored result's, else the last's); null when none
-  terminalReason: string | null;
-  turnUsd: number;
-  totalUsd: number;
-  // what the run spent, its results together, as their usage rows record it (zero: no usage)
-  tokens: TurnTokens;
-  // the run's wall-clock time: its results' duration_ms added up, so it pairs with the tokens
-  durationMs: number;
-  // null when the turn ended before any API call, so there is no reading
-  contextUsed: number | null;
-  contextMax: number;
-  // send() messages the model never received; the caller starts a new turn with them
-  undelivered: Array<{ id: string; text: Message }>;
-  // a turn stopped before its spawn only (stopBeforeSpawn.ts): its first message, never received
-  unopened?: { id: string; prompt: TurnPrompt; carried: Array<string> };
-  // the pieces of the system prompt that were sent, each with its owner, for the caller to persist
-  systemPrompt: Array<PromptPart>;
-  // the hub's stall watchdog stopped the turn (runWatch.ts); cancelled is then true too
-  stalled: boolean;
-  // the first context nudge size the run read when it started; 0 is off. With contextUsed it tells a
-  // report whether the session's context is large (sessions/reports.ts)
-  contextNudgeTokens: number;
-  // the hub's context nudge reached the model in this run (the model began it): the run's closing
-  // reply is then likely the checklist it asked for, not the answer to the task
-  contextNudged: boolean;
-}
-
-// Inside a turn events are emitted without their session id; createSafeEmit stamps it on.
-type Emit = (event: SessionEventBody) => void;
-
-export interface ExecuteExtras {
-  // receives every event with its sessionId
-  emit: (event: SessionEvent) => void;
-  settings?: Partial<ProjectSettings>;
-  // ids of send() messages an earlier turn left undelivered and this turn's first message carries;
-  // each is reported delivered (messageDelivered) once, when the model starts that first message
-  carried?: Array<string>;
-  // the id the run is recorded under (sessions/runLog.ts), which its request rows carry too;
-  // absent, the run mints its own
-  runId?: string;
-  // the id the turn's first message is stamped with; absent, the turn mints one. The hub mints it
-  // so it can tell the sender (the `sent` reply) before the turn starts
-  openingId?: UUID;
-  // asked before a nudge is pushed; true when the hub held it instead (sessions/turns.ts holdNudge)
-  holdNudge?: (message: string) => boolean;
-}
-
-export type { Message, TurnPrompt } from './turnInput';
-
-/*
- * A turn in flight. send folds a message into the running turn and returns the id that the
- * messageDelivered event echoes (the caller's when it gives one), or null once the turn has ended
- * (nothing was sent). cancel stops the turn; it is idempotent, and the turn still ends with a
- * result, recorded as usage and reported as turnEnd with cancelled true. done resolves with the
- * turn's result and rejects when the turn fails, after an error event has gone out.
- */
-export interface Turn {
-  send: (message: Message, id?: UUID) => string | null;
-  cancel: () => void;
-  // how many pushed messages the model has not started on yet (what a cancel would drop); a turn
-  // that cannot say (a test's stand-in) has none
-  pending?: () => number;
-  // every thinking or answer block of the turn so far that has sent text, oldest first, as
-  // blockSnapshot events for `sessionId`, scrubbed as the live events are; empty when the stream
-  // has not started or has sent no text. A turn that cannot say (a test's stand-in) has none.
-  // O(length of the turn's text).
-  blockSnapshots?: () => Array<SessionEvent>;
-  done: Promise<TurnResult>;
-}
-
 const STALLED_MESSAGE =
   'The run stalled: nothing arrived from the agent while no tool call was running, so the hub stopped it.';
 
@@ -228,230 +119,11 @@ const createSafeEmit = (
   };
 };
 
-// A nudge the hub pushed into a turn: its kind and its text as the client shows it.
-export interface HubNudge {
-  kind: 'run' | 'context';
-  text: string;
-  level?: number;
-}
-
 // The window the turn starts with: the requested model's, until a call reports the model it ran on
 // (contextTracker.ts). An unknown model throws, so a turn fails before it is spawned.
 const startingWindow = (requestedModel: string): number => {
   modelFamily(requestedModel);
   return contextWindowOfModel(requestedModel);
-};
-
-// Everything the stream loop needs to know about one running turn.
-export interface TurnRun {
-  session: LiveSession;
-  runId: string;
-  emit: Emit;
-  stream: BlockStream;
-  context: ContextTracker;
-  control: TurnControl;
-  // pushed messages the model has not started on yet, id to message
-  pending: Map<string, Message>;
-  // the system prompt pieces this turn was started with
-  systemPrompt: Array<PromptPart>;
-  // what the stream shows about the models, for the turnNotice (turnNotice.ts)
-  models: ModelWatch;
-  // the run's API requests and the cache-miss detector (requestLog.ts)
-  requests: RequestLog;
-  // the turn's first message and the earlier messages it carries; null once it has started
-  opening: { id: string; carried: Array<string> } | null;
-  // the nudges and the stall watchdog (runWatch.ts)
-  watch: RunWatch;
-  // the turn's toolUse and toolResult events (toolEvents.ts)
-  tools: ToolTracker;
-  // the nudges the hub pushed into the turn, by id: never reported delivered, never carried on; a
-  // nudge's own event goes out when the model begins it
-  hubSent: Map<string, HubNudge>;
-  // whether the stall watchdog stopped the turn
-  stalled: () => boolean;
-  // the kinds of nudge the model has begun in this turn (a nudge pushed but not begun is not here)
-  nudgesTaken: Set<HubNudge['kind']>;
-  // the context nudge setting the turn started with
-  contextNudgeTokens: number;
-  // ends the CLI's input; the CLI then finishes what it already holds and exits
-  closeInput: () => void;
-  // whether the turn's abort controller has fired (the cancel backstop or a stall kill)
-  aborted: () => boolean;
-  // records a result of the turn's process as its own share (usage.ts trackUsage)
-  record: UsageTracker['record'];
-  // the answers the CLI gives in the drain, which are never streamed (drainReply.ts)
-  drain: DrainReply;
-  // told when the model begins a nudge of the hub's, once per nudge
-  nudgeBegun: (nudge: HubNudge) => void;
-}
-
-// Stores the turn's context, then emits the final context and cost (the usage is recorded already,
-// by noteResult). turnEnd is the caller's to emit, so the turn's terminal event stays in one place.
-const finishTurn = async (
-  { first: m, last, errored, cancelled, turnMicros, totalMicros, tokens, durationMs }: Outcome,
-  run: TurnRun,
-  undelivered: TurnResult['undelivered'],
-  unrecorded: Array<string>,
-): Promise<TurnResult> => {
-  const { session, emit } = run;
-  run.stream.close();
-  const used = run.context.used();
-  const max = run.context.window();
-  if (used === null) {
-    // An error before any API call leaves no reading; the session keeps its previous one.
-    // Still bump updatedAt, which doubles as last-active.
-    await Session.update({ updatedAt: new Date() }, { where: { id: session.id } });
-  } else {
-    await Session.update(
-      { contextTokens: used, contextWindow: max },
-      { where: { id: session.id } },
-    );
-    emit(contextEvent(used, max));
-  }
-  emit({ type: 'cost', turnUsd: usd(turnMicros), totalUsd: usd(totalMicros) });
-  const notice = run.models.noticeFor(m);
-  if (notice !== null) {
-    // model names and the session id only, never message text
-    console.warn(
-      `Session ${session.id}: ${notice.kind}, requested ${notice.requestedModel ?? 'unknown'}, actual ${notice.actualModel ?? 'unknown'}`,
-    );
-    emit(notice);
-  }
-  const missNotice = await run.requests.finish();
-  if (missNotice !== null) {
-    // numbers and ids only, never message text
-    console.warn(`Session ${session.id}: cacheMiss. ${missNotice.message}`);
-    emit(missNotice);
-  }
-  if (unrecorded.length > 0) emit(unrecordedUsageNotice(unrecorded));
-  // a stall the turn wound down from on its own; one it finished before the stop landed is no stall
-  const stalled = run.stalled() && cancelled;
-  if (stalled) emit(stallNotice());
-  const failed = !cancelled && errored !== null;
-  if (failed) {
-    // The agent's own error text is kept here and nowhere else (see the catch in startTurn).
-    console.error(`Session ${session.id}: run ${run.runId} ended with an error result`, {
-      subtype: errored.subtype,
-      terminalReason: errored.terminal_reason,
-      errors: errored.subtype === 'success' ? errored.result : errored.errors,
-      apiErrorStatus: errored.subtype === 'success' ? errored.api_error_status : undefined,
-    });
-  }
-  return {
-    blocks: run.stream.blocks,
-    resultUuid: last.uuid,
-    isError: failed,
-    failure: failed ? classifyRunError({ result: errored }) : null,
-    cancelled,
-    terminalReason: (cancelled ? last : (errored ?? last)).terminal_reason ?? null,
-    turnUsd: usd(turnMicros),
-    totalUsd: usd(totalMicros),
-    tokens,
-    durationMs,
-    contextUsed: used,
-    contextMax: max,
-    undelivered,
-    systemPrompt: run.systemPrompt,
-    stalled,
-    contextNudgeTokens: run.contextNudgeTokens,
-    contextNudged: run.nudgesTaken.has('context'),
-  };
-};
-
-/*
- * Reads the agent's stream until its result. A message pushed in the turn's last moments is already
- * in the CLI's hands at the result, and the CLI runs it as its own turn right after; calling it
- * undelivered then sends it again and the model answers it twice. So a result with messages
- * pending (not cancelled) ends the CLI's input and the turn goes on as a live one, the drain: Stop
- * interrupts it, the run watchdog sees its frames, the session stays running, and a send() meanwhile
- * is kept pending (the input is closed) to be carried to the next turn. A message the CLI starts
- * in the drain is delivered; one it never starts is undelivered. The drain's events are not
- * streamed (the transcript holds it), but its answer is added to the turn's blocks (drainReply.ts)
- * so the run's reply carries it. Every result of the run, the drain's too, is recorded as usage in
- * order (noteResult) and counts toward the outcome (runOutcome.ts).
- */
-const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
-  const results: { outcome: Outcome | null } = { outcome: null };
-  // the one place a result is taken in, the drain's too: recorded as usage (retried, else noted as unrecorded), then added up
-  const unrecorded: Array<string> = [];
-  const noteResult = async (m: SDKResultMessage): Promise<void> => {
-    const { spent, recorded } = await recordUsageWithRetry(
-      async () => run.record(m, run.session),
-      m,
-      run.session.id,
-      results.outcome?.totalMicros ?? 0,
-    );
-    if (!recorded) unrecorded.push(m.uuid);
-    results.outcome = addResult(results.outcome, m, spent);
-  };
-  const taken: { list: TurnResult['undelivered'] | null } = { list: null };
-  // The turn is over: finished and its pending taken with no await between, so a send() that races
-  // gets null. Called before a break, whose iterator return() awaits.
-  const settle = (): void => {
-    run.control.finish();
-    taken.list ??= [...run.pending].map(([id, text]) => ({ id, text }));
-    run.pending.clear();
-  };
-  let draining = false;
-  try {
-    for await (const m of response) {
-      run.watch.note(m);
-      if (isCommandLifecycle(m)) {
-        trackDelivery(m, run, draining);
-        continue;
-      }
-      if (m.type === 'result') {
-        if (draining) run.drain.close();
-        await noteResult(m);
-        if (run.pending.size === 0 || results.outcome?.cancelled === true) {
-          settle();
-          break;
-        }
-        draining = true;
-        run.closeInput();
-        continue;
-      }
-      // the drain's other frames are the transcript's
-      if (draining) {
-        run.drain.note(m);
-        continue;
-      }
-      trackMainFrame(m, run);
-    }
-  } catch (error) {
-    // past the result only an abort is expected to end the read; any other error is logged
-    if (results.outcome === null) throw error;
-    if (!run.aborted()) console.error(`Session ${run.session.id}: read after result failed`, error);
-  }
-  const { outcome } = results;
-  if (outcome === null) {
-    throw new TurnError('The query ended without a result message', { kind: 'no_result' });
-  }
-  settle();
-  // a drain the abort cut off ends with no result of its own, and was still stopped
-  const cancelled = outcome.cancelled || (draining && run.aborted());
-  return finishTurn({ ...outcome, cancelled }, run, taken.list ?? [], unrecorded);
-};
-
-// Hands the prompt channel to the spawned subprocess. If that throws, the subprocess has no
-// query to close it, so it is closed here.
-const openQuery = (warmup: WarmQuery, input: TurnInput): Query => {
-  try {
-    return warmup.query(input.iterable);
-  } catch (e) {
-    warmup.close();
-    throw e;
-  }
-};
-
-// Reads the query to its result, then releases the subprocess: also when a write throws.
-const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
-  try {
-    run.control.attach(response);
-    return await readStream(response, run);
-  } finally {
-    response.close();
-  }
 };
 
 /*

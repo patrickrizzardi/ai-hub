@@ -7613,7 +7613,7 @@
       "count": 12
     },
     "local/no-prose-comments": {
-      "count": 116
+      "count": 44
     }
   },
   "server/modules/claude/mainFrame.ts": {
