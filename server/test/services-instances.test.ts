@@ -758,7 +758,11 @@ describe('the one door', () => {
     onlyContainer().health = 'healthy';
     const after = make();
     await after.reconcile();
-    expect((await after.find(instance.id)).state).toBe('running');
+    const view = await eventually(
+      async () => after.find(instance.id),
+      (found) => found.state === 'running' && found.startedAt !== null,
+    );
+    expect([view.state, view.startedAt === null]).toEqual(['running', false]);
   });
 
   // Medium (the Services page's Recovering tag). Bug caught: the recovery staying set through the
