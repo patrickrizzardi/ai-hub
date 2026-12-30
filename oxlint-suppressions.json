@@ -7850,9 +7850,6 @@
   "server/modules/claude/tools/contract.ts": {
     "boundaries/module-boundaries": {
       "count": 5
-    },
-    "local/no-prose-comments": {
-      "count": 157
     }
   },
   "server/modules/claude/tools/dispatchAgent.ts": {
