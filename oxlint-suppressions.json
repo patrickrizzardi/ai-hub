@@ -9978,10 +9978,10 @@
   },
   "server/modules/sessions/hubMessage.ts": {
     "boundaries/module-boundaries": {
-      "count": 5
+      "count": 4
     },
     "local/no-prose-comments": {
-      "count": 55
+      "count": 41
     }
   },
   "server/modules/sessions/hubNoteCleanup.ts": {

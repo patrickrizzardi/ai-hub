@@ -21,8 +21,8 @@ import {
   endOfTaskMessage,
   heldPlanWakeMessage,
   planWakeMessage,
-} from './hubMessage';
-import type { BoardWakeLine } from './hubMessage';
+} from './hubMessageBoard';
+import type { BoardWakeLine } from './hubMessageBoard';
 import { watchCardAnswers } from './planChat';
 import { onSettledHolding } from './reports';
 import type { SettledHow } from './reports';

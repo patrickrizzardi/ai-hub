@@ -1,6 +1,6 @@
 import { cardsWithOpenStepsHeldBy } from '../board/openSteps';
 import type { HubOps } from '../claude/tools/contract';
-import { openStepsMessage } from './hubMessage';
+import { openStepsMessage } from './hubMessageBoard';
 import { inboxOf } from './inbox';
 
 /*

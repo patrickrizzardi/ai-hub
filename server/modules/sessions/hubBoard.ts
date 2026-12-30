@@ -30,7 +30,7 @@ import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 import { issuesText } from '../validation/issueText';
-import { understandingMessage } from './hubMessage';
+import { understandingMessage } from './hubMessageBoard';
 import { stillGranted } from './hubGrant';
 
 /*
