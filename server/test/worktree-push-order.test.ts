@@ -2,13 +2,6 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
-/*
- * The push of a changed worktree row to the owner's clients (worktrees/store.ts publishWorktree),
- * on a real hub repository and the real database. Medium tier: a push that arrives out of order
- * brings a removed worktree back in the Editor's list, because the client drops a removed row and
- * would add a late "active" one again.
- */
-
 let h: Harness;
 let userId = 0;
 let projectId = 0;
@@ -47,7 +40,6 @@ const rowOf = async (
   return row;
 };
 
-// Resolves with the worktree views the hub pushes, once `count` of them have left.
 const collectPushes = async (
   push: () => void,
   count: number,
@@ -70,10 +62,7 @@ const collectPushes = async (
   return pushed;
 };
 
-// Bug caught: pushes of one row that leave out of order. The first push reads a real repository's
-// default branch (slow); the second is for a project that is gone (a single query), so unchained
-// it overtakes the first and a removed row is followed by a stale active one.
-test('worktree rows are pushed in the order the hub changed them', async () => {
+test("Medium: worktree rows are pushed in the order the hub changed them (catches: pushes of one row that leave out of order. The first push reads a real repository's default branch (slow); the second is for a project that is gone (a single query), so unchained it overtakes the first and a removed row is followed by a stale active one)", async () => {
   const { publishWorktree } = await import('../modules/worktrees/store');
   const stale = await rowOf({ projectId, status: 'active' }, 9001);
   const removed = await rowOf({ projectId: 2_000_000_000, status: 'removed' }, 9001);
@@ -85,9 +74,7 @@ test('worktree rows are pushed in the order the hub changed them', async () => {
   expect(pushed[0]?.defaultBranch).toBe('main');
 });
 
-// Bug caught: a failed default branch read dropped the push, leaving clients stale until they
-// reconnect. A project whose stored GitHub address is malformed makes the read throw.
-test('a failed default branch read still pushes the row, with no default branch', async () => {
+test('Medium: a failed default branch read still pushes the row, with no default branch (catches: a failed default branch read dropped the push, leaving clients stale until they reconnect. A project whose stored GitHub address is malformed makes the read throw)', async () => {
   const { publishWorktree } = await import('../modules/worktrees/store');
   const { default: Project } = await import('../database/models/Project');
   const broken = (await h.newHubProject(userId, 'push-broken')).id;

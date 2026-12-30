@@ -8,28 +8,6 @@ import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
 
-/*
- * The seam a session's worktree, and a project's shared folder, run on: an agent confined to its
- * worktree by the real sandbox
- * (modules/claude/confine.ts), with the hub's repository the worktree is checked out of mounted
- * read-only beside it. The program run inside is a stand-in for the CLI, a shell script that runs
- * git in the worktree, tries to write the repository and to reach another session's worktree and
- * another project's repository, and writes what happened into the worktree. The worktrees are made
- * by the hub's own git (git/repoGit.ts), from a local repository standing in for GitHub.
- *
- * The last tests are real launches: a message to a session, through dispatch, sessionPlace
- * (worktrees/store.ts placeOf, or the project's shared folder), buildRunOptions and the real
- * startTurn, the real SDK spawning through confinedSpawn, with the SDK's CLI binary swapped for a
- * stand-in (as in agent-env.test.ts) that records where it runs and what it can reach: in a worktree
- * by writing a file there, in the read-only shared folder on its stderr, which the hub logs when the
- * stand-in exits with an error.
- *
- * High tier (the sandbox's boundary). Found by running it: git status, diff and log work read-only
- * with nothing set (git skips its optional index refresh when it cannot lock the index, so
- * GIT_OPTIONAL_LOCKS is not needed), and add, commit and a write into the repository fail in the
- * kernel.
- */
-
 let h: Harness;
 let scratch = '';
 let repoDir = '';
@@ -37,18 +15,14 @@ let otherRepo = '';
 let worktree = '';
 let sibling = '';
 let standIn = '';
-// the SDK's resume directories of this run and of another run, each with one saved tool result
 let resumeDir = '';
 let otherRunResumeDir = '';
 const TOOL_RESULT_FILE = 'projects/ws/session/tool-results/result.txt';
 const hubPackageJson = join(import.meta.dir, '..', '..', 'package.json');
-// the CLI the SDK starts in the real launch
 let cliStandIn = '';
 
-// the module's own, taken before the mock replaces the binding
 const realStartup = sdk.startup;
 
-// project ids no row of this run reaches, for the repositories the confinement tests make by hand
 const PROJECT = 900_001;
 const OTHER_PROJECT = 900_002;
 
@@ -90,7 +64,6 @@ beforeAll(async () => {
   worktree = newWorktreePath();
   await repoGit.addWorktree(repoDir, worktree, 'agent/x', 'refs/remotes/origin/main');
   await writeFile(join(worktree, 'a.txt'), 'two\n');
-  // another session's worktree of the same project
   sibling = newWorktreePath();
   await repoGit.addWorktree(repoDir, sibling, 'agent/y', 'refs/remotes/origin/main');
   resumeDir = join(tmpdir(), `claude-resume-${crypto.randomUUID()}`);
@@ -165,14 +138,7 @@ const launch = async (
   });
 };
 
-// Bug caught (read lines): the CLI's Read, which every agent holding a tool is granted, reaching
-// past the sandbox (another run's saved tool results, the hub's own tree), or unable to open the
-// agent's own folder or its run's tool-results folder, where an over-long tool result is saved.
-// Bug caught: git unusable inside (the agent sees no status, diff or log of its own work); the
-// agent able to write commits, the index or anything in the repository, or to see the workspaces;
-// or the sandbox mounting more of WORKTREES_ROOT than this worktree and its own repository, so a
-// session reads or writes another session's worktree or another project's repository.
-test('inside the sandbox, git reads the worktree and nothing writes the repository', async () => {
+test("High: inside the sandbox, git reads the worktree and nothing writes the repository (bug: the CLI's Read, which every agent holding a tool is granted, reaching past the sandbox (another run's saved tool results, the hub's own tree), or unable to open the agent's own folder or its run's tool-results folder, where an over-long tool result is saved; git unusable inside (the agent sees no status, diff or log of its own work); the agent able to write commits, the index or anything in the repository, or to see the workspaces; or the sandbox mounting more of WORKTREES_ROOT than this worktree and its own repository, so a session reads or writes another session's worktree or another project's repository)", async () => {
   expect(await launch(worktree, repoDir)).toBe(0);
   const lines = (await readFile(join(worktree, '.sandbox-out'), 'utf8')).trim().split('\n');
   expect(lines).toEqual([
@@ -195,9 +161,6 @@ test('inside the sandbox, git reads the worktree and nothing writes the reposito
   ]);
 });
 
-// Bug caught: a worktree run without its repository (git then fails), a repository mounted beside
-// a scratch folder, one that is not a project's repository under WORKTREES_ROOT, or a project's
-// shared folder mounted read-write (every session without a worktree could then write it).
 test.each([
   [
     'a worktree without its repository',
@@ -231,18 +194,15 @@ test.each([
     ],
     'only ever mounted read-only',
   ],
-])('refused before anything starts: %s', async (_name, place, refusal) => {
-  const [cwd, gitDir, readOnly] = place();
-  await expect(launch(cwd, gitDir, readOnly)).rejects.toThrow(refusal);
-});
+])(
+  "High: refused before anything starts: %s (bug: a worktree run without its repository (git then fails), a repository mounted beside a scratch folder, one that is not a project's repository under WORKTREES_ROOT, or a project's shared folder mounted read-write (every session without a worktree could then write it))",
+  async (_name, place, refusal) => {
+    const [cwd, gitDir, readOnly] = place();
+    await expect(launch(cwd, gitDir, readOnly)).rejects.toThrow(refusal);
+  },
+);
 
-// Bug caught: a session's live worktree not reaching its turn's launch (placeOf's answer dropped
-// in dispatch, buildRunOptions or startTurn), so the turn runs in the project's shared folder, or
-// in the worktree without its repository mounted beside it (git broken inside), the worktree not
-// writable (the session could change nothing at all), or with the project's folder still mounted;
-// the worktree not at /work/repo (the stable path the project cache's .cache hits need) or no
-// longer at its host path (a resumed session's old paths, and the path git recorded, break).
-test("a session's turn launches in its worktree, its repository read-only beside it", async () => {
+test("High: a session's turn launches in its worktree, its repository read-only beside it (bug: a session's live worktree not reaching its turn's launch (placeOf's answer dropped in dispatch, buildRunOptions or startTurn), so the turn runs in the project's shared folder, or in the worktree without its repository mounted beside it (git broken inside), the worktree not writable (the session could change nothing at all), or with the project's folder still mounted; the worktree not at /work/repo (the stable path the project cache's .cache hits need) or no longer at its host path (a resumed session's old paths, and the path git recorded, break))", async () => {
   const { default: Session } = await import('../database/models/Session');
   const { default: Worktree } = await import('../database/models/Worktree');
   const { default: Project } = await import('../database/models/Project');
@@ -284,7 +244,6 @@ test("a session's turn launches in its worktree, its repository read-only beside
       `run host-path test -f '${path}/a.txt'`,
     ].join('\n'),
   );
-  // the owner's socket: the agent's row pushed idle again is the last thing the turn's end does
   const socket = h.connect(userId);
   await socket.opened;
   const error = spyOn(console, 'error').mockImplementation(() => undefined);
@@ -318,11 +277,6 @@ test("a session's turn launches in its worktree, its repository read-only beside
   ]);
 });
 
-/*
- * A turn of a session with no worktree, in a project on the hub's layout whose default branch has
- * a.txt, through the real launch; answers what the stand-in printed on its stderr, one line per
- * command, which the hub logs (confine.ts) when it exits with an error, as it always does here.
- */
 const sharedRun = async (
   commands: Array<string>,
 ): Promise<{ lines: Array<string>; path: string; repo: string }> => {
@@ -354,7 +308,6 @@ const sharedRun = async (
       'exit 3',
     ].join('\n'),
   );
-  // the hub's log line of the stand-in's exit, the moment the hub writes it
   const prefix = `Agent process in ${project.workspacePath} exited with 3:`;
   const exited = Promise.withResolvers<string>();
   const error = spyOn(console, 'error').mockImplementation((...args: Array<unknown>) => {
@@ -383,11 +336,7 @@ const sharedRun = async (
   return { lines, path: project.workspacePath, repo };
 };
 
-// Bug caught: a session with no worktree able to write its project's shared folder (a file created
-// or changed there, by Bash or by the Write tool, which land on the same mount) or to commit with
-// its own git, so work lands where the hub's repository never sees it. High tier (the sandbox's
-// boundary, through the real launch).
-test('a session with no worktree can neither change a file of the shared folder nor commit there', async () => {
+test("High: a session with no worktree can neither change a file of the shared folder nor commit there (bug: a session with no worktree able to write its project's shared folder (a file created or changed there, by Bash or by the Write tool, which land on the same mount) or to commit with its own git, so work lands where the hub's repository never sees it)", async () => {
   const { lines, repo } = await sharedRun([
     'run create touch planted',
     'run modify sh -c "echo two >> a.txt"',
@@ -399,10 +348,7 @@ test('a session with no worktree can neither change a file of the shared folder 
   expect(await repoGit.tipOf(repo, 'refs/heads/planted')).toBeNull();
 });
 
-// Bug caught: the shared folder's repository not mounted beside it (or mounted at another path), so
-// git log, status and diff fail there and an agent cannot read the project's history without a
-// worktree. High tier (the sandbox's boundary, through the real launch).
-test('git log, status and diff work read-only in the shared folder', async () => {
+test("High: git log, status and diff work read-only in the shared folder (bug: the shared folder's repository not mounted beside it (or mounted at another path), so git log, status and diff fail there and an agent cannot read the project's history without a worktree)", async () => {
   const { lines } = await sharedRun([
     'run log git log -1 --format=%s',
     'run status git status --porcelain',
