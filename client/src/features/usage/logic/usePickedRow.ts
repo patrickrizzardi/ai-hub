@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { useEscape } from './useEscape';
+import { useEscape } from '@/lib/useEscape';
 
 export interface Picked {
   readonly table: string;
