@@ -13,6 +13,7 @@ import type {
   SessionsQuery,
 } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
+import { oneView } from '../oneView';
 import { carrierOfRoot, rootsOfObserverSessions, treeExtrasOf } from '../observers/panel';
 import type { TreeExtras } from '../observers/panel';
 import { hasListener, publishRowUpdated } from '../library/rowUpdated';
@@ -393,11 +394,8 @@ const whereOfSessionsQuery = async (
   return { where: { userId }, truncated: false };
 };
 
-export const findSession = async (userId: number, id: string): Promise<SessionView> => {
-  const [view] = await viewsOf([await ownedSession(userId, id)]);
-  if (view === undefined) throw notFound();
-  return view;
-};
+export const findSession = async (userId: number, id: string): Promise<SessionView> =>
+  oneView(viewsOf, await ownedSession(userId, id), notFound);
 
 // The sessions this one dispatched, oldest first.
 export const findChildren = async (userId: number, id: string): Promise<Array<SessionView>> => {
