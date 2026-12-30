@@ -8977,11 +8977,6 @@
       "count": 3
     }
   },
-  "server/modules/library/itemEdits.ts": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
   "server/modules/library/itemText.ts": {
     "local/no-prose-comments": {
       "count": 5
