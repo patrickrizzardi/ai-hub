@@ -1,3 +1,4 @@
+import { capitalise } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
@@ -16,7 +17,7 @@ export const madeAt = (iso: string): string => {
 
 const firstNameOf = (email: string): string => {
   const first = (email.split('@')[0] ?? '').split(/[._+-]+/u)[0] ?? '';
-  return first === '' ? email : first.charAt(0).toUpperCase() + first.slice(1);
+  return first === '' ? email : capitalise(first);
 };
 
 const GUEST_ACTOR = 'guest: ';

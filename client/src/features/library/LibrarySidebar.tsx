@@ -1,4 +1,4 @@
-import { plural } from '@/lib/words';
+import { capitalise, plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -197,7 +197,7 @@ const listStatus = <Row,>(
     return (
       <EmptyState
         title={`No ${noun} yet`}
-        description={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} you make show up here.`}
+        description={`${capitalise(noun)} you make show up here.`}
         action={<Button onClick={onNew}>New {singular[noun] ?? noun}</Button>}
       />
     );
@@ -254,7 +254,7 @@ const modelChips: ReadonlyArray<{ value: AgentChip; label: string; tip?: string 
   { value: 'live', label: 'Live', tip: 'Agents with a session running now' },
   ...Object.values(claudeModel).map((model) => ({
     value: model,
-    label: `${model.charAt(0).toUpperCase()}${model.slice(1)}`,
+    label: capitalise(model),
   })),
 ];
 
@@ -557,10 +557,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
           onClear={() => props.onPickedChange([])}
         />
       ) : null}
-      <ListBox
-        aria-label={section.charAt(0).toUpperCase() + section.slice(1)}
-        multiselectable={isBulk}
-      >
+      <ListBox aria-label={capitalise(section)} multiselectable={isBulk}>
         {rows[section]}
       </ListBox>
     </>

@@ -1,3 +1,4 @@
+import { capitalise } from '@/lib/words';
 import * as v from 'valibot';
 
 import { EnvNameSchema } from '@shared/validation/Secret';
@@ -27,7 +28,7 @@ export const envNameFrom = (friendly: string): string => {
  */
 export const friendlyNameFrom = (envName: string): string => {
   const words = envName.toLowerCase().replace(/_+/g, ' ').trim();
-  return words === '' ? envName : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+  return words === '' ? envName : capitalise(words);
 };
 
 /** Why the hub would refuse `envName` as a project secret's variable, or null when it takes it. */

@@ -1,4 +1,4 @@
-import { plural } from '@/lib/words';
+import { capitalise, plural } from '@/lib/words';
 import type { ChangeTargetKind, LessonView } from '@shared/validation/Lesson';
 
 interface Named {
@@ -9,10 +9,7 @@ interface Named {
 const targetWord = (kind: ChangeTargetKind): string =>
   kind === 'planQuestion' ? 'planning question' : kind;
 
-export const targetLabel = (kind: ChangeTargetKind): string => {
-  const word = targetWord(kind);
-  return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
-};
+export const targetLabel = (kind: ChangeTargetKind): string => capitalise(targetWord(kind));
 
 export const lessonWriter = (
   lesson: LessonView,

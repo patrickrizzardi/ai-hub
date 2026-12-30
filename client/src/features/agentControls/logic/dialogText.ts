@@ -1,4 +1,4 @@
-import { plural } from '@/lib/words';
+import { lowerFirst, plural } from '@/lib/words';
 import type { ControlsScope, ControlsSession } from '@shared/validation/AgentControls';
 
 import type { TrackedRow } from './dialogModel';
@@ -44,8 +44,6 @@ export const stopSummary = (allFinished: boolean, now: number, after: number): s
   if (allFinished) return 'Nothing left to interrupt';
   return `Interrupts ${now} now${after > 0 ? ` · lets ${after} finish first` : ''}`;
 };
-
-const lowerFirst = (text: string): string => `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 
 /** "waiting on 3 agents", or "waiting" when it waits on an answer. */
 export const waitingText = (waitingOn: number): string =>

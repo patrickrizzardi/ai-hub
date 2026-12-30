@@ -1,4 +1,4 @@
-import { plural } from '@/lib/words';
+import { lowerFirst, plural } from '@/lib/words';
 import type { StartFailureCause } from '@shared/validation/Services';
 import {
   readStartFailure,
@@ -281,9 +281,7 @@ export const failureWords = (label: string, service: string, failure: string): F
   const said = reason.replace(/\.$/, '');
   // the hub's own reasons are sentences ("Its health check failed") and read on after a colon in
   // lower case; a word in capitals (a service's "FATAL") is kept as written
-  const joined = /^[A-Z][a-z]/.test(said)
-    ? `${said.charAt(0).toLowerCase()}${said.slice(1)}`
-    : said;
+  const joined = /^[A-Z][a-z]/.test(said) ? lowerFirst(said) : said;
   return {
     cause,
     line,

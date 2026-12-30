@@ -1,3 +1,4 @@
+import { capitalise } from '@/lib/words';
 import type { UsageSpread } from '@shared/validation/UsageStats';
 import type { ReactNode } from 'react';
 
@@ -184,8 +185,6 @@ export interface FigureSpec<Row> {
   readonly tip: string;
 }
 
-const capital = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
-
 const spreadHeads: Readonly<Record<Exclude<Stat, 'total'>, string>> = {
   avg: 'avg',
   median: 'med',
@@ -210,7 +209,7 @@ export const figureColumns = <Row>(spec: FigureSpec<Row>): Array<DataColumn<Row>
     format:
       stat === 'total' && (spec.format === 'n1' || spec.format === 'n2') ? 'count' : spec.format,
     value,
-    tip: `${stat === 'total' ? '' : `${capital(statWords[stat])}: `}${spec.tip}`,
+    tip: `${stat === 'total' ? '' : `${capitalise(statWords[stat])}: `}${spec.tip}`,
   }));
 };
 
