@@ -4,7 +4,7 @@ import { namesOf } from '../../services/errors';
 import { SESSION_TAG_LENGTH } from '../../services/names';
 import type { ServiceEntry } from '../../services/projectTools';
 import { registry } from '../../services/registry';
-import { failure, signalOf, toolText, runTool } from './contract';
+import { failure, signalOf, toolText, runTool, readOnly } from './contract';
 import type { HubOps } from './contract';
 
 /*
@@ -200,7 +200,7 @@ export const servicesStatusTool = (ops: HubOps): ReturnType<typeof tool<typeof s
     statusInput,
     async () =>
       runTool('Services status refused', async () => statusText(await ops.services.status())),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const servicesStartTool = (ops: HubOps): ReturnType<typeof tool<typeof startInput>> =>

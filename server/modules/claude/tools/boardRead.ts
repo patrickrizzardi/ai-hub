@@ -5,7 +5,7 @@ import type { BoardPlanPageView, BoardPlanView } from '../../../../shared/valida
 import type { AgentBoard, AgentTaskDetail } from '../../board/agentReads';
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 import { cardHeader, cardLine, claimLines, refText, statusLegend } from './boardText';
-import { failure, toolText, runTool } from './contract';
+import { failure, toolText, runTool, readOnly } from './contract';
 import type { HubOps } from './contract';
 
 /*
@@ -162,7 +162,7 @@ export const readBoardTool = (ops: HubOps): ReturnType<typeof tool<typeof boardI
     READ_BOARD_DESCRIPTION,
     boardInput,
     async (filter) => runTool('Read refused', async () => boardText(await ops.boardRead(filter))),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const readTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof taskInput>> =>
@@ -180,7 +180,7 @@ export const readTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof taskInp
         return failure('Read refused', error);
       }
     },
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const readPlanTool = (ops: HubOps): ReturnType<typeof tool<typeof planInput>> =>
@@ -189,5 +189,5 @@ export const readPlanTool = (ops: HubOps): ReturnType<typeof tool<typeof planInp
     READ_PLAN_DESCRIPTION,
     planInput,
     async ({ id }) => runTool('Read refused', async () => planText(await ops.planRead(id))),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

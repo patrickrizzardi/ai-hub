@@ -41,7 +41,7 @@ import { escapePromptText } from '../../notes/promptText';
 import { bankLines } from './planBankText';
 import { REVISE_CAPS } from '../../planning/revise';
 import { discussFirstField, discussFirstResult } from './discussFirst';
-import { endSentence, failure, signalOf, toolText } from './contract';
+import { endSentence, failure, reasonField, signalOf, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 
 /*
@@ -484,11 +484,10 @@ export const planRevisitTool = (
 
 const abandonInput = {
   planSessionId: id,
-  reason: z
-    .string()
-    .min(1)
-    .max(TEXT_MAX)
-    .describe('Why the session ends; written on the card it closes'),
+  reason: reasonField({
+    max: TEXT_MAX,
+    describe: 'Why the session ends; written on the card it closes',
+  }),
 };
 
 export const planAbandonTool = (

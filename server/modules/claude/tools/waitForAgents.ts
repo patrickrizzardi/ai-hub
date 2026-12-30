@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { durationText, questionText, reportText } from './agentReportText';
-import { failure, signalOf, toolText } from './contract';
+import { failure, signalOf, toolText, readOnly } from './contract';
 import type { HubOps, WaitEntry } from './contract';
 
 /*
@@ -97,5 +97,5 @@ export const waitForAgentsTool = (
       }
     },
     // waiting changes nothing, and saying so lets the CLI run it beside other calls
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

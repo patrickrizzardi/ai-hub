@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { CHILD_SESSION_META } from '../toolEvents';
-import { failure, toolText } from './contract';
+import { branchField, failure, toolText } from './contract';
 import { createdHeldText } from './pauseAgent';
 import type { DispatchRequest, HubOps } from './contract';
 import { parseHandoff } from '../../sessions/replacementHandoff';
@@ -84,21 +84,15 @@ const inputSchema = {
     .describe('The message to the agent; may be empty only with approve'),
   worktree: z
     .object({
-      branch: z
-        .string()
-        .min(1)
-        .max(200)
-        .describe(
+      branch: branchField({
+        describe:
           "The branch the new agent works on: a new one, or one already on GitHub (in the hub's repository, for a project with no GitHub repository) to pick up, checked out as it is",
-        ),
-      base: z
-        .string()
-        .min(1)
-        .max(200)
-        .optional()
-        .describe(
+      }),
+      base: branchField({
+        describe:
           "The branch to start a new branch from; left out, the project's default branch, the only base a project with no GitHub repository takes",
-        ),
+        optional: true,
+      }),
     })
     .optional()
     .describe(

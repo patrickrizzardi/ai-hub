@@ -1,5 +1,5 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
-import { runTool } from './contract';
+import { runTool, readOnly } from './contract';
 import type { HubOps, LibraryProjectEntry } from './contract';
 import { escapePromptText } from '../../notes/promptText';
 
@@ -47,5 +47,5 @@ export const listProjectsTool = (ops: HubOps): ReturnType<typeof tool<typeof inp
     LIST_PROJECTS_DESCRIPTION,
     inputSchema,
     async () => runTool('Read refused', async () => listText(await ops.libraryProjects())),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { NOTE_MAX_LENGTH } from '../../../../shared/validation/LibraryChange';
 import { namesOf } from '../../services/errors';
 import { registry } from '../../toolchains/registry';
-import { failure, toolText } from './contract';
+import { failure, reasonField, toolText } from './contract';
 import type { HubOps } from './contract';
 
 const CATALOG = namesOf(registry.list().map(({ name }) => name));
@@ -25,11 +25,10 @@ const inputShape = {
     .describe(
       'One version on the toolchain\'s allowed list, in its own form (for example "1.98.1")',
     ),
-  reason: z
-    .string()
-    .min(1)
-    .max(NOTE_MAX_LENGTH)
-    .describe('Why the project needs this toolchain and what you will do with it'),
+  reason: reasonField({
+    max: NOTE_MAX_LENGTH,
+    describe: 'Why the project needs this toolchain and what you will do with it',
+  }),
 };
 
 export const toolchainRequestTool = (ops: HubOps): ReturnType<typeof tool<typeof inputShape>> =>

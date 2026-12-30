@@ -10,7 +10,7 @@ import {
   SNAPSHOT_MAX_CHARS,
 } from '../../browserDriver/limits';
 import type { DriveOutcome } from '../../browserDriver/drive';
-import { failure, toolText, runTool } from './contract';
+import { failure, toolText, runTool, readOnly } from './contract';
 import type { HubOps } from './contract';
 
 export const BROWSER_START_DRIVE_DESCRIPTION = `Open this session's browser drive, or on the drive already open set the pull request it records. A proof for a new head SHA of the same pull request replaces the proofs of its older heads, while drives on the same head all stay. The hub allows ${MAX_DRIVES_HUB_WIDE} drives at once across all sessions and one per session. Refused: a pull request number for a session with no project, a second pull request on a drive that has one, no free drive, the browser kit still downloading on the hub's first use (retry shortly) and a browser that cannot start.`;
@@ -136,7 +136,7 @@ export const browserSnapshotTool = (ops: HubOps): ReturnType<typeof tool<typeof 
         return failure('Snapshot refused', error);
       }
     },
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const browserClickTool = (ops: HubOps): ReturnType<typeof tool<typeof roleInput>> =>

@@ -11,7 +11,7 @@ import {
   WALKTHROUGH_STEPS_MAX,
 } from '../../../../shared/validation/Walkthrough';
 import { OWNER_READS } from '../../../../shared/ownerText';
-import { failure, toolText } from './contract';
+import { failure, reasonField, toolText } from './contract';
 import type { HubOps } from './contract';
 import { stepperActions } from './stepperOps';
 
@@ -69,12 +69,11 @@ const inputSchema = {
   after: z.string().optional().describe('add: the step to insert after'),
   key: z.string().optional().describe('edit, remove, show: the step, such as "4" or "4a"'),
   changes: changesSchema.optional().describe('edit: the fields to change'),
-  reason: z
-    .string()
-    .min(1)
-    .max(STEP_REASON_MAX)
-    .optional()
-    .describe(`add, edit, remove, end: shown to the owner with the change. ${OWNER_READS}`),
+  reason: reasonField({
+    max: STEP_REASON_MAX,
+    optional: true,
+    describe: `add, edit, remove, end: shown to the owner with the change. ${OWNER_READS}`,
+  }),
 };
 
 export const stepperTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>

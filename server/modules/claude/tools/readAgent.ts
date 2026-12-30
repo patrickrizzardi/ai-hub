@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { runTool } from './contract';
+import { runTool, readOnly } from './contract';
 import { rolesLine } from './libraryText';
 import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './contract';
 import { escapePromptText, idLabel } from '../../notes/promptText';
@@ -89,5 +89,5 @@ export const readAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputS
           ? listText(await ops.libraryAgents())
           : agentText(await ops.libraryAgent(agentId)),
       ),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

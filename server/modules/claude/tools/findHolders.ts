@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { HolderQuery } from '../../../../shared/validation/Holders';
 import { escapePromptText, idLabel } from '../../notes';
-import { failure, HubToolError, toolText } from './contract';
+import { failure, HubToolError, toolText, readOnly } from './contract';
 import type { HubOps } from './contract';
 
 const FIND_HOLDERS_DESCRIPTION =
@@ -67,5 +67,5 @@ export const findHoldersTool = (ops: HubOps): ReturnType<typeof tool<typeof inpu
         return failure('Find refused', error);
       }
     },
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

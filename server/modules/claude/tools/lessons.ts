@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { aarItemKinds } from '../../../../shared/validation/Aar';
 import { changeTargetKinds, LESSONS_PER_PLAN } from '../../../../shared/validation/Lesson';
 import type { LessonView } from '../../../../shared/validation/Lesson';
-import { failure, toolText } from './contract';
+import { failure, reasonField, toolText } from './contract';
 import type { HubOps } from './contract';
 
 export const RECORD_LESSON_DESCRIPTION =
@@ -56,13 +56,12 @@ const reviewInput = {
     .optional()
     .describe('The lesson to review; ids come from this tool with lessonId left out'),
   status: z.enum(['approved', 'archived']).optional().describe('Required with lessonId'),
-  reason: z
-    .string()
-    .trim()
-    .min(1)
-    .max(2000)
-    .optional()
-    .describe('Why, kept on the lesson; archiving needs it'),
+  reason: reasonField({
+    max: 2000,
+    trim: true,
+    optional: true,
+    describe: 'Why, kept on the lesson; archiving needs it',
+  }),
 };
 
 const markAppliedInput = {

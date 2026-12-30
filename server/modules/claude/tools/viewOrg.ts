@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { runTool } from './contract';
+import { runTool, readOnly } from './contract';
 import type { HubOps, OrgAgentEntry, OrgChartEntry, OrgLineEntry, OrgSeatEntry } from './contract';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
 import { escapePromptText, idLabel } from '../../notes/promptText';
@@ -106,5 +106,5 @@ export const viewOrgTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSch
           ? chartText(await ops.orgChart())
           : agentText(await ops.orgAgent(agentId)),
       ),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

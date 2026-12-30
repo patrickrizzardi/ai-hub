@@ -1,5 +1,5 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
-import { failure, toolText } from './contract';
+import { failure, toolText, readOnly } from './contract';
 import type { DispatchTargetEntry, HubOps } from './contract';
 import { escapePromptText, idLabel } from '../../notes/promptText';
 
@@ -51,5 +51,5 @@ export const listAgentsTool = (ops: HubOps): ReturnType<typeof tool<Record<strin
         return failure('List refused', error);
       }
     },
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

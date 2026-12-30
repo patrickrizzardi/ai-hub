@@ -10,7 +10,7 @@ import {
 import type { BoardPlanPageView } from '../../../../shared/validation/Board';
 import { AGENT_PLAN_CAPS, CANCELLED_MARK, cancelNoteOf } from '../../board/agentPlans';
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
-import { failure, toolText } from './contract';
+import { failure, reasonField, toolText, readOnly } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_READS } from '../../../../shared/ownerText';
 
@@ -114,11 +114,10 @@ const editInput = {
 
 const archiveInput = {
   planId: id.describe('The plan to cancel (read_board lists plans with their ids)'),
-  reason: z
-    .string()
-    .min(1)
-    .max(AGENT_PLAN_CAPS.reason)
-    .describe('Why the plan is cancelled; written on the plan'),
+  reason: reasonField({
+    max: AGENT_PLAN_CAPS.reason,
+    describe: 'Why the plan is cancelled; written on the plan',
+  }),
 };
 
 const cancelledInput = {
@@ -203,5 +202,5 @@ export const readCancelledPlansTool = (
         return failure('Read refused', error);
       }
     },
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

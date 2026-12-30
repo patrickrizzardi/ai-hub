@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { NOTE_ARCHIVE_REASON_MAX } from '../../../../shared/validation/Note';
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
-import { failure, toolText, runTool } from './contract';
+import { failure, reasonField, toolText, runTool } from './contract';
 import type { HubOps, ToolText } from './contract';
 import { textEditsInput } from './textEditsInput';
 import {
@@ -111,12 +111,11 @@ const idInput = { noteId: noteId.describe('From list_notes') };
 
 const deleteInput = {
   noteId: noteId.describe('From list_notes; it must be yours'),
-  reason: z
-    .string()
-    .trim()
-    .min(1)
-    .max(NOTE_ARCHIVE_REASON_MAX)
-    .describe('Why you archive it; the owner reads it beside the archived note'),
+  reason: reasonField({
+    max: NOTE_ARCHIVE_REASON_MAX,
+    trim: true,
+    describe: 'Why you archive it; the owner reads it beside the archived note',
+  }),
 };
 
 const archivedInput = {
