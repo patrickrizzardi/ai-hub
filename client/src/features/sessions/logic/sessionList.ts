@@ -52,8 +52,10 @@ export const filterRows = (
   );
 
 /** When a session last did anything: its run, else its last update. */
-const recency = (session: SessionView): number =>
-  Date.parse(session.lastRunAt ?? session.updatedAt);
+export const lastActivityAt = (session: SessionView): string =>
+  session.lastRunAt ?? session.updatedAt;
+
+const recency = (session: SessionView): number => Date.parse(lastActivityAt(session));
 
 const runningTier = ({ session }: SessionRow): 0 | 1 | 2 => {
   const state = runState(session, session.parentSessionId !== null);

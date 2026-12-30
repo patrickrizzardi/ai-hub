@@ -1,4 +1,4 @@
-import { formatAgo, pad } from '@/lib/duration';
+import { agoFrom, pad } from '@/lib/duration';
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -34,7 +34,7 @@ export const whenLabel = (iso: string, now: number): string => {
 
 /** When a value was last read by the hub: "never" before the first read. */
 export const lastUsedLabel = (iso: string | null, now: number): string =>
-  iso === null ? 'never' : formatAgo(now - Date.parse(iso));
+  iso === null ? 'never' : agoFrom(iso, now);
 
 /** "ai-hub", "ai-hub and Docs site", "ai-hub, Storefront and Docs site". */
 export const listNames = (names: ReadonlyArray<string>): string =>
