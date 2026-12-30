@@ -3,14 +3,6 @@ import { useState } from 'react';
 
 import type { SortState } from '@/lib/sort';
 
-/*
- * What the user has done to each lens's list, kept per lens so switching away and back finds it as
- * it was: its column order, its filter chip, and which rows are expanded. The search text is the
- * page's, and clears when the lens changes. An expanded row stays expanded across a range change:
- * its key is the row's id, so it stays open while the row is still in the range. An account change
- * closes every expanded row.
- */
-
 const byTokens: SortState = { key: 'tokens', direction: 'desc' };
 
 const eachLens = <Value>(make: () => Value): Record<UsageLens, Value> => ({
@@ -27,7 +19,6 @@ export interface LensViews {
   readonly setFilter: (lens: UsageLens, filter: string) => void;
   readonly openKeys: (lens: UsageLens) => ReadonlySet<string>;
   readonly toggle: (lens: UsageLens, key: string) => void;
-  /** Closes every expanded row of every lens (another account's rows are other rows). */
   readonly closeAll: () => void;
 }
 

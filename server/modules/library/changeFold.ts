@@ -17,31 +17,9 @@ import type { AuthorEntry, StoredAuthor } from './changeAuthors';
 import { agentNames, conflict, specs, unchangedSince } from './changeKinds';
 import { LibraryError } from './errors';
 
-/*
- * How a Library change request is merged with what happened to its item or to the item's other
- * requests (shared/utils/threeWayMerge.ts holds the merge, changeKinds.ts which field is which kind
- * of value). Two uses, both pure of any write: the callers (changes.ts) store the results.
- *
- *  - rebaseOnto: the request's changes (its `base` to its `proposed`) reapplied onto the item as it
- *    is now, at approval time or before a proposal folds into the card. Changes the item now has
- *    keep their place; a field or line both the item and the request changed differently is a clash,
- *    which says what clashed and gives `kept`, the request with its clashing part dropped (the item's
- *    side kept), which is what an author's redo is written on top of.
- *  - foldProposal: a new proposal for an item that already has a pending request, merged into it.
- *  - rebuildAround: a new proposal from the same job as some of the pending request's authors, which
- *    replaces what those wrote: the request is made again from the proposal plus what the other
- *    authors proposed, each on its own (the entry kept with its author row, changeAuthors.ts).
- *
- * The org chart is merged by replaying its edits (shared/utils/orgEdits.ts) over the chart as it is
- * now, not field by field: a fold appends the new edits after the pending ones (an edit the card
- * already holds is skipped), and a refused edit is the clash. Kinds with no `fields` (a git action,
- * an SSH access request, a toolchain request) are never merged.
- */
-
 export const isFoldable = (kind: LibraryChangeKind): boolean =>
   kind === 'org' || specs[kind].fields !== undefined;
 
-// A refusal's words, for a thrown error the owner or an agent can act on; null for anything else.
 export const errorText = (error: unknown): string | null => {
   if (error instanceof LibraryError) return error.message;
   return error instanceof v.ValiError ? issuesText(error.issues) : null;
@@ -55,7 +33,6 @@ const excerpt = (value: unknown): string => {
   return JSON.stringify(shown);
 };
 
-// One line per clash, the two sides named by `ours` and `theirs`.
 const clashLines = (
   clashes: ReadonlyArray<Clash>,
   labels: { ours: string; theirs: string },
@@ -73,8 +50,6 @@ const clashLines = (
 
 export type Rebased =
   | { clash: null; proposed: LibraryChangeFields }
-  // kept: the request with the clashing part dropped, null when nothing of it can be kept (an org
-  // request none of whose edits still apply)
   | { clash: string; kept: LibraryChangeFields | null };
 
 interface Reapplied {
@@ -85,7 +60,6 @@ interface Reapplied {
   transaction: Transaction;
 }
 
-// The fields as the item's own save would store them and the user owns them, or the refusal's words.
 const checked = async (
   { userId, kind, operation, targetId, transaction }: Reapplied,
   fields: unknown,
@@ -105,7 +79,6 @@ const checked = async (
   }
 };
 
-// The org edits over the chart as it is now: the chart after them, or the first refusal.
 export const replayOrg = async (
   { userId, transaction }: Reapplied,
   chart: LibraryChangeFields,
@@ -119,7 +92,6 @@ export const replayOrg = async (
   if (!('refusal' in result)) {
     return { proposed: { name: ORG_CHART_NAME, ...result.shape, edits: [...edits] } };
   }
-  // keep the edits that still apply one by one, so a redo starts from them
   let running = shape;
   const applied: Array<OrgEdit> = [];
   for (const edit of edits) {
@@ -135,11 +107,6 @@ export const replayOrg = async (
   };
 };
 
-/*
- * The request's changes reapplied onto `current`, the item now (never null: a gone item is the
- * caller's to judge). Unchanged since the request's base: the request itself. O(fields merged) for a
- * library item; an org request replays its edits, O(edits * chart).
- */
 export const rebaseOnto = async (
   context: Reapplied,
   request: { base: LibraryChangeFields | null; proposed: LibraryChangeFields },
@@ -175,7 +142,6 @@ export const rebaseOnto = async (
   return { clash: null, proposed: result.fields };
 };
 
-// The names of the fields a tool's `given` sets (a rule's globs set its trigger).
 export const givenFields = (given: Record<string, unknown>): Set<string> => {
   const names = new Set(
     Object.entries(given)
@@ -186,20 +152,13 @@ export const givenFields = (given: Record<string, unknown>): Set<string> => {
   return names;
 };
 
-export type Folded =
-  | { proposed: LibraryChangeFields }
-  // the proposal clashes with the card; nothing is stored. `text` is what the agent reads
-  | { clash: string }
-  // the card itself no longer applies to the item: it goes back to its authors, the proposal is refused
-  | { cardClash: string };
+export type Folded = { proposed: LibraryChangeFields } | { clash: string } | { cardClash: string };
 
 export interface PendingCard {
   id: number;
   base: LibraryChangeFields | null;
   proposed: LibraryChangeFields;
-  // set while the card is being redone by its authors
   returned: boolean;
-  // the names of its authors, for the words
   authorNames: ReadonlyArray<string>;
   name: string;
 }
@@ -226,16 +185,6 @@ const orgClashText = (card: PendingCard, refusal: string): string => {
   ].join('\n');
 };
 
-/*
- * A new proposal folded into the item's pending request `card`, over `current` (the item now; null
- * for a create). First the card is reapplied onto the item as it is now; one that no longer applies
- * is sent back to its authors (cardClash) unless it already is, when only an author may write to it
- * and the new proposal goes on top of what is left of it. Then, for a library item, the proposal's
- * fields over the item are merged with the card's (clashing fields refuse it); with `overwrite` (the
- * agent named the card in `onPending`, or wrote all of it itself) or on a card being redone, the given
- * fields are written over the card's version instead and always win.
- * For the org chart the given edits are appended after the card's. O(fields merged) or O(edits * chart).
- */
 export const foldProposal = async (
   context: Reapplied & { current: LibraryChangeFields | null; card: PendingCard },
   given: Record<string, unknown>,
@@ -266,7 +215,6 @@ export const foldProposal = async (
   }
   const fresh = spec.validate(operation, await spec.merge(current, given, ctx));
   const own = givenFields(given);
-  // a create has no item to read the fields left out from: they stay what the card has
   const theirs =
     current === null
       ? Object.fromEntries(
@@ -295,19 +243,9 @@ export const foldProposal = async (
 };
 
 export type ApprovalOutcome =
-  // what applying does: `proposed` onto the item, which was `base` just before (null for a create);
-  // `rebased` says the request was reapplied onto an item that had changed since it was written
   | { proposed: LibraryChangeFields; base: LibraryChangeFields | null; rebased: boolean }
-  // it cannot be applied; `redoable` is false when no author can fix it (the item is gone)
   | { clash: string; redoable: boolean };
 
-/*
- * Whether an approval of a request of a folded kind can apply it now, over `current` (the item now,
- * null for a create or a gone item): the request reapplied onto the item (rebaseOnto), or the clash
- * that sends the card back to its authors. A delete applies while the item exists; an update of an
- * item that is gone, and a delete of one, cannot be redone by anyone; a name another item has now
- * can. O(fields merged) or O(edits * chart), plus one name query.
- */
 export const reapplyForApproval = async (
   context: Reapplied,
   change: { base: LibraryChangeFields | null; proposed: LibraryChangeFields },
@@ -340,9 +278,6 @@ export const reapplyForApproval = async (
   };
 };
 
-// What `fields`, given by one author, proposed on its own: the item as it read it, the item with
-// only those fields applied. An org chart's entry holds only the edits it gave (they may depend on
-// the card's other edits, so they are not replayed alone).
 export const entryOf = (
   kind: LibraryChangeKind,
   base: LibraryChangeFields | null,
@@ -363,8 +298,6 @@ export const entryOf = (
   return { base, proposed: fresh, given: [...givenFields(given)] };
 };
 
-// The entry's fields as it proposed them: with a create, only what it set (the rest is the default
-// of the entry's own read of an item that did not exist, not a choice).
 const proposedBy = (entry: AuthorEntry, into: LibraryChangeFields): LibraryChangeFields => {
   if (entry.given === null || entry.base !== null) return entry.proposed;
   const set = new Set(entry.given);
@@ -417,15 +350,6 @@ export const ownContribution = async (
 
 export type Rebuilt = { proposed: LibraryChangeFields } | { cardClash: string };
 
-/*
- * The request made again around a new proposal that replaces some of its authors' contributions:
- * the proposal as written (`fresh`, the item with its fields applied; for the org chart `given`, its
- * edits) with each remaining author's contribution merged back in on top, oldest first, each by the
- * same three-way merge as a rebase onto a changed item (its own `base` against the result so far).
- * A contribution that no longer merges is a cardClash and nothing is stored: the request goes back
- * to its authors, never guessed. With no remaining author this is `fresh` itself. O(authors * fields
- * merged), or O(edits * chart) for the org chart.
- */
 export const rebuildAround = async (
   context: Reapplied & { current: LibraryChangeFields | null },
   proposal: { fresh: LibraryChangeFields | null; given: Record<string, unknown> },

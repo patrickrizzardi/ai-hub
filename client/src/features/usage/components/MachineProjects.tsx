@@ -27,15 +27,6 @@ import {
   sortedProjectRows,
 } from '../logic/machine';
 
-/*
- * The "By project" table of the Machine tab (the approved frame of card #1473): one row per project,
- * its CPU (share of the machine and cores) and memory each with a bar, and its sessions, services
- * and processes. A row opens in place into its sessions (name, agent, the heaviest tool process;
- * the small ones folded into one row) and its services (memory against the container's limit,
- * amber from 80%). Sorted by memory, high to low, until a column header is clicked. On a phone the
- * rows are cards that open the same way.
- */
-
 const columns = 'grid-cols-[24px_minmax(180px,1.6fr)_1.3fr_1.5fr_70px_70px_70px]';
 const rowBase = cx('grid items-center gap-2.5 border-b border-line px-3.5', columns);
 
@@ -54,7 +45,6 @@ const Bar = ({
   </span>
 );
 
-/** A figure and its bar: "38% 6.1c" over a share of the machine; with no machine reading, the cores alone. */
 const CpuFigure = ({
   cores,
   machine,
@@ -74,7 +64,6 @@ const CpuFigure = ({
   );
 };
 
-/** What a row uses of memory: "22.4 GB" over a share of the machine's, or "3.6 / 4 GB" over its limit. */
 const MemoryFigure = ({
   bytes,
   limitBytes,
@@ -178,7 +167,6 @@ const ServiceRow = ({
   </div>
 );
 
-/** The one row the sessions under 1 GB fold into, with their sums and a link that shows them. */
 const FoldedRow = ({
   sessions,
   machine,
@@ -223,7 +211,6 @@ const GroupHead = ({ children }: { readonly children: string }): ReactElement =>
   </div>
 );
 
-/** The sessions and services of an open project. */
 const ProjectDetails = ({
   row,
   machine,

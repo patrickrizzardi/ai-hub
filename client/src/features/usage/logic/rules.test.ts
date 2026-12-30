@@ -20,9 +20,6 @@ const change = (bucket: number, fromMs: number, toMs: number): PickerCapChange =
   bucket,
 });
 
-// Bug: the cap change is drawn from a hard-coded date, in the wrong bucket, or two changes in one
-// bucket draw two labels on top of each other; a change naming a bucket the chart does not have
-// draws a line off the chart. Tier: High (placement from the server's list).
 test.each<[string, ReadonlyArray<PickerCapChange>, number, Array<[number, string]>]>([
   ['no change', [], 7, []],
   ['one change', [change(2, 2_500, 4_000)], 7, [[2, 'Cap 2.5 s → 4.0 s']]],
@@ -53,18 +50,19 @@ test.each<[string, ReadonlyArray<PickerCapChange>, number, Array<[number, string
     7,
     [],
   ],
-])('cap markers for %s', (_what, changes, buckets, expected) => {
-  expect(capMarkers(changes, buckets).map((marker) => [marker.index, marker.label])).toEqual(
-    expected,
-  );
-});
+])(
+  'High: cap markers for %s (bug: the cap change is drawn from a hard-coded date, in the wrong bucket, or two changes in one bucket draw two labels on top of each other; a change naming a bucket the chart does not have draws a line off the chart)',
+  (_what, changes, buckets, expected) => {
+    expect(capMarkers(changes, buckets).map((marker) => [marker.index, marker.label])).toEqual(
+      expected,
+    );
+  },
+);
 
 const picker = (over: Partial<UsagePicker>): UsagePicker =>
   ({ buckets: [], capChanges: [], size: 'day', ...over }) as UsagePicker;
 
-// Bug: the cap change shows on the chart only as a line, which a screen reader and the keyboard
-// never reach. Tier: High (the marker's text is the only record of why the timeouts moved).
-test('the column of the bucket a cap changed in says so in its tooltip, and the others do not', () => {
+test('High: the column of the bucket a cap changed in says so in its tooltip, and the others do not (bug: the cap change shows on the chart only as a line, which a screen reader and the keyboard never reach)', () => {
   const columns = pickerColumns(
     picker({
       buckets: [
@@ -98,9 +96,6 @@ const range = (name: UsageRange['name'], from: string | null, to: string): Usage
   previous: null,
 });
 
-// Bug: the tab says this week began on a day the server did not start it on, so a week anchored to
-// an account's reset reads as the calendar week the tab promises. Tier: High (the tab's range
-// statement is its only account-free definition of "week").
 test.each<[UsageRange, string, string]>([
   [
     range('week', '2026-11-09T00:00:00.000Z', '2026-11-13T15:00:00.000Z'),
@@ -122,14 +117,14 @@ test.each<[UsageRange, string, string]>([
     'UTC',
     'All time covers every call there has been.',
   ],
-])('the range statement for %#', (given, timeZone, expected) => {
-  expect(rangeStatement(given, timeZone)).toBe(expected);
-});
+])(
+  "High: the range statement for %# (bug: the tab says this week began on a day the server did not start it on, so a week anchored to an account's reset reads as the calendar week the tab promises)",
+  (given, timeZone, expected) => {
+    expect(rangeStatement(given, timeZone)).toBe(expected);
+  },
+);
 
-// Bug: the calls of agents that have since been deleted are dropped from the per-agent table, so its
-// rows stop adding up to the tiles, or a tokens total is shown for an agent that answered nothing.
-// Tier: High (a figure derived from two of the server's, and a row that must stay).
-test('the deleted agents keep a row and an agent’s token total is its average over its answered calls', () => {
+test('High: the deleted agents keep a row and an agent’s token total is its average over its answered calls (bug: the calls of agents that have since been deleted are dropped from the per-agent table, so its rows stop adding up to the tiles, or a tokens total is shown for an agent that answered nothing)', () => {
   const data = {
     agents: [
       { id: 1, name: 'executor', answered: 4, tokens: { avg: 1_250, median: 1_000, p95: 2_000 } },

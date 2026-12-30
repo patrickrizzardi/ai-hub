@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The hub suggestion, services and SSH tools.
 export const OTHER_TOOLS = {
   mcp__hub__suggest_hub_change: {
     category: 'hubSuggestions',

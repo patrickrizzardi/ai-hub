@@ -7,16 +7,6 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
 import { rangeLabels } from '../logic/format';
 
-/*
- * The toolbar over the list (docs/mockups/usage.html, `.tools`): which lens the list is, with each
- * lens's count, the range, the Claude account (the default one tagged), the search box and the
- * Columns control. A tab other than Spend has the range and the account switch and its own
- * switches after them (`TabToolbar`). The account switch shows only with two accounts or more; on
- * the tab that covers both accounts it is dimmed and chooses nothing. On a
- * phone each switch scrolls sideways inside its own row, the search box fills a row, and every
- * target is 40px tall.
- */
-
 const switchOnPhone =
   'max-[700px]:max-w-full max-[700px]:flex-nowrap max-[700px]:overflow-x-auto max-[700px]:[scrollbar-width:none] max-[700px]:[&>button]:min-h-10 max-[700px]:[&>button]:flex-none';
 
@@ -30,15 +20,9 @@ const lensLabels: Readonly<Record<UsageLens, string>> = {
 interface PlaceProps {
   readonly range: UsageRangeName;
   readonly onRangeChange: (range: UsageRangeName) => void;
-  /** The user's accounts, oldest first; empty while they load. */
   readonly accounts: ReadonlyArray<UsageAccount>;
-  /** The account in view. */
   readonly accountId: number | null;
   readonly onAccountChange: (accountId: number) => void;
-  /**
-   * True on a tab whose figures belong to the user and not to one account (Rules and picker): the
-   * account switch stays in place, dimmed, with no account chosen and none choosable.
-   */
   readonly accountOff?: boolean;
 }
 
@@ -48,7 +32,6 @@ const Row = ({ children }: { readonly children: ReactNode }): ReactElement => (
   </div>
 );
 
-/** The range and the account: the switches every tab shares. */
 const RangeAndAccount = ({
   range,
   onRangeChange,
@@ -90,7 +73,6 @@ const RangeAndAccount = ({
   </>
 );
 
-/** A tab other than Spend: the range, the account, and the tab's own switches after them. */
 export const TabToolbar = ({
   children,
   ...place
@@ -104,11 +86,9 @@ export const TabToolbar = ({
 interface UsageToolbarProps extends PlaceProps {
   readonly lens: UsageLens;
   readonly onLensChange: (lens: UsageLens) => void;
-  /** Each lens's row count in the range; undefined while it loads. */
   readonly counts: Readonly<Record<UsageLens, number | undefined>>;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
-  /** The lens table's Columns control, after the search box. */
   readonly columns: ReactNode;
 }
 

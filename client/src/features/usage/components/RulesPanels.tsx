@@ -27,17 +27,8 @@ import { Panel, PanelGrid } from './Panels';
 import type { Fact } from './TabSide';
 import { Facts, Hint, Lines, Section } from './TabSide';
 
-/*
- * The panels of the Rules and picker tab (docs/mockups/usage.html, `tabRules`): the picker's figures
- * beside its calls per day with the cap changes marked, the two lists under the rule table (relevance
- * rules never picked, ALWAYS rules by the tokens they add), and what a row of either table holds
- * beneath its figures in the right-hand column.
- */
-
-/** The picker panel's labelled figures: the calls and their outcomes, each cap, latency, tokens, picks and dollars. */
 const panelFacts = (panel: PickerPanel, purpose: HaikuPurposeWord): Array<Fact> => {
   const { tokens, tokensPerAnswered: per } = panel;
-  // a naming call is a few thousand tokens, so its figures keep a tenth of a thousand
   const formatTokens = purpose === 'naming' ? formatTokensTenths : formatUsageTokens;
   const kinds = [
     ['Input tokens', 'input'],
@@ -75,7 +66,6 @@ const panelFacts = (panel: PickerPanel, purpose: HaikuPurposeWord): Array<Fact> 
       tip: 'Per answered call, then added up over every call',
       value: `${per === null ? '·' : formatTokens(per[kind])} · ${formatTokens(tokens[kind])}`,
     })),
-    // a naming call is offered no rules
     ...(purpose === 'naming'
       ? []
       : [
@@ -99,10 +89,6 @@ const panelFacts = (panel: PickerPanel, purpose: HaikuPurposeWord): Array<Fact> 
   ];
 };
 
-/**
- * The figures of the Haiku calls shown (the picker's, or session naming's, which has no rules
- * offered) and their calls per bucket, with a marker where the cap changed.
- */
 export const PickerPanels = ({
   data,
   timeZone,
@@ -137,7 +123,6 @@ export const PickerPanels = ({
   );
 };
 
-/** The two lists under the rule table. */
 export const RuleLists = ({
   data,
   rules,
@@ -186,7 +171,6 @@ export const RuleLists = ({
   );
 };
 
-/** An agent's relevance rules, most picked first, as the server lists them. */
 export const AgentExtras = ({ row }: { readonly row: PickerAgentRow }): ReactElement => (
   <Section title="Its relevance rules, most picked first">
     {row.relevanceRules.length === 0 ? (
@@ -207,7 +191,6 @@ export const AgentExtras = ({ row }: { readonly row: PickerAgentRow }): ReactEle
   </Section>
 );
 
-/** Who carries a rule (or, for a glob rule, the patterns it fires on) and the agents it was injected into. */
 export const RuleExtras = ({ row }: { readonly row: RuleRow }): ReactElement => (
   <>
     <Section title={row.trigger === 'GLOB' ? 'Fires on' : 'Carried by'}>

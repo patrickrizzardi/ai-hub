@@ -10,18 +10,6 @@ import Runbook from '../../database/models/Runbook';
 import type { ItemKind } from './agentLibrary';
 import { LibraryError } from './errors';
 
-/*
- * What a project rule or runbook may not be (shared/validation/LibraryItem.ts ItemProjectSchema).
- * A project item reaches every session in its project by itself (agentLibrary.ts reachesSession),
- * so it takes no roles, is attached to no agent by hand and is excluded by none: every write that
- * could give it one of those asks here first and is refused with a 'conflict' that says why. Its
- * project must be the caller's own, a 'notFound' otherwise, checked before any write so the
- * database's key never answers in its place.
- *
- * The resolver ignores a project item's roles and links anyway, so a link that slipped past these
- * checks (two saves racing) never changes what a session gets.
- */
-
 const options = (transaction: Transaction | undefined): { transaction?: Transaction } =>
   transaction === undefined ? {} : { transaction };
 
@@ -29,7 +17,6 @@ const conflict = (message: string): LibraryError => new LibraryError(message, 'c
 
 const quoted = (names: Array<string>): string => names.map((name) => `"${name}"`).join(', ');
 
-// Throws 'notFound' unless the project is one of the user's own.
 export const assertProjectOwned = async (
   userId: number,
   projectId: number,
@@ -39,7 +26,6 @@ export const assertProjectOwned = async (
   if (found === 0) throw new LibraryError('No such project', 'notFound');
 };
 
-// The names of the user's project items of one kind among these ids, in name order.
 const projectItemNames = async (
   userId: number,
   kind: ItemKind,
@@ -56,11 +42,6 @@ const projectItemNames = async (
   return rows.map(({ name }) => name).sort();
 };
 
-/*
- * Throws a 'conflict' when any of these ids is a project item: what an agent's hand-attached and
- * excluded lists, a bulk edit of agents and a bulk edit of item roles may never name. `use` says
- * what was asked of it.
- */
 export const assertNotProjectItems = async (
   userId: number,
   { kind, ids, use }: { kind: ItemKind; ids: ReadonlyArray<number>; use: 'attach' | 'roles' },
@@ -75,13 +56,6 @@ export const assertNotProjectItems = async (
   );
 };
 
-/*
- * Throws unless a rule or runbook may be saved with this project and these roles. `id` is the item
- * being updated, null for a create; `projectId` is the one it has after the save. A global
- * item passes. A project item needs a project of the user's, no roles, and, when it already
- * exists, no agent that has it by hand or excludes it: those links are the agents', so they are
- * removed there first rather than dropped here behind the owner's back.
- */
 export const assertProjectItem = async (
   userId: number,
   {

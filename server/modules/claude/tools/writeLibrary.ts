@@ -41,7 +41,6 @@ const targetId = (what: string, lister: string): z.ZodOptional<z.ZodNumber> =>
 
 const reason = z.string().min(1).max(NOTE_MAX_LENGTH);
 
-// The edits of an item's long text: the version of the text they were written against goes with them.
 const editsOf = (
   what: string,
   reader: string,
@@ -60,15 +59,12 @@ const editsOf = (
 
 const onPending = z.number().int().positive().optional();
 
-// An agent's list of ids.
 const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
   z.array(z.number().int().positive()).optional().describe(what);
 
-// A library item's name: one line, unique where `unique` says.
 const nameOf = (unique: string): z.ZodOptional<z.ZodString> =>
   z.string().min(1).max(LIBRARY_NAME_MAX).optional().describe(`One line${unique}`);
 
-// A rule's or runbook's roles: every agent holding one of them gets the item.
 const itemRoles = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
   z
     .array(z.number().int().positive())
@@ -77,10 +73,8 @@ const itemRoles = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
       `Every id of the owner's roles the ${what} has after the change (read_role lists them)`,
     );
 
-// The project a rule or runbook belongs to; toolGroups/libraryBlock.ts says what it does.
 const itemProject = z.number().int().positive().nullable().optional();
 
-// An agent's roles: it gets every rule and runbook they carry.
 const agentRoles = z
   .array(z.number().int().positive())
   .optional()
@@ -213,9 +207,6 @@ const textNoteText = (
     ? ` Your edits were applied on top of change ${replacedChangeId}'s ${field}, so the new change holds its edit and yours.`
     : ` Warning: change ${replacedChangeId} held an edit of the ${field} that is gone unless the new text includes it.`;
 
-// What the call answers once the change is filed: a new card, one that replaced a waiting request
-// of the same job (naming the other agents whose text on it is gone), or the card it was merged into
-// and who else wrote to it.
 export const submittedText = ({
   changeId,
   replacedChangeId,
@@ -241,7 +232,6 @@ export const submittedText = ({
   return `Submitted as change ${changeId} for the owner's approval. ${outcome}${text} It is held: it stays out of the owner's Inbox until an agent holding release_library_change releases it, and every write to it holds it again. You will get a message with the decision.`;
 };
 
-// The proposal's edits, or the refusal when edits and version are not given together.
 const textEditsOf = (
   edits:
     | ReadonlyArray<{ oldText: string; newText: string; replaceAll?: boolean | undefined }>
@@ -262,7 +252,6 @@ const textEditsOf = (
   return { textEdits: { version, edits } };
 };
 
-// Files the proposal and answers with its number, or the refusal; write_org's too (writeOrg.ts).
 export const submitChange = async (ops: HubOps, proposal: LibraryToolProposal): Promise<ToolText> =>
   runTool('Proposal refused', async () => submittedText(await ops.proposeLibraryChange(proposal)));
 

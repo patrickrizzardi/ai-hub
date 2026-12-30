@@ -7,12 +7,6 @@ import { agentRow, agentsLens, Harness, json, rangeOf, usageTransport } from './
 
 afterEach(cleanup);
 
-/*
- * The Trends tab's flow, with the network mocked at the HTTP boundary: the injected fetch answers
- * GET /usage/tabs/trends for each metric, split and account and the Agents lens's rows, and records
- * each request's query.
- */
-
 const day = (n: number): { from: string; to: string } => ({
   from: `2026-11-${String(n).padStart(2, '0')}T00:00:00.000Z`,
   to: `2026-11-${String(n + 1).padStart(2, '0')}T00:00:00.000Z`,
@@ -93,11 +87,7 @@ const fakeTrends = (): ReturnType<typeof usageTransport> =>
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-// Medium tier (the Trends tab's flow). Catches: the tab not opening from the address or not reading
-// with the account, range and zone; the metric or split switches not reading again (and not leaving
-// the default out of the address); the chart or either table not following them; and sessions with
-// no agent missing from the table.
-test('Trends opens from the address, and the metric and split switches read again', async () => {
+test('Medium: Trends opens from the address, and the metric and split switches read again (catches: the tab not opening from the address or not reading with the account, range and zone; the metric or split switches not reading again (and not leaving the default out of the address); the chart or either table not following them; and sessions with no agent missing from the table)', async () => {
   const server = fakeTrends();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=trends" />);
@@ -121,7 +111,6 @@ test('Trends opens from the address, and the metric and split switches read agai
   const days = screen.getByRole('table', { name: 'Day by day' });
   expect(within(days).getByRole('row', { name: 'Mon 9 Nov, open details' })).toBeTruthy();
 
-  // agent-hours reads the time metric, and the figures follow it
   await user.click(screen.getByRole('radio', { name: 'Agent-hours' }));
   await screen.findByRole('img', { name: 'Agent-hours per day, by agent' });
   expect(server.reads).toContain(
@@ -129,7 +118,6 @@ test('Trends opens from the address, and the metric and split switches read agai
   );
   expect(within(screen.getByRole('region', { name: 'Agent-hours' })).getByText('14h')).toBeTruthy();
 
-  // per model reads the model split: its own table and no row for sessions with no agent
   await user.click(screen.getByRole('radio', { name: 'By model' }));
   const models = await screen.findByRole('table', { name: 'Per model, against the range before' });
   expect(server.reads).toContain(
@@ -139,11 +127,7 @@ test('Trends opens from the address, and the metric and split switches read agai
   expect(within(models).queryByRole('row', { name: 'No agent, open details' })).toBeNull();
 });
 
-// Medium tier (the Trends tab's side panel and account switch). Catches: a day's row not opening
-// what it holds; search and the Columns menu not working on the agent table; a deep link with a
-// metric and split not opening them; and another account leaving the old account's figures or its
-// open row on screen.
-test('Trends rows open, the address sets the metric and split, and another account reads its own', async () => {
+test("Medium: Trends rows open, the address sets the metric and split, and another account reads its own (catches: a day's row not opening what it holds; search and the Columns menu not working on the agent table; a deep link with a metric and split not opening them; and another account leaving the old account's figures or its open row on screen)", async () => {
   const server = fakeTrends();
   const user = userEvent.setup();
   render(
@@ -169,8 +153,6 @@ test('Trends rows open, the address sets the metric and split, and another accou
   expect(within(side).getByText('+100%')).toBeTruthy();
 
   await user.click(screen.getByRole('radio', { name: 'VPM Solutions' }));
-  // the other account's own answer is drawn: its empty tables and a findings total of 0 (a blank or
-  // stuck page would show neither)
   expect((await screen.findAllByText('Nothing ran in this range.')).length).toBeGreaterThan(0);
   expect(within(screen.getByRole('region', { name: 'Findings' })).getByText('0')).toBeTruthy();
   expect(screen.queryByRole('row', { name: 'opus, open details' })).toBeNull();

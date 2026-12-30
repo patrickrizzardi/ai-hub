@@ -46,6 +46,20 @@ export const redCiMessage = (
     .join('\n');
 };
 
+const passedCiMessage = (
+  pull: { number: number; headSha: string },
+  checks: ReadonlyArray<FailedCheck>,
+  note: () => string | null,
+): string => {
+  const skipped = checks.filter((check) => check.verdict === 'skipped').length;
+  return [
+    `The checks on pull request #${pull.number} (head ${pull.headSha.slice(0, SHORT_SHA_LENGTH)}, full sha ${pull.headSha}) have finished and none failed: ${checks.length - skipped} passed${skipped === 0 ? '' : `, ${skipped} skipped`}. You opened this pull request, so the hub tells you; nobody else was told. This message comes once per head commit.`,
+    note() ?? '',
+  ]
+    .filter((line) => line !== '')
+    .join('\n');
+};
+
 const stopsUser = (error: unknown): boolean =>
   error instanceof GithubError && (error.kind === 'rateLimited' || error.kind === 'auth');
 
@@ -89,8 +103,9 @@ export const messageOpenersOfPulls = async (
       const failed = failedChecksOfFinishedRun(snapshot);
       if (failed.length > 0) {
         if (wakeable) await wakeOpener(project, pull, opener, failed);
-      } else if (nudgeable && checksAllPassed(snapshot)) {
-        await nudgeOpener(project, token, pull, opener);
+      } else if (checksAllPassed(snapshot)) {
+        const nudged = nudgeable && (await nudgeOpener(project, token, pull, opener));
+        if (wakeable && !nudged) await tellOpenerPassed(project, pull, opener, snapshot);
       }
       noteProblem(key, null);
     } catch (error) {
@@ -117,12 +132,24 @@ const wakeOpener = async (
   await markWokenAtHead(project.userId, project.id, pull.number, pull.headSha);
 };
 
+const tellOpenerPassed = async (
+  project: GitProject,
+  pull: WakePull,
+  opener: PullOpener,
+  snapshot: Snapshot,
+): Promise<void> => {
+  const { note } = boundary();
+  const live = await liveEndStored(opener.openedBySessionId);
+  await sendHubMessage(project.userId, live, passedCiMessage(pull, snapshot.checks, note), null);
+  await markWokenAtHead(project.userId, project.id, pull.number, pull.headSha);
+};
+
 const nudgeOpener = async (
   project: GitProject,
   token: string,
   pull: WakePull,
   opener: PullOpener,
-): Promise<void> => {
+): Promise<boolean> => {
   const proof = await readFrontEndProof({
     userId: project.userId,
     projectId: project.id,
@@ -132,11 +159,15 @@ const nudgeOpener = async (
     headSha: pull.headSha,
     prNumber: pull.number,
   });
-  if (proof.kind !== 'judged' || !proofHolds(proof)) return;
+  if (proof.kind !== 'judged' || !proofHolds(proof)) return false;
   const { fence, note } = boundary();
   const live = await liveEndStored(opener.openedBySessionId);
   await sendHubMessage(project.userId, live, proofNudgeMessage(pull, proof, fence, note), null);
   await markNudgedAtHead(project.userId, project.id, pull.number, pull.headSha);
+  if (opener.ciWokenHeadSha !== pull.headSha) {
+    await markWokenAtHead(project.userId, project.id, pull.number, pull.headSha);
+  }
+  return true;
 };
 
 export const messageOpenersAtHead = async (

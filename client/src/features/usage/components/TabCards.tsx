@@ -11,16 +11,6 @@ import { pickRowId } from '../logic/usePickedRow';
 import { SortRow } from './LensCards';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * A tab table's phone layout (docs/mockups/usage.html, the Sort row and `.cards`): a Sort row where the
- * column headers were, then a card per row: the name and its chip, any long text on a line of its
- * own, and every other shown column as a label over its value. A figure that comes as an average, a
- * median or a 95th percentile is labelled with its short header, the rest with their longer name.
- * The whole card is one button named for its row and what a press does; its figures are the button's
- * description after the name line (the model chip of an agent, the Hub badge of a tool), so a
- * screen reader reads each label with its value and can compare rows.
- */
-
 const cardLabel = <Row,>(column: DataColumn<Row>): string =>
   column.figure === undefined ? (column.menuLabel ?? column.label) : column.label;
 
@@ -37,7 +27,6 @@ const Card = <Row,>({
   readonly row: Row;
   readonly figures: ReadonlyArray<DataColumn<Row>>;
   readonly texts: ReadonlyArray<DataColumn<Row>>;
-  /** Whether the row's details are the ones open. */
   readonly open: boolean;
   readonly onSelect: (key: string) => void;
   readonly clock: Clock;
@@ -118,7 +107,6 @@ export const TabCards = <Row,>({
   clock,
 }: {
   readonly spec: TabTableSpec<Row>;
-  /** The columns shown, the name first. */
   readonly columns: ReadonlyArray<DataColumn<Row>>;
   readonly rows: ReadonlyArray<Row>;
   readonly sort: SortState;

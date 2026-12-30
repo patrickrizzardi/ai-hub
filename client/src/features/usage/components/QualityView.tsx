@@ -32,15 +32,6 @@ import { Tiles } from './Tiles';
 import { AsideSlot } from './UsageFrame';
 import { TabToolbar } from './UsageToolbar';
 
-/*
- * The Quality tab (docs/mockups/usage.html, `tabQuality`): which workers' cards come back from
- * review, which reviewers find the most, and which findings recur against which worker. Four tiles
- * with their change on the range before, the range and account switches, and three tables: rework
- * per worker, reviewer yield per verifier lens, and recurring findings. A row of a table opens
- * everything it holds in the right-hand column: a worker's cards, a lens's most common findings,
- * where a finding was raised. The read is `GET /usage/tabs/quality` (shared/validation/UsageCards.ts).
- */
-
 const QualityTiles = ({
   data,
   timeZone,
@@ -104,7 +95,6 @@ const QualityTiles = ({
   );
 };
 
-/** The right-hand column: where the figures come from, or what the picked row holds. */
 const QualityAside = ({
   data,
   picked,

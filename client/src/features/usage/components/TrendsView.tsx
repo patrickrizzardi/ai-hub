@@ -34,16 +34,6 @@ import { daySpec, splitSpec } from './trendsTables';
 import { AsideSlot } from './UsageFrame';
 import { TabToolbar } from './UsageToolbar';
 
-/*
- * The Trends tab (docs/mockups/usage.html, `tabTrends`): how any of tokens, agent-hours, runs and
- * findings moves over the range, by agent or by model. Four tiles, the range and account switches
- * with the metric and the split, a bar chart per day (per hour on Today) stacked by agent or model
- * with a tick for the same day a week earlier, each agent or model against the range before, and
- * day by day. A row of either table opens everything it holds in the right-hand column. The read
- * is `GET /usage/tabs/trends` (shared/validation/UsageTabs.ts); the metric and the split are in the
- * address (?metric=time&split=model).
- */
-
 const metricLabels = (): Array<{ value: TrendMetric; label: string }> =>
   trendMetrics.map((metric) => ({ value: metric, label: metricInfo[metric].label }));
 
@@ -99,7 +89,6 @@ const TrendsTiles = ({
   );
 };
 
-/** The chart over the tables: a bar per day or hour, stacked by agent or model. */
 const TrendsChart = ({
   data,
   timeZone,
@@ -134,7 +123,6 @@ const TrendsChart = ({
   );
 };
 
-/** The right-hand column: where the figures come from, or what the picked row holds. */
 const TrendsAside = ({
   picked,
   split,

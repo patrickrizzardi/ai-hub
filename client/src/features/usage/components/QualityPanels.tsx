@@ -7,13 +7,6 @@ import type { RecurringContext } from './qualityTables';
 import { changeWeek } from './qualityTables';
 import { Callout, Hint, Lines, Section } from './TabSide';
 
-/*
- * What a row of the Quality tab's tables adds to the right-hand column (docs/mockups/usage.html,
- * `tabQuality`, each table's `extra`): a worker's cards, most rounds first; a reviewer's most
- * common findings; and where a recurring finding was raised, with the definition change that may
- * explain its fall.
- */
-
 export const WorkerCards = ({ row }: { readonly row: QualityWorker }): ReactElement => (
   <Section title="Its cards, most rounds first">
     {row.cards.length === 0 ? (
@@ -27,7 +20,6 @@ export const WorkerCards = ({ row }: { readonly row: QualityWorker }): ReactElem
   </Section>
 );
 
-/** The lens's findings by text, most raised first, each with a bar as long as its share of the first's count. */
 export const CommonFindings = ({ row }: { readonly row: QualityLens }): ReactElement => {
   const most = row.common[0]?.times ?? 1;
   return (
@@ -67,7 +59,6 @@ export const CommonFindings = ({ row }: { readonly row: QualityLens }): ReactEle
   );
 };
 
-/** The change to the worker's definition, if the library recorded one, and where the finding was raised. */
 export const WhereRaised = ({
   row,
   context,

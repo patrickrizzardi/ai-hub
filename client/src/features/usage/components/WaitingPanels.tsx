@@ -6,13 +6,6 @@ import { BarChart } from './BarChart';
 import { Panel, PanelGrid } from './Panels';
 import { Hint, Lines } from './TabSide';
 
-/*
- * The two panels over the Waiting tables (docs/mockups/usage.html, `tabWaiting`): the cards that
- * wait on the owner now, longest first, and the cards that reached done in each of the last four
- * weeks as bars. Neither follows the range: the first is now, the second is the account's last four
- * weeks.
- */
-
 const Bars = ({
   weeks,
   timeZone,

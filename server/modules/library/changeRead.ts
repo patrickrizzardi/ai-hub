@@ -19,15 +19,6 @@ import { specs } from './changeKinds';
 import { LibraryError } from './errors';
 import { publishRowUpdated } from './rowUpdated';
 
-/*
- * Reading Library change requests and pushing them (changes.ts has what they are and the decisions;
- * changePropose.ts the proposing): the Inbox list (findChanges), one request whole with the item as
- * it is now (findChange), a request as its entry with its authors (entriesOf, findEntry), and
- * publishChange, which pushes an entry to the owner's clients as a rowUpdated libraryChange.
- * findChange also says why approving the pending request would not apply it right now (`blocker`),
- * read as an approval would judge it, with no write.
- */
-
 export const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."targetId",
   COALESCE("c"."base"->>'name', "c"."proposed"->>'name') AS "targetName",
   "c"."proposerAgentId", "a"."name" AS "proposerAgentName", "c"."proposerSessionId", "c"."reason",
@@ -47,8 +38,6 @@ export type EntryRow = Omit<
   clash: { text: string; since: string; redoable: boolean } | null;
 };
 
-// O(rows) after one query for their authors: the rows as entries, each with its authors and, for a
-// card with a clash, the authors it was sent back to.
 export const entriesOf = async (
   userId: number,
   rows: ReadonlyArray<EntryRow>,
@@ -89,7 +78,6 @@ export const STATUSES = {
   all: ['pending', 'approved', 'rejected', 'replaced', 'withdrawn'],
 } as const;
 
-// The user's requests, the latest written to first; status picks pending (the default), decided, or all.
 export const findChanges = async (
   userId: number,
   query: unknown,
@@ -138,11 +126,6 @@ export type Decidable = Pick<
   'id' | 'kind' | 'operation' | 'targetId' | 'base' | 'proposed'
 >;
 
-/*
- * Why approving a request of a kind that is not folded (a git action, an SSH access request, a
- * toolchain request) is refused now, or null: the kind's own refusal, or a name it asks for that
- * another item of the owner's has. A request of a folded kind is judged by reapplyForApproval.
- */
 export const refusalOf = async (
   userId: number,
   change: Decidable,
@@ -167,9 +150,6 @@ export const currentOf = async (
     ? null
     : specs[change.kind].current(userId, change.targetId, transaction, transaction !== undefined);
 
-// Why approving the pending request would not apply it right now, or null. A request of a folded
-// kind is read as an approval would judge it (no write: a transaction only to read inside); the
-// others by their own refusal.
 const blockerOf = async (
   userId: number,
   row: DetailRow,
@@ -187,7 +167,6 @@ const blockerOf = async (
   });
 };
 
-// One request whole, with the item as it is now and why approving it would not apply it now (blocker).
 export const findChange = async (userId: number, id: number): Promise<LibraryChangeDetail> => {
   const row = await detailRow(userId, id);
   const current = await currentOf(userId, row);
@@ -202,13 +181,11 @@ export const findChange = async (userId: number, id: number): Promise<LibraryCha
       : null;
   const { base, proposed, ...entry } = row;
   const [shown] = await entriesOf(userId, [entry]);
-  // the row's kind decides which field set base, proposed and current are; SQL cannot say so
   return {
     ...shown,
     base,
     proposed,
     current: standing ?? current,
-    // kept until the client stops reading it: only a kind that is not folded can be stale now
     stale: blocker !== null && !isFoldable(row.kind),
     blocker,
     impact,

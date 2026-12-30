@@ -23,12 +23,6 @@ import { NameCell, OfWeek } from './LensTable';
 import { ShareBar } from './PlanShare';
 import { StatusBadge } from './StatusBadge';
 
-/*
- * Each lens's columns (docs/mockups/usage.html, `COLS`): the label, what the header's tooltip says,
- * and the cell. Tokens, time and cost are the figures the "outside" row fills; the muted cost
- * column is always last.
- */
-
 const cost = <Row extends { readonly costMicros: number }>(): TableColumn<Row> => ({
   key: 'cost',
   label: 'Cost',
@@ -40,7 +34,6 @@ const cost = <Row extends { readonly costMicros: number }>(): TableColumn<Row> =
   cell: (row) => formatUsdMicros(row.costMicros),
 });
 
-/** The six per-run columns every lens offers in its Columns menu, off until it turns them on. */
 const perRunColumns = <Row extends HasSpread>(): Array<TableColumn<Row>> =>
   perRunKeys.map((key) => {
     const head = perRunHeads[key];
@@ -62,7 +55,6 @@ const perRunColumns = <Row extends HasSpread>(): Array<TableColumn<Row>> =>
     };
   });
 
-/** The tokens, of week and time columns every lens has. */
 const figures = <Row extends { readonly tokens: number; readonly secs: number }>(
   week: WeekReport | null,
   secsTip: string,

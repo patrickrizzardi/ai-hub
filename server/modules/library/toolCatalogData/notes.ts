@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The note tools.
 export const NOTE_TOOLS = {
   mcp__hub__propose_notes_cleanup: {
     category: 'notes',

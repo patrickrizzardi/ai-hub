@@ -11,18 +11,8 @@ import { modelChips } from './agentInfos';
 import type { Chip, DataColumn } from './tableColumns';
 import { figureColumns } from './tableColumns';
 
-/*
- * The Quality tab's tables as data (docs/mockups/usage.html, `tabQuality`): how often each worker's
- * cards come back from review, what each verifier lens finds, and which findings recur against
- * which worker. Every figure is the server's (shared/validation/UsageCards.ts,
- * `UsageQualitySchema`); where the mockup's wording differed from that contract's (a card goes up to
- * the owner after 3 failed rounds, not 4; the hub records no green-check runs), the text here
- * follows the contract.
- */
-
 const WEEK_MS = 7 * 24 * 3_600_000;
 
-/** The columns of the rework-per-worker table, in the mockup's order. */
 export const workerColumns: Array<DataColumn<QualityWorker>> = [
   { key: 'name', label: 'Worker', format: 'text', value: (row) => row.name },
   {
@@ -107,7 +97,6 @@ export const workerChips: Array<Chip<QualityWorker>> = [
   },
 ];
 
-/** The columns of the reviewer-yield table, in the mockup's order. */
 export const reviewerColumns: Array<DataColumn<QualityLens>> = [
   { key: 'name', label: 'Lens', format: 'text', value: (row) => row.lens },
   {
@@ -193,11 +182,6 @@ export const reviewerColumns: Array<DataColumn<QualityLens>> = [
   },
 ];
 
-/**
- * The reviewer table's chips: All, and one for each model an agent that ran the lens uses. A lens
- * names its agents rather than holding their ids, so the models come by name from the Agents lens;
- * until it is read only All is offered.
- */
 export const reviewerChips = (
   models: ReadonlyMap<string, AgentInfo['model']> | null,
 ): Array<Chip<QualityLens>> => [
@@ -212,11 +196,9 @@ export const reviewerChips = (
       )),
 ];
 
-/** A recurring finding's row key: the same text from another reviewer or against another worker is another row. */
 export const recurringKey = (row: RecurringFinding): string =>
   `${row.reviewer.id}:${row.worker.id}:${row.text}`;
 
-/** The recurring table's chips: All, one for each worker the findings were raised against, then by direction. */
 export const recurringChips = (
   rows: ReadonlyArray<RecurringFinding>,
 ): Array<Chip<RecurringFinding>> => {
@@ -250,19 +232,9 @@ export const recurringChips = (
   ];
 };
 
-/**
- * Where the account's weekly window holding `now` starts: the server's own rule
- * (shared/utils/weeklyWindow.ts), which rolls a reset that has passed forward, so a page left open
- * past a reset puts recurring findings in the same weeks the server does. The last four weeks of
- * `perWeek` are this window and the three before it.
- */
 export const weekWindowStart = (weekResetsAt: string | null, now: number): number =>
   weeklyWindowStartMs(weekResetsAt === null ? null : Date.parse(weekResetsAt), now);
 
-/**
- * Which of the last four weeks (0 the oldest, 3 the newest) a moment falls in; null when it is
- * before the four weeks begin or after now.
- */
 export const weekOf = (at: string, windowStart: number, now: number): number | null => {
   const time = Date.parse(at);
   const first = windowStart - 3 * WEEK_MS;
@@ -272,11 +244,6 @@ export const weekOf = (at: string, windowStart: number, now: number): number | n
   return Math.min(3, Math.floor((time - first) / WEEK_MS));
 };
 
-/**
- * What a worker's definition change split a finding's weeks into: the times raised in the weeks
- * before the change's week, and in that week and after. A change before the four weeks began splits
- * nothing (every week is after it); `week` is null then.
- */
 export const aroundChange = (
   perWeek: ReadonlyArray<number>,
   week: number | null,
@@ -295,7 +262,6 @@ export interface CardLine {
   readonly more?: string;
 }
 
-/** Where a card stands, if that needs saying beside its figures: it waits on the owner, or the verifiers are reading it. */
 const standing = (card: QualityCard): string | null => {
   if (card.waitsOnOwner) {
     return 'waits on you';
@@ -303,7 +269,6 @@ const standing = (card: QualityCard): string | null => {
   return card.status === 'needsReview' || card.status === 'inReview' ? 'in review' : null;
 };
 
-/** A card in a worker's list: its rounds and findings, its plan, and where it stands if that needs saying. */
 export const cardLine = (card: QualityCard): CardLine => {
   const more = [card.plan, standing(card)].filter((part) => part !== null).join(' · ');
   return {
@@ -323,7 +288,6 @@ export const qualityTips = {
     'The median, over done cards, of the time from the first review to the end of the first round in which every verifier passed',
 } as const;
 
-/** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const qualityAbout: ReadonlyArray<string> = [
   'A card counts in the range its first review falls in (the start of its first verifier run). Rounds, verdicts and findings are the verifiers’ own records (taskVerifications); a card’s worker is the agent whose session accepted it from the queue (only its assignee can), so a card sent back to the queue and accepted by another agent counts in both workers’ rows. A move by you, the hub, a leader or a conductor never makes the mover the worker: a card moved into work from backlog, parked, done or cancelled without an accept has no worker until it is queued and accepted again. The hub records no reassignment, so a card reassigned while in work stays with the agent that accepted it. A leader’s own usage is the leader’s, not the card’s. A worker’s turn counts for the card it holds while the card is in inProgress, so a turn that sent its card to review is that card’s. The page cannot show a session that works a card without ever moving it: the hub records nothing for it. A card belongs to the account its worker’s usage ran mostly on, and counts whole there.',
   'A card goes up to you after its project’s limit of failed review rounds. The hub records no green-check runs, so no figure here is a check’s red rate.',

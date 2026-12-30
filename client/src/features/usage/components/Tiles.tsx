@@ -7,31 +7,15 @@ import { cx } from '@/lib/cx';
 
 import type { TileChange } from '../logic/format';
 
-/*
- * The row of tiles under a tab's heading (docs/mockups/usage.html, `.tiles`): a label,
- * a figure with a small unit, and its change on the range before, with an info tooltip on the
- * figure. Every tab draws its tiles with this one; the change's wording is `figureChange`'s
- * (points for a rate, percent for an amount), plain bold over faint, with no colour for better or
- * worse. Four across, or two by two on a phone.
- */
-
 export interface TileModel {
   readonly name: string;
   readonly value: ReactNode;
-  /** A small word after the figure ("of wall time", "agent-hours"). */
   readonly unit?: ReactNode;
-  /** What the figure counts, for the tile whose label could be read two ways. */
   readonly tip?: string;
   readonly change: TileChange;
-  /**
-   * A bar under the figure (the Machine tab's use against the machine): `percent` is how full it
-   * is, and `warn` turns it amber and puts a warning mark before the line under it, so the
-   * warning is not carried by the colour alone.
-   */
   readonly meter?: { readonly percent: number; readonly warn: boolean };
 }
 
-/** The colour of a tile's change line: amber when warning, --dim when the line asks for it, else the quiet --faint. */
 const changeTone = (change: TileChange, warn: boolean): string => {
   if (warn) {
     return 'text-warn';
@@ -46,7 +30,6 @@ const Change = ({
 }: {
   readonly change: TileChange;
   readonly warn?: boolean;
-  /** What the range before is called ("last week to Fri 15:00"); empty for all time. */
   readonly against: string;
 }): ReactElement => (
   <span className={cx('text-small leading-[1.3]', changeTone(change, warn))}>
@@ -99,7 +82,6 @@ export const Small = ({ children }: { readonly children: ReactNode }): ReactElem
   <small className="ml-1 text-ui font-medium tracking-normal text-dim">{children}</small>
 );
 
-/** The hairlines a tile draws by its place: a rule left of every tile but the first, and on a phone a rule above the second row. */
 const edges = (index: number): string =>
   cx(
     index > 0 && 'border-l border-line',

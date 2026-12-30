@@ -10,13 +10,6 @@ import { AgentName } from './ModelChip';
 import { Spark } from './Spark';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * The Trends tab's two tables as `TabTableSpec`s (docs/mockups/usage.html, `tabTrends`): each agent
- * or model against the range before, and day by day (hour by hour on Today) against the same day a
- * week earlier. The columns are `logic/trends.ts`; this adds how a name and the small chart are drawn.
- */
-
-/** The widest a bar of the small chart is, and the width its whole row of bars may take. */
 const SPARK_MOST = 9;
 const SPARK_ROW = 130;
 

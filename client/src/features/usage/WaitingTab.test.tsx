@@ -20,12 +20,6 @@ import {
 
 afterEach(cleanup);
 
-/*
- * The Waiting tab's flow, with the network mocked at the HTTP boundary: the injected fetch answers
- * GET /usage/tabs/waiting for each account and the Agents lens's rows (which give each worker its
- * model), and records each request's query.
- */
-
 const hours = (count: number): number => count * 3_600;
 
 const nothing = { total: 0, perCard: spread(0) };
@@ -68,8 +62,6 @@ const block = (over: Partial<WaitingBlock>): WaitingBlock => ({
   ...over,
 });
 
-// Claude: two workers and a worker-less card, two plans and a plan-less card, a block on the owner
-// that is still open and one on the lead that ended, with the first card's history.
 const claude: UsageWaiting = {
   range: rangeOf('week'),
   tiles: {
@@ -201,11 +193,7 @@ const fakeWaiting = (): ReturnType<typeof usageTransport> =>
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-// Medium tier (the Waiting tab's flow). Catches: the tab not opening from the address or not
-// reading with the account, range and zone; the tiles misreading the card that waits longest on the
-// owner; cards of no worker or no plan vanishing from the tables; and search, a chip or a status
-// column that is off at first (backlog) not changing a table.
-test('Waiting opens from the address, shows its tiles, narrows and shows a column', async () => {
+test('Medium: Waiting opens from the address, shows its tiles, narrows and shows a column (catches: the tab not opening from the address or not reading with the account, range and zone; the tiles misreading the card that waits longest on the owner; cards of no worker or no plan vanishing from the tables; and search, a chip or a status column that is off at first (backlog) not changing a table)', async () => {
   const server = fakeWaiting();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=waiting" />);
@@ -228,12 +216,10 @@ test('Waiting opens from the address, shows its tiles, narrows and shows a colum
     within(screen.getByRole('group', { name: 'Cards finished per week' })).getAllByRole('img'),
   ).toHaveLength(4);
 
-  // cards of no worker and of no plan are rows of their own
   expect(within(workers).getByRole('row', { name: 'No worker, open details' })).toBeTruthy();
   const plans = screen.getByRole('table', { name: 'Per plan' });
   expect(within(plans).getByRole('row', { name: 'No plan, open details' })).toBeTruthy();
 
-  // the chip for plans that are done, then a search of the workers
   const planChips = within(screen.getByRole('group', { name: 'Filter Per plan' }));
   await user.click(planChips.getByRole('button', { name: /Done/ }));
   expect(
@@ -247,7 +233,6 @@ test('Waiting opens from the address, shows its tiles, narrows and shows a colum
   expect(within(workers).getByRole('row', { name: 'author, open details' })).toBeTruthy();
   await user.clear(screen.getByRole('searchbox', { name: 'Search workers' }));
 
-  // backlog time is off at first
   expect(within(workers).queryByRole('columnheader', { name: /Backlog/ })).toBeNull();
   await user.click(
     within(screen.getByRole('region', { name: 'Per worker' })).getByRole('button', {
@@ -259,23 +244,18 @@ test('Waiting opens from the address, shows its tiles, narrows and shows a colum
   await user.keyboard('{Escape}');
 });
 
-// Medium tier (the Waiting tab's side panels). Catches: a worker's row not listing its cards; a
-// block not leading to its card's history with who moved it and the note; and another account
-// leaving the old account's figures or its open row on screen.
-test('Waiting rows list their cards, a block leads to its card history, and another account closes them', async () => {
+test("Medium: Waiting rows list their cards, a block leads to its card history, and another account closes them (catches: a worker's row not listing its cards; a block not leading to its card's history with who moved it and the note; and another account leaving the old account's figures or its open row on screen)", async () => {
   const server = fakeWaiting();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=waiting" />);
   const workers = await screen.findByRole('table', { name: 'Per worker' });
 
-  // a worker's row lists its cards
   await user.click(within(workers).getByRole('row', { name: 'executor, open details' }));
   let side = await screen.findByRole('complementary', { name: 'executor details' });
   expect(within(side).getByText('Reconnect with backoff')).toBeTruthy();
   expect(within(side).getByText('waits on you')).toBeTruthy();
   expect(within(side).getByText('Blocked on the lead, average')).toBeTruthy();
 
-  // a block leads to its card's history: each move, who made it and the note
   const blocks = screen.getByRole('table', { name: 'Blocks, longest first' });
   await user.click(
     within(screen.getByRole('group', { name: 'Filter Blocks, longest first' })).getByRole(
@@ -300,7 +280,6 @@ test('Waiting rows list their cards, a block leads to its card history, and anot
     0,
   );
 
-  // another account reads its own figures and closes the open row
   await user.click(screen.getByRole('radio', { name: 'VPM Solutions' }));
   await waitFor(() => {
     expect(

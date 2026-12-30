@@ -11,11 +11,6 @@ import { UsageHeader } from './UsageHeader';
 import { UsageTiles } from './UsageTiles';
 import type { PlanWindow } from '@shared/validation/PlanLimits';
 
-/*
- * What the page hands each tab's view: the address, the account in view and what it reads with, the
- * clock and the zone, whether the page is laid out for a phone, the tables' memory of their search,
- * chip, order and columns, and the two changes every tab makes (another tab, another account).
- */
 export interface ViewProps {
   readonly address: UsageAddress;
   readonly place: AccountInView;
@@ -23,21 +18,14 @@ export interface ViewProps {
   readonly now: number;
   readonly phone: boolean;
   readonly tables: TableViews;
-  /** Another account: reads everything again and closes what was open. */
   readonly onAccountChange: (accountId: number) => void;
 }
 
-/**
- * A tab's loading line and its failure, in live regions: the failure is why the accounts could not
- * be read, else why the tab's own answer could not be. With the accounts unread nothing else is
- * read, so the failure is all there is to say.
- */
 export const TabStatus = ({
   what,
   place,
   answer,
 }: {
-  /** The tab, in "Loading <what>". */
   readonly what: string;
   readonly place: AccountInView;
   readonly answer: UseQueryResult;
@@ -48,7 +36,6 @@ export const TabStatus = ({
   />
 );
 
-/** The header and the tiles of Spend, or the line saying why they are not there. */
 export const SummaryFigures = ({
   summary,
   live,

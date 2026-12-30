@@ -7,11 +7,6 @@ import type { AgentFilter } from '../logic/agents';
 import { passesAgentFilter } from '../logic/agents';
 import type { ChipLabel } from '../logic/lenses';
 
-/*
- * The filter chips under the toolbar (docs/mockups/usage.html, the filter row), each with the count of
- * rows it keeps. On a phone the row scrolls sideways inside itself and every chip is 40px tall.
- */
-
 const Row = ({ children }: { readonly children: ReactNode }): ReactElement => (
   <div
     role="group"
@@ -50,7 +45,6 @@ export const AgentChips = ({
   <Row>
     {modelChips.map((chip) => {
       const count = rows.filter((row) => passesAgentFilter(row, chip.value)).length;
-      // Fable is offered only once an agent runs on it
       if (chip.value === 'fable' && count === 0 && filter !== 'fable') {
         return null;
       }
@@ -70,7 +64,6 @@ export const AgentChips = ({
   </Row>
 );
 
-/** The chips of Chats, Tasks and Plans. */
 export const LensChips = ({
   chips,
   counts,

@@ -19,13 +19,6 @@ import type { TileModel } from './Tiles';
 import { Tiles } from './Tiles';
 import { TabToolbar } from './UsageToolbar';
 
-/*
- * What the Rules and picker tab draws the same way for either purpose of Haiku call (the picker or
- * session naming): the line that opens it, the four tiles (the first three are the same figures;
- * the fourth is the picker's picks per call or naming's tokens) and the range and account switches.
- */
-
-/** The line that opens the tab: it covers both accounts, and what its range is. */
 export const RulesScope = ({
   data,
   timeZone,
@@ -34,9 +27,7 @@ export const RulesScope = ({
 }: {
   readonly data: UsagePicker | undefined;
   readonly timeZone: string;
-  /** Whose calls these are: the sentence after "Covers both accounts." */
   readonly about: string;
-  /** More, after the range. */
   readonly children?: ReactNode;
 }): ReactElement => (
   <p className="m-0 border-b border-line px-[18px] py-[9px] text-label leading-[1.4] text-dim max-[700px]:px-3.5">
@@ -47,7 +38,6 @@ export const RulesScope = ({
   </p>
 );
 
-/** The fourth tile: the picker's picks per call, or what session naming spends in tokens. */
 const fourthTile = (purpose: HaikuPurposeWord, data: UsagePicker, earlier: boolean): TileModel => {
   const { tiles, panel } = data;
   if (purpose === 'naming') {
@@ -119,7 +109,6 @@ export const RulesTiles = ({
   );
 };
 
-/** The range switch and the account switch, dimmed: these figures belong to the user, not to an account. */
 export const RulesToolbar = ({
   address,
   place,

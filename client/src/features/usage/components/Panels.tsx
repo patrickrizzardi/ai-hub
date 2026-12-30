@@ -3,13 +3,6 @@ import type { ReactElement, ReactNode } from 'react';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 
-/*
- * The panels a tab draws over its tables (docs/mockups/usage.html, `.panels` and `.pnl`): a row of
- * boxes on hairlines that wraps as the width falls, each with a heading (a tooltip when the heading
- * could be read two ways) and its own content; `PanelRow` is a label with a figure on the right.
- * The Efficiency, Waiting, Tools and Rules and picker tabs draw theirs with these.
- */
-
 export const PanelGrid = ({ children }: { readonly children: ReactNode }): ReactElement => (
   <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-px border-t border-line bg-line">
     {children}
@@ -24,7 +17,6 @@ export const Panel = ({
 }: {
   readonly title: string;
   readonly tip?: string;
-  /** Two columns of the grid wide (a chart), one on a phone. */
   readonly wide?: boolean;
   readonly children: ReactNode;
 }): ReactElement => {

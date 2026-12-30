@@ -14,17 +14,6 @@ import { AsideSlot } from './UsageFrame';
 import { AgentDetail, EstimatePanel } from './UsageSide';
 import { UsageToolbar } from './UsageToolbar';
 
-/*
- * The Spend tab (docs/mockups/usage.html): where the user's tokens and time go on one Claude account
- * at a time, with each one's share of that account's weekly limit. The header and the tiles sit over
- * a list switched between four lenses; the Agents lens adds the reviewers' scatter, and its rows
- * open an agent's detail in the right-hand column, which otherwise explains the estimate behind every
- * "of week" figure. Chats, Tasks and Plans expand a row in place into the agents beneath it. The lens,
- * and the open agent live in the address (?lens=agents&agent=12), beside the tab, account and range
- * (UsagePage.tsx). Another account closes the open agent and every expanded row. At 700px and under
- * the right-hand column goes, an agent's detail takes the list's place, and the tables become cards.
- */
-
 export const SpendView = ({
   address,
   place,
@@ -52,7 +41,6 @@ export const SpendView = ({
   const close = (): void => {
     setFocusSignal(0);
     set({ agent: null });
-    // focus goes back to the row the detail came from
     requestAnimationFrame(() => {
       document.querySelector<HTMLElement>(`[data-agent-row="${openId ?? ''}"]`)?.focus();
     });

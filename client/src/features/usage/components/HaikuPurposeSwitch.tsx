@@ -6,11 +6,6 @@ import { formatCount } from '../logic/format';
 import type { HaikuPurposeWord } from '../logic/haikuPurpose';
 import { haikuPurposeWords, purposeWords } from '../logic/haikuPurpose';
 
-/*
- * The "Haiku calls for" switch at the top of the Rules and picker tab: which purpose of Haiku call
- * the tab shows, each with its calls in the range ("·" while that is read or could not be). On a
- * phone it fills the row, its segments 44px tall.
- */
 export const HaikuPurposeSwitch = ({
   purpose,
   onPurposeChange,
@@ -18,7 +13,6 @@ export const HaikuPurposeSwitch = ({
 }: {
   readonly purpose: HaikuPurposeWord;
   readonly onPurposeChange: (purpose: HaikuPurposeWord) => void;
-  /** Each purpose's calls in the range; undefined until read. */
   readonly counts: Readonly<Record<HaikuPurposeWord, number | undefined>>;
 }): ReactElement => (
   <div className="flex flex-wrap items-center gap-3 border-b border-line px-[18px] py-2.5 max-[700px]:px-3.5">

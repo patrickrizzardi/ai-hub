@@ -16,22 +16,10 @@ import {
   stepBucket,
 } from '../logic/machineHistory';
 
-/*
- * The history chart (the approved frame of card #1473): the project's sessions and services stacked
- * as areas over a day, a dashed red line for the whole machine and a dotted one for its capacity.
- * A bucket in which the hub took no reading is a band labelled "No samples" and the areas stop
- * there; no line joins across it. A transparent slider over the plot moves the minute the readout
- * shows: the pointer hovers it, the arrow keys step it (Shift, ten minutes; Home and End the first
- * and last reading) and a click or Enter pins it. The chart itself is one image for a screen
- * reader; its numbers are in the hour-by-hour table after it.
- */
-
-/** A gap shorter than this is a band with no words: a hub restart, not a day the hub was down. */
 const LABELLED_GAP_MS = 15 * 60 * 1000;
 
 const MARGIN = { left: 40, right: 10, top: 10, bottom: 26 } as const;
 
-/** The viewBox: wide for a desktop column, narrower and taller on a phone so the type stays readable. */
 const sizeOf = (phone: boolean): { readonly width: number; readonly height: number } =>
   phone ? { width: 380, height: 240 } : { width: 860, height: 300 };
 
@@ -48,11 +36,9 @@ export const MachineChart = ({
   onEscape,
 }: {
   readonly stack: HistoryStack;
-  /** The image's name: "ai-hub memory today, stacked by session and service". */
   readonly label: string;
   readonly timeZone: string;
   readonly phone: boolean;
-  /** The bucket the readout shows. */
   readonly shown: number;
   readonly pinned: boolean;
   readonly onMove: (index: number) => void;
@@ -109,7 +95,6 @@ export const MachineChart = ({
     { length: Math.round(stack.axisMax / stack.tickStep) + 1 },
     (_, step) => step * stack.tickStep,
   );
-  // the cumulative height of the stack under each group, per bucket
   const below: Array<Array<number>> = [];
   stack.groups.forEach((group, groupIndex) => {
     const base = groupIndex === 0 ? undefined : below[groupIndex - 1];
@@ -290,7 +275,6 @@ export const MachineChart = ({
   );
 };
 
-/** The machine line as path strings, one per run of buckets that have a machine figure (a null breaks the line). */
 const linePaths = (
   stack: HistoryStack,
   x: (timeMs: number) => number,

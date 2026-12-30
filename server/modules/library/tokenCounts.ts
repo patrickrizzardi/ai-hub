@@ -12,25 +12,8 @@ import { publishRowUpdated } from './rowUpdated';
 import { viewOfRule } from './rules';
 import { viewOfRunbook } from './runbooks';
 
-/*
- * Measures the token counts of rules, runbooks (headerTokens and contentTokens) and agents
- * (definitionTokens and toolsTokens); notes (headerTokens and contentTokens, measured on their own
- * text) are measured by notes/counts.ts, which measureMissing calls. A count is null until it is measured, and the database nulls
- * it again when the text it was measured on changes (migrations 16 and 18), so a null is the
- * signal that a row needs measuring and no writer has to say so. Measuring takes seconds (it boots a throwaway
- * session), which is why countWorker.ts does it in the background. A count is written only where
- * the text is still the text that was measured, so a slow measurement of old text can never
- * store a count on text that has been edited since.
- *
- * A count that lands is pushed to the row's owner as a "row updated" message carrying the fresh
- * row (rowUpdated.ts), once for a row however many of its counts landed in the one pass: the save
- * that created the text already answered with the counts null.
- */
-
 export type LibraryTable = 'rules' | 'runbooks';
 
-// Rules and runbooks share every column used here, so each helper picks the model by table and
-// the rest is the same call.
 const findRow = async (table: LibraryTable, id: number): Promise<Rule | Runbook | null> =>
   table === 'rules' ? Rule.findByPk(id) : Runbook.findByPk(id);
 
@@ -43,8 +26,6 @@ const findUnmeasuredIds = async (table: LibraryTable): Promise<Array<number>> =>
   return rows.map((row) => row.id);
 };
 
-// silent: a count is bookkeeping, not an edit, so the row's updatedAt stays put. Returns false
-// when no row matched `where`, that is, when the text changed under the measurement.
 const writeCount = async (
   table: LibraryTable,
   values: { headerTokens: number } | { contentTokens: number },
@@ -59,11 +40,6 @@ const writeCount = async (
   return count === 1;
 };
 
-/*
- * The text a row's contentTokens is measured on. A rule is sent in full, as renderPromptRule renders it
- * (context/alwaysRules.ts), so its count is the count of that text, name included. A runbook's
- * body is not sent yet, so its count is of the body alone.
- */
 const contentText = (table: LibraryTable, row: { name: string; content: string }): string =>
   table === 'rules' ? renderPromptRule(row) : row.content;
 
@@ -73,7 +49,6 @@ export const storeContentTokens = async (
   measuredOn: { name: string; content: string },
   tokens: number,
 ): Promise<boolean> =>
-  // a rule's count covers its name too, so it is written only where the name is still the same
   writeCount(
     table,
     { contentTokens: tokens },
@@ -88,18 +63,12 @@ export const storeHeaderTokens = async (
   header: { name: string; description: string },
   tokens: number,
 ): Promise<boolean> =>
-  // named, not spread: `header` can be a model instance, whose own fields are not columns
   writeCount(
     table,
     { headerTokens: tokens },
     { id, name: header.name, description: header.description },
   );
 
-/*
- * Measures whichever of the row's two counts is null and stores them. A row that no longer exists,
- * or whose counts are both present, is left alone. Throws when the measurement itself fails; the
- * counts then stay null, and measureMissing picks the row up again.
- */
 export const measureRow = async (table: LibraryTable, id: number): Promise<void> => {
   const row = await findRow(table, id);
   if (row === null) return;
@@ -112,14 +81,11 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
     [needHeader ? renderPromptHeader(row) : '', needContent ? contentText(table, row) : ''],
     row.userId,
   );
-  // each store says whether it landed: it does not when the text changed under the measurement
   const stored = [
     needHeader && (await storeHeaderTokens(table, id, row, header)),
     needContent && (await storeContentTokens(table, id, row, content)),
   ];
   if (stored.includes(true)) {
-    // the counts are stored: a failed push must not mark the row unmeasured and rest it, and the
-    // client's next reload reads the counts anyway
     try {
       await pushRow(table, row.userId, id);
     } catch (error) {
@@ -128,8 +94,6 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
   }
 };
 
-// A rule's or runbook's count is part of the prompt total of every agent that gets it, so those
-// agents' rows follow it (agentStatus.ts), one rowUpdated each.
 const pushItemAgents = async (
   userId: number,
   kind: 'rule' | 'runbook',
@@ -142,7 +106,6 @@ const pushItemAgents = async (
   );
 };
 
-// Sends the row as it is now to its owner. A row deleted since the count landed has nothing to send.
 const pushRow = async (table: LibraryTable, userId: number, id: number): Promise<void> => {
   if (table === 'rules') {
     const row = await Rule.findByPk(id);
@@ -165,10 +128,6 @@ const pushRow = async (table: LibraryTable, userId: number, id: number): Promise
   }
 };
 
-// An agent's two counts, measuring and storing whichever is null. Each is written only where the
-// text is still the text that was measured, so an edit that lands mid-measurement keeps its null.
-// toolsTokens covers the SDK's tools only: the hub's own tools in the list are code, not the
-// agent's text, and the context breakdown measures them on its own (context/contextConstants.ts).
 export const agentCounts = async (
   agent: Agent,
 ): Promise<{ definitionTokens: number; toolsTokens: number; stored: boolean }> => {
@@ -219,12 +178,6 @@ const findUnmeasuredAgentIds = async (): Promise<Array<number>> => {
   return rows.map((row) => row.id);
 };
 
-/*
- * Measures every rule, runbook, agent and note that still has a null count, one row at a time: each row
- * boots up to three throwaway sessions. A row is named `table:id`; those in `skip` are left alone
- * this pass (the caller's way of resting a row that keeps failing). Returns how many rows it
- * measured and the names of those that failed, which are logged and left null.
- */
 export const measureMissing = async (
   skip: ReadonlySet<string> = new Set(),
 ): Promise<{ measured: number; failed: Array<string> }> => {
@@ -248,7 +201,6 @@ export const measureMissing = async (
   for (const id of await findUnmeasuredAgentIds()) {
     await attempt(`agents:${id}`, async () => measureAgent(id));
   }
-  // notes are their own module (notes/counts.ts), which answers a refusal as a value
   const unmeasuredNotes = await findUnmeasuredNoteIds();
   if (!unmeasuredNotes.ok) throw unmeasuredNotes.error.cause ?? unmeasuredNotes.error;
   for (const id of unmeasuredNotes.value) {

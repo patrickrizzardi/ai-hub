@@ -20,26 +20,8 @@ import { publishRowUpdated } from './rowUpdated';
 import { viewsOfRules } from './rules';
 import { viewsOfRunbooks } from './runbooks';
 
-/*
- * Bulk edit of the roles of rules or runbooks (shared/validation/BulkItemRoles.ts). One
- * implementation serves both kinds: a KindOps says only which table, link table and row shape a
- * kind has. The same body is reviewed (bulkItemRolesPreview, which writes nothing) and applied
- * (bulkItemRolesSave); both start from planBulk, so what the review shows is what the save does.
- *
- * The save is all or nothing: every link write of every item runs in one transaction, and the
- * items are locked in id order first, so two bulk saves, or a bulk save and a single save, run one
- * after the other and each works from the roles it finds. An unknown or foreign item or role id
- * fails the whole request with 'notFound' before anything is written, and an item that belongs to a
- * project, which takes no roles, with 'conflict' (projectItems.ts). A role change already true
- * of an item writes nothing to it, so the same request twice leaves the same items.
- *
- * After the commit every changed item is pushed as a rowUpdated, and so is every agent whose
- * prompt changes with it (its totals moved), as a count landing later is (tokenCounts.ts).
- */
-
 interface KindOps<View extends { id: number }> {
   kind: ItemKind;
-  // Locks the user's items among `ids` in id order and returns how many exist.
   lock: (userId: number, ids: Array<number>, transaction: Transaction) => Promise<number>;
   count: (userId: number, ids: Array<number>) => Promise<number>;
   items: (library: Library) => Array<LibraryItem>;
@@ -118,16 +100,13 @@ const runbookOps: KindOps<RunbookView> = {
 
 interface ItemPlan {
   item: LibraryItem;
-  // the roles that really change: added ones it lacks, removed ones it has
   added: Array<number>;
   removed: Array<number>;
   after: Array<number>;
   preview: BulkItemRolesPreview['items'][number];
-  // agents whose prompt changes with this item
   agentIds: Array<number>;
 }
 
-// Works out each selected item's next roles and who it joins or leaves. Nothing is written.
 const planBulk = async <View extends { id: number }>(
   ops: KindOps<View>,
   userId: number,
@@ -140,7 +119,6 @@ const planBulk = async <View extends { id: number }>(
       ? await ops.count(userId, ids)
       : await ops.lock(userId, ids, transaction);
   if (found !== ids.length) throw new LibraryError(`No such ${ops.kind}`, 'notFound');
-  // a project item takes no roles, and is not in the library the plan is made from
   await assertNotProjectItems(userId, { kind: ops.kind, ids, use: 'roles' }, transaction);
 
   const options = transaction === undefined ? {} : { transaction };
@@ -163,7 +141,6 @@ const planBulk = async <View extends { id: number }>(
       const after = [...item.roleIds.filter((id) => !removed.includes(id)), ...added].sort(
         (a, b) => a - b,
       );
-      // the item alone, so each agent is resolved against it with the rule every reader uses
       const gets = (roleIds: Array<number>, agent: (typeof agents)[number]): boolean =>
         attachedItems(
           { roles: library.roles, rules: [{ ...item, roleIds }], runbooks: [{ ...item, roleIds }] },
@@ -209,7 +186,6 @@ const save = async <View extends { id: number }>(
 ): Promise<{ rows: Array<View> }> => {
   const { rows, changed } = await sequelize.transaction(async (transaction) => {
     const plans = await planBulk(ops, userId, request, transaction);
-    // one after another: they share the transaction's one connection, and the order is the lock order
     for (const { item, added, removed } of plans) {
       if (removed.length > 0) await ops.removeLinks(item.id, removed, transaction);
       if (added.length > 0) await ops.addLinks(userId, item.id, added, transaction);
@@ -240,7 +216,6 @@ const preview = async <View extends { id: number }>(
   items: (await planBulk(ops, userId, request)).map((plan) => plan.preview),
 });
 
-// The rules or runbooks as they are after the save; the routes return them whole.
 export const bulkRuleRolesSave = async (
   userId: number,
   request: unknown,

@@ -19,15 +19,6 @@ import type { HistoryRangeName } from '../logic/machineHistory';
 import { historyWindow } from '../logic/machineHistory';
 import { usageKeys } from './queries';
 
-/*
- * The Machine tab's reads (server/modules/resourceUsage, shared/validation/ResourceUsage.ts). The
- * live answer is read over GET when the tab opens and after every reconnect; between those the hub
- * pushes each sampler cycle's answer to the connections that sent resourceWatch, so nothing polls.
- * A push that says a minute closed also re-reads the history ranges that reach up to now. History
- * is one project's range, read when asked for. Both answers are checked against the contract, so
- * one that does not match fails the read instead of drawing wrong figures.
- */
-
 export const machineKeys = {
   live: [...usageKeys.all, 'machine', 'live'] as const,
   historyAll: [...usageKeys.all, 'machine', 'history'] as const,
@@ -92,7 +83,6 @@ const useResourceWatch = (): void => {
   }, [visible, client, connection]);
 };
 
-/** The live answer (GET /resource-usage), kept current by the hub's resourceUsage pushes. */
 export const useResourceLive = (): UseQueryResult<ResourceUsageLive, ApiError | Error> => {
   const request = useRequest();
   useResourceWatch();
@@ -102,11 +92,6 @@ export const useResourceLive = (): UseQueryResult<ResourceUsageLive, ApiError | 
   });
 };
 
-/**
- * One project's history for a range (GET /resource-usage/history); `projectId` is a project id as
- * a string, or "none" for the sessions with no project. The window is worked out when the read
- * runs, so a read again always reaches up to the moment it is made.
- */
 export const useResourceHistory = (
   projectId: string | null,
   range: HistoryRangeName,
