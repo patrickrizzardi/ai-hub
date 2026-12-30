@@ -36,6 +36,7 @@ export interface GitOps extends GitReadOps {
     message: string;
     paths?: Array<string> | undefined;
     trailers?: Array<string> | undefined;
+    leaveUntrackedOut?: boolean | undefined;
   }) => Promise<string>;
   push: (input: { reason?: string | undefined }) => Promise<string>;
   sync: (input: { abort?: boolean | undefined; base?: string | undefined }) => Promise<string>;

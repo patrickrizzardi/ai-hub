@@ -500,6 +500,52 @@ describe('committing and pushing', () => {
     expect((await first.call('mcp__hub__git_status')).text).toContain('the working tree is clean');
   });
 
+  // Bug caught: a git_commit with no paths silently leaving a new file out, so the pushed commit
+  // does not build alone and a follow-up commit adds the file (cards 2778, 2954, 2982, 2991).
+  // Tier: Medium.
+  test('git_commit refuses while untracked unignored files are not named, unless told to leave them out', async () => {
+    const session = await caller();
+    await session.call('mcp__hub__worktree_create', { branch: 'agent/untracked' });
+    const { path } = await worktreeOf(session.sessionId);
+    await writeFile(join(path, 'README.md'), 'changed\n');
+    await writeFile(join(path, 'new-one.ts'), 'export const one = 1;\n');
+    await writeFile(join(path, 'new-two.ts'), 'export const two = 2;\n');
+    await writeFile(join(path, '.gitignore'), 'ignored.log\n');
+    await writeFile(join(path, 'ignored.log'), 'noise\n');
+    const head = (await session.call('mcp__hub__git_log', { limit: 1 })).text;
+
+    const refused = await session.call('mcp__hub__git_commit', { message: 'Change' });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('new-one.ts');
+    expect(refused.text).toContain('new-two.ts');
+    expect(refused.text).not.toContain('ignored.log');
+    expect((await session.call('mcp__hub__git_log', { limit: 1 })).text).toBe(head);
+
+    const partlyNamed = await session.call('mcp__hub__git_commit', {
+      message: 'Change',
+      paths: ['README.md', 'new-one.ts'],
+    });
+    expect(partlyNamed.error).toBe(true);
+    expect(partlyNamed.text).toContain('new-two.ts');
+    expect(partlyNamed.text).not.toContain('new-one.ts');
+
+    const left = await session.call('mcp__hub__git_commit', {
+      message: 'Change',
+      paths: ['README.md', 'new-one.ts'],
+      leaveUntrackedOut: true,
+    });
+    expect(left.error).toBe(false);
+    expect(left.text).toContain('Left out');
+    expect(left.text).toContain('new-two.ts');
+    expect(left.text).not.toContain('ignored.log');
+
+    const named = await session.call('mcp__hub__git_commit', {
+      message: 'Two',
+      paths: ['new-two.ts', '.gitignore'],
+    });
+    expect([named.error, named.text.includes('Left out')]).toEqual([false, false]);
+  });
+
   // Bug caught: a push in an 'ask' project going out before the owner says so, the approval not
   // pushing the commit asked for, or the session never told.
   test("git_push in an 'ask' project waits for the owner, and the approval pushes and tells the session", async () => {
