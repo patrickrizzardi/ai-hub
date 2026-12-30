@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DiffLayout } from '@/components/ui/DiffRows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Panel, Regions } from '@/components/ui/Panel';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { cx } from '@/lib/cx';
 import { usePersistedChoice } from '@/lib/usePersistedChoice';
 
@@ -198,7 +198,7 @@ export const InboxPage = (): ReactElement => {
     const ruleCard = ruleCards.data?.cards.find((one) => one.taskId === card.asked.id);
     // a waiting card is not opened as a generic approval until the hub has said whether it is a rule card
     if (card.answered === null && ruleCards.isLoading) {
-      return <Spinner className="m-auto" label="Opening the card" />;
+      return <PageLoading label="Opening the card" />;
     }
     return (
       <CardDetail
@@ -233,7 +233,7 @@ export const InboxPage = (): ReactElement => {
         aria-label="Inbox list"
         className={cx(view === 'detail' && 'max-[760px]:hidden')}
       >
-        {changes.isPending ? <Spinner className="m-auto" label="Loading the inbox" /> : null}
+        {changes.isPending ? <PageLoading label="Loading the inbox" /> : null}
         {changes.isError ? (
           <EmptyState title="The inbox did not load" description={changes.error.message} />
         ) : null}

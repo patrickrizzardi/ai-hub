@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Panel, Regions } from '@/components/ui/Panel';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 
 import type { Rule, Runbook } from './api/types';
 import {
@@ -234,7 +234,7 @@ export const LibraryPage = (): ReactElement => {
     if (item === null) {
       return {
         main: loading ? (
-          <Spinner className="m-auto" label={`Loading the ${kind}s`} />
+          <PageLoading label={`Loading the ${kind}s`} />
         ) : (
           <Nothing
             {...(list?.length === 0

@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import type { CanvasApi, View } from '@/components/canvas/Canvas';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { PageFailed } from '@/components/ui/PageFailed';
 import { Menu } from '@/components/ui/Menu';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
@@ -265,10 +265,9 @@ export const DesignView = (props: DesignViewProps): ReactElement => {
   if (org.isError || agents.isError) {
     return (
       <Shell {...props}>
-        <EmptyState
-          className="h-full"
-          title="The chart could not be loaded"
-          description={(org.error ?? agents.error)?.message ?? 'The hub did not answer.'}
+        <PageFailed
+          what="chart"
+          message={(org.error ?? agents.error)?.message ?? 'The hub did not answer.'}
           action={
             <Button
               variant="secondary"

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { InlineNotice } from '@/components/ui/InlineNotice';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { inBackground } from '@/lib/background';
 import type { AccountView } from '@shared/validation/Account';
@@ -243,7 +243,7 @@ export const SecretsPage = (): ReactElement => {
   if (nothingToShow) {
     return (
       <div className="flex h-full min-h-[320px]">
-        <Spinner className="m-auto" label="Loading the secrets" />
+        <PageLoading label="Loading the secrets" />
       </div>
     );
   }

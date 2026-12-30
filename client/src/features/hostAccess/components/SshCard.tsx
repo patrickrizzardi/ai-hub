@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
 import { byName } from '@/lib/sort';
@@ -56,7 +56,7 @@ export const SshCard = (): ReactElement => {
     return (
       <section id="ssh" aria-label="SSH to your servers" className={cardLook}>
         <div className="flex px-3.5 py-6">
-          <Spinner className="m-auto" label="Loading your servers" />
+          <PageLoading label="Loading your servers" />
         </div>
       </section>
     );
