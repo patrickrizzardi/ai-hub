@@ -9,14 +9,12 @@ import { BudgetStrip } from '@/components/ui/TokenSummary';
 import { cx } from '@/lib/cx';
 import { pad } from '@/lib/duration';
 import { formatTokens } from '@/lib/tokens';
+import { prefersReducedMotion } from '@/lib/useMediaQuery';
 
 import type { AgentDetailView } from '../api/types';
 import { OnDemandTag } from './BudgetItems';
 import type { BudgetItem, PromptTexts } from './usePromptTexts';
 import { isCliOwned, isDeferred, itemKey, upFrontParts } from './usePromptTexts';
-
-const prefersReducedMotion = (): boolean =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** One piece of the prompt in the reader: a sticky divider with its name and size, then its text. */
 const Piece = ({

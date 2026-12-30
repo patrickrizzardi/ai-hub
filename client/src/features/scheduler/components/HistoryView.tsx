@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { linkClass } from '../../inbox/components/DetailParts';
 import { browserTimeZone } from '../../usage/api/queries';
 import { useJobs, useStats } from '../api/queries';
@@ -17,8 +17,6 @@ import { nextRunWords } from '../logic/words';
 import { ByJobTable } from './ByJobTable';
 import { LoadFailure, LoadingSkeleton } from './LoadStates';
 import { RunsSection } from './RunsSection';
-
-const phoneQuery = '(max-width: 760px)';
 
 /** The soonest next run of any job, as "The first run is Monday 1 December at 09:00 (Dependency audit)." */
 const firstRunSentence = (
@@ -138,7 +136,7 @@ export const HistoryView = ({
 }): ReactElement => {
   const now = new Date(useNow());
   const timeZone = browserTimeZone();
-  const phone = useMediaQuery(phoneQuery);
+  const phone = useMediaQuery(PHONE_QUERY);
   const [range, setRange] = useState<HistoryRange>('30');
   const [view, setView] = useState<RunView>('all');
   const since = sinceOf(range, now) ?? null;

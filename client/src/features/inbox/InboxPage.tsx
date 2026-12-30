@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { PageLoading } from '@/components/ui/PageLoading';
 import { cx } from '@/lib/cx';
+import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { usePersistedChoice } from '@/lib/usePersistedChoice';
 
 import { useAnswered, useChanges, useMarkOpened, useStaleIds, useWaiting } from './api/queries';
@@ -26,11 +27,6 @@ import { conflictOfCard, isConflictTitled } from './logic/ruleConflict';
 
 const diffLayoutStorageKey = 'hub.inbox.diffLayout';
 const diffLayouts: ReadonlyArray<DiffLayout> = ['side', 'inline'];
-
-const phoneQuery = '(max-width: 760px)';
-
-const onPhone = (): boolean =>
-  typeof globalThis.matchMedia === 'function' && globalThis.matchMedia(phoneQuery).matches;
 
 /**
  * The Inbox: what agents ask the owner to decide. The list is on the left and the selected item
@@ -76,6 +72,7 @@ export const InboxPage = (): ReactElement => {
   ].filter((problem) => problem !== null);
   const listProblem = problems.length === 0 ? null : problems.join(' ');
 
+  const phone = useMediaQuery(PHONE_QUERY);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [filter, setFilter] = useState<InboxFilter>('all');
@@ -86,7 +83,7 @@ export const InboxPage = (): ReactElement => {
   const [layout, setLayout] = usePersistedChoice<DiffLayout>(
     diffLayoutStorageKey,
     diffLayouts,
-    () => (onPhone() ? 'inline' : 'side'),
+    () => (phone ? 'inline' : 'side'),
   );
   const [focusTitle, setFocusTitle] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -116,7 +113,7 @@ export const InboxPage = (): ReactElement => {
     }
     setSelected(next);
     setView('detail');
-    setFocusTitle(onPhone());
+    setFocusTitle(phone);
   };
 
   const goBack = (): void => {

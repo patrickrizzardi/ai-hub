@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 
 import { inBackground } from '@/lib/background';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { SMALL_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 
 import { artifactKeys } from './api/cache';
 import type { ArtifactDetail } from './api/types';
@@ -53,7 +53,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const names = useArtifactNames();
   const client = useQueryClient();
   const wide = useMediaQuery('(min-width: 1024px)');
-  const narrow = useMediaQuery('(max-width: 639px)');
+  const narrow = useMediaQuery(SMALL_QUERY);
   const panelId = useId();
   const [tool, setTool] = useState<MarkTool>('interact');
   const [earlier, setEarlier] = useState<EarlierMarks>('dim');
