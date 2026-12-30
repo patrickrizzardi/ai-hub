@@ -13,6 +13,7 @@ import { PIXEL_PNG, startLoopbackMcp } from './fakeLoopbackMcp';
 import type { LoopbackMcp } from './fakeLoopbackMcp';
 import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
+import { listPids } from '../modules/procPids';
 import { loadSshdFixtures } from './sshdFixtures';
 import type { SshdFixtures } from './sshdFixtures';
 
@@ -203,15 +204,14 @@ const asCli = (name: string, use: (client: Client) => Promise<void>): void => {
 // The hub's own ssh processes (the connection masters), read from /proc: no pkill here.
 const sshMasters = async (): Promise<Array<number>> => {
   const masters: Array<number> = [];
-  for (const entry of await readdir('/proc')) {
-    if (!/^\d+$/.test(entry)) continue;
-    const cmdline = await readFile(`/proc/${entry}/cmdline`, 'utf8').catch(() => '');
+  for (const pid of await listPids()) {
+    const cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '');
     const [program = ''] = cmdline.split('\0');
     if (
       program.endsWith('/ssh') &&
       cmdline.includes(join(ownTemporaryFolder, 'hub-server-access'))
     ) {
-      masters.push(Number(entry));
+      masters.push(pid);
     }
   }
   return masters;
