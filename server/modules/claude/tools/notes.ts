@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { NOTE_ARCHIVE_REASON_MAX } from '../../../../shared/validation/Note';
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
-import { failure, toolText } from './contract';
+import { failure, toolText, runTool } from './contract';
 import type { HubOps, ToolText } from './contract';
 import { textEditsInput } from './textEditsInput';
 import {
@@ -189,26 +189,19 @@ const writtenText = (verb: string, { note, cost, budget }: NoteWritten): string 
 type Result = Promise<ToolText>;
 
 export const createNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof createInput>> =>
-  tool('create_note', CREATE_NOTE_DESCRIPTION, createInput, async (input): Result => {
-    try {
-      return toolText(writtenText('Saved', await ops.noteCreate(input)));
-    } catch (error) {
-      return failure('Note refused', error);
-    }
-  });
+  tool('create_note', CREATE_NOTE_DESCRIPTION, createInput, async (input): Result =>
+    runTool('Note refused', async () => writtenText('Saved', await ops.noteCreate(input))),
+  );
 
 export const updateNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof updateInput>> =>
   tool(
     'update_note',
     UPDATE_NOTE_DESCRIPTION,
     updateInput,
-    async ({ noteId: id, ...rest }): Result => {
-      try {
-        return toolText(writtenText('Updated', await ops.noteUpdate({ id, ...rest })));
-      } catch (error) {
-        return failure('Update refused', error);
-      }
-    },
+    async ({ noteId: id, ...rest }): Result =>
+      runTool('Update refused', async () =>
+        writtenText('Updated', await ops.noteUpdate({ id, ...rest })),
+      ),
   );
 
 export const deleteNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof deleteInput>> =>
@@ -216,23 +209,16 @@ export const deleteNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof delet
     'delete_note',
     DELETE_NOTE_DESCRIPTION,
     deleteInput,
-    async ({ noteId: id, reason }): Result => {
-      try {
-        return toolText(writtenText('Archived', await ops.noteArchive(id, reason)));
-      } catch (error) {
-        return failure('Archive refused', error);
-      }
-    },
+    async ({ noteId: id, reason }): Result =>
+      runTool('Archive refused', async () =>
+        writtenText('Archived', await ops.noteArchive(id, reason)),
+      ),
   );
 
 export const readNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof idInput>> =>
-  tool('read_note', READ_NOTE_DESCRIPTION, idInput, async ({ noteId: id }): Result => {
-    try {
-      return toolText(detailText(await ops.noteRead(id)));
-    } catch (error) {
-      return failure('Read refused', error);
-    }
-  });
+  tool('read_note', READ_NOTE_DESCRIPTION, idInput, async ({ noteId: id }): Result =>
+    runTool('Read refused', async () => detailText(await ops.noteRead(id))),
+  );
 
 export const listNotesTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
   tool('list_notes', LIST_NOTES_DESCRIPTION, {}, async (): Result => {

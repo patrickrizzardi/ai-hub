@@ -4,7 +4,7 @@ import { namesOf } from '../../services/errors';
 import { SESSION_TAG_LENGTH } from '../../services/names';
 import type { ServiceEntry } from '../../services/projectTools';
 import { registry } from '../../services/registry';
-import { failure, signalOf, toolText } from './contract';
+import { failure, signalOf, toolText, runTool } from './contract';
 import type { HubOps } from './contract';
 
 /*
@@ -198,13 +198,8 @@ export const servicesStatusTool = (ops: HubOps): ReturnType<typeof tool<typeof s
     'services_status',
     SERVICES_STATUS_DESCRIPTION,
     statusInput,
-    async () => {
-      try {
-        return toolText(statusText(await ops.services.status()));
-      } catch (error) {
-        return failure('Services status refused', error);
-      }
-    },
+    async () =>
+      runTool('Services status refused', async () => statusText(await ops.services.status())),
     { annotations: { readOnlyHint: true } },
   );
 

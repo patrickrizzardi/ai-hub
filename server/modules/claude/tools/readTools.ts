@@ -3,7 +3,7 @@ import { hubToolGrantPath } from '../../../../shared/validation/Claude';
 import type { HubToolGrantPath } from '../../../../shared/validation/Claude';
 import type { ToolCatalog } from '../../../../shared/validation/ToolCatalog';
 import { toolCatalog } from '../../library/toolCatalog';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { LibraryMcpServerEntry } from './libraryMcp';
 
@@ -62,13 +62,11 @@ const mcpText = (servers: Array<LibraryMcpServerEntry>): string =>
         ),
       ].join('\n');
 
-const answer = async (ops: HubOps): Promise<ToolText> => {
-  try {
-    return toolText(`${listText(toolCatalog())}\n\n${mcpText(await ops.libraryMcpServers())}`);
-  } catch (error) {
-    return failure('Read refused', error);
-  }
-};
+const answer = async (ops: HubOps): Promise<ToolText> =>
+  runTool(
+    'Read refused',
+    async () => `${listText(toolCatalog())}\n\n${mcpText(await ops.libraryMcpServers())}`,
+  );
 
 export const readToolsTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
   tool('read_tools', READ_TOOLS_DESCRIPTION, inputSchema, async () => answer(ops), {
