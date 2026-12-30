@@ -1,6 +1,5 @@
 import { parseArgs } from 'node:util';
 import { sequelize } from '../server/database/models';
-import User from '../server/database/models/User';
 import { recordProof } from '../server/modules/artifacts/proof/record';
 import { artifactLink } from '../server/modules/artifacts/format';
 import {
@@ -14,6 +13,7 @@ import type {
   RecordedExchange,
 } from '../shared/validation/ApiExchanges';
 import * as v from 'valibot';
+import { userIdOf } from './seedKit';
 
 const { values } = parseArgs({
   options: { user: { type: 'string' }, project: { type: 'string' } },
@@ -141,21 +141,9 @@ const recorded: ApiExchanges = {
   exchanges,
 };
 
-const userIdOf = async (): Promise<number> => {
-  if (values.user !== undefined) return Number(values.user);
-  const users = await User.findAll({ attributes: ['id', 'email'], order: [['id', 'ASC']] });
-  const [only] = users;
-  if (only === undefined || users.length > 1) {
-    throw new Error(
-      `Give --user <id>; users: ${users.map((user) => `${user.id} ${user.email}`).join(', ') || 'none'}`,
-    );
-  }
-  return only.id;
-};
-
 console.log(`Database: ${sequelize.getDatabaseName()}`);
 const stored = await recordProof({
-  userId: await userIdOf(),
+  userId: await userIdOf(values, { signUpIfEmpty: false }),
   sessionId: null,
   projectId: values.project === undefined ? null : Number(values.project),
   title: 'API drive (seeded fixture)',
