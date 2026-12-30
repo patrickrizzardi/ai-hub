@@ -13,9 +13,9 @@ import { asToolError } from './hubLibraryWrite';
 import { submittedRequestText } from './requestSubmission';
 import { sshAccessDecisionSentence } from './hubMessage';
 import type { SshAccessDecision } from './hubMessage';
-import { timeOrAbort } from './timeOrAbort';
 import { talksToOwnerDirectly } from './ownerQuestions';
-import { markSessionWaiting } from './sessions';
+import { waiterRegistry } from './waiterRegistry';
+import type { WaiterRegistry } from './waiterRegistry';
 
 /*
  * An agent's request for SSH access (the tool is claude/tools/sshAccessRequest.ts; the request is
@@ -31,26 +31,17 @@ import { markSessionWaiting } from './sessions';
  *    Inbox (moveToInbox) and the call answers so; the decision reaches the agent later as a hub
  *    message. A session another agent started or holds never waits: the request is the Inbox's at
  *    once and the call answers "submitted as request N". What wakes a waiting call is process
- *    memory (`waiters`), the same as every hub tool wait; a restart moves every request waiting in
+ *    memory (`requestWaiters`), the same as every hub tool wait; a restart moves every request waiting in
  *    a chat to the Inbox (library/changes.ts endChatHolds).
  *  - The decision, the withdrawals and the owner's Undo are sshAccessDecisions.ts (it needs
  *    dispatch.ts, which imports this file's op, so it cannot live here). It wakes a waiting call with
- *    deliverToWaiter, and the call reads the decision itself.
+ *    requestWaiters.wake, and the call reads the decision itself.
  *  - The command log. The request and its replacing are written here, its decision, a withdrawal and
  *    a refused approval there, as access events (hostAccess/audit.ts recordAccessEvent). A log write
  *    that fails is reported and never fails the request or the decision.
  */
 
-// The calls waiting on a request in chat, by the request's id: calling one wakes that call.
-const waiters = new Map<number, () => void>();
-
-// Wakes the call waiting on the request, if one is; answers whether one was.
-export const deliverToWaiter = (changeId: number): boolean => {
-  const wake = waiters.get(changeId);
-  if (wake === undefined) return false;
-  wake();
-  return true;
-};
+export const requestWaiters: WaiterRegistry<number> = waiterRegistry<number>();
 
 export type SshChange = Extract<LibraryChangeDetail, { kind: 'sshAccess' }>;
 
@@ -143,27 +134,6 @@ export const sshAccessRequestOps = (
 ): Pick<HubOps, 'sshAccessRequest'> => {
   const { userId, sessionId, agentId } = caller;
 
-  const waitForDecision = async (
-    changeId: number,
-    signal: AbortSignal | undefined,
-  ): Promise<void> => {
-    const wake = new AbortController();
-    waiters.set(changeId, () => {
-      wake.abort();
-    });
-    try {
-      // the caller's run is blocked here, which its session view shows as waiting on the owner
-      const resume = markSessionWaiting(userId, sessionId, 'owner');
-      try {
-        await timeOrAbort(limits.waitMs, wake.signal, signal);
-      } finally {
-        resume();
-      }
-    } finally {
-      waiters.delete(changeId);
-    }
-  };
-
   return {
     sshAccessRequest: async ({ hours, until: untilAsked, level = 'admin', reason, signal }) => {
       const until = askedUntil(untilAsked, hours);
@@ -201,11 +171,11 @@ export const sshAccessRequestOps = (
           });
         }
         // a call still waiting on the earlier request answers that it was replaced
-        deliverToWaiter(olderId);
+        requestWaiters.wake(olderId);
       }
       if (!direct) return { changeId, state: 'submitted', text: submittedText(changeId, replaced) };
 
-      await waitForDecision(changeId, signal);
+      await requestWaiters.wait(changeId, { userId, sessionId, timeoutMs: limits.waitMs, signal });
       let change = asSshChange(await findChange(userId, changeId));
       if (change?.status === 'pending') {
         // the wait is over with no decision: the request is the Inbox's now

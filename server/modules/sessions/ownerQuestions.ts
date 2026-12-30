@@ -19,11 +19,11 @@ import type { HubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { stillGranted } from './hubGrant';
-import { timeOrAbort } from './timeOrAbort';
 import { answerText, checkAnswer, checkQuestion } from './ownerQuestionRules';
 import { holdQuestions, refuseWhileHeld } from './questionHold';
 import { QuestionError } from './questionError';
-import { markSessionWaiting, ownedSession } from './sessions';
+import { ownedSession } from './sessions';
+import { waiterRegistry } from './waiterRegistry';
 
 /*
  * The questions an agent asks the owner in its own session (ask_user_question,
@@ -41,7 +41,7 @@ import { markSessionWaiting, ownedSession } from './sessions';
  * longer open (409), never both. The agent's call returns once, so an answer reaches it at most
  * once, from whichever tab sends it first.
  *
- * What wakes the waiting call is process memory (`waiters`), the same as every hub tool wait, and
+ * What wakes the waiting call is process memory (`questionWaiters`), the same as every hub tool wait, and
  * the hub runs one process: an open row always has its waiter in this process, because a restart
  * closes every open row as ended before the hub answers anything (endOpenQuestions, main.ts).
  *
@@ -89,8 +89,7 @@ const publish = (row: Row): void => {
   publishRowUpdated(row.userId, { type: 'rowUpdated', kind: 'question', row: toView(row) });
 };
 
-// The calls waiting on an open question, by its id: calling one wakes that call.
-const waiters = new Map<string, () => void>();
+const questionWaiters = waiterRegistry<string>();
 
 const noQuestion = (): QuestionError => new QuestionError('No such question', 'notFound');
 
@@ -193,21 +192,12 @@ const waitForAnswer = async (
   signal: AbortSignal | undefined,
 ): Promise<OwnerAskOutcome> => {
   const started = Date.now();
-  const wake = new AbortController();
-  waiters.set(question.id, () => {
-    wake.abort();
+  await questionWaiters.wait(question.id, {
+    userId: caller.userId,
+    sessionId: caller.sessionId,
+    timeoutMs: waitMs,
+    signal,
   });
-  try {
-    // the caller's run is blocked here, which its session view shows as waiting on the owner
-    const resume = markSessionWaiting(caller.userId, caller.sessionId, 'owner');
-    try {
-      await timeOrAbort(waitMs, wake.signal, signal);
-    } finally {
-      resume();
-    }
-  } finally {
-    waiters.delete(question.id);
-  }
   const closedAs = signal?.aborted === true ? 'ended' : 'expired';
   if ((await closeIfOpen(caller.userId, question.id, closedAs)) !== null) {
     return { questionId: question.id, state: closedAs, waitedMs: Date.now() - started };
@@ -314,7 +304,7 @@ export const answerQuestion = async (
     const now = await readRow(userId, id);
     throw now === null ? noQuestion() : notOpen(now);
   }
-  waiters.get(id)?.();
+  questionWaiters.wake(id);
   publish(answered);
   return toView(answered);
 };
