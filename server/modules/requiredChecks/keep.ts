@@ -1,6 +1,7 @@
 import { GithubError } from '../github/client';
 import { asBackground } from '../github/callContext';
 import { ensureRequiredChecks } from './ensure';
+import { errorText } from '../../../shared/utils/errorText';
 
 const lastProblems = new Map<number, string>();
 
@@ -31,6 +32,6 @@ export const keepRequiredChecks = async (
     );
   } catch (error) {
     if (stopsUser(error)) throw error;
-    noteProblem(project.id, error instanceof Error ? error.message : String(error));
+    noteProblem(project.id, errorText(error));
   }
 };

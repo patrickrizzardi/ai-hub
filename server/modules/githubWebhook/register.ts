@@ -3,6 +3,7 @@ import { setWebhookVerified } from '../githubEvents';
 import { readPublicOrigin } from '../proofComment';
 import { ensureWebhookSecret } from '../secrets';
 import type { GitProject } from '../worktrees';
+import { errorText } from '../../../shared/utils/errorText';
 
 const WEBHOOK_PATH = '/api/v1/webhooks/github';
 const WEBHOOK_EVENTS = [
@@ -107,7 +108,7 @@ const keepOnce = async (project: GitProject, token: string): Promise<void> => {
     if (!(error instanceof GithubError)) {
       noteProblem(
         project.id,
-        `The hub could not register its webhook on ${project.slug}: ${error instanceof Error ? error.message : String(error)}`,
+        `The hub could not register its webhook on ${project.slug}: ${errorText(error)}`,
       );
       return;
     }

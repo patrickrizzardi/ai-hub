@@ -1,3 +1,4 @@
+import { errorText } from '../../shared/utils/errorText';
 /*
  * The rules the migration rehearsal (rehearse.ts) checks before it writes anything, and the names
  * and age rule its sweep and the migration chain test's (migration-tests/scratch.ts) go by. Pure
@@ -164,7 +165,7 @@ export const redactError = (error: unknown): string => {
   if (found.kind === 'sqlstate' && found.code.startsWith('22')) {
     return `SQLSTATE ${found.code}: data exception`;
   }
-  const kept = cutAtQuote(error instanceof Error ? error.message : String(error));
+  const kept = cutAtQuote(errorText(error));
   return found.kind === 'sqlstate' ? `SQLSTATE ${found.code}: ${kept}` : kept;
 };
 

@@ -19,6 +19,7 @@ import { checkTree, forceRemove, freezeTree, mergeInto, STRICT_TREE } from './tr
 import { UNPACK_LIMITS, UNPACKERS } from './unpack';
 import type { UnpackLimits } from './unpack';
 import { discard, vendorFetch, vendorGet } from './vendor';
+import { errorText } from '../../../shared/utils/errorText';
 
 // cspell:words pycache rustc sccache unsquashfs clippy rustfmt
 
@@ -233,7 +234,7 @@ const download = async (
     if (error instanceof ToolchainsError) throw error;
     if (isNoSpace(error)) throw noDiskSpace(definition.label);
     throw new ToolchainsError(
-      `${definition.label}'s download of ${url} failed: ${error instanceof Error ? error.message : String(error)}`,
+      `${definition.label}'s download of ${url} failed: ${errorText(error)}`,
       'conflict',
       'vendorFailed',
     );

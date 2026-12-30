@@ -1,4 +1,5 @@
 import { watch } from 'node:fs';
+import { errorText } from '../../../shared/utils/errorText';
 
 export interface WatchHandlers {
   onChange: () => void;
@@ -9,9 +10,6 @@ export type ArmWatch = (handlers: WatchHandlers) => (() => void) | Promise<() =>
 
 const FIRST_REARM_MS = 2_000;
 const MAX_REARM_MS = 60_000;
-
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 export const watchFolder =
   (
@@ -34,7 +32,7 @@ export const watchFolder =
         watcher.close();
       };
     } catch (error) {
-      onTrouble(`the watch of ${path} could not be armed: ${reasonOf(error)}`);
+      onTrouble(`the watch of ${path} could not be armed: ${errorText(error)}`);
       return () => undefined;
     }
   };
@@ -79,7 +77,7 @@ export const keepWatching = (label: string, arm: ArmWatch, onChange: () => void)
       }
       state.stopCurrent = stop;
     } catch (error) {
-      onTrouble(reasonOf(error));
+      onTrouble(errorText(error));
     }
   };
 

@@ -16,6 +16,7 @@ import { keyedQueue } from './keyedQueue';
 import { reservePlaces } from './places';
 import { isPaused, heldCount, onCountsChange, onSettled } from './turns';
 import { queuedVerifications, usersWithQueuedVerifications } from './verifierQueue';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * The sessions side of verification (board/verify.ts). Each round a board write committed is
@@ -122,10 +123,7 @@ const startFrom = async (
       attach: hubAttachOf,
     });
   } catch (error) {
-    await endLaunch(
-      row,
-      `it could not be started: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    await endLaunch(row, `it could not be started: ${errorText(error)}`);
   } finally {
     release();
   }
