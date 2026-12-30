@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The tools for the owner's scheduled jobs (modules/scheduler).
 export const SCHEDULER_TOOLS = {
   mcp__hub__list_scheduled_jobs: {
     category: 'scheduler',

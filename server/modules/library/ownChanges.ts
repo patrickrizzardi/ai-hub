@@ -23,25 +23,6 @@ import {
 import type { EntryRow } from './changes';
 import { LibraryError } from './errors';
 
-/*
- * What an agent sees and withdraws of its own Library change requests (list_library_changes,
- * read_library_change, withdraw_library_change; sessions/hubLibraryWrite.ts): the requests its
- * write and delete tools filed, so every kind but a git action, an SSH access request and a toolchain
- * request, which have tools of their own. "Its own" is a request the agent wrote to (it is one of the
- * card's authors, whichever session wrote), so a card folded from several agents is each one's;
- * another agent's request, or another user's, is never shown by the list or the withdrawal. One read
- * is wider: a request still pending can be read by any agent holding read_library_change, whoever
- * wrote it, by its number or by the item it changes, so an agent revising or checking a waiting
- * change sees its exact text before it writes (a write over it would replace it); a decided one is
- * read by its authors only. Reads and decisions go through changes.ts, so a request looks the same
- * here as in the owner's Inbox.
- *
- * Withdrawing sets the status the owner's switches already use for a request taken back
- * (withdrawn, decidedAt now, a note saying who), so the Inbox lists it as decided and Withdrawn,
- * approving it is refused as for any decided request, and the item is never touched. It frees the
- * request's place under the cap on pending requests. Only a pending request can be withdrawn, and
- * not one that also holds another agent's work.
- */
 export const OWN_CHANGE_KINDS = [
   'agent',
   'rule',
@@ -61,7 +42,6 @@ export interface OwnCaller {
   agentId: number;
 }
 
-// O(OWN_LIST_LIMIT) rows, one query: the agent's own requests, newest first, `more` when cut.
 export const findOwnChanges = async (
   { userId, agentId }: OwnCaller,
   query: unknown,
@@ -93,7 +73,6 @@ export const findOwnChanges = async (
   };
 };
 
-// Refuses, naming why, unless the request exists and is a library change the agent wrote to.
 const assertOwn = async (
   { userId, agentId }: OwnCaller,
   row: Pick<LibraryChange, 'userId' | 'kind'> | null,
@@ -115,7 +94,6 @@ const assertOwn = async (
   return authors;
 };
 
-// Refuses unless the request exists, is a library change, and is pending or one the agent wrote to.
 const assertReadable = async (
   caller: OwnCaller,
   row: Pick<LibraryChange, 'userId' | 'kind' | 'status'> | null,
@@ -137,8 +115,6 @@ const assertReadable = async (
   );
 };
 
-// O(pending requests for the item), one query: the item's pending requests, oldest first (an update
-// and a delete of one item are separate requests).
 const pendingIdsOfItem = async (
   userId: number,
   kind: ItemChangeKind,
@@ -154,11 +130,6 @@ const pendingIdsOfItem = async (
     )
   ).map(({ id }) => id);
 
-/*
- * The requests an agent asked to read, whole, with the proposed fields: by number, one pending
- * request of any agent or a decided one the agent wrote to; by item, every request now pending for
- * it (empty when none, which the caller reports). Never writes.
- */
 export const findReadableChanges = async (
   caller: OwnCaller,
   target: ChangeTarget,
@@ -177,7 +148,6 @@ export const findReadableChanges = async (
   return [await findChange(userId, changeId)];
 };
 
-// Withdraws one of the agent's own pending requests; a decided one is refused, naming how.
 export const withdrawOwnChange = async (
   caller: OwnCaller,
   id: number,
@@ -190,7 +160,6 @@ export const withdrawOwnChange = async (
     });
     const authors = await assertOwn(caller, row, id);
     await pendingChange(caller.userId, id, transaction);
-    // a card several agents wrote to is theirs together: taking it back would erase the others' work
     if (authors.some((author) => author.agentId !== caller.agentId)) {
       throw conflict(
         `Change ${id} also holds work from another agent, so you cannot withdraw it. Write the item again with onPending ${id} and the fields as you want them.`,

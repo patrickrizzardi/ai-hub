@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The Library tools: reading the org, writing and deleting items, library changes.
 export const LIBRARY_TOOLS = {
   mcp__hub__view_org: {
     category: 'library',

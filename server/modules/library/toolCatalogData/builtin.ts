@@ -1,6 +1,5 @@
 import type { PickerEntry } from './types';
 
-// The SDK's tools an agent can be given.
 export const BUILTIN_TOOLS = {
   Read: {
     category: 'files',

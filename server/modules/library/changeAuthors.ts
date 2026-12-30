@@ -6,19 +6,6 @@ import type {
   LibraryChangeFields,
 } from '../../../shared/validation/LibraryChange';
 
-/*
- * Who contributed to a Library change request (libraryChangeAuthors, migration 143): one row per
- * proposal that created the card or was folded into it, oldest first. libraryChanges' own proposer
- * columns hold the latest author's. A row's `askedAt` is set once the hub has sent that author's
- * session the card back to redo (changes.ts, sessions/changeDecisions.ts) and cleared when the card
- * is taken up again. Every query is bound to the user.
- */
-
-/*
- * What one author's write proposed, on its own (libraryChangeAuthors."entry", migration 145): the item
- * as the author read it (null for a create), the item with only its fields applied, and the names of
- * the fields it set (null: every field). A replace rebuilds the card from these (changeReplace.ts).
- */
 export interface AuthorEntry {
   base: LibraryChangeFields | null;
   proposed: LibraryChangeFields;
@@ -29,9 +16,7 @@ export interface AuthorRow {
   agentId: number | null;
   sessionId: string | null;
   reason: string;
-  // null for a contribution that is never rebuilt: a delete
   entry?: AuthorEntry | null;
-  // when it was written, for a contribution copied to a replacing request; left out: now
   createdAt?: Date;
 }
 
@@ -69,7 +54,6 @@ interface AuthorQueryRow {
   askedAt: Date | null;
 }
 
-// O(authors of the given requests), one query: each request's authors, oldest first.
 export const authorsOf = async (
   userId: number,
   changeIds: ReadonlyArray<number>,
@@ -92,8 +76,6 @@ export const authorsOf = async (
   return authors;
 };
 
-// How many writes the request has had: one author row per write, never removed while it stands,
-// so the count is the card's revision (the approval's pin, changes.ts). O(authors).
 export const countAuthors = async (
   userId: number,
   changeId: number,
@@ -107,7 +89,6 @@ export const countAuthors = async (
   return row?.n ?? 0;
 };
 
-// Whether the agent contributed to the request.
 export const isAuthor = async (
   userId: number,
   changeId: number,
@@ -123,13 +104,11 @@ export const isAuthor = async (
     )
   ).length > 0;
 
-// The names of the request's authors that still exist, each once, in the order they first wrote.
 export const authorNames = async (userId: number, changeId: number): Promise<Array<string>> => {
   const authors = (await authorsOf(userId, [changeId])).get(changeId) ?? [];
   return [...new Set(authors.flatMap(({ agentName }) => (agentName === null ? [] : [agentName])))];
 };
 
-// The names of the given agents that still exist, in the order given. O(agents), one query.
 export const agentNamesOf = async (
   userId: number,
   agentIds: ReadonlyArray<number>,
@@ -144,7 +123,6 @@ export const agentNamesOf = async (
   return agentIds.flatMap((agentId) => nameOf.get(agentId) ?? []);
 };
 
-// How many pending requests the agent has written to, which is what the cap on an agent counts.
 export const countPendingAuthored = async (
   userId: number,
   agentId: number,
@@ -160,7 +138,6 @@ export const countPendingAuthored = async (
   return row?.n ?? 0;
 };
 
-// The card is no longer being redone: nobody is marked as asked.
 export const clearAsked = async (
   userId: number,
   changeId: number,
@@ -173,7 +150,6 @@ export const clearAsked = async (
   );
 };
 
-// Marks the authors whose session the hub sent the card to as asked.
 export const markAsked = async (
   userId: number,
   changeId: number,
@@ -196,7 +172,6 @@ export interface StoredAuthor extends AuthorRow {
   createdAt: Date;
 }
 
-// O(authors): the request's author rows with the entry each wrote, oldest first.
 export const storedAuthorsOf = async (
   userId: number,
   changeId: number,

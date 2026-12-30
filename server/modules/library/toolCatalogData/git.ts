@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The worktree, git, pull request, issue and CI tools, and recon.
 export const GIT_TOOLS = {
   mcp__hub__worktree_create: {
     category: 'git',
