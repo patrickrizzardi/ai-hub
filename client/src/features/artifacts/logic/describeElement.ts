@@ -12,8 +12,9 @@ export interface ElementDescription {
 }
 
 /**
- * O(d * s) time for an element d levels deep with s siblings per level (d is capped at 6, so it is
- * O(s)), O(1) memory besides the answer.
+ * O(d * s + n) time for an element d levels deep with s siblings per level and n text nodes read
+ * before the snippet is full (d is capped at 6, so the first term is O(s)), O(1) memory besides
+ * the answer.
  */
 export const describeElement = (element: Element, root?: Element): ElementDescription => {
   const SELECTOR_MAX = 1000;
@@ -51,6 +52,15 @@ export const describeElement = (element: Element, root?: Element): ElementDescri
     }
     node = node.parentElement;
   }
-  const snippet = element.textContent.replace(/\s+/g, ' ').trim().slice(0, SNIPPET_MAX);
+  const NOT_PAGE_TEXT = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT']);
+  const textNodes = document.createTreeWalker(element, 4);
+  let words = '';
+  while (words.length <= SNIPPET_MAX && textNodes.nextNode() !== null) {
+    const owner = textNodes.currentNode.parentElement;
+    if (owner === null || !NOT_PAGE_TEXT.has(owner.tagName)) {
+      words = (words + (textNodes.currentNode.textContent ?? '')).replace(/\s+/g, ' ').trimStart();
+    }
+  }
+  const snippet = words.trim().slice(0, SNIPPET_MAX);
   return { selector: parts.join(' > ').slice(0, SELECTOR_MAX) || ':root', snippet };
 };
