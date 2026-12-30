@@ -503,6 +503,57 @@ describe('Stop all and Pause all', () => {
     expect(reported).toEqual([0]);
   });
 
+  // Bug caught (Medium tier): a run the owner stopped while it waited for its services, before its
+  // agent was spawned, counted in its dispatcher's report as an interruption though the agent never
+  // saw it; a run stopped after the spawn must still count.
+  test.each([
+    { name: 'before its agent was spawned', unopened: true, interruptions: 0 },
+    { name: 'after its agent was spawned', unopened: false, interruptions: 1 },
+  ])(
+    'a run stopped $name reports $interruptions interruptions',
+    async ({ unopened, interruptions }) => {
+      const reports = await import('../modules/sessions/reports');
+      const sessionId = await newSession();
+      const reported: Array<number> = [];
+      const { promise: reportArrived, resolve: arrived } = Promise.withResolvers<void>();
+      reports.reportTo(sessionId, {
+        wake: (report) => {
+          reported.push(report.interruptions);
+          arrived();
+        },
+      });
+      const stoppedTurn = (): Turn => {
+        const { promise, resolve } = Promise.withResolvers<TurnResult>();
+        return {
+          send: () => null,
+          cancel: () => {
+            resolve(
+              result({
+                cancelled: true,
+                ...(unopened
+                  ? { unopened: { id: crypto.randomUUID(), prompt: 'work', carried: [] } }
+                  : {}),
+              }),
+            );
+          },
+          done: promise,
+        };
+      };
+      const finishing = Promise.withResolvers<TurnResult>();
+      const turnsStarted: Array<Turn> = [
+        stoppedTurn(),
+        { send: () => null, cancel: () => {}, done: finishing.promise },
+      ];
+      const start: StartTurn = () => turnsStarted.shift() ?? fakeTurn();
+      deliverTo(sessionId, 'work', start);
+      await pauseAllModule.stopAll(userId);
+      await pauseAllModule.resumeAll(userId);
+      finishing.resolve(result());
+      await reportArrived;
+      expect(reported).toEqual([interruptions]);
+    },
+  );
+
   // Bug caught: the pause reaching another user's sessions.
   test("holds only the pressing user's sessions", async () => {
     await restoreHoldOfEverySession();
