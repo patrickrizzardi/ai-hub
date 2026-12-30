@@ -628,8 +628,10 @@ describe('the stall watchdog', () => {
       const { fake } = await attach(turn, events, sessionId);
       jest.advanceTimersByTime(599 * SECOND);
       expect(fake.interrupts).toBe(0);
+      expect((turn as Turn).cancelAsked?.()).toBe(false);
       jest.advanceTimersByTime(1 * SECOND);
       expect(fake.interrupts).toBe(1);
+      expect((turn as Turn).cancelAsked?.()).toBe(true);
       const ended = await (turn as Turn).done;
       expect([ended.cancelled, ended.stalled]).toEqual([true, true]);
       expect(events.filter((event) => event.type === 'turnNotice')).toMatchObject([

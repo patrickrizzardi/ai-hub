@@ -402,6 +402,7 @@ export const startTurn = (
   return {
     send,
     cancel: control.cancel,
+    cancelAsked: control.isCancelRequested,
     pending: () => pending.size,
     blockSnapshots,
     done: run(),

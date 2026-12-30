@@ -59,6 +59,7 @@ export interface ExecuteExtras {
 export interface Turn {
   send: (message: Message, id?: UUID) => string | null;
   cancel: () => void;
+  cancelAsked?: () => boolean;
   pending?: () => number;
   blockSnapshots?: () => Array<SessionEvent>;
   done: Promise<TurnResult>;
