@@ -73,6 +73,12 @@ export class HubToolError extends Error {
   override readonly name = 'HubToolError';
 }
 
+export const refuseWhenNotAllowed = (refusal: string | null): void => {
+  if (refusal !== null) {
+    throw new HubToolError(`your request was refused, so nothing was asked: ${refusal}`);
+  }
+};
+
 export type DispatchRequest =
   | {
       agentId: number;
