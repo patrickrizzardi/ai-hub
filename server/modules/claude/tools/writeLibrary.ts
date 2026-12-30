@@ -207,7 +207,7 @@ const textNoteText = (
     ? ` Your edits were applied on top of change ${replacedChangeId}'s ${field}, so the new change holds its edit and yours.`
     : ` Warning: change ${replacedChangeId} held an edit of the ${field} that is gone unless the new text includes it.`;
 
-export const submittedText = ({
+const submittedText = ({
   changeId,
   replacedChangeId,
   replacedAuthors,
@@ -252,8 +252,11 @@ const textEditsOf = (
   return { textEdits: { version, edits } };
 };
 
-export const submitChange = async (ops: HubOps, proposal: LibraryToolProposal): Promise<ToolText> =>
-  runTool('Proposal refused', async () => submittedText(await ops.proposeLibraryChange(proposal)));
+export const submitChange = async <Proposal>(
+  propose: (proposal: Proposal) => Promise<ProposeOutcome>,
+  proposal: Proposal,
+): Promise<ToolText> =>
+  runTool('Proposal refused', async () => submittedText(await propose(proposal)));
 
 export const writeAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof agentInput>> =>
   tool(
@@ -263,7 +266,7 @@ export const writeAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof agent
     async ({ agentId, reason: why, onPending: pending, edits, version, ...fields }) => {
       const given = textEditsOf(edits, version);
       if ('refusal' in given) return given.refusal;
-      return submitChange(ops, {
+      return submitChange(ops.proposeLibraryChange, {
         kind: 'agent',
         targetId: agentId ?? null,
         reason: why,
@@ -282,7 +285,7 @@ export const writeRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof ruleIn
     async ({ ruleId, reason: why, onPending: pending, edits, version, ...fields }) => {
       const given = textEditsOf(edits, version);
       if ('refusal' in given) return given.refusal;
-      return submitChange(ops, {
+      return submitChange(ops.proposeLibraryChange, {
         kind: 'rule',
         targetId: ruleId ?? null,
         reason: why,
@@ -301,7 +304,7 @@ export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof run
     async ({ runbookId, reason: why, onPending: pending, edits, version, ...fields }) => {
       const given = textEditsOf(edits, version);
       if ('refusal' in given) return given.refusal;
-      return submitChange(ops, {
+      return submitChange(ops.proposeLibraryChange, {
         kind: 'runbook',
         targetId: runbookId ?? null,
         reason: why,
@@ -318,7 +321,7 @@ export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleIn
     WRITE_ROLE_DESCRIPTION,
     roleInput,
     async ({ roleId, reason: why, onPending: pending, ...fields }) =>
-      submitChange(ops, {
+      submitChange(ops.proposeLibraryChange, {
         kind: 'role',
         targetId: roleId ?? null,
         reason: why,
@@ -333,7 +336,7 @@ export const writeProjectTool = (ops: HubOps): ReturnType<typeof tool<typeof pro
     WRITE_PROJECT_DESCRIPTION,
     projectInput,
     async ({ projectId, reason: why, onPending: pending, description }) =>
-      submitChange(ops, {
+      submitChange(ops.proposeLibraryChange, {
         kind: 'project',
         targetId: projectId,
         reason: why,

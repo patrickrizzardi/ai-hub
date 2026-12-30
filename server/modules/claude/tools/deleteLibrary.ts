@@ -1,10 +1,8 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { NOTE_MAX_LENGTH } from '../../../../shared/validation/LibraryChange';
-import type { LibraryDeletableKind } from '../../../../shared/validation/LibraryChange';
-import { failure, toolText } from './contract';
-import type { HubOps, ToolText } from './contract';
-import { submittedText } from './writeLibrary';
+import type { HubOps } from './contract';
+import { submitChange } from './writeLibrary';
 
 export const DELETE_AGENT_DESCRIPTION =
   "Deletes one of the owner's agents. It removes its roles, attachments and exclusions; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.";
@@ -37,28 +35,14 @@ const roleInput = {
   reason,
 };
 
-const submit = async (
-  ops: HubOps,
-  kind: LibraryDeletableKind,
-  targetId: number,
-  why: string,
-): Promise<ToolText> => {
-  try {
-    const outcome = await ops.proposeLibraryDelete({ kind, targetId, reason: why });
-    return toolText(submittedText(outcome));
-  } catch (error) {
-    return failure('Proposal refused', error);
-  }
-};
-
 export const deleteAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof agentInput>> =>
   tool('delete_agent', DELETE_AGENT_DESCRIPTION, agentInput, async ({ agentId, reason: why }) =>
-    submit(ops, 'agent', agentId, why),
+    submitChange(ops.proposeLibraryDelete, { kind: 'agent', targetId: agentId, reason: why }),
   );
 
 export const deleteRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof ruleInput>> =>
   tool('delete_rule', DELETE_RULE_DESCRIPTION, ruleInput, async ({ ruleId, reason: why }) =>
-    submit(ops, 'rule', ruleId, why),
+    submitChange(ops.proposeLibraryDelete, { kind: 'rule', targetId: ruleId, reason: why }),
   );
 
 export const deleteRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof runbookInput>> =>
@@ -66,10 +50,11 @@ export const deleteRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof ru
     'delete_runbook',
     DELETE_RUNBOOK_DESCRIPTION,
     runbookInput,
-    async ({ runbookId, reason: why }) => submit(ops, 'runbook', runbookId, why),
+    async ({ runbookId, reason: why }) =>
+      submitChange(ops.proposeLibraryDelete, { kind: 'runbook', targetId: runbookId, reason: why }),
   );
 
 export const deleteRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleInput>> =>
   tool('delete_role', DELETE_ROLE_DESCRIPTION, roleInput, async ({ roleId, reason: why }) =>
-    submit(ops, 'role', roleId, why),
+    submitChange(ops.proposeLibraryDelete, { kind: 'role', targetId: roleId, reason: why }),
   );
