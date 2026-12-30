@@ -1,4 +1,5 @@
 import { plural } from '@/lib/words';
+import { formatClockTime } from '@/lib/duration';
 import type { FormEvent, ReactElement } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
@@ -34,9 +35,6 @@ import { FooterNote, PanelFrame } from './PanelFrame';
  * they follow the fields. The hub still decides: its 400 shows under the field it names, and its
  * 409 opens the conflict with the draft kept.
  */
-
-const timeOf = (iso: string): string =>
-  new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
 const things = (count: number): string => plural(count, 'thing');
 
@@ -158,7 +156,7 @@ export const NoteForm = ({
             state={conflict}
             onPick={form.pick}
             names={names}
-            timeText={timeOf(conflict.current.updatedAt)}
+            timeText={formatClockTime(Date.parse(conflict.current.updatedAt))}
           />
         )}
         {form.editing ? (

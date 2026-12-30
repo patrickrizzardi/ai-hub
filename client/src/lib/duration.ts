@@ -56,7 +56,8 @@ export const formatUsdMicros = (micros: number): string => {
 export const formatCallTime = (ms: number): string =>
   ms < 60_000 ? `${(Math.max(0, ms) / 1_000).toFixed(1)}s` : formatElapsed(ms);
 
-export const formatClockTime = (ms: number): string => {
+export const formatClockTime = (ms: number, withSeconds = false): string => {
   const date = new Date(ms);
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return withSeconds ? `${clock}:${pad(date.getSeconds())}` : clock;
 };

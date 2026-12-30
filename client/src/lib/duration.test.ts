@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { formatAgo, formatElapsed, formatUsdMicros } from './duration';
+import { formatAgo, formatClockTime, formatElapsed, formatUsdMicros } from './duration';
 
 // Bug: a clock that is a second behind the server shows "-1:-1", or 59.9 s rounds up to "0:60". Tier: High (formatter on every running agent's clock).
 test.each<[number, string]>([
@@ -34,3 +34,15 @@ test.each<[number, string]>([
 ])('formatUsdMicros(%p) is %s', (micros, shown) => {
   expect(formatUsdMicros(micros)).toBe(shown);
 });
+
+test.each<[number, boolean, string]>([
+  [new Date(2026, 11, 30, 0, 5, 9).getTime(), false, '00:05'],
+  [new Date(2026, 11, 30, 14, 2, 41).getTime(), false, '14:02'],
+  [new Date(2026, 11, 30, 14, 2, 41).getTime(), true, '14:02:41'],
+  [new Date(2026, 11, 30, 23, 59, 0).getTime(), true, '23:59:00'],
+])(
+  'High: a clock time drops its zero padding or its seconds (%d, seconds %p -> %s)',
+  (ms, withSeconds, expected) => {
+    expect(formatClockTime(ms, withSeconds)).toBe(expected);
+  },
+);

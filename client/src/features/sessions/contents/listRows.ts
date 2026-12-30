@@ -1,5 +1,7 @@
 import type { ContentsPoint } from './points';
 
+import { formatClockTime } from '@/lib/duration';
+
 /** What the Contents menu's chips narrow the list to. */
 export type PointFilter = 'all' | 'you' | 'headings';
 
@@ -38,14 +40,11 @@ export type ListRow =
   | { readonly type: 'point'; readonly key: string; readonly point: ContentsPoint };
 
 /** A message's send time as the clock on the wall reads it, as the mockup's group lines do: "13:58". */
-const clockOf = (at: number): string =>
-  new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
 const groupLabel = (turn: number, turnAt: number | null, hereTurn: number | null): string => {
   let name = 'Before your first message';
   if (turn !== 0) {
     // a message only the live stream has carries no server time yet
-    name = turnAt === null ? `Turn ${turn}` : `${clockOf(turnAt)} · turn ${turn}`;
+    name = turnAt === null ? `Turn ${turn}` : `${formatClockTime(turnAt)} · turn ${turn}`;
   }
   return turn === hereTurn ? `${name} · you are here` : name;
 };

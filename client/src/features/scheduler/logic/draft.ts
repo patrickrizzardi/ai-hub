@@ -2,7 +2,7 @@ import { cronProblem } from '@shared/utils/schedule';
 import type { ScheduleInput, ScheduledJobView } from '@shared/validation/Scheduler';
 import { EVERY_N_HOURS_MAX, JOB_BRIEF_MAX, JOB_NAME_MAX } from '@shared/validation/Scheduler';
 
-import { pad } from '@/lib/duration';
+import { formatClockTime, pad } from '@/lib/duration';
 
 import { cronRefusal } from './words';
 
@@ -73,7 +73,7 @@ export const dateInputOf = (at: Date): string =>
   `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 
 /** A time input's value for an instant, in the browser's zone: 14:30. */
-export const timeInputOf = (at: Date): string => `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+export const timeInputOf = (at: Date): string => formatClockTime(at.getTime());
 
 const DAY_MS = 86_400_000;
 

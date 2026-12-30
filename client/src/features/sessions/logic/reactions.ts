@@ -1,6 +1,6 @@
 import type { ReactionTargetKind, ReactionView } from '@shared/validation/Reaction';
 
-import { pad } from '@/lib/duration';
+import { formatClockTime } from '@/lib/duration';
 
 export const targetKeyOf = (kind: ReactionTargetKind, id: string): string => `${kind}:${id}`;
 
@@ -89,7 +89,7 @@ export const clockOf = (iso: string): string => {
   if (Number.isNaN(at.getTime())) {
     return '';
   }
-  return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return formatClockTime(at.getTime());
 };
 
 export const chipTip = (reaction: ReactionView, agent: string, retired: boolean): string => {

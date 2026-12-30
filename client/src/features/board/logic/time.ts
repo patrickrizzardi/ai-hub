@@ -1,4 +1,4 @@
-import { pad } from '@/lib/duration';
+import { formatClockTime, pad } from '@/lib/duration';
 
 /** How long ago, in the shortest word: "now", "12m", "2h", "3d". */
 export const sinceLabel = (iso: string, now: number = Date.now()): string => {
@@ -15,7 +15,7 @@ export const sinceLabel = (iso: string, now: number = Date.now()): string => {
 /** "2026-10-31 21:58" in the browser's time zone. */
 export const dateTimeLabel = (iso: string): string => {
   const date = new Date(iso);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${formatClockTime(date.getTime())}`;
 };
 
 /** A trigger's moment as the card says it: "Mon, Nov 9, 9:00 AM" in the browser's time zone. */
@@ -37,7 +37,7 @@ export const localInputValue = (iso: string): string => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
     ? ''
-    : `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    : `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${formatClockTime(date.getTime())}`;
 };
 
 /**
@@ -60,6 +60,6 @@ export const historyTimeLabel = (iso: string, now: number = Date.now()): string 
   const date = new Date(iso);
   const today = new Date(now);
   return date.toDateString() === today.toDateString()
-    ? `${pad(date.getHours())}:${pad(date.getMinutes())}`
+    ? `${formatClockTime(date.getTime())}`
     : `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };

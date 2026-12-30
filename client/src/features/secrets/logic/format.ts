@@ -1,4 +1,4 @@
-import { agoFrom, pad } from '@/lib/duration';
+import { agoFrom, formatClockTime } from '@/lib/duration';
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -28,7 +28,7 @@ export const expiryIso = (day: string): string | null => (day === '' ? null : `$
 export const whenLabel = (iso: string, now: number): string => {
   const date = new Date(iso);
   return date.toDateString() === new Date(now).toDateString()
-    ? `${pad(date.getHours())}:${pad(date.getMinutes())}`
+    ? formatClockTime(date.getTime())
     : dayMonth(iso);
 };
 
