@@ -74,5 +74,10 @@ const orgInput = {
 
 export const writeOrgTool = (ops: HubOps): ReturnType<typeof tool<typeof orgInput>> =>
   tool('write_org', WRITE_ORG_DESCRIPTION, orgInput, async ({ reason, edits }) =>
-    submitChange(ops, { kind: 'org', targetId: null, reason, fields: { edits } }),
+    submitChange(ops.proposeLibraryChange, {
+      kind: 'org',
+      targetId: null,
+      reason,
+      fields: { edits },
+    }),
   );
