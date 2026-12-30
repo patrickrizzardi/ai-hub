@@ -10333,7 +10333,7 @@
   },
   "server/modules/sessions/sessionOrder.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "server/modules/sessions/sessionPlace.ts": {
