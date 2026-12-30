@@ -1,6 +1,7 @@
 import Session from '../../database/models/Session';
 import { HubToolError } from '../claude/tools/contract';
 import type { SeatCap } from '../org/reach';
+import { keyedQueue } from './keyedQueue';
 import { runningCount, runningSessionIds } from './turns';
 import { escapePromptText } from '../notes/promptText';
 
@@ -37,17 +38,10 @@ const reserveRun = (userId: number, maxRunningSessions: number): (() => void) =>
 // Dispatches of a seat's definition that will start a run and have not yet, by user and agent.
 const seatStarting = new Map<string, number>();
 // The tail of each seat's reservations, so one runs at a time (see reserveSeat).
-const seatLocks = new Map<string, Promise<void>>();
+const seatLocks = keyedQueue<string>();
 
-const withSeatLock = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
-  const result = (seatLocks.get(key) ?? Promise.resolve()).then(work);
-  const settled = (): void => undefined;
-  const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (seatLocks.get(key) === tail) seatLocks.delete(key);
-  });
-  seatLocks.set(key, tail);
-  return result;
-};
+const withSeatLock = async <T>(key: string, work: () => Promise<T>): Promise<T> =>
+  seatLocks.run(key, work);
 
 /*
  * Takes a place under the seat's cap, or refuses when it is full. The running sessions and the
