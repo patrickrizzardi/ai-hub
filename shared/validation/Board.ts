@@ -43,7 +43,7 @@ export const meetsGate = (status: TaskStatus, gate: DependencyGate): boolean => 
   return rank !== -1 && rank >= flowOrder.indexOf(gate);
 };
 
-export const blockedByValues = ['lead', 'patrick'] as const;
+export const blockedByValues = ['lead', 'owner'] as const;
 export const decisions = ['approved', 'rejected'] as const;
 export const triggerKinds = ['text', 'cardDone', 'date', 'fileChange'] as const;
 export const actorKinds = ['owner', 'agent', 'hub'] as const;

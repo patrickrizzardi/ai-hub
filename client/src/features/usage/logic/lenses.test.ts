@@ -38,7 +38,7 @@ const byTokens = { key: 'tokens', direction: 'desc' } as const;
 
 const tasks = [
   task('a', { tokens: 9_000, status: 'done', rounds: 4, plan: 'Zed' }),
-  task('b', { tokens: 5_000, status: 'blocked', blockedBy: 'patrick', plan: null }),
+  task('b', { tokens: 5_000, status: 'blocked', blockedBy: 'owner', plan: null }),
   task('c', { tokens: 7_000, status: 'inReview', rounds: 3, plan: 'Alpha' }),
   task('d', { tokens: 1_000, status: 'blocked', blockedBy: 'lead', plan: 'Alpha' }),
 ];

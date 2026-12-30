@@ -243,7 +243,7 @@ export const newTask = async (
   fields: {
     planId?: number;
     status?: TaskStatus;
-    blockedBy?: 'lead' | 'patrick';
+    blockedBy?: 'lead' | 'owner';
     createdAt?: Date;
     changedAt?: Date;
     failed?: number;
@@ -438,7 +438,7 @@ export const seedStranger = async (h: Harness, at: Date): Promise<World> => {
   const card = async (title: string): Promise<number> => {
     const task = await newTask(world, `${STRANGER} ${title}`, {
       status: 'blocked',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
       createdAt: minutes(-60),
       failed: 1,
     });

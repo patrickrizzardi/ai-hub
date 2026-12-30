@@ -45,12 +45,12 @@ export const findBoard = async (
   };
 };
 
-// The owner's cards that wait on Patrick (blocked, blockedBy patrick), the one waiting longest last.
+// The owner's cards that wait on the owner (blocked, blockedBy owner), the one waiting longest last.
 export const findWaiting = async (userId: number): Promise<Array<TaskView>> =>
   viewsOfTasks(
     userId,
     await Task.findAll({
-      where: { userId, status: 'blocked', blockedBy: 'patrick' },
+      where: { userId, status: 'blocked', blockedBy: 'owner' },
       order: [
         ['statusChangedAt', 'DESC'],
         ['id', 'DESC'],

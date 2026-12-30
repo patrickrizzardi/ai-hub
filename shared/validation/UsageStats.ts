@@ -368,7 +368,7 @@ export const ChatUsageRowSchema = v.object({
  *  - findings   findings across its finished verifications (in any range, on any account)
  *  - worker     the name of the agent of the session that took it last, null with none
  *  - status, blockedBy  the card's own (Board.ts); the chips: done is Done, needsReview and
- *               inReview are In review, blocked by patrick is Needs you, the rest show their name
+ *               inReview are In review, blocked by owner is Needs you, the rest show their name
  */
 export const TaskUsageRowSchema = v.object({
   ...rowBase,

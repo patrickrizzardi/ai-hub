@@ -18,7 +18,7 @@ import { classifyFailure } from './logic/panel';
 
 export interface MoveExtras {
   readonly reason?: string;
-  readonly blockedBy?: 'lead' | 'patrick';
+  readonly blockedBy?: 'lead' | 'owner';
   readonly decision?: Decision;
   /** Shows the card in its new column before the hub answers; the answer, or the refusal, settles it. */
   readonly optimistic?: boolean;

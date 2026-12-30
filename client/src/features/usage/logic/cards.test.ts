@@ -70,7 +70,7 @@ test('a task card carries its status chip and no model chip', () => {
     findings: 4,
     worker: null,
     status: 'blocked',
-    blockedBy: 'patrick',
+    blockedBy: 'owner',
   };
   const card = taskCard(row, reported);
   expect(card.chip?.label).toBe('Needs you');

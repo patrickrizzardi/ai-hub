@@ -25,7 +25,7 @@ export const listOpenConflicts = async (userId: number): Promise<RuleConflictVie
       userId,
       id: records.map((record) => record.conflictTaskId).filter((id): id is number => id !== null),
       status: 'blocked',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
     },
   });
   const openIds = new Set(openTasks.map((task) => task.id));

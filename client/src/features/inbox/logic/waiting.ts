@@ -6,7 +6,7 @@ import { applyVersioned } from '@/lib/liveCache';
 import { askedByName } from '../../board/logic/askedBy';
 
 /*
- * The cards waiting on the owner (blocked with blockedBy 'patrick'), as the Inbox holds them. Pure
+ * The cards waiting on the owner (blocked with blockedBy 'owner'), as the Inbox holds them. Pure
  * functions over a list, so the cache code around them stays thin.
  */
 

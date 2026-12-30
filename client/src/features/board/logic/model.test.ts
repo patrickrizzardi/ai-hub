@@ -34,7 +34,7 @@ test('the nine statuses fold into six columns, with the cards waiting on the own
   const tasks = [
     ...statuses.map((status, index) => makeTask(index + 1, { status })),
     makeTask(20, { status: 'blocked', blockedBy: 'lead', blockedReason: 'a lead unblocks' }),
-    makeTask(21, { status: 'blocked', blockedBy: 'patrick', blockedReason: 'order the fan' }),
+    makeTask(21, { status: 'blocked', blockedBy: 'owner', blockedReason: 'order the fan' }),
   ];
   const columns = columnsOf(tasks);
   expect(columns.map((column) => [column.group.key, column.count])).toEqual([

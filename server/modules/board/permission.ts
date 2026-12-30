@@ -24,7 +24,7 @@ import type { Write } from './write';
  *    pair of statuses but queued to inProgress;
  *  - grant: the agent holds a boardGrants row on the card's current status, and the move is out of
  *    it to any status but inProgress from queued.
- * A card blocked with blockedBy patrick waits on the owner: no agent rule moves it out of blocked,
+ * A card blocked with blockedBy owner waits on the owner: no agent rule moves it out of blocked,
  * the assignee's own unblock and a lead's move included.
  * An agent's move to done starts from inProgress, needsReview or inReview, or, for a lead, from
  * blocked when the card is blocked on its lead (a leader accepting or fixing a card its verifiers
@@ -49,7 +49,7 @@ import type { Write } from './write';
  * assigns any card to any agent or to none, edits any card and its dependencies (naming only cards
  * it sees, and it sees every card, visibility.ts). That is all it is: it is not a grant and gives no
  * move power, so assertMoveAllowed treats it as any agent. Accepting stays the assignee's, a card
- * blocked on Patrick still leaves blocked only by the owner, and the plan-approval holds
+ * blocked on the owner still leaves blocked only by the owner, and the plan-approval holds
  * (write.ts setStatus, tasks.ts assertNotHeld) apply to it as to every agent; a board admin that
  * wants a card started assigns it to the agent that will accept it.
  */
@@ -158,7 +158,7 @@ export const assertMoveAllowed = async (
       `${label} is started with accept_task by the agent it is assigned to`,
     );
   }
-  if (from === 'blocked' && task.blockedBy === 'patrick') {
+  if (from === 'blocked' && task.blockedBy === 'owner') {
     return refusal(
       write,
       task,

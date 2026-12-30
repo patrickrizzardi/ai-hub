@@ -93,7 +93,7 @@ const QUALITY = `WITH
     SELECT t."id" AS "taskId", t."title", t."status", bp."title" AS "plan",
            t."failedVerifications" AS "failed", CASE WHEN t."projectId" IS NULL THEN $12::int ELSE pr."verifyFailLimit" END AS "failLimit",
            t."status" = 'done' AS "done",
-           (t."status" = 'blocked' AND t."blockedBy" = 'patrick') AS "waitsOnOwner",
+           (t."status" = 'blocked' AND t."blockedBy" = 'owner') AS "waitsOnOwner",
            count(r."round") AS "rounds", sum(r."findings") AS "findings",
            CASE WHEN t."status" = 'done' THEN
              extract(epoch FROM min(r."settled") FILTER (WHERE r."passed") - f."firstReview")::float8

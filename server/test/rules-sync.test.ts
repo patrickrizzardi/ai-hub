@@ -299,7 +299,7 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     expect(saved.status).toBe(200);
     await refresh();
     const card = await cardOf(name);
-    expect(card).toMatchObject({ status: 'blocked', blockedBy: 'patrick' });
+    expect(card).toMatchObject({ status: 'blocked', blockedBy: 'owner' });
     expect(card?.notes).toContain('from the hub');
     expect(card?.notes).toContain('from the repository');
     const waiting = await h.api(user, 'GET', '/api/v1/board/waiting');

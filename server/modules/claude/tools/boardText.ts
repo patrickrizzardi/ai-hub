@@ -1,4 +1,4 @@
-import type { BlockedBy, TaskStatus, TaskView } from '../../../../shared/validation/Board';
+import type { TaskStatus, TaskView } from '../../../../shared/validation/Board';
 import { spikeOf } from '../../board/spike';
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 
@@ -6,16 +6,6 @@ import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
  * How the board's cards read to an agent (read_board, read_task and the board writes): the meaning
  * of each status, and one line per card. Short and exact, since a model reads every word.
  */
-
-export const toolBlockedBy = ['lead', 'owner'] as const;
-
-export type ToolBlockedBy = (typeof toolBlockedBy)[number];
-
-export const storedBlockedBy = (value: ToolBlockedBy): BlockedBy =>
-  value === 'owner' ? 'patrick' : value;
-
-export const blockerName = (value: BlockedBy | null): ToolBlockedBy =>
-  value === 'patrick' ? 'owner' : 'lead';
 
 const MEANING: Record<TaskStatus, string> = {
   backlog:
@@ -81,7 +71,7 @@ export const cardLine = (task: TaskView, statusOf: ReadonlyMap<number, TaskStatu
             })
             .join(', ')}`,
         ]),
-    ...(task.status === 'blocked' ? [`blocked on ${blockerName(task.blockedBy)}`] : []),
+    ...(task.status === 'blocked' ? [`blocked on ${task.blockedBy}`] : []),
     ...(task.dependencyFlag ? ['a dependency was reopened'] : []),
     `version ${task.version}`,
   ];
@@ -104,7 +94,7 @@ const triggerLine = (task: TaskView): string => {
 // A card in full, without its notes, checklist or history (read_task adds those).
 export const cardHeader = (task: TaskView): Array<string> => [
   `#${task.id} "${escapePromptText(task.title)}"`,
-  `Status: ${task.status}${task.status === 'blocked' ? ` (blocked on ${blockerName(task.blockedBy)}: ${escapePromptText(task.blockedReason ?? 'no reason given')})` : ''}`,
+  `Status: ${task.status}${task.status === 'blocked' ? ` (blocked on ${task.blockedBy}: ${escapePromptText(task.blockedReason ?? 'no reason given')})` : ''}`,
   `Version: ${task.version}`,
   `Assigned to: ${task.assignedAgent === null ? 'nobody' : `${escapePromptText(task.assignedAgent.name)} (agentId ${task.assignedAgent.id})`}`,
   `Project: ${task.projectId ?? 'none'}   Plan: ${task.planId ?? 'none'}`,

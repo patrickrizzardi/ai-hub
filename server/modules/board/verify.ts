@@ -367,7 +367,7 @@ export const escalateTask = async (
   actor: Extract<MoveActor, { kind: 'agent' }>,
   taskId: number,
   reason: string,
-): Promise<{ task: TaskView; to: 'lead' | 'patrick' }> => {
+): Promise<{ task: TaskView; to: 'lead' | 'owner' }> => {
   const { agentId } = actor;
   const lead = await leadSessionOf(userId, actor);
   const { taskDependencyGate: gate } = await hubSettings();
@@ -390,7 +390,7 @@ export const escalateTask = async (
         await setStatus(write, locked, {
           to: 'blocked',
           actor,
-          blockedBy: 'patrick',
+          blockedBy: 'owner',
           note: `${ESCALATED_NOTE} owner: ${text}`,
         });
       } else {
@@ -409,5 +409,5 @@ export const escalateTask = async (
       if (lead !== null) await applyDefaultWatch(userId, lead, [escalated]);
     },
   );
-  return { task, to: lead === null ? 'patrick' : 'lead' };
+  return { task, to: lead === null ? 'owner' : 'lead' };
 };

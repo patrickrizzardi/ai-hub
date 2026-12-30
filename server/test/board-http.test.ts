@@ -159,7 +159,7 @@ const newCard = async (user: number, title = 'card'): Promise<TaskView> =>
 const blockOn = async (
   owner: number,
   title: string,
-  blockedBy: 'lead' | 'patrick',
+  blockedBy: 'lead' | 'owner',
 ): Promise<unknown> => {
   const card = await newCard(owner, title);
   return h.api(owner, 'POST', `${api}/tasks/${card.id}/move`, {
@@ -199,7 +199,7 @@ const leadBlocksOnPatrick = async (user: number): Promise<{ agentId: number; nam
   await moves.moveTask(user, { kind: 'agent', agentId: leadId, sessionId }, made.json.id, {
     to: 'blocked',
     reason: 'needs a call',
-    blockedBy: 'patrick',
+    blockedBy: 'owner',
   });
   return { agentId: leadId, name: 'Lead' };
 };
@@ -232,12 +232,12 @@ beforeAll(async () => {
       return { project, agentId, dependency };
     })(),
     (async () => {
-      await blockOn(waitingUser, 'older ask', 'patrick');
+      await blockOn(waitingUser, 'older ask', 'owner');
       leadAsker = await leadBlocksOnPatrick(waitingUser);
       await blockOn(waitingUser, 'lead ask', 'lead');
-      await blockOn(waitingUser, 'newer ask', 'patrick');
+      await blockOn(waitingUser, 'newer ask', 'owner');
     })(),
-    blockOn(other, 'not mine', 'patrick'),
+    blockOn(other, 'not mine', 'owner'),
     (async () => {
       const ownerTask = await newCard(owner, 'mine');
       const todo = await h.api(owner, 'POST', `${api}/tasks/${ownerTask.id}/todos`, { text: 't' });

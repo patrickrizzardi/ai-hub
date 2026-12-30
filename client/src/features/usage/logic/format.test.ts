@@ -238,11 +238,11 @@ test('runTime says Yesterday across the clock change that shortens a day', () =>
 
 // Bug: a card waiting on the owner shows as plain Blocked, or a card in either review status shows
 // its raw board name (UsageStats.ts, TaskUsageRow). Tier: High (the plan names this mapping).
-test.each<[TaskStatus, 'lead' | 'patrick' | null, string]>([
+test.each<[TaskStatus, 'lead' | 'owner' | null, string]>([
   ['done', null, 'Done'],
   ['needsReview', null, 'In review'],
   ['inReview', null, 'In review'],
-  ['blocked', 'patrick', 'Needs you'],
+  ['blocked', 'owner', 'Needs you'],
   ['blocked', 'lead', 'Blocked'],
   ['inProgress', null, 'In progress'],
   ['backlog', null, 'Backlog'],

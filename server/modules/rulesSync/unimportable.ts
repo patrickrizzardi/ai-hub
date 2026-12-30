@@ -66,7 +66,7 @@ const notACard = (): RuleSyncError =>
 const cardClosed = (): RuleSyncError =>
   new RuleSyncError('The owner has already answered this card', 'conflict', 'cardClosed');
 
-const isOpen = (task: Task): boolean => task.status === 'blocked' && task.blockedBy === 'patrick';
+const isOpen = (task: Task): boolean => task.status === 'blocked' && task.blockedBy === 'owner';
 
 // The record and card of an unimportable-file question; another user's, or any other task, is none.
 const cardOf = async (userId: number, taskId: number): Promise<OpenedCard> => {
@@ -177,7 +177,7 @@ export const listUnimportableCards = async (userId: number): Promise<Unimportabl
       userId,
       id: records.map((record) => record.conflictTaskId).filter((id): id is number => id !== null),
       status: 'blocked',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
     },
   });
   const cards: Array<UnimportableRuleCard> = [];

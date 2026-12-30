@@ -175,7 +175,7 @@ export const taskSpec: LensSpec<TaskUsageRow, TaskColumn> = {
       value: 'needsYou',
       label: 'Needs you',
       tip: 'Cards blocked on you',
-      keeps: (row) => row.status === 'blocked' && row.blockedBy === 'patrick',
+      keeps: (row) => row.status === 'blocked' && row.blockedBy === 'owner',
     },
     {
       value: 'rounds3',

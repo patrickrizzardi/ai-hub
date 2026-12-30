@@ -671,7 +671,7 @@ describe('a proposed intent', () => {
     );
     const { default: Task } = await import('../database/models/Task');
     const card = await Task.findByPk(taskId);
-    expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'patrick' });
+    expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'owner' });
     const approved = await h.api(user, 'POST', `/api/v1/tasks/${taskId}/move`, {
       version: card?.version,
       to: 'inProgress',
@@ -1674,7 +1674,7 @@ describe('hard-to-undo items at planning time', () => {
     const { session, taskId } = await toRisk();
     const { default: Task } = await import('../database/models/Task');
     const card = await Task.findByPk(taskId);
-    expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'patrick' });
+    expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'owner' });
     expect(card?.blockedReason).toContain('1. Rewrite every stored plan body (data)');
     expect(card?.blockedReason).toContain('2. Charge the monthly fee (money)');
     // the session waits: another answer is refused until the owner answers
@@ -2754,7 +2754,7 @@ describe('an experiment round on a line of the parent', () => {
     const ownerCard = idIn(/The owner is told on card #(\d+)/, revised);
     expect((await Task.findByPk(ownerCard))?.toJSON()).toMatchObject({
       status: 'blocked',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
       planId: parentId,
     });
     // a card that is not a round's decision card reopens nothing
@@ -3084,7 +3084,7 @@ describe('the owner asked in chat first, on a card when away', () => {
       expect((await answerInChat(question.id, { picked: [0], text: null })).status).toBe(409);
       const { default: Task } = await import('../database/models/Task');
       const card = await Task.findOne({ where: { planSessionId: session.id } });
-      expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'patrick' });
+      expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'owner' });
       expect(await session.answer('B2', { ask: true })).toContain("waits on the owner's answer");
     } finally {
       await socket.close();
