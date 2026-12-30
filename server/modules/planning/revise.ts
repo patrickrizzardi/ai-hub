@@ -16,7 +16,7 @@ import { delegateReach } from '../org/reach';
 import { PlanningError } from './errors';
 import type { PlanCaller } from './finish';
 import { lockedRecord } from './lineage';
-import { clipped } from './steps';
+import { clipped } from '../clipText';
 
 /*
  * plan_revise_parent (claude/tools/planning.ts): a test proved an answer of its strategic parent

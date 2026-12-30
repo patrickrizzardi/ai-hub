@@ -15,6 +15,7 @@ import { BoardError } from './errors';
 import { spikeOf, TIME_BOX_HIT_NOTE } from './spike';
 import { fireTrigger, inBoardTransaction, lockTask } from './write';
 import type { Write } from './write';
+import { cutAfter } from '../clipText';
 
 /*
  * The parked-card triggers that fire with no move behind them: 'date' and 'fileChange'
@@ -113,7 +114,7 @@ export const pathMatches = (pattern: string, path: string): boolean => pathMatch
 export const notePath = (path: string): string => {
   // oxlint-disable-next-line no-control-regex -- removing control characters is the point
   const clean = path.replace(/[\u0000-\u001f\u007f]/g, '');
-  return clean.length > NOTE_PATH_MAX ? `${clean.slice(0, NOTE_PATH_MAX)}…` : clean;
+  return cutAfter(clean, NOTE_PATH_MAX);
 };
 
 // Failures already logged, by key, so a workspace that stays broken is logged once, not every pass.

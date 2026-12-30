@@ -40,7 +40,7 @@ import type { FinishContext, SessionWrite } from './finish';
 import { storedMessageId } from './quotes';
 import { DOCS_LENS, docsVerifiers, planTitleOf } from './reads';
 import { linkChild } from './lineage';
-import { clipped } from './steps';
+import { clipped } from '../clipText';
 import { PlanningError } from './errors';
 import {
   cardInput,
