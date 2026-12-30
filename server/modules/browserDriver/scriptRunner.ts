@@ -1,4 +1,5 @@
 import type { Locator, Page } from 'playwright-core';
+import { firstLine } from '../../../shared/utils/firstLine';
 import { sleep } from '../time';
 import { checkDriveUrl } from './driveUrl';
 import type { HostEntry } from './hostEntry';
@@ -33,14 +34,12 @@ const locate = (page: Page, target: StepTarget): Locator => {
   return page.getByText(target.text, { exact: true });
 };
 
-const firstLine = (text: string): string => text.split('\n')[0] ?? text;
-
 const reasonOf = (error: unknown, step: ScriptStep): string => {
   if (error instanceof Error && error.name === 'TimeoutError') {
     const waited = step.do === 'expect' ? SCRIPT_EXPECT_TIMEOUT_MS : ACTION_TIMEOUT_MS;
-    return `Timed out after ${waited / 1000} s: ${firstLine(error.message)}`;
+    return `Timed out after ${waited / 1000} s: ${firstLine(error.message, { trim: false })}`;
   }
-  return firstLine(messageOf(error));
+  return firstLine(messageOf(error), { trim: false });
 };
 
 class StepFailed extends Error {}
