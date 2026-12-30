@@ -7,7 +7,7 @@ import { KeyValueList } from '@/components/ui/KeyValueList';
 import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { stepLine } from '@/features/sessions/logic/present';
 import { useNow } from '@/lib/clock';
-import { formatAgo, formatUsdMicros } from '@/lib/duration';
+import { agoFrom, formatUsdMicros } from '@/lib/duration';
 
 import { GroupLabel, Header } from '../SideHeader';
 import { ObservingVia, useObserverFacts, watchesText } from './observing';
@@ -173,7 +173,7 @@ const Detail = ({
               label: 'Task',
               value: <span className="font-sans">{session.title ?? 'Untitled'}</span>,
             },
-            { label: 'Started', value: formatAgo(now - Date.parse(session.createdAt)) },
+            { label: 'Started', value: agoFrom(session.createdAt, now) },
             { label: 'Via', value: <span className="font-sans">{reached}</span> },
             {
               label: 'Path',

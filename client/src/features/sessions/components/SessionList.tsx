@@ -15,7 +15,7 @@ import type { DotStatus } from '@/components/ui/StatusDot';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
-import { formatAgo } from '@/lib/duration';
+import { agoFrom } from '@/lib/duration';
 import type { SortState } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 
@@ -182,11 +182,7 @@ const Rows = ({
             leading={<StatusDot status={dot.status} label={dot.label} pulse={dot.pulse} />}
             title={session.title ?? 'Untitled session'}
             itemId={session.id}
-            trailing={
-              session.lastRunAt === null
-                ? undefined
-                : formatAgo(now - Date.parse(session.lastRunAt))
-            }
+            trailing={session.lastRunAt === null ? undefined : agoFrom(session.lastRunAt, now)}
             meta={
               relation === null ? (
                 <>

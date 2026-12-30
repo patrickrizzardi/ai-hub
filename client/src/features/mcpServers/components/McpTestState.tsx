@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { Spinner } from '@/components/ui/Spinner';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { useNow } from '@/lib/clock';
-import { formatAgo } from '@/lib/duration';
+import { agoFrom } from '@/lib/duration';
 import type { McpServerView } from '@shared/validation/McpServer';
 
 /**
@@ -53,7 +53,7 @@ export const McpTestState = ({
       </span>
     );
   }
-  const ago = formatAgo(now - Date.parse(server.testedAt));
+  const ago = agoFrom(server.testedAt, now);
   if (server.testResult.ok) {
     const count = server.testResult.tools.length;
     const found =

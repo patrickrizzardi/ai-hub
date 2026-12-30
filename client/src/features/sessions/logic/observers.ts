@@ -1,5 +1,5 @@
 import type { AgentNode } from '@/components/ui/AgentTree';
-import { formatAgo } from '@/lib/duration';
+import { agoFrom } from '@/lib/duration';
 
 import { observingText } from '../../org/running/observing';
 import type { ObserverView, SessionTreeEntry } from '../api/types';
@@ -102,9 +102,7 @@ export const observerLine = (
     return { tone: 'failed', step: '✕ Last look failed · looks again when the tree moves' };
   }
   const lastLook =
-    observer.lastRunAt === null
-      ? 'no look yet'
-      : `last look ${formatAgo(now - Date.parse(observer.lastRunAt))}`;
+    observer.lastRunAt === null ? 'no look yet' : `last look ${agoFrom(observer.lastRunAt, now)}`;
   return finished
     ? { tone: 'finished', step: `Tree finished · ${lastLook}` }
     : { tone: 'idle', step: `Watching · ${lastLook}` };

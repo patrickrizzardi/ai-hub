@@ -9,6 +9,7 @@ import { formatAgo } from '@/lib/duration';
 import { useViewportFit } from '@/lib/useViewportFit';
 
 import type { SessionView } from '../../sessions/api/types';
+import { lastActivityAt } from '../../sessions/logic/sessionList';
 import type { NameLookup } from '../logic/nameLookup';
 import { nameText, nameOf } from '../logic/nameLookup';
 import { AgentRing, LookedUpName } from './Atoms';
@@ -26,8 +27,7 @@ interface SessionPickerProps {
   readonly projectName: (session: SessionView) => NameLookup;
 }
 
-const recency = (session: SessionView): number =>
-  Date.parse(session.lastRunAt ?? session.updatedAt);
+const recency = (session: SessionView): number => Date.parse(lastActivityAt(session));
 
 const subline = (session: SessionView, project: string, now: number): string =>
   `${session.title ?? 'Untitled session'} · ${project} · ${formatAgo(now - recency(session))}`;

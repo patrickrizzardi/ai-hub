@@ -23,6 +23,8 @@ export const formatAgo = (ms: number): string => {
   return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 };
 
+export const agoFrom = (iso: string, now: number): string => formatAgo(now - Date.parse(iso));
+
 /** How long until something happens, largest two units: "now", "12m", "2h 14m", "4d 3h". */
 export const formatUntil = (ms: number): string => {
   const minutes = Math.max(0, Math.ceil(ms / 60_000));

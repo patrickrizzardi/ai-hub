@@ -4,6 +4,7 @@ import { useRootSessions, useSessionsByIds } from '../sessions/api/boundedReads'
 import type { SessionView } from '../sessions/api/types';
 import type { LiveStore } from '../sessions/logic/liveStore';
 import { createLiveStore } from '../sessions/logic/liveStore';
+import { lastActivityAt } from '../sessions/logic/sessionList';
 import type { OpenSession } from '../sessions/useOpenSession';
 import { useOpenSession } from '../sessions/useOpenSession';
 import type { SessionActions } from '../sessions/useSessionActions';
@@ -21,8 +22,7 @@ export interface SessionChat {
   readonly actions: SessionActions;
 }
 
-const recency = (session: SessionView): number =>
-  Date.parse(session.lastRunAt ?? session.updatedAt);
+const recency = (session: SessionView): number => Date.parse(lastActivityAt(session));
 
 /**
  * The session the viewer chats with, and the socket that sends to it. `onAnswered` runs when the hub

@@ -5,7 +5,7 @@ import type {
   LibraryChangeKind,
 } from '@shared/validation/LibraryChange';
 
-import { formatAgo } from '@/lib/duration';
+import { agoFrom } from '@/lib/duration';
 
 /** What a field is called in a list row's summary, by the name the server lists it under. */
 const fieldWords: Readonly<Record<string, string>> = {
@@ -70,10 +70,10 @@ export const proposerName = (entry: LibraryChangeEntry): string =>
 
 /** How long ago, as "4m" in a list row, where the width is short. */
 export const shortAge = (iso: string, now: number): string =>
-  formatAgo(now - Date.parse(iso)).replace(/ ago$/, '');
+  agoFrom(iso, now).replace(/ ago$/, '');
 
 /** The same, as "4m ago". */
-export const longAge = (iso: string, now: number): string => formatAgo(now - Date.parse(iso));
+export const longAge = (iso: string, now: number): string => agoFrom(iso, now);
 
 const capitalized = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
