@@ -215,9 +215,7 @@ describe('the red-CI wake', () => {
     expect(received.get(opener)).toEqual([]);
   });
 
-  // Bug caught: waking on checks still running (a red job while others run, or workflow runs not
-  // yet registered as jobs), or on a pull request nobody opened through pr_create.
-  test('Medium: unfinished and unopened pull requests wake nobody', async () => {
+  test('Medium: unfinished and unopened pull requests wake nobody, not on checks still running nor on a pull request nobody opened', async () => {
     const opener = await newSession('Backend Engineer');
     await Promise.all([openedBy(opener, 74), openedBy(opener, 75)]);
     const [mixed, starting, unopened] = [
@@ -236,10 +234,7 @@ describe('the red-CI wake', () => {
     expect(await wokenHead(76)).toBeNull();
   });
 
-  // Bug caught: sessions told "waiting for CI" on a green pull request that never hear it passed
-  // (the hub told them on red only); the pass message repeating on every sweep; a new green head
-  // after a push not telling again; the lead or pusher getting it.
-  test('Medium: all-pass checks message exactly the opener once per head, and a new green head messages again', async () => {
+  test('Medium: all-pass checks message exactly the opener once per head, and a new green head messages again, so a green pull request is never left unannounced or repeated', async () => {
     const opener = await newSession('Backend Engineer');
     const lead = await newSession('Director');
     await openedBy(opener, 73);
