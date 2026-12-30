@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { MIGRATIONS_DIR, RENAMED_MIGRATIONS } from './migration-list';
 import { sequelize } from './models';
@@ -42,6 +43,24 @@ export const appliedMigrations = async (): Promise<Set<string>> => {
   await adoptRenamedMigrations();
   const rows = await SequelizeMeta.findAll();
   return new Set(rows.map((row) => row.table));
+};
+
+export const appliedMigrationsOldestFirst = async (): Promise<Array<string> | null> => {
+  if (!(await metaTableExists())) return null;
+  const columns = await sequelize.query<{ found: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM "information_schema"."columns"
+        WHERE "table_schema" = current_schema()
+          AND "table_name" = :metaTable AND "column_name" = 'appliedOrder'
+     ) AS "found"`,
+    { replacements: { metaTable: META_TABLE }, type: QueryTypes.SELECT },
+  );
+  if (!columns[0]?.found) return null;
+  const rows = await sequelize.query<{ table: string }>(
+    `SELECT "table" FROM "sequelizeMeta" ORDER BY "appliedOrder"`,
+    { type: QueryTypes.SELECT },
+  );
+  return rows.map((row) => row.table);
 };
 
 export const loadMigration = async (
