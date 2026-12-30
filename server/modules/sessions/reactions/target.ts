@@ -2,6 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../../database/models';
 import { QUOTE_MAX_CHARACTERS } from '../../../../shared/validation/Reaction';
 import type { ReactionTargetKind } from '../../../../shared/validation/Reaction';
+import { cutCodePoints } from '../../cutCodePoints';
 import { loadRedactor } from '../../secrets';
 import type { Redactor } from '../../secrets';
 import { ReactionError } from './errors';
@@ -32,9 +33,9 @@ const notReactable = (what: string): ReactionError =>
 
 const quoteOf = (redactor: Redactor, raw: string): string => {
   const scrubbed = redactor.cut(raw, READ_POINTS);
-  const collapsed = Array.from(scrubbed.replace(/\s+/gu, ' ').trim());
-  const wasCut = collapsed.length > QUOTE_MAX_CHARACTERS || Array.from(raw).length > READ_POINTS;
-  return wasCut ? `${collapsed.slice(0, QUOTE_MAX_CHARACTERS).join('')}…` : collapsed.join('');
+  const collapsed = cutCodePoints(scrubbed.replace(/\s+/gu, ' ').trim(), QUOTE_MAX_CHARACTERS);
+  const wasCut = collapsed.cut || cutCodePoints(raw, READ_POINTS).cut;
+  return wasCut ? `${collapsed.text}…` : collapsed.text;
 };
 
 const messageQuote = async (
