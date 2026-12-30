@@ -91,6 +91,20 @@ export const retireSessions = async (
   return rows.map((row) => row.id);
 };
 
+export const reviveSessions = async (
+  userId: number,
+  ids: ReadonlyArray<string>,
+): Promise<Array<string>> => {
+  if (ids.length === 0) return [];
+  const rows = await sequelize.query<{ id: string }>(
+    `UPDATE "sessions" SET "retired" = false
+     WHERE "userId" = $1 AND "id" = ANY($2::uuid[]) AND "retired" = true
+     RETURNING "id"`,
+    { bind: [userId, [...ids]], type: QueryTypes.SELECT },
+  );
+  return rows.map((row) => row.id);
+};
+
 const WATCHED_CHATS = `
   "links" ("a", "b") AS (
     SELECT "id", "replacedBySessionId" FROM "sessions"
