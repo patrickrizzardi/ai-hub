@@ -7168,7 +7168,7 @@
       "count": 1
     },
     "local/no-prose-comments": {
-      "count": 33
+      "count": 32
     }
   },
   "server/modules/claude/toolGroups/agentsBlock.ts": {
