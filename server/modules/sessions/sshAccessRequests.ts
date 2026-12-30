@@ -1,7 +1,7 @@
 import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
 import { untilOfHours } from '../../../shared/validation/SshAccess';
 import type { SshUntil } from '../../../shared/validation/SshAccess';
-import { HubToolError } from '../claude/tools/contract';
+import { HubToolError, refuseWhenNotAllowed } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { recordAccessEvent } from '../hostAccess/audit';
@@ -10,6 +10,7 @@ import { findAccessRow } from '../hostAccess/sshAccess';
 import { requestRefusalText, requestStanding } from '../hostAccess/sshRequestAvailability';
 import { findChange, moveToInbox, proposeChange } from '../library/changes';
 import { asToolError } from './hubLibraryWrite';
+import { submittedRequestText } from './requestSubmission';
 import { sshAccessDecisionSentence } from './hubMessage';
 import type { SshAccessDecision } from './hubMessage';
 import { timeOrAbort } from './timeOrAbort';
@@ -118,11 +119,12 @@ const askedUntil = (until: SshUntil | undefined, hours: number | null | undefine
 };
 
 const submittedText = (changeId: number, replaced: Array<number>): string =>
-  `Submitted as request ${changeId} for the owner's decision: it waits in their Inbox until they decide or you replace it, and never expires. You do not wait for it: carry on with what you can do without SSH access. The decision reaches you later as a message from the hub.${
-    replaced.length === 0
-      ? ''
-      : ` It replaced your earlier request ${replaced.join(', ')}, which is no longer waiting.`
-  }`;
+  submittedRequestText({
+    requestLabel: String(changeId),
+    without: 'SSH access',
+    decisionAddendum: '',
+    replaced,
+  });
 
 const unansweredText = (changeId: number, endedByRun: boolean): string =>
   endedByRun
@@ -165,10 +167,7 @@ export const sshAccessRequestOps = (
   return {
     sshAccessRequest: async ({ hours, until: untilAsked, level = 'admin', reason, signal }) => {
       const until = askedUntil(untilAsked, hours);
-      const refusal = requestRefusalText(await requestStanding(userId, agentId));
-      if (refusal !== null) {
-        throw new HubToolError(`your request was refused, so nothing was asked: ${refusal}`);
-      }
+      refuseWhenNotAllowed(requestRefusalText(await requestStanding(userId, agentId)));
       const direct = await talksToOwnerDirectly(caller);
       const chatUntil = direct ? new Date(Date.now() + limits.waitMs).toISOString() : null;
       const { entry, replaced } = await proposeChange(

@@ -18,6 +18,7 @@ export interface TurnControl {
   // the turn is over: later cancels do nothing and the kill timer is cleared
   finish: () => void;
   isFinished: () => boolean;
+  isCancelRequested: () => boolean;
 }
 
 /*
@@ -63,5 +64,13 @@ export const createTurnControl = (abort: AbortController): TurnControl => {
     finished = true;
     if (backstop !== null) clearTimeout(backstop);
   };
-  return { cancel, signal: stopped.signal, attach, arm, finish, isFinished: () => finished };
+  return {
+    cancel,
+    signal: stopped.signal,
+    attach,
+    arm,
+    finish,
+    isFinished: () => finished,
+    isCancelRequested: () => requested,
+  };
 };

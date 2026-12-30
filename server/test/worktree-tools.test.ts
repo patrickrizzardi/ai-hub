@@ -14,6 +14,7 @@ import type { Harness } from './harness';
 import { mainTipOf, routeRequiredChecks } from './readyProject';
 import { GITHUB_API_ORIGIN, GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
 import { storeConversationMarker } from './storingTranscript';
+import { withoutFences } from './withoutFences';
 
 /*
  * The worktree and GitHub tools end to end (sessions/hubGit*.ts, modules/worktrees/): each tool
@@ -141,10 +142,6 @@ interface Caller {
   ) => Promise<{ text: string; raw: string; error: boolean }>;
 }
 
-// An answer without the fence the hub wraps outside text in (sessions/hubGitContext.ts).
-const plain = (text: string): string =>
-  text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');
-
 const caller = async (): Promise<Caller> => {
   const { default: Session } = await import('../database/models/Session');
   const { hubToolsFor } = await import('../modules/claude/tools');
@@ -192,7 +189,7 @@ const caller = async (): Promise<Caller> => {
       if (definition === undefined) throw new Error(`no ${tool}`);
       const result = (await definition.handler(input, {})) as ToolText;
       const raw = result.content.map(({ text }) => text).join('\n');
-      return { text: plain(raw), raw, error: result.isError === true };
+      return { text: withoutFences(raw), raw, error: result.isError === true };
     },
   };
 };

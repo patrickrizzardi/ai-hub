@@ -15,6 +15,7 @@ import type { Harness } from './harness';
 import { GITHUB_API_ORIGIN, GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
 import { storeConversationMarker } from './storingTranscript';
 import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
+import { withoutFences } from './withoutFences';
 
 /*
  * The CI tools and the token's way out of the remote tools, end to end (sessions/hubGitCi.ts,
@@ -180,11 +181,6 @@ interface Caller {
 }
 
 // A new session of the agent, its tools built under `limits` (the hub's own when left out).
-// An answer without the fence the hub wraps outside text in (sessions/hubGitContext.ts), so a
-// test reads the words; the fence itself is tested in worktree-tools.test.ts.
-const plain = (text: string): string =>
-  text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');
-
 const caller = async (limits?: HubToolLimits): Promise<Caller> => {
   seeded ??= seed();
   await seeded;
@@ -228,7 +224,7 @@ const caller = async (limits?: HubToolLimits): Promise<Caller> => {
       if (definition === undefined) throw new Error(`no ${tool}`);
       const result = (await definition.handler(input, {})) as ToolText;
       return {
-        text: plain(result.content.map(({ text }) => text).join('\n')),
+        text: withoutFences(result.content.map(({ text }) => text).join('\n')),
         error: result.isError === true,
       };
     },

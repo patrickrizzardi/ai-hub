@@ -1,6 +1,7 @@
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { assertNever } from '@/lib/assertNever';
+import { clamp } from '@/lib/clamp';
 
 import type { FromFilter, KindFilter } from './media';
 
@@ -62,7 +63,7 @@ const stepped = (state: ViewerState, by: -1 | 1, last: number): ViewerState => {
   if (state.view === 'grid') {
     return state;
   }
-  const index = Math.min(last, Math.max(0, state.index + by));
+  const index = clamp(state.index + by, 0, last);
   return index === state.index ? state : { ...state, index };
 };
 
@@ -75,7 +76,7 @@ export const viewerStep = (
   const last = Math.max(0, count - 1);
   switch (action.type) {
     case 'open':
-      return opened(state, Math.min(last, Math.max(0, action.index)));
+      return opened(state, clamp(action.index, 0, last));
     case 'grid':
       return { ...(state ?? gridState), view: 'grid', fromGrid: false };
     case 'step':

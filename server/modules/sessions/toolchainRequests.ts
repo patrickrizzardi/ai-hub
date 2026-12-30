@@ -1,8 +1,9 @@
-import { HubToolError } from '../claude/tools/contract';
+import { HubToolError, refuseWhenNotAllowed } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { proposeChange } from '../library/changes';
 import { requestRefusalText, requestStanding } from '../toolchains/toolchainRequestAvailability';
 import { asToolError } from './hubLibraryWrite';
+import { submittedRequestText } from './requestSubmission';
 import { ownedSession } from './sessions';
 
 /*
@@ -20,11 +21,13 @@ import { ownedSession } from './sessions';
  */
 
 const submittedText = (changeId: number, name: string, replaced: Array<number>): string =>
-  `Submitted as request ${changeId} (${name}) for the owner's decision: it waits in their Inbox until they decide or you replace it, and never expires. You do not wait for it: carry on with what you can do without the toolchain. The decision reaches you later as a message from the hub; if the owner approves, the toolchain is mounted when your next step starts, not in this one.${
-    replaced.length === 0
-      ? ''
-      : ` It replaced your earlier request ${replaced.join(', ')}, which is no longer waiting.`
-  }`;
+  submittedRequestText({
+    requestLabel: `${changeId} (${name})`,
+    without: 'the toolchain',
+    decisionAddendum:
+      '; if the owner approves, the toolchain is mounted when your next step starts, not in this one',
+    replaced,
+  });
 
 export const toolchainRequestOps = (
   caller: HubCaller & { agentId: number },
@@ -32,10 +35,7 @@ export const toolchainRequestOps = (
   const { userId, sessionId, agentId } = caller;
   return {
     toolchainRequest: async ({ toolchain, version, reason }) => {
-      const refusal = requestRefusalText(await requestStanding(userId, agentId));
-      if (refusal !== null) {
-        throw new HubToolError(`your request was refused, so nothing was asked: ${refusal}`);
-      }
+      refuseWhenNotAllowed(requestRefusalText(await requestStanding(userId, agentId)));
       const session = await ownedSession(userId, sessionId);
       if (session.noProject || session.projectId === null) {
         throw new HubToolError(
