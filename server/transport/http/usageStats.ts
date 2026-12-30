@@ -47,7 +47,7 @@ import type {
   UsageSummary,
 } from '../../../shared/validation/UsageStats';
 import type { AuthedContext } from '../hooks/auth';
-import { idParam } from './params';
+import { idParam, stringParam } from './params';
 
 // The range the query names, on the account it names (the caller's default when it names none),
 // for the caller at the time of the request. A bad range, tz or accountId is a 400; an account that
@@ -147,7 +147,7 @@ export const registerUsageStatsRoutes = (api: RouteGroup): void => {
   });
 
   api.get('/usage/chats/:sessionId', async (ctx: AuthedContext): Promise<ChatUsageDetail> => {
-    const sessionId = ctx.request.params?.['sessionId'] ?? '';
+    const sessionId = stringParam(ctx, 'sessionId');
     return chatUsageDetail(ctx.state.userId, sessionId, await detailBounds(ctx));
   });
 

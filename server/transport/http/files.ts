@@ -3,6 +3,7 @@ import type { RouteGroup } from 'yinzerflow';
 import type { SessionFileList } from '../../../shared/validation/SessionFile';
 import { deleteFile, listFiles } from '../../modules/files/store';
 import type { AuthedContext } from '../hooks/auth';
+import { stringParam } from './params';
 
 /*
  * A session's files, the JSON half (shared/validation/SessionFile.ts has the whole contract;
@@ -13,11 +14,11 @@ import type { AuthedContext } from '../hooks/auth';
  */
 export const registerFileRoutes = (api: RouteGroup): void => {
   api.delete('/files/:id', async (ctx: AuthedContext): Promise<void> => {
-    await deleteFile(ctx.state.userId, ctx.request.params?.['id'] ?? '');
+    await deleteFile(ctx.state.userId, stringParam(ctx));
     ctx.response.setStatusCode(httpStatusCode.noContent);
   });
 
   api.get('/sessions/:id/files', async (ctx: AuthedContext): Promise<SessionFileList> => ({
-    files: await listFiles(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+    files: await listFiles(ctx.state.userId, stringParam(ctx)),
   }));
 };
