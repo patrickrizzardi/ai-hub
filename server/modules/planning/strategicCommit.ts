@@ -20,7 +20,7 @@ import { approveAtReview } from '../board/planApproval';
 import type { FinishContext } from './finish';
 import { intentFieldsOf, runProject } from './rapid';
 import { bulleted, lines } from './paragraphs';
-import { clipped } from './steps';
+import { clipped } from '../clipText';
 
 /*
  * The strategic sequence's commit (shared/planning/strategic.ts), inside the session's write, once

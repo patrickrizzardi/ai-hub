@@ -18,6 +18,7 @@ import { installEnded, publishToolchain } from './settings';
 import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
 import { compareVersions } from './versionOrder';
+import { cutAfter } from '../clipText';
 
 /*
  * What one launch of an agent gets of its project's toolchains (docs/toolchains.md, "Launch"):
@@ -178,7 +179,7 @@ const reasonOf = (outcome: Exclude<Outcome, { installed: string }>, waitMs: numb
     return `is still installing after the ${Math.round(waitMs / 1000)} seconds a launch waits; it carries on, and is there from a later turn once it finishes`;
   }
   const text = outcome.failed.replace(/\s+/g, ' ').trim();
-  const kept = text.length > REASON_MAX ? `${text.slice(0, REASON_MAX)}…` : text;
+  const kept = cutAfter(text, REASON_MAX);
   return `could not be installed: ${kept}`;
 };
 

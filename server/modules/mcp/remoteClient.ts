@@ -6,6 +6,7 @@ import {
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { remoteFetch, useRemoteFetch } from './remoteFetch';
+import { cutAfter } from '../clipText';
 
 // tests replace the network boundary through this module as well as through remoteFetch.ts
 export { useRemoteFetch };
@@ -91,7 +92,7 @@ export const describeFailure = (
   if (/unauthorized|unauthorised|\b401\b/i.test(text)) {
     text = `rejected the ${credential} (${text})`;
   }
-  return text.length > MAX_FAILURE_CHARS ? `${text.slice(0, MAX_FAILURE_CHARS)}…` : text;
+  return cutAfter(text, MAX_FAILURE_CHARS);
 };
 
 const isUnauthorized = (error: unknown): boolean =>

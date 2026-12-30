@@ -6,6 +6,7 @@ import { BoardError } from '../board/errors';
 import { answerInChat, fileForOwner, ownerDecision } from '../board/moves';
 import { insertTask } from '../board/tasks';
 import type { Write } from '../board/write';
+import { clipped } from '../clipText';
 import type { SessionWrite } from './finish';
 
 /*
@@ -83,8 +84,6 @@ export type ChatAsk = (question: ChatQuestion, taskId: number) => Promise<ChatRe
 
 type Awaiting = Extract<PlanOutcome, { kind: 'awaiting' }>;
 
-const TITLE_MAX = 300;
-
 const LEAVE_ON_CARD = 'Answer later on the card';
 
 // What the owner's own words do for each wait, finishing "Choose Other and type your own words ...".
@@ -108,7 +107,7 @@ const WORDS_DO: Record<PlanWait, string> = {
 // is decided, then a list with one line per answer (approving first); the detail is cut
 // to fit the question's limit, the card holding the rest.
 export const chatQuestionOf = (ask: OwnerAsk, taskId: number): ChatQuestion => {
-  const title = ask.title.length > TITLE_MAX ? `${ask.title.slice(0, TITLE_MAX - 1)}…` : ask.title;
+  const title = clipped(ask.title);
   const head = `### ${title}`;
   const how = [
     '**Your options**',
@@ -185,7 +184,7 @@ export const askOwner = async (pass: OwnerPass, key: string, ask: OwnerAsk): Pro
     write,
     actor,
     {
-      title: ask.title.length > TITLE_MAX ? `${ask.title.slice(0, TITLE_MAX - 1)}…` : ask.title,
+      title: clipped(ask.title),
       notes: ask.notes,
       projectId: run?.projectId ?? null,
     },

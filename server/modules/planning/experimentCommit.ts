@@ -27,7 +27,8 @@ import type { ParentLine } from './parent';
 import { createCard } from './rapid';
 import { bulleted, lines } from './paragraphs';
 import type { CardInput } from './rapid';
-import { CARD_STEPS, clipped } from './steps';
+import { clipped } from '../clipText';
+import { CARD_STEPS } from './steps';
 import { PlanningError } from './errors';
 
 /*
