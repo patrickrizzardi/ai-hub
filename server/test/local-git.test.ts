@@ -9,6 +9,7 @@ import type { FakeGithub } from './fakeGithub';
 import { commitFiles, commitToBranch, everyGitApproval, startHarness } from './harness';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
+import { withoutFences } from './withoutFences';
 
 /*
  * A project with no GitHub repository, whose branches live in the hub's own repository
@@ -116,9 +117,6 @@ afterAll(async () => {
   await api.stop();
 });
 
-const plain = (text: string): string =>
-  text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');
-
 interface Caller {
   sessionId: string;
   call: (tool: Tool, input?: Record<string, unknown>) => Promise<{ text: string; error: boolean }>;
@@ -166,7 +164,7 @@ const caller = async (): Promise<Caller> => {
       if (definition === undefined) throw new Error(`no ${tool}`);
       const result = (await definition.handler(input, {})) as ToolText;
       return {
-        text: plain(result.content.map(({ text }) => text).join('\n')),
+        text: withoutFences(result.content.map(({ text }) => text).join('\n')),
         error: result.isError === true,
       };
     },

@@ -29,6 +29,7 @@ import {
 } from './readyProject';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
+import { withoutFences } from './withoutFences';
 
 /*
  * The owner's gate on the git tools, and the rules that keep work from being thrown away, end to
@@ -230,11 +231,6 @@ const sharedWorld = (): ((mode: Mode) => Promise<World>) => {
 
 // A session of the world's agent, its tools called the way the CLI calls them; `moves` is what the
 // hub moved it with.
-// An answer without the fence the hub wraps outside text in (sessions/hubGitContext.ts), so a
-// test reads the words; the fence itself is tested in worktree-tools.test.ts.
-const plain = (text: string): string =>
-  text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');
-
 const caller = async (w: World): Promise<Caller> => {
   const { default: Session } = await import('../database/models/Session');
   const { hubToolsFor } = await import('../modules/claude/tools');
@@ -280,7 +276,7 @@ const caller = async (w: World): Promise<Caller> => {
       if (definition === undefined) throw new Error(`no ${tool}`);
       const result = (await definition.handler(input, {})) as ToolText;
       return {
-        text: plain(result.content.map(({ text }) => text).join('\n')),
+        text: withoutFences(result.content.map(({ text }) => text).join('\n')),
         error: result.isError === true,
       };
     },
