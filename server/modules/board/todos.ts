@@ -5,6 +5,7 @@ import { BoardError } from './errors';
 import { viewOfTodo } from './views';
 import { inBoardTransaction, lockTask } from './write';
 import type { Write } from './write';
+import { findOwned } from '../findOwned';
 
 /*
  * A card's checklist. A todo write publishes the todo only: it does not touch the card's row, so it
@@ -38,8 +39,11 @@ export const addTodo = async (
 };
 
 const findTodo = async (userId: number, id: number): Promise<TaskTodo> => {
-  const todo = await TaskTodo.findOne({ where: { id, userId } });
-  if (todo === null) throw new BoardError('Todo not found', 'notFound');
+  const todo = await findOwned(
+    TaskTodo,
+    { id, userId },
+    () => new BoardError('Todo not found', 'notFound'),
+  );
   return todo;
 };
 

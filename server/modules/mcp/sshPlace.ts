@@ -6,6 +6,7 @@ import { LibraryError } from '../library/errors';
 import type { DatabaseRef } from './database/entry';
 import { serverConnector } from '../hostAccess/serverConnector';
 import { sshEnabledFor } from '../hostAccess/sshSwitch';
+import { findOwned } from '../findOwned';
 
 /*
  * The checks and the clean-up around "this MCP server runs on one of the owner's SSH servers"
@@ -22,8 +23,7 @@ export const noSuchSshServer = (): LibraryError => new LibraryError('No such ser
  * against it would only fail later. O(1): three reads.
  */
 export const assertTunnelable = async (userId: number, serverId: number): Promise<void> => {
-  const server = await Server.findOne({ where: { id: serverId, userId } });
-  if (server === null) throw noSuchSshServer();
+  const server = await findOwned(Server, { id: serverId, userId }, noSuchSshServer);
   if (!(await sshEnabledFor(userId))) {
     throw new LibraryError(
       'SSH is switched off. Turn it on in Settings › Toolchains › SSH.',

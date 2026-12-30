@@ -42,6 +42,7 @@ import { removeProjectCaches } from '../toolchains/launch';
 import { publishToolchains } from '../toolchains/settings';
 import { removeProjectEditorData } from '../editor/editors';
 import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
+import { findOwned } from '../findOwned';
 
 /*
  * A user's projects: every way to read and write them, shaped like library/rules.ts (see there
@@ -93,8 +94,11 @@ export const findAllProjects = async (userId: number): Promise<Array<Project>> =
   Project.findAll({ where: { userId }, order: [['name', 'ASC']] });
 
 export const findProject = async (userId: number, id: number): Promise<Project> => {
-  const project = await Project.findOne({ where: { id, userId } });
-  if (project === null) throw new LibraryError('No such project', 'notFound');
+  const project = await findOwned(
+    Project,
+    { id, userId },
+    () => new LibraryError('No such project', 'notFound'),
+  );
   return project;
 };
 
