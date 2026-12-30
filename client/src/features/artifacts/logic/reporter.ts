@@ -22,24 +22,28 @@ import { describeElement } from './describeElement';
  *                whenever that changes (load, resize, the page growing); an element not found is left out
  */
 
-const locateElement = (selector: string, snippet: string): Element | null => {
+const locateElement = (
+  selector: string,
+  snippet: string,
+  describe: (element: Element) => { selector: string; snippet: string },
+): Element | null => {
   let candidates: Array<Element> = [];
   try {
     candidates = [...document.querySelectorAll(selector)];
   } catch {
     return null;
   }
-  return (
-    candidates.find(
-      (candidate) => candidate.textContent.replace(/\s+/g, ' ').trim().slice(0, 200) === snippet,
-    ) ?? null
-  );
+  return candidates.find((candidate) => describe(candidate).snippet === snippet) ?? null;
 };
 
 /** Runs inside the frame. Self-contained: its source text is what the frame executes. */
 const installReporter = (
   describe: (element: Element) => { selector: string; snippet: string },
-  locate: (selector: string, snippet: string) => Element | null,
+  locate: (
+    selector: string,
+    snippet: string,
+    describe: (element: Element) => { selector: string; snippet: string },
+  ) => Element | null,
 ): void => {
   const hub = window.parent;
   let watched: Array<{ id: number; selector: string; snippet: string }> = [];
@@ -53,7 +57,7 @@ const installReporter = (
       return;
     }
     const found = watched.flatMap((mark) => {
-      const element = locate(mark.selector, mark.snippet);
+      const element = locate(mark.selector, mark.snippet, describe);
       return element === null ? [] : [{ id: mark.id, ...topLeftOf(element) }];
     });
     const text = JSON.stringify(found);
