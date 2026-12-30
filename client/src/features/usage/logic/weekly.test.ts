@@ -14,7 +14,6 @@ const weekly = {
   ],
 };
 
-// 1M tokens per 1%
 const reported: WeekReport = {
   percent: 10,
   tokens: 10_000_000,
@@ -22,10 +21,7 @@ const reported: WeekReport = {
   measuredAt: '2026-11-11T00:00:00.000Z',
 };
 
-// Bug: the chart draws tokens as percent without dividing by the estimate, ignores the server's
-// projection, or cuts off a week that ran past the limit (the axis must reach the highest of the
-// data and the limit). Tier: High (the chart's conversion).
-test('a chart with a week report is tokens over its tokens per 1%, against a limit of 100', () => {
+test("High: a chart with a week report is tokens over its tokens per 1%, against a limit of 100 (bug: the chart draws tokens as percent without dividing by the estimate, ignores the server's projection, or cuts off a week that ran past the limit (the axis must reach the highest of the data and the limit))", () => {
   const chart = weeklyChart(weekly, reported, 125);
   expect(chart.unit).toBe('percent');
   expect(chart.current).toEqual([
@@ -39,11 +35,8 @@ test('a chart with a week report is tokens over its tokens per 1%, against a lim
   expect(chart.top).toBeGreaterThanOrEqual(Math.max(100, 125, 60, 10));
 });
 
-// Bug: a chart with no week report shows a percent it cannot know, or a limit line, or a projection
-// that is not the straight line through this week's own tokens; a report of 0% divides every point
-// by nothing. Tier: High (the chart's conversion).
 test.each<[WeekReport | null]>([[{ ...reported, percent: 0 }], [null]])(
-  'without tokens per 1% (%p) the chart stays in tokens with no limit',
+  "High: without tokens per 1% (%p) the chart stays in tokens with no limit (bug: a chart with no week report shows a percent it cannot know, or a limit line, or a projection that is not the straight line through this week's own tokens; a report of 0%% divides every point by nothing)",
   (week) => {
     const chart = weeklyChart(weekly, week, 40);
     expect(chart.unit).toBe('tokens');
@@ -54,9 +47,7 @@ test.each<[WeekReport | null]>([[{ ...reported, percent: 0 }], [null]])(
   },
 );
 
-// Bug: two right-edge labels close together are drawn over each other. Tier: Low (chart layout,
-// how the page looks).
-test('labels closer than the gap are pushed apart, top down', () => {
+test('Low: labels closer than the gap are pushed apart, top down (bug: two right-edge labels close together are drawn over each other)', () => {
   const placed = spreadLabels(
     [
       { key: 'limit', value: 100 },

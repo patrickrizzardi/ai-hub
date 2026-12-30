@@ -48,9 +48,7 @@ const name: DataColumn<Row> = {
 };
 const columns = [name, runs, ...ttft];
 
-// Bug: the Columns menu shows a column the table hides at first, hides one it shows, or counts
-// the name column among the ones to choose. Tier: High (variant selection).
-test('a table shows the name, the columns on by default and the ones chosen on, and counts them', () => {
+test('High: a table shows the name, the columns on by default and the ones chosen on, and counts them (bug: the Columns menu shows a column the table hides at first, hides one it shows, or counts the name column among the ones to choose)', () => {
   expect(visibleColumns(columns, {}).map((column) => column.key)).toEqual([
     'name',
     'runs',
@@ -68,9 +66,7 @@ test('a table shows the name, the columns on by default and the ones chosen on, 
   expect(columnShown({}, { key: 'x', label: 'X', defaultOn: false })).toBe(false);
 });
 
-// Bug: a figure's total, average, median and 95th percentile land on separate menu rows, or a
-// figure with no total gets a box for one. Tier: High (variant selection).
-test('the menu puts a figure’s variants on one row and a plain column on its own', () => {
+test("High: the menu puts a figure’s variants on one row and a plain column on its own (bug: a figure's total, average, median and 95th percentile land on separate menu rows, or a figure with no total gets a box for one)", () => {
   const menu = menuRows(columns);
   expect(menu.map((row) => row.name)).toEqual(['Runs', 'First token']);
   expect(menu[0]?.single?.key).toBe('runs');
@@ -101,9 +97,7 @@ test('a figure with a total gets a total column headed by its own name', () => {
   expect(withTotal.map((column) => columnShown({}, column))).toEqual([false, true, false, false]);
 });
 
-// Bug: a count's total reads with a decimal ("12.0 findings") because it takes the format of its
-// average. Tier: High (formatter choice).
-test('a figure shown with decimals totals as a whole number', () => {
+test('High: a figure shown with decimals totals as a whole number (bug: a count\'s total reads with a decimal ("12.0 findings") because it takes the format of its average)', () => {
   const found = figureColumns<Row>({
     key: 'finds',
     name: 'Findings',
@@ -116,8 +110,6 @@ test('a figure shown with decimals totals as a whole number', () => {
   expect(found.map((column) => column.format)).toEqual(['count', 'n1', 'n1', 'n1']);
 });
 
-// Bug: a row with no figure sorts first when the column is reversed, text sorts as numbers, or a
-// hidden column's sort is dropped. Tier: High (sort).
 test.each<[string, 'asc' | 'desc', Array<string>]>([
   ['runs', 'desc', ['code-reviewer', 'executor', 'security']],
   ['runs', 'asc', ['security', 'executor', 'code-reviewer']],
@@ -125,31 +117,33 @@ test.each<[string, 'asc' | 'desc', Array<string>]>([
   ['ttft_p95', 'desc', ['security', 'executor', 'code-reviewer']],
   ['ttft_p95', 'asc', ['executor', 'security', 'code-reviewer']],
   ['nothing', 'desc', ['executor', 'code-reviewer', 'security']],
-])('sorting by %s %s', (key, direction, order) => {
-  expect(sortTableRows(rows, columns, { key, direction }).map((row) => row.name)).toEqual(order);
-});
+])(
+  "High: sorting by %s %s (bug: a row with no figure sorts first when the column is reversed, text sorts as numbers, or a hidden column's sort is dropped)",
+  (key, direction, order) => {
+    expect(sortTableRows(rows, columns, { key, direction }).map((row) => row.name)).toEqual(order);
+  },
+);
 
 const chips: ReadonlyArray<Chip<Row>> = [
   { id: 'all', label: 'All' },
   { id: 'busy', label: 'Busy', keeps: (row) => row.runs > 10 },
 ];
 
-// Bug: the search ignores the chip (or the chip the search), matches case-sensitively, or an
-// unknown chip id empties the table instead of meaning All. Tier: High (filter).
 test.each<[string, string, Array<string>]>([
   ['all', '', ['executor', 'code-reviewer', 'security']],
   ['busy', '', ['executor', 'code-reviewer']],
   ['busy', ' REVIEW ', ['code-reviewer']],
   ['all', 'zzz', []],
   ['gone', '', ['executor', 'code-reviewer', 'security']],
-])('chip %s with search %p keeps %p', (chip, query, kept) => {
-  expect(
-    filterRows(rows, chipOf(chips, chip), query, (row) => row.name).map((row) => row.name),
-  ).toEqual(kept);
-});
+])(
+  'High: chip %s with search %p keeps %p (bug: the search ignores the chip (or the chip the search), matches case-sensitively, or an unknown chip id empties the table instead of meaning All)',
+  (chip, query, kept) => {
+    expect(
+      filterRows(rows, chipOf(chips, chip), query, (row) => row.name).map((row) => row.name),
+    ).toEqual(kept);
+  },
+);
 
-// Bug: a missing figure reads "0" or "NaN" instead of a dot, or a rate, token count or time reads
-// in the wrong unit. Tier: High (formatter).
 test.each<[Parameters<typeof formatCell>[0], number | string | null, string | null]>([
   ['count', null, null],
   ['count', Number.NaN, null],
@@ -168,8 +162,11 @@ test.each<[Parameters<typeof formatCell>[0], number | string | null, string | nu
   ['when', Date.parse('2026-11-13T09:15:00.000Z'), 'Today 09:15'],
   ['when', Date.parse('2026-11-12T23:30:00.000Z'), 'Yesterday 23:30'],
   ['when', Date.parse('2026-11-04T09:00:00.000Z'), 'Wed 4 Nov 09:00'],
-])('formatCell(%s, %p) is %p', (format, value, shown) => {
-  expect(
-    formatCell(format, value, { timeZone: 'UTC', now: Date.parse('2026-11-13T15:00:00.000Z') }),
-  ).toBe(shown);
-});
+])(
+  'High: formatCell(%s, %p) is %p (bug: a missing figure reads "0" or "NaN" instead of a dot, or a rate, token count or time reads in the wrong unit)',
+  (format, value, shown) => {
+    expect(
+      formatCell(format, value, { timeZone: 'UTC', now: Date.parse('2026-11-13T15:00:00.000Z') }),
+    ).toBe(shown);
+  },
+);

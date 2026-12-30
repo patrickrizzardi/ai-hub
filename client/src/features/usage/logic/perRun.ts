@@ -2,14 +2,6 @@ import type { UsageSpread } from '@shared/validation/UsageStats';
 
 import type { Stat } from './tableColumns';
 
-/*
- * The per-run variants the Spend tables offer in their Columns menu (docs/mockups/usage.html, the
- * block that adds `tokV` and `secV` to every lens's columns): the average, the median and the 95th
- * percentile of the tokens and of the wall time of one run, read from the `spread` every row carries.
- * They are off until the menu turns them on. A row without a spread (it is optional in the contract)
- * has no figure in them, and sorts last.
- */
-
 export const perRunKeys = [
   'tokensAvg',
   'tokensMedian',
@@ -81,7 +73,6 @@ export interface HasSpread {
   readonly spread?: { readonly tokens: UsageSpread; readonly secs: UsageSpread } | undefined;
 }
 
-/** A row's value in a per-run column: null for a row the server sent without a spread. */
 export const perRunValue = (row: HasSpread, key: PerRunKey): number | null => {
   const head = perRunHeads[key];
   return row.spread?.[head.of][head.pick] ?? null;

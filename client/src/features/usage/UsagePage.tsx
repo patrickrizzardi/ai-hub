@@ -24,21 +24,6 @@ import { useLensViews } from './logic/useLensViews';
 import { useTableViews } from './logic/useTableViews';
 import { useUsageAddress } from './logic/useUsageAddress';
 
-/*
- * The Usage page (docs/mockups/usage.html): where the user's tokens, time and cache go, on one Claude
- * account at a time. An account line and a strip of nine tabs head it; Spend is the page as it began
- * (SpendView.tsx) and every other tab has a view of its own (QualityView.tsx, EfficiencyView.tsx,
- * ToolsView.tsx, ReliabilityView.tsx, RulesView.tsx, WaitingView.tsx, TrendsView.tsx,
- * MachineView.tsx, which covers the machine and not an account). The tab, the
- * account (when it is not the default), the range and the rest of what a tab keeps live in the
- * address (?tab=efficiency&account=3&range=last), so a link or a reload opens the same view; the
- * account and range follow every tab but Rules and picker, whose figures are the user's own and
- * which follows the range alone (the account stays in the address for the other tabs). Another
- * account reads everything again and closes the open row, agent and every expanded row. The top
- * bar's meters stay global. At 700px and under the right-hand column goes and the tables become cards.
- */
-
-/** The width at and under which the page is laid out for a phone (the mockup's media query). */
 const phoneQuery = '(max-width: 700px)';
 
 export const UsagePage = (): ReactElement => {
@@ -76,7 +61,6 @@ export const UsagePage = (): ReactElement => {
   );
 };
 
-/** The view of a tab. */
 const view = (tab: UsageTabId, shared: ViewProps, views: LensViews): ReactElement => {
   switch (tab) {
     case 'quality':

@@ -7,18 +7,6 @@ import { cx } from '@/lib/cx';
 import type { BarColumn, BarMarker } from '../logic/bars';
 import { axisLabelled, barMax } from '../logic/bars';
 
-/*
- * The bar chart a tab draws (docs/mockups/usage.html, `bars`, `.chart` and `.legend`): one column per
- * bucket, each stacked from its parts in their colours, two dashed guide lines labelled on the left
- * (the half and the whole of the tallest), a label under the columns the width has room for (the count rule and what fits, `axisLabelled`), and an optional tick
- * across a column for the same bucket a week earlier. Waiting's cards finished per week is one part
- * per column; Trends' per day is one part per agent or model. A column says what it holds in a
- * tooltip. A marker (the picker's cap changes) is a dashed amber line at the left of its column with a
- * word above it; what it says is also in that column's tooltip, since the line is not read out. With `focusable` each column is an image of its own that the keyboard reaches (a few
- * columns); without it the whole chart is one image and its numbers are in the table beside it (a
- * column per day of a long range).
- */
-
 export const BarChart = ({
   columns,
   label,
@@ -27,12 +15,9 @@ export const BarChart = ({
   markers = [],
 }: {
   readonly columns: ReadonlyArray<BarColumn>;
-  /** The chart's name, for a screen reader. */
   readonly label: string;
-  /** How a guide line's figure reads. */
   readonly format: (value: number) => string;
   readonly focusable: boolean;
-  /** Dashed lines across the chart at a column's left edge, with a label above. */
   readonly markers?: ReadonlyArray<BarMarker>;
 }): ReactElement => {
   const max = barMax(columns);
@@ -141,7 +126,6 @@ export const BarChart = ({
   );
 };
 
-/** The key over a chart: a swatch and a name for each series. */
 export const Legend = ({
   entries,
 }: {

@@ -16,9 +16,7 @@ const line = {
   live: false,
 } as const;
 
-// High tier (the builders behind every expansion): a tree out of order, a round attached to the
-// wrong heading or a finding lost would put wrong figures under a row the user opened.
-test('a chat keeps the server order and depth, names the card and round, and chips a verdict', () => {
+test('High: a chat keeps the server order and depth, names the card and round, and chips a verdict (catches: a tree out of order, a round attached to the wrong heading or a finding lost would put wrong figures under a row the user opened)', () => {
   const detail: ChatUsageDetail = {
     key: 'root',
     lines: [
@@ -90,9 +88,7 @@ test('a task shows its worker, then one section per round with the verifier’s 
     'Running',
     undefined,
   ]);
-  // a run that ended without a verdict records why, and that is not a finding to list
   expect(sections[2]?.lines[2]?.findings).toEqual([]);
-  // two workers carry no "one session" claim
   const two = taskSections(
     { ...detail, workers: [detail.workers[0]!, { ...line, sessionId: 'w2' }] },
     2,
@@ -125,6 +121,5 @@ test('a plan lists its planning chats then its open tasks; a done task carries n
     ['1 round', undefined],
     [null, 'Needs you'],
   ]);
-  // no chats: no empty heading
   expect(planSections({ ...detail, chats: [] }).map((one) => one.head)).toEqual(['Tasks']);
 });

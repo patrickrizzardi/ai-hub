@@ -33,7 +33,6 @@ const series = (
   ...over,
 });
 
-// five minutes; the third has no reading at all (the hub was down), the fourth is a quiet minute
 const history = (extra: Array<ResourceSeries> = []): ResourceHistory => ({
   from: new Date(START).toISOString(),
   to: new Date(START + 5 * MINUTE).toISOString(),
@@ -60,9 +59,7 @@ const history = (extra: Array<ResourceSeries> = []): ResourceHistory => ({
   ],
 });
 
-// Bug: a minute the hub took no reading (null) is drawn as a quiet minute (0), joined by a line,
-// so a day the hub was down reads as "nothing ran". Tier: High (gaps are the contract).
-test('a bucket with no reading is a gap and a bucket of zeros is a reading', () => {
+test('High: a bucket with no reading is a gap and a bucket of zeros is a reading (bug: a minute the hub took no reading (null) is drawn as a quiet minute (0), joined by a line, so a day the hub was down reads as "nothing ran")', () => {
   const stack = buildStack(history(), 'memory');
   expect(stack.gaps).toEqual([false, false, true, false, false]);
   expect(gapRuns(stack)).toEqual([{ first: 2, last: 2 }]);
@@ -72,9 +69,7 @@ test('a bucket with no reading is a gap and a bucket of zeros is a reading', () 
   expect(readoutAt(stack, 3)?.total).toBe(0);
 });
 
-// Bug: the areas stack in the wrong order or the machine line is read in another unit than the
-// areas, so the line does not read against them.
-test('memory stacks services under sessions in GB, and the machine line shares the unit', () => {
+test('High: memory stacks services under sessions in GB, and the machine line shares the unit (bug: the areas stack in the wrong order or the machine line is read in another unit than the areas, so the line does not read against them)', () => {
   const stack = buildStack(history(), 'memory');
   expect(stack.unit).toBe('GB');
   expect(stack.groups.map((group) => group.label)).toEqual(['Postgres', 'cart · builder']);
@@ -83,8 +78,7 @@ test('memory stacks services under sessions in GB, and the machine line shares t
   expect(stack.axisMax).toBe(64);
 });
 
-// Bug: CPU shown in cores while the tiles and table show a share of the machine.
-test('CPU is a share of the machine when the answer has its cores', () => {
+test('High: CPU is a share of the machine when the answer has its cores (bug: CPU shown in cores while the tiles and table show a share of the machine)', () => {
   const stack = buildStack(history(), 'cpu');
   expect(stack.unit).toBe('%');
   expect(stack.machine).toEqual([25, 50, null, 6.25, 12.5]);
@@ -127,8 +121,7 @@ test.each<[number, number]>([
   expect(axisStep(top)).toBeCloseTo(step, 9);
 });
 
-// Bug: Yesterday asks for a window that reaches into today, or 7 days asks for more than the server answers (400).
-test('the windows are today so far, the whole day before, and exactly 7 days', () => {
+test('High: the windows are today so far, the whole day before, and exactly 7 days (bug: Yesterday asks for a window that reaches into today, or 7 days asks for more than the server answers (400))', () => {
   const now = new Date(2026, 10, 30, 14, 32, 10).getTime();
   const today = historyWindow('today', now);
   expect(new Date(today.from).getTime()).toBe(new Date(2026, 10, 30).getTime());

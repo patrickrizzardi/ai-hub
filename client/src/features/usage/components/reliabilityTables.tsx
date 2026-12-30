@@ -18,12 +18,6 @@ import {
 import { AgentName } from './ModelChip';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * The Reliability tab's three tables as `TabTableSpec`s (docs/mockups/usage.html, `tabReliability`):
- * how each agent's runs ended, the error kinds of the failed and stalled runs, and the terminal
- * reasons. The columns, chips and wording are `logic/reliability.ts`; this adds how a row's name is drawn.
- */
-
 export const agentSpec = (agents: AgentInfos): TabTableSpec<ReliabilityRow> => ({
   id: 'reliability-agent',
   title: 'Per agent',

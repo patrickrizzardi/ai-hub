@@ -21,8 +21,6 @@ import {
   usageTransport,
 } from './usageTestKit';
 
-// The panels count weekly windows back from now, and the fixtures' account resets on Mondays, so the
-// definition change falls in the week the assertions read only while now is in the fixtures' week.
 beforeEach(() => {
   setSystemTime(new Date('2026-11-13T15:00:00.000Z'));
 });
@@ -31,12 +29,6 @@ afterEach(() => {
   setSystemTime();
   cleanup();
 });
-
-/*
- * The Quality tab's flow, with the network mocked at the HTTP boundary: the injected fetch answers
- * GET /usage/tabs/quality for each account and the Agents lens's rows (which give each worker its
- * model and each lens's agents theirs), and records each request's query.
- */
 
 const card = (over: Partial<QualityCard>): QualityCard => ({
   id: 11,
@@ -109,8 +101,6 @@ const recurring = (over: Partial<RecurringFinding>): RecurringFinding => ({
   ...over,
 });
 
-// Claude: two workers (the second has a card waiting on the owner), two lenses, two recurring
-// findings, one after an approved definition change and one with none. VPM Solutions: one worker.
 const claude: UsageQuality = {
   range: rangeOf('week'),
   tiles: {
@@ -190,11 +180,7 @@ const fakeQuality = (): ReturnType<typeof usageTransport> =>
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-// Medium tier (the Quality tab's flow). Catches: the tab not opening from the address or not
-// reading with the account, range and zone; the first-pass tile misreading its rate or its change
-// in points; and search, a chip, the reviewer's model chip, or a column that is off at first (Done)
-// not changing a table.
-test('Quality opens from the address, shows its tiles, narrows and shows a column', async () => {
+test("Medium: Quality opens from the address, shows its tiles, narrows and shows a column (catches: the tab not opening from the address or not reading with the account, range and zone; the first-pass tile misreading its rate or its change in points; and search, a chip, the reviewer's model chip, or a column that is off at first (Done) not changing a table)", async () => {
   const server = fakeQuality();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=quality" />);
@@ -212,7 +198,6 @@ test('Quality opens from the address, shows its tiles, narrows and shows a colum
     within(screen.getByRole('region', { name: 'Review to pass' })).getByText('3h 21m'),
   ).toBeTruthy();
 
-  // the chip for workers with cards waiting on the owner, then a search
   await user.click(screen.getByRole('button', { name: /Has cards waiting on you/ }));
   expect(within(workers).queryByRole('row', { name: 'executor, open details' })).toBeNull();
   expect(within(workers).getByRole('row', { name: 'author, open details' })).toBeTruthy();
@@ -222,7 +207,6 @@ test('Quality opens from the address, shows its tiles, narrows and shows a colum
   expect(within(workers).queryByRole('row', { name: 'author, open details' })).toBeNull();
   await user.clear(screen.getByRole('searchbox', { name: 'Search workers' }));
 
-  // a lens falls under the model of the agent that ran it
   const reviewers = screen.getByRole('table', { name: 'Reviewer yield' });
   await user.click(
     within(screen.getByRole('group', { name: 'Filter Reviewer yield' })).getByRole('button', {
@@ -232,7 +216,6 @@ test('Quality opens from the address, shows its tiles, narrows and shows a colum
   expect(within(reviewers).queryByRole('row', { name: 'code, open details' })).toBeNull();
   expect(within(reviewers).getByRole('row', { name: 'a11y, open details' })).toBeTruthy();
 
-  // done is off at first
   expect(within(workers).queryByRole('columnheader', { name: /Done/ })).toBeNull();
   await user.click(
     within(screen.getByRole('region', { name: 'Rework per worker' })).getByRole('button', {
@@ -244,11 +227,7 @@ test('Quality opens from the address, shows its tiles, narrows and shows a colum
   await user.keyboard('{Escape}');
 });
 
-// Medium tier (the Quality tab's side panels). Catches: a worker's row not listing its cards with
-// the one waiting on the owner; a reviewer's row not listing its most common findings; a recurring
-// finding not carrying its definition change (the date and the change's own words) or, with none,
-// not saying a direct edit leaves no marker; and another account leaving the old account's open row.
-test('Quality rows open their cards, findings and definition change, and another account closes them', async () => {
+test("Medium: Quality rows open their cards, findings and definition change, and another account closes them (catches: a worker's row not listing its cards with the one waiting on the owner; a reviewer's row not listing its most common findings; a recurring finding not carrying its definition change (the date and the change's own words) or, with none, not saying a direct edit leaves no marker; and another account leaving the old account's open row)", async () => {
   const server = fakeQuality();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=quality" />);
@@ -261,7 +240,6 @@ test('Quality rows open their cards, findings and definition change, and another
   expect(within(side).getByText('5 rd · 2 found')).toBeTruthy();
   expect(within(side).getByText('Board · waits on you')).toBeTruthy();
 
-  // Escape closes the panel and the row that opened it has focus again, not the page body
   await user.keyboard('{Escape}');
   await waitFor(() => {
     expect(document.activeElement).toBe(
@@ -296,7 +274,6 @@ test('Quality rows open their cards, findings and definition change, and another
   side = await screen.findByRole('complementary', { name: 'Icon button has no label details' });
   expect(within(side).getByText(/edited directly is not in the library’s history/)).toBeTruthy();
 
-  // another account reads its own figures and closes the open row
   await user.click(screen.getByRole('radio', { name: 'VPM Solutions' }));
   await waitFor(() => {
     expect(screen.getByRole('row', { name: 'planner, open details' })).toBeTruthy();
@@ -306,14 +283,10 @@ test('Quality rows open their cards, findings and definition change, and another
     screen.queryByRole('complementary', { name: 'Icon button has no label details' }),
   ).toBeNull();
   expect(screen.queryByRole('row', { name: 'executor, open details' })).toBeNull();
-  // the switch keeps focus on itself; closing the panel does not pull it back to a row
   expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'VPM Solutions' }));
 });
 
-// Medium tier (the Quality tab on a phone). Catches: a card whose figures a screen reader never
-// hears (it names only the row), a card that drops the agent's model chip from what it says, a card that says "open details" when a press would close them, and
-// the way back from a row's details leaving focus on the page instead of the card that opened them.
-test('on a phone, a Quality card reads its figures and focus returns to it when its details close', async () => {
+test('Medium: on a phone, a Quality card reads its figures and focus returns to it when its details close (catches: a card whose figures a screen reader never hears (it names only the row), a card that drops the agent\'s model chip from what it says, a card that says "open details" when a press would close them, and the way back from a row\'s details leaving focus on the page instead of the card that opened them)', async () => {
   await onPhone(async () => {
     const server = fakeQuality();
     const user = userEvent.setup();
@@ -323,7 +296,6 @@ test('on a phone, a Quality card reads its figures and focus returns to it when 
     const executorCard = within(list).getByRole('button', { name: 'executor, open details' });
     expect(describedBy(executorCard)).toContain('Tasks 6, ');
     expect(describedBy(executorCard)).toContain('First pass 20%, ');
-    // the model chip beside the name is in the description too, so cards of two agents tell apart
     expect(describedBy(executorCard)).toContain('opus · medium');
     expect(
       describedBy(within(list).getByRole('button', { name: 'author, open details' })),
@@ -347,10 +319,7 @@ test('on a phone, a Quality card reads its figures and focus returns to it when 
   });
 });
 
-// Medium tier (a tab whose accounts cannot be read). Catches: a spinner left turning beside the
-// failure (the figure reads are never sent without the accounts), and a failure no screen reader is
-// told of because it was not in a live region.
-test('when the accounts cannot be read, the failure is announced and no spinner is left beside it', async () => {
+test('Medium: when the accounts cannot be read, the failure is announced and no spinner is left beside it (catches: a spinner left turning beside the failure (the figure reads are never sent without the accounts), and a failure no screen reader is told of because it was not in a live region)', async () => {
   const server = usageTransport((path) =>
     path === '/usage/accounts' ? json({ error: 'The accounts could not be read' }, 500) : undefined,
   );

@@ -13,7 +13,6 @@ const tones: Readonly<Record<ChipTone, BadgeTone>> = {
   warn: 'warn',
 };
 
-/** A status chip (Running, Done, Needs you, 3 findings): a small badge, with a pulsing dot while live. */
 export const StatusBadge = ({ chip }: { readonly chip: StatusChip }): ReactElement => {
   const badge = (
     <Badge size="sm" tone={tones[chip.tone]}>

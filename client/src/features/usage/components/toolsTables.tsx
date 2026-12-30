@@ -11,13 +11,6 @@ import { bashColumns, testChips, testColumns, toolChips, toolColumns } from '../
 import { Spark } from './Spark';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * The Tools tab's three tables as `TabTableSpec`s (docs/mockups/usage.html, `tabToolCalls`): test
- * runs by project, every tool, and the Bash commands by group. The columns, chips and the figures'
- * wording are `logic/tools.ts`; this adds how a name, a chip and the small chart are drawn.
- */
-
-/** The widest a bar of the small chart is, and the width its whole row of bars may take. */
 const SPARK_MOST = 9;
 const SPARK_ROW = 130;
 

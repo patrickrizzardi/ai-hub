@@ -17,12 +17,6 @@ import { Chevron } from './LensTable';
 import { EmptyAnnouncement, LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
 
-/*
- * The phone's list (docs/mockups/usage.html, `cards()` under the 700px media query): a Sort row
- * where the column headers were, and a card for each row in place of a table row. An agent's card
- * opens its detail; a chat's, task's or plan's expands beneath itself like the table's row.
- */
-
 const arrows = { asc: '↑', desc: '↓' } as const;
 const directionWords = { asc: 'ascending', desc: 'descending' } as const;
 
@@ -119,13 +113,11 @@ const CardLine = ({ line }: { readonly line: ExpansionLine }): ReactElement => (
   </li>
 );
 
-/** What an open card holds: its lines under their headings, or the line saying why it has none. */
 const CardOpen = ({
   open,
   scope,
 }: {
   readonly open: ExpandableRow;
-  /** What the open cards' details are read for. */
   readonly scope: UsageScope;
 }): ReactElement => {
   const expansion = useExpansion(open, scope);
@@ -174,11 +166,9 @@ const CardOpen = ({
 
 export interface CardEntry {
   readonly card: CardModel;
-  /** What the card expands into; null for an agent's card, which opens its detail instead. */
   readonly expand: ExpandableRow | null;
 }
 
-/** A card: one button for the whole row, with its figures as the button's description. */
 const CardItem = ({
   entry: { card, expand },
   open,
@@ -193,7 +183,6 @@ const CardItem = ({
   const figuresId = useId();
   const modelId = useId();
   const statusId = useId();
-  // the chips beside the name are part of what the card says, so they come first in its description
   const described = [
     card.agent === null ? null : modelId,
     card.chip === null ? null : statusId,
@@ -246,19 +235,15 @@ const CardItem = ({
 };
 
 interface LensCardsProps {
-  /** The list's accessible name: the lens. */
   readonly label: string;
   readonly sortOptions: ReadonlyArray<SortOption>;
   readonly sort: SortState;
   readonly onSortChange: (sort: SortState) => void;
   readonly entries: ReadonlyArray<CardEntry>;
-  /** Says why the list is empty. */
   readonly emptyText: string;
   readonly outside: CardModel | null;
   readonly openKeys: ReadonlySet<string>;
-  /** A tap on a card: expand it, or open the agent. */
   readonly onActivate: (key: string) => void;
-  /** What the open cards' details are read for. */
   readonly scope: UsageScope;
 }
 

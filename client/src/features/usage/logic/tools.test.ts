@@ -19,22 +19,20 @@ const project = (over: Partial<UsageTestProject>): UsageTestProject => ({
   ...over,
 });
 
-// Bug: a project whose 95th percentile run is exactly a minute is called slow, or one a millisecond
-// over is not; the Slow chip then disagrees with the mockup's "over a minute". Tier: High (a
-// threshold rule).
 test.each<[number, boolean]>([
   [0, false],
   [59_999, false],
   [60_000, false],
   [60_001, true],
   [600_000, true],
-])('a project with a 95th percentile run of %i ms is slow: %s', (p95, slow) => {
-  expect(isSlowProject({ ms: { avg: 0, median: 0, p95 } })).toBe(slow);
-});
+])(
+  'High: a project with a 95th percentile run of %i ms is slow: %s (bug: a project whose 95th percentile run is exactly a minute is called slow, or one a millisecond over is not; the Slow chip then disagrees with the mockup\'s "over a minute")',
+  (p95, slow) => {
+    expect(isSlowProject({ ms: { avg: 0, median: 0, p95 } })).toBe(slow);
+  },
+);
 
-// Bug: tests of sessions in no project vanish or share a key with a project, and two projects of
-// one name collapse into one row. Tier: High (row identity decides which row opens).
-test('test rows keep projects apart by id and name the sessions in no project', () => {
+test('High: test rows keep projects apart by id and name the sessions in no project (bug: tests of sessions in no project vanish or share a key with a project, and two projects of one name collapse into one row)', () => {
   const data = {
     tests: [
       project({ projectId: 1, name: 'api' }),
@@ -47,9 +45,7 @@ test('test rows keep projects apart by id and name the sessions in no project', 
   expect(rows.map((row) => row.name)).toEqual(['api', 'api', NO_PROJECT_NAME]);
 });
 
-// Bug: the tests table sorts by the wrong figure (the average for the median), or a project with no
-// share of tool time sorts first. Tier: High (sort contract of the table's columns).
-test('the tests table sorts by the median run and puts a project with no share last', () => {
+test('High: the tests table sorts by the median run and puts a project with no share last (bug: the tests table sorts by the wrong figure (the average for the median), or a project with no share of tool time sorts first)', () => {
   const rows = testRows({
     tests: [
       project({ projectId: 1, name: 'slow-median', ms: { avg: 1, median: 9_000, p95: 9_000 } }),

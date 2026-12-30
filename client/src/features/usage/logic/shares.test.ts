@@ -4,10 +4,7 @@ import { agentColours, legendEntries, shareSegments } from './shares';
 
 const names = ['executor', 'code-reviewer', 'security', 'ux', 'planner', 'recon', 'tessa', 'a11y'];
 
-// High tier (figures drawn as a bar): segments that do not add up to the plan's tokens draw a bar
-// that lies about where the plan's tokens went. Catches: shares not summing to the row, and a
-// no-agent slice given an agent's colour.
-test('segments add up to the plan, most first, with no-agent in neutral grey', () => {
+test("High: segments add up to the plan, most first, with no-agent in neutral grey (catches: segments that do not add up to the plan's tokens draw a bar that lies about where the plan's tokens went. Catches: shares not summing to the row, and a no-agent slice given an agent's colour)", () => {
   const colours = agentColours(['executor', 'ux']);
   const row = {
     tokens: 1_000,
@@ -25,17 +22,13 @@ test('segments add up to the plan, most first, with no-agent in neutral grey', (
   expect(shareSegments({ tokens: 0, byAgent: [] }, colours)).toEqual([]);
 });
 
-// Low tier (colour assignment, how the page looks). Catches: two agents on screen drawn in one colour,
-// so the key under the table cannot tell them apart.
-test('every agent in an answer gets its own colour, however often its name repeats', () => {
+test('Low: every agent in an answer gets its own colour, however often its name repeats (catches: two agents on screen drawn in one colour, so the key under the table cannot tell them apart)', () => {
   const all = agentColours(names);
   expect(new Set(all.values()).size).toBe(names.length);
   expect(agentColours([...names, ...names]).size).toBe(names.length);
 });
 
-// Low tier (the key under the table). Catches: an agent the plans spent on missing from the key, or
-// the key out of the order of the bars.
-test('the legend lists every agent the plans spent on, most tokens first', () => {
+test('Low: the legend lists every agent the plans spent on, most tokens first (catches: an agent the plans spent on missing from the key, or the key out of the order of the bars)', () => {
   const colours = agentColours(['a', 'b']);
   const entries = legendEntries(
     [

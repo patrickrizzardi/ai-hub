@@ -19,13 +19,6 @@ import { AgentName } from './ModelChip';
 import { Spark } from './Spark';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * The Quality tab's three tables as `TabTableSpec`s (docs/mockups/usage.html, `tabQuality`): each
- * worker's rework, each verifier lens's yield, and the findings raised again and again. The columns
- * and chips are `logic/quality.ts`; this adds how a row's name is drawn and the recurring table's
- * two small charts.
- */
-
 export const workerSpec = (agents: AgentInfos): TabTableSpec<QualityWorker> => ({
   id: 'quality-worker',
   title: 'Rework per worker',
@@ -56,15 +49,12 @@ export const reviewerSpec = (
   empty: 'No verifier ran on this account’s cards in this range.',
 });
 
-/** What the recurring table draws its charts and markers against. */
 export interface RecurringContext {
-  /** Where the account's weekly window starts, in epoch milliseconds (`weekWindowStart`). */
   readonly windowStart: number;
   readonly now: number;
   readonly timeZone: string;
 }
 
-/** The week of the four a row's definition change falls in; null with no change, or one before them. */
 export const changeWeek = (row: RecurringFinding, context: RecurringContext): number | null =>
   row.definitionChange === null
     ? null

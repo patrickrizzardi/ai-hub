@@ -8,13 +8,6 @@ import { formatUsageSecs, formatUsageTokens } from '../logic/format';
 import { modelColours } from '../logic/shares';
 import { Panel, PanelGrid, PanelRow } from './Panels';
 
-/*
- * The three panels over the Efficiency tables (docs/mockups/usage.html, `.panels`): the model mix by
- * tokens, how full sessions' context was when they last ran, and where wall time went. Each is a
- * stacked bar or a list of rows, a label on the left and a figure on the right.
- */
-
-/** The colours of the three parts of wall time (written out for the stylesheet). */
 const wallColours = { api: 'bg-acc', tools: 'bg-ok', other: 'bg-faint' } as const;
 
 const Bar = ({

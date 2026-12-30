@@ -46,9 +46,7 @@ const run = (over: Partial<ReliabilityRun>): ReliabilityRun =>
     ...over,
   }) as ReliabilityRun;
 
-// Bug: runs of sessions with no agent leave the per-agent table, so its rows stop adding up to the
-// tiles; or an empty "No agent" row of 0 runs clutters every account. Tier: High (row shaping).
-test('the runs of sessions with no agent are a row of their own only when there are some', () => {
+test('High: the runs of sessions with no agent are a row of their own only when there are some (bug: runs of sessions with no agent leave the per-agent table, so its rows stop adding up to the tiles; or an empty "No agent" row of 0 runs clutters every account)', () => {
   expect(reliabilityRows(data(figures({ runs: 0, finished: 0 }))).map((row) => row.key)).toEqual([
     '1',
   ]);
@@ -57,10 +55,7 @@ test('the runs of sessions with no agent are a row of their own only when there 
   expect(rows.at(-1)?.name).toBe('No agent');
 });
 
-// Bug: an agent's panel lists another agent's runs (or the runs of no agent, whose id is null), or
-// an error kind's panel lists a stopped run, or the unclassified failures go under a kind.
-// Tier: High (the lists a side panel is made of).
-test('a panel lists the runs of its own agent or error kind and no others', () => {
+test("High: a panel lists the runs of its own agent or error kind and no others (bug: an agent's panel lists another agent's runs (or the runs of no agent, whose id is null), or an error kind's panel lists a stopped run, or the unclassified failures go under a kind)", () => {
   const stalled = run({ agentId: 1, errorKind: 'stall', outcome: 'stalled' });
   const other = run({ agentId: 2, errorKind: 'stall' });
   const noAgent = run({ agentId: null, errorKind: null });
@@ -72,17 +67,18 @@ test('a panel lists the runs of its own agent or error kind and no others', () =
   expect(runsOfKind(runs, null)).toEqual([noAgent]);
 });
 
-// Bug: a terminal reason of null reads as one row for a run with no result and a result that named
-// no reason alike, or one of them has no key and the two rows collide. Tier: High (a row's identity).
 test.each<[Pick<ReliabilityTerminal, 'reason' | 'hasResult'>, string, string]>([
   [{ reason: 'completed', hasResult: true }, 'completed', 'completed'],
   [{ reason: null, hasResult: false }, 'no-result', 'No result'],
   [{ reason: null, hasResult: true }, 'unnamed', 'No reason named'],
-])('terminal reason %p has key %s and name %s', (reason, key, name) => {
-  const row = { ...reason, meaning: null, runs: 1, share: 1, agents: 1 };
-  expect(terminalKey(row)).toBe(key);
-  expect(terminalName(row)).toBe(name);
-});
+])(
+  'High: terminal reason %p has key %s and name %s (bug: a terminal reason of null reads as one row for a run with no result and a result that named no reason alike, or one of them has no key and the two rows collide)',
+  (reason, key, name) => {
+    const row = { ...reason, meaning: null, runs: 1, share: 1, agents: 1 };
+    expect(terminalKey(row)).toBe(key);
+    expect(terminalName(row)).toBe(name);
+  },
+);
 
 test.each<[ReliabilityRow['errorKind'], number, string | null]>([
   [null, 0, null],
@@ -94,9 +90,7 @@ test.each<[ReliabilityRow['errorKind'], number, string | null]>([
   ).toBe(shown);
 });
 
-// Bug: the per-agent table's first view shows a column the mockup keeps off (Running), or hides the
-// run times it leads with. Tier: High (the columns a table starts with).
-test('the per-agent table starts with the outcomes, the rates, the run times and the main error kind', () => {
+test("High: the per-agent table starts with the outcomes, the rates, the run times and the main error kind (bug: the per-agent table's first view shows a column the mockup keeps off (Running), or hides the run times it leads with)", () => {
   expect(visibleColumns(reliabilityColumns, {}).map((column) => column.key)).toEqual([
     'name',
     'runs',

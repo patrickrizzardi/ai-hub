@@ -20,15 +20,6 @@ import {
 import { weeklyChart } from '../logic/weekly';
 import { WeeklyChart } from './WeeklyChart';
 
-/*
- * The page header (docs/mockups/usage.html, its header block): first the account line, whose
- * figures every number below is, then the 5-hour window, this week with its chart, and the
- * tokens-per-1% estimate. The two percentages are the live figures of the account in view (the
- * plan-limits source, which carries each account's), so the header and that account's own report
- * never disagree; the pace, the chart and the estimate come from the summary.
- */
-
-/** The page header's first line: "Account · VPM Solutions · Week resets Wednesday 18:00". */
 export const AccountLine = ({
   account,
   timeZone,
@@ -92,12 +83,6 @@ export const Sub = ({ children }: { readonly children: ReactNode }): ReactElemen
 const cell =
   'grid min-w-0 content-start gap-1.5 px-[18px] py-4 max-[700px]:px-3.5 max-[700px]:py-3';
 
-/*
- * Whether no 5-hour window is open: the account's last report has one that has since reset, or
- * says 0% with no reset (the window starts with the next request). Either way the account has
- * used nothing of a window now.
- */
-/** Whether a window's report says it has since reset: its percent is the window before. */
 const windowEnded = (window: PlanWindow, now: number): boolean =>
   window.resetsAt !== null && Date.parse(window.resetsAt) <= now;
 
@@ -170,7 +155,6 @@ const FiveHour = ({
   </section>
 );
 
-/** The weekly card's figure and the lines under it: the live percent, or the new week after a reset. */
 const ThisWeekBody = ({
   live,
   pace,
@@ -181,9 +165,7 @@ const ThisWeekBody = ({
 }: {
   readonly live: PlanWindow | null;
   readonly pace: number | null;
-  /** What last week came to, from the chart; null when there is no earlier week. */
   readonly lastWeek: string | null;
-  /** Where the current weekly window starts (ISO), as the server rolled it from the last report. */
   readonly weekStart: string;
   readonly timeZone: string;
   readonly now: number;
@@ -197,10 +179,6 @@ const ThisWeekBody = ({
     );
   }
   const resets = live.resetsAt;
-  // The report's window ended at or before the start of the current one (the server rolls the start
-  // forward from the last report, shared/utils/weeklyWindow.ts): its percent is an earlier week's, and
-  // the chart below has rolled to the current week. Nothing has reported that one yet, so it reads 0%
-  // as the 5-hour card does, and the week it names is the chart's, not the report's.
   if (resets !== null && Date.parse(resets) <= Date.parse(weekStart)) {
     return (
       <>
@@ -265,7 +243,6 @@ const ThisWeek = ({
       className={cx(
         cell,
         'grid-cols-[auto_minmax(0,1fr)] gap-x-[22px] border-l border-line',
-        // on a phone the week takes the first row on its own, over the 5-hour and estimate cells
         'max-[700px]:col-span-full max-[700px]:row-start-1 max-[700px]:grid-cols-[minmax(0,1fr)] max-[700px]:border-b max-[700px]:border-l-0',
       )}
     >
@@ -298,7 +275,6 @@ const EstimateTag = (): ReactElement => (
   </span>
 );
 
-/** The estimate's figure split into number and unit: "1.9" and "M". */
 const splitFigure = (tokens: number): [string, string] => {
   const shown = formatPerPercent(tokens);
   const match = /^([\d.]+)([kM]?)$/.exec(shown);
@@ -372,7 +348,6 @@ const PerPercent = ({ week }: { readonly week: UsageSummary['week'] }): ReactEle
 
 interface UsageHeaderProps {
   readonly summary: UsageSummary;
-  /** The live windows of the account in view: null until a run on it has reported them. */
   readonly live: { readonly fiveHour: PlanWindow | null; readonly sevenDay: PlanWindow | null };
   readonly timeZone: string;
   readonly now: number;

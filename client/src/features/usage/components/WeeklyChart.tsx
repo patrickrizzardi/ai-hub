@@ -6,16 +6,6 @@ import { formatUsageTokens } from '../logic/format';
 import type { WeeklyChart as Chart } from '../logic/weekly';
 import { spreadLabels, weekHours } from '../logic/weekly';
 
-/*
- * The weekly chart in the header (docs/mockups/usage.html, `.cum`): this week's cumulative use as a
- * filled cyan line, last week's as a grey one, the limit as an amber dash, the line on pace to the
- * reset, a "Now" marker, and the three labels at the right edge. Drawn in a 100 by 100 box that
- * stretches to the space; the text sits outside the SVG so it never stretches with it. The labels
- * have a column of their own as wide as the widest of them (an invisible copy of each sizes it, with
- * the mockup's width as the least), so "Last week 36.2M" in the learning state is not cut where
- * "Last week 8%" fits.
- */
-
 const pace = 'var(--color-acc)';
 const hot = 'var(--color-warn)';
 
@@ -29,10 +19,8 @@ const dayNames = (start: string, timeZone: string): Array<string> => {
 
 interface WeeklyChartProps {
   readonly chart: Chart;
-  /** The window's start (UsageSummary.weekly.start), for the day names along the bottom. */
   readonly start: string;
   readonly timeZone: string;
-  /** The server's projection in percent, for the pace label; null with none. */
   readonly pacePercent: number | null;
 }
 
@@ -72,7 +60,6 @@ export const WeeklyChart = ({
       colour: paceColour,
     });
   }
-  // at least 13 points of the mockup's 110 apart, so no label overlaps the next
   const placed = spreadLabels(labels, (chart.top * 13) / 110);
 
   const summary = [

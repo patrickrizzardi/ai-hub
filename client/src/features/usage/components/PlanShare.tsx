@@ -5,11 +5,6 @@ import { cx } from '@/lib/cx';
 
 import type { ShareSegment } from '../logic/shares';
 
-/*
- * The Plans lens's "Share by agent" (docs/mockups/usage.html, `.stack` and `.legend`): a bar split
- * by agent, as wide as each one's share of the plan's tokens, and the key to its colours.
- */
-
 const percent = (share: number): string => (share < 0.005 ? '<1%' : `${Math.round(share * 100)}%`);
 
 export const ShareBar = ({
@@ -38,7 +33,6 @@ export const ShareBar = ({
   );
 };
 
-/** The colour key over the Plans table (the phone's cards have no bar, so no key either). */
 export const ShareLegend = ({
   entries,
 }: {

@@ -16,15 +16,6 @@ import {
   stats,
 } from '../logic/tableColumns';
 
-/*
- * The Columns control (docs/mockups/usage.html, `colsControl`): a button saying how many of a
- * table's figures it shows, opening a menu of checkboxes. A figure that comes as a total, an
- * average, a median and a 95th percentile has its variants on one row; a figure with no variants has
- * a row of its own; a figure's whole cell is the hit area. "Back to the defaults" clears the choice.
- * The menu opens in place, not at the end of the page, so Tab walks its checkboxes and then on to
- * the table; Escape closes it. On a phone the rows and the reset button are 40px high.
- */
-
 const grid = 'grid grid-cols-[minmax(0,1fr)_repeat(4,50px)] items-center gap-0.5';
 
 const Cell = ({
@@ -53,7 +44,6 @@ const Cell = ({
 );
 
 interface ColumnsControlProps {
-  /** Every column of the table, the name column first (it is always shown and not offered). */
   readonly columns: ReadonlyArray<ColumnMeta>;
   readonly choice: ColumnChoice;
   readonly onChange: (choice: ColumnChoice) => void;

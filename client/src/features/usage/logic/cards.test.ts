@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test';
 
 import { agentCard, outsideCard, taskCard } from './cards';
 
-// 1M tokens per 1%
 const reported: WeekReport = {
   percent: 10,
   tokens: 10_000_000,
@@ -27,11 +26,7 @@ const agent: AgentUsageRow = {
   reviewer: { findings: 12, finished: 5, perRun: 2.4, foundAny: 0.8, rounds: null },
 };
 
-// Low tier (the phone's card model, presentation mapping): the card is the only place a phone shows an agent's figures,
-// so a figure in the wrong slot or a reviewer line on a non-reviewer would mislead. Catches: the
-// reviewer figures missing or in the wrong order, a dash replaced by a made-up share, and a
-// figure an agent lacks printed as a number.
-test('an agent card: name and model first, then tokens, of week and time, then reviewer figures', () => {
+test("Low: an agent card: name and model first, then tokens, of week and time, then reviewer figures (catches: the card is the only place a phone shows an agent's figures, so a figure in the wrong slot or a reviewer line on a non-reviewer would mislead. Catches: the reviewer figures missing or in the wrong order, a dash replaced by a made-up share, and a figure an agent lacks printed as a number)", () => {
   const card = agentCard(agent, reported);
   expect(card.name).toBe('code-reviewer');
   expect(card.agent).toEqual(agent);

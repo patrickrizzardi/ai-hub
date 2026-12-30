@@ -22,11 +22,6 @@ import {
 
 afterEach(cleanup);
 
-/*
- * The Tools tab's flow, with the network mocked at the HTTP boundary: the injected fetch answers
- * GET /usage/tabs/tools for each account and records each request's query.
- */
-
 const seconds = (count: number): number => count * 1_000;
 
 const call = (over: Partial<UsageToolCall> = {}): UsageToolCall => ({
@@ -151,9 +146,7 @@ const fakeTools = (): ReturnType<typeof usageTransport> =>
       : undefined,
   );
 
-// Medium tier (the Tools tab on a phone). Catches: a hub tool's card that a screen reader hears as a
-// built-in because the Hub badge beside its name is outside the card's description.
-test('on a phone, a hub tool card says Hub in its description and a built-in tool card does not', async () => {
+test("Medium: on a phone, a hub tool card says Hub in its description and a built-in tool card does not (catches: a hub tool's card that a screen reader hears as a built-in because the Hub badge beside its name is outside the card's description)", async () => {
   await onPhone(async () => {
     render(<Harness transport={fakeTools().transport} at="/usage?tab=tools" />);
 
@@ -167,12 +160,7 @@ test('on a phone, a hub tool card says Hub in its description and a built-in too
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-// Medium tier (the Tools tab's flow). Catches: the tab not opening from the address or not reading
-// with the account, range and zone; the tiles misreading time in tools against wall time and the
-// slowest tool; the per-tool times read as a share of time in tools when overlapping calls add up
-// to more; a project over a minute at the 95th percentile not kept by the Slow chip; and search or
-// a column that is off at first (test time average) not changing a table.
-test('Tools opens from the address, states the overlap rule, narrows to slow projects and shows a column', async () => {
+test('Medium: Tools opens from the address, states the overlap rule, narrows to slow projects and shows a column (catches: the tab not opening from the address or not reading with the account, range and zone; the tiles misreading time in tools against wall time and the slowest tool; the per-tool times read as a share of time in tools when overlapping calls add up to more; a project over a minute at the 95th percentile not kept by the Slow chip; and search or a column that is off at first (test time average) not changing a table)', async () => {
   const server = fakeTools();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=tools" />);
@@ -195,11 +183,9 @@ test('Tools opens from the address, states the overlap rule, narrows to slow pro
     within(screen.getByRole('region', { name: 'Error rate' })).getByText('+1 pts'),
   ).toBeTruthy();
 
-  // the per-tool times are each call's own, not a share of Time in tools
   expect(screen.getByText(/add up here to more than Time in tools/)).toBeTruthy();
   expect(screen.getByText(/a command with its runner further along is not counted/)).toBeTruthy();
 
-  // the Slow chip keeps the project whose 95th percentile run is over a minute
   expect(within(tests).getByRole('row', { name: 'api, open details' })).toBeTruthy();
   const chips = within(screen.getByRole('group', { name: 'Filter Tests by project' }));
   await user.click(chips.getByRole('button', { name: /Slow/ }));
@@ -207,7 +193,6 @@ test('Tools opens from the address, states the overlap rule, narrows to slow pro
   expect(within(tests).getByRole('row', { name: 'ai-hub, open details' })).toBeTruthy();
   await user.click(chips.getByRole('button', { name: /Slow/ }));
 
-  // search the tools, and the Hub chip beside a hub tool
   const tools = screen.getByRole('table', { name: 'Per tool' });
   expect(within(tools).getByText('Hub')).toBeTruthy();
   await user.click(screen.getByRole('searchbox', { name: 'Search tools' }));
@@ -215,7 +200,6 @@ test('Tools opens from the address, states the overlap rule, narrows to slow pro
   expect(within(tools).queryByRole('row', { name: 'Bash, open details' })).toBeNull();
   await user.clear(screen.getByRole('searchbox', { name: 'Search tools' }));
 
-  // average test time is off at first
   expect(within(tests).queryByRole('columnheader', { name: /Test time avg/ })).toBeNull();
   await user.click(
     within(screen.getByRole('region', { name: 'Tests by project' })).getByRole('button', {
@@ -227,11 +211,7 @@ test('Tools opens from the address, states the overlap rule, narrows to slow pro
   await user.keyboard('{Escape}');
 });
 
-// Medium tier (the Tools tab's side panels and account switch). Catches: a project's row not
-// listing its test commands and slowest runs; a tool's or a command group's row not listing its
-// calls with their labels whole; and another account leaving the old account's figures or its open
-// row on screen.
-test('Tools rows list their commands and calls, and another account closes them', async () => {
+test("Medium: Tools rows list their commands and calls, and another account closes them (catches: a project's row not listing its test commands and slowest runs; a tool's or a command group's row not listing its calls with their labels whole; and another account leaving the old account's figures or its open row on screen)", async () => {
   const server = fakeTools();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=tools" />);
@@ -259,7 +239,6 @@ test('Tools rows list their commands and calls, and another account closes them'
   expect(within(side).getByText('bun install')).toBeTruthy();
   expect(within(side).getByText('No agent')).toBeTruthy();
 
-  // another account reads its own figures and closes the open row
   await user.click(screen.getByRole('radio', { name: 'VPM Solutions' }));
   await waitFor(() => {
     expect(screen.queryByRole('row', { name: 'ai-hub, open details' })).toBeNull();

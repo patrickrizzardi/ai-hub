@@ -21,18 +21,6 @@ import { TabTable } from './TabTable';
 import { RulesScope, RulesTiles, RulesToolbar } from './RulesFigures';
 import { AsideSlot } from './UsageFrame';
 
-/*
- * The Rules and picker tab with Relevance picker chosen (docs/mockups/usage.html, `tabRules`): how the relevance picker is doing
- * and what each rule costs and earns. A line saying the tab covers both accounts, four tiles with
- * their change on the range before (picker calls, timed out, latency, picks per call), the range
- * switch and the account switch dimmed, the picker's figures beside its calls per day with the cap
- * changes marked, the picker's calls per agent, every rule with what it costs and earns, and two
- * lists (relevance rules never picked, ALWAYS rules by the tokens they add). A row of either table
- * opens everything it holds in the right-hand column. The figures are the user's own: the read is
- * `GET /usage/tabs/rules` (shared/validation/UsagePicker.ts) and names no account.
- */
-
-/** The right-hand column: where the figures come from, or what the picked row holds. */
 const RulesAside = ({
   picked,
   agents,
@@ -79,7 +67,6 @@ const RulesAside = ({
   );
 };
 
-/** The relevance picker's half of the tab: `answer` is its read, which the tab shares with the switch's counts. */
 export const PickerView = ({
   address,
   place,

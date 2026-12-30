@@ -33,13 +33,6 @@ import { LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
 import { factsClass, Hint, panel, Section } from './TabSide';
 
-/*
- * The right-hand column (docs/mockups/usage.html, `.side`): with no agent open, how the share of the
- * week is worked out and the plan-limit reports it learns from; with one open, that agent's figures,
- * its most common findings and its runs, newest first.
- */
-
-/** "Fri 14:36" within the last week, "6 Nov" before it. */
 const reportTime = (iso: string, timeZone: string, now: number): string =>
   now - Date.parse(iso) < 6 * 86_400_000 ? dayAndTime(iso, timeZone) : dayMonth(iso, timeZone);
 
@@ -68,7 +61,6 @@ const ReportRow = ({
 
 interface EstimatePanelProps {
   readonly lens: UsageLens;
-  /** The account in view, whose week and reports these are. */
   readonly accountName: string | null;
   readonly week: WeekReport | null;
   readonly reports: ReadonlyArray<UsageReport>;
@@ -76,7 +68,6 @@ interface EstimatePanelProps {
   readonly now: number;
 }
 
-/** What the split stands at: no account, no report for the week yet, or its figure. */
 const EstimateStanding = ({
   week,
   hasAccount,
@@ -103,7 +94,6 @@ const EstimateStanding = ({
   );
 };
 
-/** The column with no agent open: how the share of the week is worked out, and the reports. */
 export const EstimatePanel = ({
   lens,
   accountName,
@@ -147,7 +137,6 @@ export const EstimatePanel = ({
   </div>
 );
 
-/** A chat with no title: named after the agent when the run is the chat itself. */
 const chatName = (run: AgentUsageRun, agentName: string): string => {
   if (run.chat.title !== null) {
     return run.chat.title;
@@ -207,7 +196,6 @@ const Tipped = ({
 
 interface AgentDetailProps {
   readonly detail: AgentUsageDetail | undefined;
-  /** The name to head the panel with while its detail loads. */
   readonly name: string;
   readonly failed: string | null;
   readonly week: WeekReport | null;
@@ -215,9 +203,7 @@ interface AgentDetailProps {
   readonly timeZone: string;
   readonly now: number;
   readonly onClose: () => void;
-  /** Whether the page is laid out for a phone, where the list is hidden behind the detail. */
   readonly phone: boolean;
-  /** Counts the times the user opened an agent; each one moves focus into the panel. */
   readonly focusSignal: number;
 }
 
@@ -234,7 +220,6 @@ const DetailHead = ({
   readonly phone: boolean;
   readonly focusSignal: number;
 }): ReactElement => {
-  // Opening an agent puts focus in its panel (see useSideFocus).
   const { heading, back } = useSideFocus(focusSignal, phone);
   return (
     <div className="flex items-start justify-between gap-2.5">
@@ -273,7 +258,6 @@ const DetailHead = ({
   );
 };
 
-/** One agent opened from its row or its dot. */
 export const AgentDetail = ({
   detail,
   name,
@@ -297,7 +281,6 @@ export const AgentDetail = ({
       focusSignal={focusSignal}
     />
   );
-  // The panel's own live regions: loading and "did not run" are polite, a failure interrupts.
   let status: ReactElement | null = null;
   let body: ReactElement | null = null;
   if (failed === null && detail === undefined) {

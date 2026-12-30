@@ -24,36 +24,19 @@ import { EmptyAnnouncement } from './Notes';
 import { TabCards } from './TabCards';
 import { cellSpacing, groupCell, groupEdge, groupHead, headBase } from './tableStyles';
 
-/*
- * A tab's table (docs/mockups/usage.html, `gtable`): a heading, a tools row (search, filter chips with
- * their counts, the Columns control), then the rows as a table, or on a phone a Sort row and one
- * card per row. A tab gives it a `TabTableSpec` (columns, chips, how a row reads) and the rows; the
- * search, the chip, the order and the columns chosen are the page's (`useTableViews`), so they
- * outlive a change of tab. A click, Enter or Space on a row picks it for the side panel.
- */
-
 export interface TabTableSpec<Row> {
-  /** Names the table in the page's memory of it (`useTableViews`) and in the side panel. */
   readonly id: string;
   readonly title: string;
-  /** The line beside the heading: text, with any code in it set in the mono face. */
   readonly sub?: ReactNode;
-  /** The rows' plural, for the search box ("Search agents"); null for a table with no search. */
   readonly searchNoun: string | null;
   readonly columns: ReadonlyArray<DataColumn<Row>>;
   readonly chips: ReadonlyArray<Chip<Row>>;
-  /** The order before the user picks one. */
   readonly sort: SortState;
   readonly rowKey: (row: Row) => string;
-  /** The row's name: what its row is called, and what the search matches unless `searchText` says more. */
   readonly rowName: (row: Row) => string;
-  /** What the search matches, where more than the name should (a kind's meaning, a block's plan and reason). */
   readonly searchText?: (row: Row) => string;
-  /** The first cell: the name, with whatever sits beside it. */
   readonly nameCell: (row: Row) => ReactNode;
-  /** A chip after the name in the table, and at the right edge of the name's line on a phone card. */
   readonly chip?: (row: Row) => ReactNode;
-  /** What an empty range says. */
   readonly empty: string;
 }
 
@@ -67,11 +50,9 @@ export interface TabTableProps<Row> {
   readonly selectedKey: string | null;
   readonly onSelect: (key: string) => void;
   readonly phone: boolean;
-  /** What a `when` figure reads against. */
   readonly clock: Clock;
 }
 
-/** A section's heading and the line beside it (the mockup's section head), for a table and for a chart. */
 export const SectionHead = ({
   id,
   title,
@@ -153,7 +134,6 @@ export const TabTable = <Row,>({
       onSelect(key);
     }
   };
-  // groups of neighbouring columns, for the heading row over the headers
   const groups = columns.reduce<Array<{ name: string | undefined; span: number }>>(
     (held, column) => {
       const last = held.at(-1);

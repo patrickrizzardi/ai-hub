@@ -8,20 +8,10 @@ import { formatCount, formatHours, formatUsageTokens } from './format';
 import { agentColours, modelColours } from './shares';
 import type { CellFormat, DataColumn } from './tableColumns';
 
-/*
- * The Trends tab as data (docs/mockups/usage.html, `tabTrends`): which of four figures the chart
- * and tables show, the series it is split into and their colours, the chart's columns, and the rows
- * of its two tables. Every figure is the server's (shared/validation/UsageTabs.ts,
- * `UsageTrendsSchema`); the client only places them: a bucket's parts as a stack, its week-earlier
- * figure as a tick, a series as a table row.
- */
-
 interface MetricInfo {
-  /** The switch's label and the first tile's name. */
   readonly label: string;
   readonly format: CellFormat;
   readonly show: (value: number) => string;
-  /** What the figure counts, for the first tile's tooltip. */
   readonly tip: string;
 }
 
@@ -58,18 +48,11 @@ export const splitLabels: Readonly<Record<TrendSplit, string>> = {
 };
 
 export interface TrendSeries {
-  /** An agent's id or a model's name; the no-agent part has `NO_AGENT_KEY`. */
   readonly key: string;
   readonly name: string;
-  /** A Tailwind background class. */
   readonly colour: string;
 }
 
-/**
- * The series the chart stacks, most of the metric first: every agent or model with some of it in
- * the range, and (per agent) sessions with no agent last. An agent keeps the colour it has on the
- * Spend tab's plan bars, a model the colour it has in Efficiency's model mix, sessions with no agent grey.
- */
 export const trendSeries = (data: UsageTrends): Array<TrendSeries> => {
   const named = data.rows.filter((row) => row.value > 0);
   const colours = agentColours(named.map((row) => row.name));
@@ -86,15 +69,12 @@ export const trendSeries = (data: UsageTrends): Array<TrendSeries> => {
     : series;
 };
 
-/** A bucket's part for a series: the sessions with no agent have their own figure. */
 const partOf = (bucket: UsageTrends['buckets'][number], key: string): number =>
   key === NO_AGENT_KEY ? bucket.noAgent : (bucket.parts[key] ?? 0);
 
-/** What a bucket is called: an hour for Today ("14:00"), else the day ("Mon 9 Nov"). */
 export const bucketName = (data: UsageTrends, from: string, timeZone: string): string =>
   bucketTitle(data.size, from, timeZone);
 
-/** The chart's columns: one per bucket, stacked by series, with the same bucket a week earlier as its tick. */
 export const trendColumns = (
   data: UsageTrends,
   series: ReadonlyArray<TrendSeries>,
@@ -124,26 +104,19 @@ export const trendColumns = (
   });
 };
 
-/** A row of the per-agent or per-model table: the server's figures and the metric in each bucket. */
 export interface TrendTableRow {
   readonly key: string;
   readonly name: string;
   readonly value: number;
   readonly previous: number | null;
-  /** (value - previous) / previous; null with no previous, or a previous of 0. */
   readonly change: number | null;
   readonly share: number | null;
-  /** The metric in each bucket, for the row's small chart. */
   readonly series: ReadonlyArray<number>;
 }
 
 const changeOf = (value: number, previous: number | null): number | null =>
   previous === null || previous === 0 ? null : (value - previous) / previous;
 
-/**
- * The table's rows: the answer's, then (per agent) sessions with no agent as a row of their own
- * when they have some of the metric in the range or before, so the rows add up to the total tile.
- */
 export const trendTableRows = (data: UsageTrends): Array<TrendTableRow> => {
   const total = data.tiles.total.value;
   const rows = data.rows.map((row) => ({
@@ -168,7 +141,6 @@ export const trendTableRows = (data: UsageTrends): Array<TrendTableRow> => {
   ];
 };
 
-/** The columns of the per-agent or per-model table, in the mockup's order. */
 export const splitColumns = (
   metric: TrendMetric,
   split: TrendSplit,
@@ -211,12 +183,9 @@ export const splitColumns = (
   ];
 };
 
-/** A day or hour of the day-by-day table: the metric in it, a week earlier, and its split by series. */
 export interface DayRow {
-  /** The bucket's start, ISO. */
   readonly key: string;
   readonly name: string;
-  /** The bucket's start in epoch milliseconds, for ordering by date. */
   readonly at: number;
   readonly value: number;
   readonly weekEarlier: number | null;
@@ -239,7 +208,6 @@ export const dayRows = (
     parts: Object.fromEntries(series.map((one) => [one.key, partOf(bucket, one.key)])),
   }));
 
-/** The columns of the day-by-day table; each series is a column of its own, the first three shown. */
 export const dayColumns = (
   metric: TrendMetric,
   unit: 'hour' | 'day',
@@ -289,7 +257,6 @@ export const dayColumns = (
   ];
 };
 
-/** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const trendsAbout: ReadonlyArray<string> = [
   'Every series sums the same run list as the Spend tab, so a day’s tokens here add up to that day there: the chart’s columns add up to the first tile, and the table’s rows with the sessions of no agent to the same total. A day runs midnight to midnight in your time zone, an hour on Today.',
   'Runs are counted in the bucket of their first usage row in the range. Findings are those of finished reviewer runs, placed as their run is; a run that ended without a verdict is not finished and its reason is no finding, as on the Quality tab, though its tokens and time stay in the series.',

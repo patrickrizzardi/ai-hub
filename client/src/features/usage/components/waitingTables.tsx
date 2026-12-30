@@ -8,12 +8,6 @@ import { blockChips, blockColumns, blockKey, planChips, waitingColumns } from '.
 import { AgentName } from './ModelChip';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * The Waiting tab's three tables as `TabTableSpec`s (docs/mockups/usage.html, `tabWaiting`): the time
- * each worker's and each plan's cards spent in each status, and every block. The columns, chips and
- * wording are `logic/waiting.ts`; this adds how a row's name is drawn.
- */
-
 export const workerSpec = (agents: AgentInfos): TabTableSpec<WaitingRow> => ({
   id: 'waiting-worker',
   title: 'Per worker',
@@ -48,7 +42,6 @@ const WaitingNow = (): ReactElement => (
   </Badge>
 );
 
-/** `more` is how many shorter blocks the server left out of its 200. */
 export const blockSpec = (more: number): TabTableSpec<WaitingBlock> => ({
   id: 'waiting-block',
   title: 'Blocks, longest first',

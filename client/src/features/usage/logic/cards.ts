@@ -22,12 +22,6 @@ import {
   taskStatusChip,
 } from './format';
 
-/*
- * The phone's cards (docs/mockups/usage.html, `cards()`): at 700px and under a table row becomes a
- * card with its name (and an agent's model chip) first, then tokens, of week and time, then a
- * reviewer's figures on a line of their own.
- */
-
 export interface CardFigure {
   readonly label: string;
   readonly value: string;
@@ -36,22 +30,16 @@ export interface CardFigure {
 export interface CardModel {
   readonly key: string;
   readonly name: string;
-  /** An agent's model chip. */
   readonly agent: LineAgent | null;
   readonly chip: StatusChip | null;
-  /** Tokens, of week and time. */
   readonly figures: Array<CardFigure>;
-  /** An agent that reviews: findings, per run, found some and rounds. */
   readonly reviewer: Array<CardFigure> | null;
 }
 
-/** A per-run column of a card: its table column's key, and the figure of the row's spread it reads. */
 type PerRunColumn = readonly [column: string, key: PerRunKey];
 
-/** The per-run columns of Chats, Tasks and Plans, as the Columns menu names them. */
 const lensPerRun: ReadonlyArray<PerRunColumn> = perRunKeys.map((key) => [key, key]);
 
-/** Agents' average tokens per run is their own figure (tokensPerRun), and its average time is the Per run column. */
 const agentPerRun: ReadonlyArray<PerRunColumn> = [
   ['tokensPerRun', 'tokensAvg'],
   ['tokensMedian', 'tokensMedian'],
@@ -79,7 +67,6 @@ const perRunFigures = (
       };
     });
 
-/** Tokens, of week and time as the table shows them (a column the Columns menu hid is left off), then the per-run figures turned on. */
 const figuresOf = (
   totals: Pick<UsageTotals, 'tokens' | 'secs'>,
   week: WeekReport | null,
@@ -166,7 +153,6 @@ export const planCard = (
   reviewer: null,
 });
 
-/** The row for runs that belong to no chat, task or plan: its tokens, of week and time only. */
 export const outsideCard = (
   label: string,
   totals: UsageTotals,
@@ -183,14 +169,9 @@ export const outsideCard = (
 export interface SortOption {
   readonly key: string;
   readonly label: string;
-  /** Orders A to Z first, as the name does (a text column other than the name). */
   readonly text?: boolean;
 }
 
-/**
- * The Sort row that replaces the column headers: every figure column that sorts, then the name last
- * (the mockup's order). "Of week" orders as tokens do, and status and plan are not offered.
- */
 export const phoneSortOptions: Readonly<Record<UsageLens, ReadonlyArray<SortOption>>> = {
   agents: [
     { key: 'runs', label: 'Runs' },
@@ -228,10 +209,6 @@ export const phoneSortOptions: Readonly<Record<UsageLens, ReadonlyArray<SortOpti
   ],
 };
 
-/**
- * The Sort row for a lens with the per-run columns the Columns menu turned on: each is offered
- * before Cost, as the table has it, so a figure shown on a card can be sorted by.
- */
 export const sortOptionsFor = (
   lens: UsageLens,
   choice: ColumnChoice,

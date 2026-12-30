@@ -45,10 +45,6 @@ const tasks = [
 
 const keys = (rows: ReadonlyArray<{ key: string }>): string => rows.map((row) => row.key).join('');
 
-// Medium tier (row assembly, the sort and filter of three lenses): a wrong chip, search or order shows the user figures that do not add up
-// to the Tokens tile, or hides the row they are looking for. Catches: the outside row surviving a
-// filter or search (so the column no longer matches what is listed), a missing figure sorting first,
-// and a chip counting only what the search left.
 test.each([
   ['most tokens first by default', byTokens, 'all', '', 'acbd'],
   ['text column A to Z', { key: 'name', direction: 'asc' }, 'all', '', 'abcd'],
@@ -60,10 +56,13 @@ test.each([
   ['3 or more rounds', byTokens, 'rounds3', '', 'ac'],
   ['search matches the plan name too', byTokens, 'all', 'alpha', 'cd'],
   ['search and chip together', byTokens, 'done', 'task b', ''],
-] as const)('tasks: %s', (_name, sort, filter, query, expected) => {
-  const shown = assembleLens(taskSpec, tasks, outside, { sort, filter, query });
-  expect(keys(shown.rows)).toBe(expected);
-});
+] as const)(
+  'Medium: tasks: %s (catches: a wrong chip, search or order shows the user figures that do not add up to the Tokens tile, or hides the row they are looking for. Catches: the outside row surviving a filter or search (so the column no longer matches what is listed), a missing figure sorting first, and a chip counting only what the search left)',
+  (_name, sort, filter, query, expected) => {
+    const shown = assembleLens(taskSpec, tasks, outside, { sort, filter, query });
+    expect(keys(shown.rows)).toBe(expected);
+  },
+);
 
 test('the outside row shows only with no chip and no search, and only when something ran outside', () => {
   const view = { sort: byTokens, filter: 'all', query: '' };
@@ -71,7 +70,6 @@ test('the outside row shows only with no chip and no search, and only when somet
   expect(assembleLens(taskSpec, tasks, outside, { ...view, filter: 'done' }).outside).toBeNull();
   expect(assembleLens(taskSpec, tasks, outside, { ...view, query: 'task' }).outside).toBeNull();
   expect(assembleLens(taskSpec, tasks, none, view).outside).toBeNull();
-  // ordering the column never moves it: it is not one of the rows
   const reversed = assembleLens(taskSpec, tasks, outside, {
     ...view,
     sort: { key: 'tokens', direction: 'asc' },

@@ -15,16 +15,6 @@ import { MachineTiles } from './MachineTiles';
 import { LiveRegion } from './Notes';
 import type { ViewProps } from './pageParts';
 
-/*
- * The Machine tab (the approved frame of card #1473): what the hub's sessions, their tools and
- * tests, and the project services use of the machine now, by project, and a day of one-minute
- * history to see what was running when the machine ran short. The live read is `GET
- * /resource-usage` on open and after a reconnect, then each reading the hub pushes; the history is
- * one project's range (`GET /resource-usage/history`). The figures belong to the user and name no Claude account, so
- * the account and range switches of the other tabs are not here. A source the hub could not read
- * is a warning banner with Try again, and what it did read is still shown.
- */
-
 const Loading = (): ReactElement => (
   <div className="grid gap-2.5 px-4 py-4">
     <div className="h-2.5 w-2/5 rounded-chip bg-surface-3" />
@@ -83,7 +73,6 @@ export const MachineView = ({ timeZone, phone }: ViewProps): ReactElement => {
   );
 };
 
-/** The tiles and the project table; the loading skeleton before the first reading, and nothing when the read failed. */
 const LiveFigures = ({
   answer,
   rows,

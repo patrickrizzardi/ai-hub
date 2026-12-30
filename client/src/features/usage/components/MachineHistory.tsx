@@ -25,13 +25,6 @@ import { MachineChart } from './MachineChart';
 import { MachineReadout } from './MachineReadout';
 import { LiveRegion } from './Notes';
 
-/*
- * The History section of the Machine tab (the approved frame of card #1473): a project, Memory or
- * CPU, and Today, Yesterday or 7 days over one project's chart and its readout. Loading, a read that
- * failed (with Try again) and a project with nothing in the range are drawn in the chart's place.
- */
-
-/** The key the history read and the project list give the sessions that belong to no project. */
 const NO_PROJECT = 'none';
 
 export const MachineHistory = ({
@@ -39,10 +32,6 @@ export const MachineHistory = ({
   timeZone,
   phone,
 }: {
-  /**
-   * The key of the heaviest project running now ("none" for sessions with no project), which the
-   * history opens on; null when nothing runs, and then the first project the user has.
-   */
   readonly heaviestProject: string | null;
   readonly timeZone: string;
   readonly phone: boolean;

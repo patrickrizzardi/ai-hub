@@ -14,21 +14,9 @@ import { formatUsageSecs } from './format';
 import type { Chip, DataColumn } from './tableColumns';
 import { figureColumns } from './tableColumns';
 
-/*
- * The Waiting tab's tables as data (docs/mockups/usage.html, `tabWaiting`): where cards spend their
- * time, per worker and per plan, and every block with whom it waited on. Every figure is the
- * server's (shared/validation/UsageCards.ts, `UsageWaitingSchema`); where the mockup's wording
- * differed from that contract's, the text here follows the contract.
- */
-
 export const NO_WORKER_KEY = 'no-worker';
 export const NO_PLAN_KEY = 'no-plan';
 
-/**
- * A table's rows: each worker's or plan's, then the cards that have none as a row of their own
- * when there are any, so the rows account for every card the tiles count. That row has figures and
- * no list of cards.
- */
 export const groupRows = (
   rows: ReadonlyArray<WaitingRow>,
   unassigned: WaitingFigures | null,
@@ -52,7 +40,6 @@ const statusNames: Readonly<Record<WaitStatus, string>> = {
   parked: 'Parked',
 };
 
-/** What each status is, for a column's tooltip ("time its cards spent …"). */
 const statusWhat: Readonly<Record<WaitStatus, string>> = {
   queued: 'queued, waiting for their turn or for a card they depend on',
   inProgress: 'in progress, with the worker',
@@ -66,7 +53,6 @@ const statusWhat: Readonly<Record<WaitStatus, string>> = {
   parked: 'parked',
 };
 
-/** The variants a status's time shows at first; the rest are in the Columns menu. */
 const statusOn: Readonly<Record<WaitStatus, ReadonlyArray<'total' | 'avg'>>> = {
   queued: ['avg'],
   inProgress: ['avg'],
@@ -78,7 +64,6 @@ const statusOn: Readonly<Record<WaitStatus, ReadonlyArray<'total' | 'avg'>>> = {
   parked: [],
 };
 
-/** The columns of the per-worker and the per-plan table, in the mockup's order. */
 export const waitingColumns = (kind: 'worker' | 'plan'): Array<DataColumn<WaitingRow>> => [
   {
     key: 'name',
@@ -121,7 +106,6 @@ export const waitingColumns = (kind: 'worker' | 'plan'): Array<DataColumn<Waitin
   ),
 ];
 
-/** Whether a plan is still open: neither done, cancelled nor parked. */
 export const planActive = (row: WaitingRow): boolean =>
   row.status !== null &&
   row.status !== 'done' &&
@@ -134,7 +118,6 @@ export const planChips: Array<Chip<WaitingRow>> = [
   { id: 'done', label: 'Done', keeps: (row) => row.status === 'done' },
 ];
 
-/** A block's row key: its card and the moment it was blocked. */
 export const blockKey = (block: WaitingBlock): string => `${block.task.id}:${block.at}`;
 
 export const blockOnLabel = (block: WaitingBlock): string =>
@@ -174,10 +157,6 @@ export const blockChips: Array<Chip<WaitingBlock>> = [
   { id: 'now', label: 'Waiting now', keeps: (row) => row.open },
 ];
 
-/**
- * What a card in a worker's or plan's list shows beside its title: its cycle time (and its status
- * under it), that it waits on you, or its status.
- */
 export const cardFigure = (card: WaitingCard): { figure: string; more?: string } => {
   if (card.cycleSecs !== null) {
     return { figure: formatUsageSecs(card.cycleSecs), more: statusLabels[card.status] };
@@ -185,7 +164,6 @@ export const cardFigure = (card: WaitingCard): { figure: string; more?: string }
   return { figure: card.waitsOnOwner ? 'waits on you' : statusLabels[card.status] };
 };
 
-/** Who made a move in a card's history: the owner by name, the hub, an agent by name (null: deleted). */
 export const actorLabel = (event: WaitingEvent): string => {
   if (event.actorKind === 'hub') {
     return 'Hub';
@@ -196,7 +174,6 @@ export const actorLabel = (event: WaitingEvent): string => {
   return event.actorKind === 'agent' ? 'A deleted agent' : 'The owner';
 };
 
-/** A move in a card's history: "Backlog → Queued", or just where a card began. */
 export const moveLabel = (event: WaitingEvent): string =>
   event.fromStatus === null
     ? statusLabels[event.toStatus]
@@ -209,7 +186,6 @@ export const waitingTips = {
   finished: 'Cards that reached done in this range',
 } as const;
 
-/** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const waitingAbout: ReadonlyArray<string> = [
   'Every figure here comes from the board’s history (taskEvents): each status change, when, and who made it. A block counts as on you when your approval or rejection ended it, or when it is the card’s latest block and the card waits on you now; every other block counts as on the lead. A card goes up to you after its project’s limit of failed review rounds.',
   'Cycle time runs from a card’s creation to its latest move to done in the range, so it includes the time it sat queued behind earlier cards. Backlog and parked time are shown so a card’s status times add up to its life, which runs from its first event to done or cancelled.',

@@ -29,16 +29,6 @@ import { TabToolbar } from './UsageToolbar';
 import { WaitingPanels } from './WaitingPanels';
 import { blockSpec, planSpec, workerSpec } from './waitingTables';
 
-/*
- * The Waiting tab (docs/mockups/usage.html, `tabWaiting`): where cards spend their time, and above
- * all how long they wait on the owner. Four tiles with their change on the range before, the range
- * and account switches, two panels (the longest waits on you now, cards finished per week), the
- * per-worker and per-plan tables (cycle time and the time in each status), and every block in the
- * range, longest first. A row of a table opens everything it holds in the right-hand column: a
- * worker's or plan's cards, a block's card history. The read is `GET /usage/tabs/waiting`
- * (shared/validation/UsageCards.ts).
- */
-
 const WaitingTiles = ({
   data,
   timeZone,
@@ -93,7 +83,6 @@ const WaitingTiles = ({
   );
 };
 
-/** A worker's or plan's cards, longest-lived first, as the server lists them. */
 const CardList = ({ row }: { readonly row: WaitingRow }): ReactElement => (
   <Section title="Its cards">
     {row.list.length === 0 ? (
@@ -113,7 +102,6 @@ const CardList = ({ row }: { readonly row: WaitingRow }): ReactElement => (
   </Section>
 );
 
-/** A block's card: every move it made, oldest first, who made it and the note. */
 const History = ({
   data,
   block,
@@ -144,7 +132,6 @@ const History = ({
   );
 };
 
-/** The right-hand column: where the figures come from, or what the picked row holds. */
 const WaitingAside = ({
   data,
   picked,
@@ -159,7 +146,6 @@ const WaitingAside = ({
 }: {
   readonly data: UsageWaiting | undefined;
   readonly picked: Picked | null;
-  /** The rows of the two group tables, with their rows of no worker and no plan. */
   readonly workerRows: ReadonlyArray<WaitingRow>;
   readonly planRows: ReadonlyArray<WaitingRow>;
   readonly workers: TabTableSpec<WaitingRow>;

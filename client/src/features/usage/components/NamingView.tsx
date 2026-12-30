@@ -20,16 +20,6 @@ import { PickerPanels } from './RulesPanels';
 import { Hint, Section, panel } from './TabSide';
 import { AsideSlot } from './UsageFrame';
 
-/*
- * The Rules and picker tab with Session naming chosen (the Haiku call that titles a session you
- * start): the figures that apply to it and none of the picker's. Four tiles (naming calls, timed
- * out, latency, tokens), the figures with estimated dollars beside calls per day; no picks, no
- * rule or agent tables, no lists. The read is the same `GET /usage/tabs/rules`, with the
- * session-title purpose. With no call in the range the body is a note: naming is off (with a link
- * to the setting) or on with none yet.
- */
-
-/** The note standing where the figures would be: no session was named in the range. */
 const NamingEmpty = ({
   range,
   namingOn,
@@ -67,7 +57,6 @@ export const NamingView = ({
 }): ReactElement => {
   const settings = useSettings();
   const { data } = answer;
-  // null while the setting is unread: the copy that depends on it is left out, not guessed
   const namingOn = settings.data === undefined ? null : settings.data.autoNameSessions.value;
   const calls = data === undefined ? 0 : data.panel.calls;
   return (
