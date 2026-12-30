@@ -3,14 +3,12 @@ import type { ReactElement } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { describeFailure } from '@/lib/failure';
+import { formatClockTime } from '@/lib/duration';
 
 import { useRevokeSshLayer } from '../api/requests';
 import type { SshAccess } from '../api/types';
 import { accessWords, layerReturns } from '../logic/accessRequest';
 import { ReturnsLine } from './GrantSwap';
-
-const clockTime = (iso: string): string =>
-  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 /**
  * Temporary access (4d): the agent's approved request, a layer over its base. A read-only line with
@@ -37,7 +35,9 @@ export const LayerLine = ({
         <Badge tone="accent" size="sm">
           temporary
         </Badge>
-        <span className="text-small text-dim">approved {clockTime(layer.createdAt)}</span>
+        <span className="text-small text-dim">
+          approved {formatClockTime(Date.parse(layer.createdAt))}
+        </span>
         <span className="rounded-control bg-acc-wash px-2.5 py-[7px] text-label leading-none font-medium text-fg ring-1 ring-acc-hair ring-inset">
           {accessWords(layer.level)} in effect
         </span>

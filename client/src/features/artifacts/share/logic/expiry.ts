@@ -1,4 +1,4 @@
-import { pad } from '@/lib/duration';
+import { formatClockTime, pad } from '@/lib/duration';
 
 export type ExpiryChoice = '1d' | '7d' | '30d' | 'date' | 'never';
 
@@ -19,7 +19,7 @@ const daysOf = { '1d': 1, '7d': 7, '30d': 30 } as const;
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export const clockTime = (at: Date): string => `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+export const clockTime = (at: Date): string => formatClockTime(at.getTime());
 
 export const stubStamp = (at: Date): string =>
   `${at.getDate()} ${months[at.getMonth()] ?? ''} ${clockTime(at)}`;

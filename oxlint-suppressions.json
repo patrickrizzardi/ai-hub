@@ -1286,7 +1286,7 @@
   },
   "client/src/features/editor/logic/clock.ts": {
     "local/no-prose-comments": {
-      "count": 2
+      "count": 1
     }
   },
   "client/src/features/editor/logic/createFailure.ts": {

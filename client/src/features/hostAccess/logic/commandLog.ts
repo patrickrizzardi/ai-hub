@@ -8,7 +8,7 @@ import type {
 import type { SshUntil } from '@shared/validation/SshUntil';
 
 import { assertNever } from '@/lib/assertNever';
-import { pad } from '@/lib/duration';
+import { formatClockTime, pad } from '@/lib/duration';
 
 import { accessWords } from './accessRequest';
 import { neutraliseTerminalText } from './terminal';
@@ -144,10 +144,10 @@ export const statusWords: Record<HostCommandStatus, string> = {
 /** "14:39:12" for today, "12 Nov 14:39" for another day, in the browser's time zone. */
 export const startedLabel = (iso: string, now: number): string => {
   const date = new Date(iso);
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   if (date.toDateString() === new Date(now).toDateString()) {
-    return `${clock}:${pad(date.getSeconds())}`;
+    return formatClockTime(date.getTime(), true);
   }
+  const clock = formatClockTime(date.getTime());
   return `${date.getDate()} ${date.toLocaleString('en-GB', { month: 'short' })} ${clock}`;
 };
 

@@ -5,6 +5,8 @@ import type {
 } from '@shared/validation/McpServer';
 import { mcpOAuthFailureMessages } from '@shared/validation/McpServer';
 
+import { formatClockTime } from '@/lib/duration';
+
 /** The Connect this dialog started: the result the server held then, so a newer one ends the wait. */
 export interface ConnectAttempt {
   readonly resultAtStart: string | null;
@@ -158,11 +160,7 @@ export const authBadgeOf = (
 /** "15:42 today", or "3 Dec at 15:42" on another day: a clock time, never "soon". */
 export const whenWords = (iso: string, now: number): string => {
   const at = new Date(iso);
-  const time = at.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  const time = formatClockTime(at.getTime());
   if (at.toDateString() === new Date(now).toDateString()) {
     return `${time} today`;
   }
@@ -173,10 +171,6 @@ export const whenWords = (iso: string, now: number): string => {
 /** "2 Dec at 14:42": when a sign-in happened, always with its day. */
 export const dayAtWords = (iso: string): string => {
   const at = new Date(iso);
-  const time = at.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  const time = formatClockTime(at.getTime());
   return `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} at ${time}`;
 };

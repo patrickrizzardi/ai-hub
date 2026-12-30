@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Menu } from '@/components/ui/Menu';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
+import { formatClockTime } from '@/lib/duration';
 
 import { useConfirmHostKey, useFetchHostKey } from '../api/queries';
 import type { HostKeyOffer, ServerRow } from '../api/types';
@@ -120,11 +121,7 @@ export const ServerEntry = ({
               </span>
               {keySetAt === null ? null : (
                 <small className="block text-meta leading-[1.4] text-ok">
-                  ✓ key set{' '}
-                  {new Date(keySetAt).toLocaleTimeString('en-GB', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  ✓ key set {formatClockTime(keySetAt)}
                 </small>
               )}
             </>

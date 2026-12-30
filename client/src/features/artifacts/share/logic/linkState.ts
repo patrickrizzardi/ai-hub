@@ -1,4 +1,4 @@
-import { pad } from '@/lib/duration';
+import { formatClockTime } from '@/lib/duration';
 
 import type { ArtifactShare } from '../api';
 
@@ -39,7 +39,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const whenOf = (iso: string, now: Date): string => {
   const at = new Date(iso);
-  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  const clock = formatClockTime(at.getTime());
   const sameDay =
     at.toDateString() === now.toDateString() && now.getTime() - at.getTime() < SAME_DAY_MS;
   return sameDay ? clock : `${at.getDate()} ${MONTHS[at.getMonth()] ?? ''} ${clock}`;
