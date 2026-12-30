@@ -8,6 +8,7 @@ import type { ToolResult, ToolTyping, ToolUse } from '../../../shared/validation
 import { DISCUSS_FIRST_MAX } from '../../../shared/validation/SessionQuestion';
 import { isRecord } from '../../../shared/utils/isRecord';
 import { typedText } from './typedText';
+import { cutCodePoints } from '../cutCodePoints';
 import type { Redactor } from '../secrets/redact';
 
 /*
@@ -70,12 +71,6 @@ export const LABEL_FIELDS = [
 ] as const;
 export const LABEL_FIELD_MAX = 4096;
 
-// The first `max` characters (code points, as Postgres's left() counts them).
-const cut = (text: string, max: number): string => {
-  const points = Array.from(text);
-  return points.length <= max ? text : points.slice(0, max).join('');
-};
-
 type Fields = Record<string, unknown>;
 
 const fieldOf =
@@ -130,7 +125,8 @@ export const toolLabel = (
   input: Fields,
   cwd: string | null,
   redactor: Redactor,
-): string => cut(oneLine(fullLabel(name, fieldOf(input, redactor), cwd)), TOOL_LABEL_MAX);
+): string =>
+  cutCodePoints(oneLine(fullLabel(name, fieldOf(input, redactor), cwd)), TOOL_LABEL_MAX).text;
 
 // A tool result's text: the string, or its text blocks one per line, scrubbed and then cut to what
 // the call's tool is given (outputMaxFor: another agent's reply is kept whole, any other output cut
