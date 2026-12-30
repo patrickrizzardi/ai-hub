@@ -8,6 +8,7 @@ export {
   localAddresses,
   openChecked,
 } from './egress';
-export type { ProxyDeps } from './egress';
-export { hostRefusal } from './policy';
+export type { ProxyDeps, Resolve } from './egress';
+export { classifyAddress, hostRefusal } from './policy';
+export type { AddressClass } from './policy';
 export { joinSockets } from './relay';

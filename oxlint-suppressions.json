@@ -9257,7 +9257,7 @@
   },
   "server/modules/mcp/remoteFetch.ts": {
     "local/no-prose-comments": {
-      "count": 2
+      "count": 1
     }
   },
   "server/modules/mcp/servers.ts": {

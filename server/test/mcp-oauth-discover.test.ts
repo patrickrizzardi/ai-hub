@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import { McpOAuthDiscoveredSchema } from '../../shared/validation/McpServer';
+import { AddressRefusedError } from '../modules/mcp/guardedFetch';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { FAKE_MCP_URL, startFakeMcpServer } from './fakeMcpServer';
@@ -114,5 +115,36 @@ describe('OAuth discovery preview', () => {
       body: JSON.stringify({ url: FAKE_MCP_URL }),
     });
     expect(anonymous.status).toBe(401);
+  });
+
+  // Bug caught: the preview fetching a loopback or link-local address the owner typed (SSRF against
+  // the hub host), and a refusal made by the network boundary mid-discovery (a metadata address
+  // that resolves or redirects there) reading as a 502 "unreachable" instead of a clear 400.
+  test('High: refuses an address on the hub host itself, typed or reached mid-discovery, with a 400', async () => {
+    const user = await harness.newUser();
+    let asked = 0;
+    remote.useRemoteFetch(async () => {
+      asked += 1;
+      return new Response('{}');
+    });
+    for (const url of [
+      'https://127.0.0.1:8443/mcp',
+      'https://[::1]/mcp',
+      'https://169.254.169.254/x',
+    ]) {
+      const refused = await harness.api(user, 'POST', discoverPath, { url });
+      expect(refused.status).toBe(400);
+      expect(refused.json).toMatchObject({ error: expect.stringContaining('refused') });
+    }
+    expect(asked).toBe(0);
+
+    remote.useRemoteFetch(async () => {
+      throw new AddressRefusedError('metadata.internal is the hub host itself');
+    });
+    const midway = await harness.api(user, 'POST', discoverPath, { url: FAKE_MCP_URL });
+    expect(midway.status).toBe(400);
+    expect(midway.json).toEqual({
+      error: 'Cannot discover: refused: metadata.internal is the hub host itself',
+    });
   });
 });

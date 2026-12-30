@@ -19,6 +19,13 @@ import { objectMessage } from './Secret';
  *        that cannot be reached or refuses the key is a 200 with ok false and `error`, not an HTTP
  *        error
  *
+ * Addresses on the hub host itself are refused: a url (POST, PATCH, and POST /api/v1/mcp-oauth/discover)
+ * that is, or names, a loopback address (127.0.0.0/8, ::1, localhost names), a link-local one
+ * (169.254.0.0/16 with the cloud metadata address, fe80::/10) or the unspecified one is a 400
+ * `refused: <host> is ...`. The same holds for every request the hub then makes (connect, OAuth
+ * discovery, registration, token calls), name resolution and redirects included: those fail with the
+ * same text (a Test says it as `error`, discover and Connect as a 400). LAN and gateway addresses are allowed.
+ *
  * Attaching to agents: an agent's REST update (PUT /api/v1/agents/:id) takes `mcpServerIds`, the
  * whole list (replacing; left out, the agent keeps its servers), and an agent's view returns it (Agent.ts). A
  * library change request for an agent carries it too (write_agent's mcpServerIds).

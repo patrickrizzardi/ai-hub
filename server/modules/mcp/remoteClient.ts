@@ -5,7 +5,7 @@ import {
 } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { remoteFetchOverride, useRemoteFetch } from './remoteFetch';
+import { remoteFetch, useRemoteFetch } from './remoteFetch';
 
 // tests replace the network boundary through this module as well as through remoteFetch.ts
 export { useRemoteFetch };
@@ -132,7 +132,7 @@ export const connectRemote = async (
   target: RemoteTarget,
   signal?: AbortSignal,
 ): Promise<RemoteConnect> => {
-  const fetchToUse = target.fetch ?? remoteFetchOverride();
+  const fetchToUse = target.fetch ?? remoteFetch();
   const credential = target.bearerKind ?? 'key';
   const timeout = AbortSignal.timeout(CONNECT_TIMEOUT_MS);
   const connecting = signal === undefined ? timeout : AbortSignal.any([timeout, signal]);
@@ -145,7 +145,7 @@ export const connectRemote = async (
           ? {}
           : { headers: { Authorization: `Bearer ${target.bearerToken}` } }),
       },
-      ...(fetchToUse === undefined ? {} : { fetch: fetchToUse }),
+      fetch: fetchToUse,
     });
     const client = new Client(CLIENT_INFO);
     try {

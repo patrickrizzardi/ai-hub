@@ -13,7 +13,7 @@ import {
 } from './oauthRefresh';
 import type { Refusal } from './oauthRefresh';
 import { describeFailure } from './remoteClient';
-import { remoteFetchOverride } from './remoteFetch';
+import { remoteFetch } from './remoteFetch';
 
 /*
  * The network half of a browser sign-in (oauthConnect.ts): registering a client with the server
@@ -54,7 +54,7 @@ export const newPkce = (): Pkce => {
   return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
 };
 
-const rawFetch = (): FetchLike => remoteFetchOverride() ?? fetch;
+const rawFetch = (): FetchLike => remoteFetch();
 
 // The fetch for the requests that start a Connect (discovery, registration): each cut off at REFRESH_TIMEOUT_MS.
 export const connectFetch = (): FetchLike => {
