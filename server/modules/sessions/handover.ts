@@ -11,6 +11,7 @@ import type { AgentReport } from '../claude/tools/contract';
 import { LibraryError } from '../library/errors';
 import { publishFlow } from '../library/rowUpdated';
 import { delegatorReach } from '../org/reach';
+import { keyedQueue } from './keyedQueue';
 import { handoverMessage, wakeUpMessage } from './hubMessage';
 import { sendHubMessage } from './dispatch';
 import { reportToWaits } from './inbox';
@@ -81,17 +82,10 @@ export const TAKEN_BACK_REPLY = 'taken back by its owner; it is no longer yours'
 // The sessions handed over now, each with the session it is handed to.
 const handed = new Map<string, string>();
 
-const order = new Map<number, Promise<void>>();
+const handoverQueue = keyedQueue<number>();
 
-const inHandoverOrder = async <T>(userId: number, work: () => Promise<T>): Promise<T> => {
-  const result = (order.get(userId) ?? Promise.resolve()).then(work);
-  const settled = (): void => undefined;
-  const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (order.get(userId) === tail) order.delete(userId);
-  });
-  order.set(userId, tail);
-  return result;
-};
+const inHandoverOrder = async <T>(userId: number, work: () => Promise<T>): Promise<T> =>
+  handoverQueue.run(userId, work);
 
 // A message to the user's receiving session; never throws, as a wake-up's never does.
 const toReceiver = (
