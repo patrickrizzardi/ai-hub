@@ -102,13 +102,26 @@ const recorder = (
   };
 };
 
-// The state a hub restart leaves: the stored hold, which covers every session and reads Stop.
-const restoreHoldOfEverySession = async (): Promise<void> => {
+// The state a hub restart leaves: the stored hold, which covers every session. `storedKind` is the
+// verb stored with it; null is a hold stored before the verb was, which reads Stop.
+const restoreHoldOfEverySession = async (
+  storedKind: 'pause' | 'stop' | null = null,
+): Promise<void> => {
   const { sequelize } = await import('../database/models');
-  await sequelize.query(`UPDATE "users" SET "allPausedAt" = now() WHERE "id" = :userId`, {
-    replacements: { userId },
-  });
+  await sequelize.query(
+    `UPDATE "users" SET "allPausedAt" = now(), "allPausedKind" = :storedKind WHERE "id" = :userId`,
+    { replacements: { userId, storedKind } },
+  );
   await pauseAllModule.restoreAllPauses();
+};
+
+const storedKindOf = async (): Promise<unknown> => {
+  const { sequelize } = await import('../database/models');
+  const [row] = (await sequelize.query(`SELECT "allPausedKind" FROM "users" WHERE "id" = :userId`, {
+    replacements: { userId },
+    type: 'SELECT',
+  })) as Array<{ allPausedKind: unknown }>;
+  return row?.allPausedKind;
 };
 
 const deliverTo = (sessionId: string, text: string, start: StartTurn, owner = userId): void => {
@@ -242,6 +255,25 @@ describe('Stop all and Pause all', () => {
     expect(run.prompts).toEqual(['hello']);
     expect(turns.heldCount(sessionId)).toBe(0);
   });
+
+  // Bug caught (#2948): a Pause all in force at a hub restart coming back as a Stop all, because
+  // nothing stored which verb set the hold. High tier (it decides what the owner sees held and why).
+  for (const verb of ['pause', 'stop'] as const) {
+    test(`a ${verb} all in force at a restart comes back as a ${verb} all`, async () => {
+      if (verb === 'pause') await pauseAllModule.pauseAll(userId);
+      else await pauseAllModule.stopAll(userId);
+      const storedKind = await storedKindOf();
+      expect(storedKind).toBe(verb);
+      await pauseAllModule.resumeAll(userId);
+      expect(await storedKindOf()).toBeNull();
+      await restoreHoldOfEverySession(verb);
+      expect(await pauseAllModule.findPauseAll(userId)).toMatchObject({
+        allPaused: true,
+        kind: verb,
+      });
+      await pauseAllModule.resumeAll(userId);
+    });
+  }
 
   // Bug caught: an agent's resume_agent during Pause all releasing a session the owner-wide hold
   // still covers; and (Chief, 2026-12-24) Resume all leaving a session an agent holds frozen.

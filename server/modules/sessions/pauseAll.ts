@@ -46,9 +46,9 @@ import { runningLeadIdsOf } from './runningLeads';
  * resume_agent are narrower: they act on one session and what it held.
  *
  * The hold is held in process memory (turns.ts) where every delivery checks it, and stored in
- * users.allPausedAt (migration 125) so a restart comes back held (restoreAllPauses); which verb set
- * it is memory only: after a restart it reads Stop, since the restart ended every run and nothing
- * says which verb set it.
+ * users.allPausedAt (migration 125) and users.allPausedKind (the verb that set it) so a restart
+ * comes back held as the same verb (restoreAllPauses). A hold stored before allPausedKind existed
+ * has no kind and reads Stop.
  * Memory is set first and synchronously, so nothing starts while the write is awaited; a failed write
  * undoes it. The user's verbs run one at a time. Resume all is the owner's own, so it takes no place
  * under the width limit or a seat's cap, like the owner's own sends.
@@ -197,9 +197,14 @@ const beginHold = async (userId: number, kind: 'pause' | 'stop'): Promise<void> 
   pausedAtByUser.set(userId, startedAt);
   try {
     const [stored] = await sequelize.query<{ allPausedAt: Date }>(
-      `UPDATE "users" SET "allPausedAt" = COALESCE("allPausedAt", :startedAt) WHERE "id" = :userId
+      `UPDATE "users" SET "allPausedAt" = COALESCE("allPausedAt", :startedAt),
+         "allPausedKind" = :holdKind
+       WHERE "id" = :userId
        RETURNING "allPausedAt"`,
-      { replacements: { userId, startedAt }, type: QueryTypes.SELECT },
+      {
+        replacements: { userId, startedAt, holdKind: kindByUser.get(userId) ?? 'stop' },
+        type: QueryTypes.SELECT,
+      },
     );
     if (stored === undefined) throw new Error(`User ${userId} not found for the hold`);
     pausedAtByUser.set(userId, new Date(stored.allPausedAt));
@@ -311,9 +316,12 @@ export const killAll = async (
       // killForOwner at the tool call's end, or at the turn's end when that comes first
       killAtToolBoundary(userId, sessionId);
     }
-    await sequelize.query(`UPDATE "users" SET "allPausedAt" = NULL WHERE "id" = :userId`, {
-      replacements: { userId },
-    });
+    await sequelize.query(
+      `UPDATE "users" SET "allPausedAt" = NULL, "allPausedKind" = NULL WHERE "id" = :userId`,
+      {
+        replacements: { userId },
+      },
+    );
     dropAllHeld(userId);
     endPauseProgress(userId);
     for (const sessionId of await clearStoredHolds(userId)) {
@@ -331,9 +339,12 @@ export const resumeAll = async (userId: number): Promise<PauseAllState> =>
   inUserOrder(userId, async () => {
     // restored holds get their starters first; one that cannot get it is left out (heldRestore.ts)
     await ensureHeldStarters(userId);
-    await sequelize.query(`UPDATE "users" SET "allPausedAt" = NULL WHERE "id" = :userId`, {
-      replacements: { userId },
-    });
+    await sequelize.query(
+      `UPDATE "users" SET "allPausedAt" = NULL, "allPausedKind" = NULL WHERE "id" = :userId`,
+      {
+        replacements: { userId },
+      },
+    );
     const freed = await clearStoredHolds(userId);
     resumeAllDeliveries(userId);
     endPauseProgress(userId);
@@ -363,12 +374,16 @@ onCountsChange((userId) => {
 // Mirrors every stored owner-wide hold, as one covering every session (see the header), before the hub
 // answers anything (main.ts, after pause.ts restorePauses).
 export const restoreAllPauses = async (): Promise<void> => {
-  const rows = await sequelize.query<{ id: number; allPausedAt: Date }>(
-    `SELECT "id", "allPausedAt" FROM "users" WHERE "allPausedAt" IS NOT NULL`,
-    { type: QueryTypes.SELECT },
-  );
-  for (const { id, allPausedAt } of rows) {
+  const rows = await sequelize.query<{
+    id: number;
+    allPausedAt: Date;
+    allPausedKind: 'pause' | 'stop' | null;
+  }>(`SELECT "id", "allPausedAt", "allPausedKind" FROM "users" WHERE "allPausedAt" IS NOT NULL`, {
+    type: QueryTypes.SELECT,
+  });
+  for (const { id, allPausedAt, allPausedKind } of rows) {
     holdEverySessionAfterRestart(Number(id));
     pausedAtByUser.set(Number(id), new Date(allPausedAt));
+    kindByUser.set(Number(id), allPausedKind ?? 'stop');
   }
 };
