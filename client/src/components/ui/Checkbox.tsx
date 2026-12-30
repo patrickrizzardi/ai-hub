@@ -53,8 +53,21 @@ const Tick = (): ReactElement => (
  * The box's look with no behaviour of its own, for a row whose selection is carried by the row
  * (a multi-select list option): the row is the control, so the mark is hidden from assistive tech.
  */
-export const CheckMark = ({ checked }: { readonly checked: CheckState }): ReactElement => (
-  <span aria-hidden="true" className={boxLook(checked)}>
+export const CheckMark = ({
+  checked,
+  hatched = false,
+}: {
+  readonly checked: CheckState;
+  readonly hatched?: boolean;
+}): ReactElement => (
+  <span
+    aria-hidden="true"
+    className={cx(
+      boxLook(checked),
+      hatched &&
+        '[background-image:repeating-linear-gradient(135deg,transparent_0_3px,var(--color-line-strong)_3px_4px)] opacity-50',
+    )}
+  >
     {checked === 'indeterminate' ? <span className="h-0.5 w-[7px] bg-acc" /> : null}
     {checked === true ? <Tick /> : null}
   </span>

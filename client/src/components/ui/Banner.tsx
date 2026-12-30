@@ -22,6 +22,7 @@ export const Banner = ({
   role = 'status',
   icon,
   compact = false,
+  actions,
   children,
 }: {
   readonly tone: BannerTone;
@@ -34,6 +35,7 @@ export const Banner = ({
   readonly icon?: ReactNode;
   /** The 8px-padded 12.5px version for a side column, such as the org chart's inspector. */
   readonly compact?: boolean;
+  readonly actions?: ReactNode;
   readonly children: ReactNode;
 }): ReactElement => {
   const look = banners[tone];
@@ -55,7 +57,14 @@ export const Banner = ({
       ) : (
         icon
       )}
-      <span>{children}</span>
+      {actions === undefined ? (
+        <span>{children}</span>
+      ) : (
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <span>{children}</span>
+          <div className="-mr-1 flex justify-end gap-0.5">{actions}</div>
+        </div>
+      )}
     </div>
   );
 };
