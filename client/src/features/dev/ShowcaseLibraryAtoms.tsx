@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import { Avatar } from '@/components/ui/Avatar';
@@ -23,22 +23,7 @@ import { Switch } from '@/components/ui/Switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { BudgetBar, TokenSummary } from '@/components/ui/TokenSummary';
 
-const Section = ({
-  title,
-  children,
-}: {
-  readonly title: string;
-  readonly children: ReactNode;
-}): ReactElement => (
-  <section className="grid gap-3 border-b border-line-solid pb-6">
-    <h2 className="m-0 text-label font-medium text-dim">{title}</h2>
-    {children}
-  </section>
-);
-
-const Row = ({ children }: { readonly children: ReactNode }): ReactElement => (
-  <div className="flex flex-wrap items-center gap-3">{children}</div>
-);
+import { ShowcaseRow, ShowcaseSection } from './showcaseParts';
 
 const saveStates: ReadonlyArray<[SaveStatus, string | undefined]> = [
   ['saved', 'token count updated 2s ago'],
@@ -50,7 +35,7 @@ const saveStates: ReadonlyArray<[SaveStatus, string | undefined]> = [
 
 /** Regions, panels and the editor shell, laid out the way a workspace page uses them. */
 const FrameSection = (): ReactElement => (
-  <Section title="Regions, panel and header, editor frame (head, tabs, body, foot)">
+  <ShowcaseSection title="Regions, panel and header, editor frame (head, tabs, body, foot)">
     <div className="h-[320px] overflow-hidden">
       <Regions columns="220px 1fr 220px">
         <Panel tone="rail" aria-label="Side list">
@@ -92,7 +77,7 @@ const FrameSection = (): ReactElement => (
         </Panel>
       </Regions>
     </div>
-  </Section>
+  </ShowcaseSection>
 );
 
 const StatusSection = (): ReactElement => {
@@ -100,13 +85,13 @@ const StatusSection = (): ReactElement => {
   const [half, setHalf] = useState<CheckState>('indeterminate');
   const [model, setModel] = useState<string | null>('sonnet');
   return (
-    <Section title="Save state, status dots, avatar, breadcrumb, kbd, switch, mixed value">
-      <Row>
+    <ShowcaseSection title="Save state, status dots, avatar, breadcrumb, kbd, switch, mixed value">
+      <ShowcaseRow>
         {saveStates.map(([status, detail]) => (
           <SaveState key={status} status={status} {...(detail === undefined ? {} : { detail })} />
         ))}
-      </Row>
-      <Row>
+      </ShowcaseRow>
+      <ShowcaseRow>
         <StatusDot status="ok" label="live" />
         <StatusDot status="ok" label="done" pulse={false} size="md" />
         <StatusDot status="warn" label="needs you" pulse size="md" />
@@ -116,7 +101,7 @@ const StatusSection = (): ReactElement => {
         <span className="text-small text-faint">
           <Kbd>Enter</Kbd> new line · <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd> send
         </span>
-      </Row>
+      </ShowcaseRow>
       <Breadcrumb
         items={[
           { label: 'conductor', onSelect: () => undefined },
@@ -154,15 +139,15 @@ const StatusSection = (): ReactElement => {
           onValueChange={setModel}
         />
       </div>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
 const TagsSection = (): ReactElement => {
   const [picked, setPicked] = useState(2);
   return (
-    <Section title="Role chips, note tags, inline notices, bulk bar, menu, key-value list, token summary">
-      <Row>
+    <ShowcaseSection title="Role chips, note tags, inline notices, bulk bar, menu, key-value list, token summary">
+      <ShowcaseRow>
         <RoleChip name="engineering" onRemove={() => undefined} />
         <RoleChip
           name="platform"
@@ -180,7 +165,7 @@ const TagsSection = (): ReactElement => {
           also platform
         </NoteTag>
         <NoteTag tone="accent">+ 2 agents</NoteTag>
-      </Row>
+      </ShowcaseRow>
       <InlineNotice
         tone="warn"
         tip="Shown before you add a role"
@@ -212,7 +197,7 @@ const TagsSection = (): ReactElement => {
           <BulkCount have={2} total={3} />
         </div>
       </div>
-      <Row>
+      <ShowcaseRow>
         <Menu
           aria-label="Roles"
           trigger={<Button variant="secondary">Open a menu</Button>}
@@ -234,7 +219,7 @@ const TagsSection = (): ReactElement => {
             { label: 'Delete role', tone: 'danger', onSelect: () => undefined },
           ]}
         />
-      </Row>
+      </ShowcaseRow>
       <div className="grid max-w-[300px] gap-4">
         <KeyValueList
           items={[
@@ -257,7 +242,7 @@ const TagsSection = (): ReactElement => {
           ]}
         />
       </div>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
