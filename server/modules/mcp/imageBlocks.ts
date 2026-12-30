@@ -1,5 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { isRecord } from '../../../shared/utils/isRecord';
+import { parseJsonOr } from '../../../shared/utils/parseJsonOr';
 
 /*
  * Turns an image a tool put in its JSON text into an MCP image block the agent can see. Unreal's
@@ -92,15 +93,6 @@ const findImages = (root: unknown, limit: number): Array<FoundImage> => {
   return [...found.values()];
 };
 
-// The JSON the text holds, or undefined when it is not JSON.
-const parseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
-
 const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 // The text with the base64 of up to `limit` images replaced, and those images as blocks.
@@ -113,7 +105,7 @@ const convertText = (
   if (text.length > MAX_TEXT_CHARS || !text.includes('mimeType')) return unchanged;
   const [opening] = text.trimStart();
   if (opening !== '{' && opening !== '[') return unchanged;
-  const parsed = parseJson(text);
+  const parsed = parseJsonOr(text, undefined);
   if (parsed === undefined) return unchanged;
   let edited = text;
   const images: Array<{ type: 'image'; data: string; mimeType: string }> = [];

@@ -9,6 +9,7 @@ import { sequelize } from '../../database/models';
 import Usage from '../../database/models/Usage';
 import { claudeModel } from '../../../shared/validation/Claude';
 import type { UsageCreationAttributes } from '../../../shared/validation/Usage';
+import { isRecord } from '../../../shared/utils/isRecord';
 
 export type ClaudeModel = (typeof claudeModel)[keyof typeof claudeModel];
 
@@ -72,9 +73,6 @@ const fromModelUsage = (u: ModelUsage): Counts => ({
 // cost-state entry in the transcript it was handed. Empty for a new session, and for a transcript
 // that saved no totals.
 export type Baseline = Map<ClaudeModel, Counts>;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const num = (value: unknown): number => (typeof value === 'number' ? value : 0);
 

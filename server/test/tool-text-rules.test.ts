@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { hubTools } from '../../shared/validation/Claude';
+import { isRecord } from '../../shared/utils/isRecord';
 import { hubBlocks } from '../modules/claude/platformPrompt';
 import { HUB_TOOL_PREFIX, TOOL_BLOCKS } from '../modules/claude/toolGroups/toolBlocks';
 import { TOOL_MAP_HEADER, toolMapLine } from '../modules/claude/toolGroups/toolMap';
@@ -27,9 +28,6 @@ interface TextUnit {
   // the field's JSON schema node, for a field
   node?: Record<string, unknown> | undefined;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const fieldUnits = (
   node: unknown,

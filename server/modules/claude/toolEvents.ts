@@ -6,6 +6,7 @@ import {
 } from '../../../shared/validation/ToolEvent';
 import type { ToolResult, ToolTyping, ToolUse } from '../../../shared/validation/ToolEvent';
 import { DISCUSS_FIRST_MAX } from '../../../shared/validation/SessionQuestion';
+import { isRecord } from '../../../shared/utils/isRecord';
 import { typedText } from './typedText';
 import type { Redactor } from '../secrets/redact';
 
@@ -202,9 +203,6 @@ const timestampOf = (message: object): string =>
   'timestamp' in message && typeof message.timestamp === 'string'
     ? message.timestamp
     : new Date().toISOString();
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /*
  * Sees each call of the main conversation with its whole input, and each result: what the live work
