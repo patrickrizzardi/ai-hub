@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 
 import { cardOf, fill, lastBody, openAddServer, openDialog, stubWindowOpen } from './mcpTestUi';
 import { fakeMcpHub, mcpServerView, McpHarness } from './testServer';
@@ -12,7 +12,20 @@ beforeEach(() => {
 afterEach(() => {
   windows.restore();
   cleanup();
+  jest.useRealTimers();
 });
+
+const advanceFakeClockLettingHubAnswer = async (ms: number): Promise<void> => {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+    for (let turn = 0; turn < 6; turn += 1) {
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      jest.advanceTimersByTime(0);
+    }
+  });
+};
 
 const connectedServer = (
   over: Parameters<typeof mcpServerView>[1] = {},
@@ -215,12 +228,19 @@ test('the wait ends after the hub’s 10 minutes, and Stop waiting returns to No
   await user.click(within(dialog).getByRole('button', { name: 'Stop waiting' }));
   await within(dialog).findByText('Not connected');
 
-  // the hub says the Connect it holds ends in a moment: the dialog shows the wait running out
-  hub.pendingUntil = new Date(Date.now() + 300).toISOString();
-  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-  dialog = await openDialog(user, 'linear');
-  await within(dialog).findByText(/Waiting for you to sign in at/);
-  await within(dialog).findByText('You did not finish signing in within 10 minutes.');
+  jest.useFakeTimers();
+  const userOnFakeClock = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime });
+  hub.pendingUntil = new Date(Date.now() + 10 * 60_000).toISOString();
+  await userOnFakeClock.click(within(dialog).getByRole('button', { name: 'Close' }));
+  dialog = await openDialog(userOnFakeClock, 'linear');
+  await advanceFakeClockLettingHubAnswer(0);
+  expect(within(dialog).getByText(/Waiting for you to sign in at/)).toBeDefined();
+  await advanceFakeClockLettingHubAnswer(10 * 60_000 - 1_000);
+  expect(within(dialog).queryByText('You did not finish signing in within 10 minutes.')).toBeNull();
+  await advanceFakeClockLettingHubAnswer(1_000);
+  expect(
+    within(dialog).getByText('You did not finish signing in within 10 minutes.'),
+  ).toBeDefined();
   expect(within(dialog).getByRole('button', { name: 'Save and try again' })).toBeDefined();
 });
 
