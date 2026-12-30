@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { orWhenMissingSync } from '../../fsMissing';
 
 /*
  * What the idle watch remembers between its own runs, as small JSON files in the state directory
@@ -24,6 +23,9 @@ const isGroupState = (value: unknown): value is GroupState =>
   'outputFile' in value &&
   (value.outputFile === null || typeof value.outputFile === 'string');
 
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === 'ENOENT';
+
 const writeJson = (stateDir: string, name: string, value: unknown): void => {
   mkdirSync(stateDir, { recursive: true });
   const target = join(stateDir, name);
@@ -34,8 +36,14 @@ const writeJson = (stateDir: string, name: string, value: unknown): void => {
 };
 
 // The parsed file, or null when there is none; a file that is there but unreadable throws.
-const readJson = (stateDir: string, name: string): unknown =>
-  orWhenMissingSync(() => JSON.parse(readFileSync(join(stateDir, name), 'utf8')) as unknown, null);
+const readJson = (stateDir: string, name: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(join(stateDir, name), 'utf8')) as unknown;
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+};
 
 const groupFile = (groupId: number): string => `group-${groupId}.json`;
 
