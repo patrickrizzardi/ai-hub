@@ -1,6 +1,10 @@
 import { useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 
+export const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+
 /**
  * Makes a change that adds, removes or swaps the control holding focus, then moves focus to
  * `target` once the change is on screen: the new field, the neighbour of a removed row, the button
