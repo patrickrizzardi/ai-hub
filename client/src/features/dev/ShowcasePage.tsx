@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import { TopBar } from '@/app/TopBar';
@@ -34,25 +34,9 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { InboxAtomsSections } from './ShowcaseInboxAtoms';
 import { LibraryAtomsSections } from './ShowcaseLibraryAtoms';
 import { SessionAtomsSections } from './ShowcaseSessionAtoms';
+import { ShowcaseRow, ShowcaseSection } from './showcaseParts';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
-
-const Section = ({
-  title,
-  children,
-}: {
-  readonly title: string;
-  readonly children: ReactNode;
-}): ReactElement => (
-  <section className="grid gap-3 border-b border-line-solid pb-6">
-    <h2 className="m-0 text-label font-medium text-dim">{title}</h2>
-    {children}
-  </section>
-);
-
-const Row = ({ children }: { readonly children: ReactNode }): ReactElement => (
-  <div className="flex flex-wrap items-center gap-3">{children}</div>
-);
 
 const buttonVariants: ReadonlyArray<ButtonVariant> = [
   'primary',
@@ -91,7 +75,7 @@ const SidebarRowsSection = (): ReactElement => {
   const [segment, setSegment] = useState<'agents' | 'rules'>('agents');
   const [globs, setGlobs] = useState<Array<string>>(['**/*.test.ts']);
   return (
-    <Section title="Sidebar rows (ListItem in a ListBox): selected, hover, multi-select, dimmed, context fill">
+    <ShowcaseSection title="Sidebar rows (ListItem in a ListBox): selected, hover, multi-select, dimmed, context fill">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
         <div className="grid gap-2 bg-rail py-2">
           <ListBox aria-label="Agents, single select">
@@ -150,7 +134,7 @@ const SidebarRowsSection = (): ReactElement => {
           </ListBox>
         </div>
       </div>
-      <Row>
+      <ShowcaseRow>
         <SegmentedControl
           aria-label="Section"
           segments={[
@@ -177,15 +161,15 @@ const SidebarRowsSection = (): ReactElement => {
           placeholder="Add a pattern, Enter to keep it"
           className="max-w-[420px]"
         />
-      </Row>
-    </Section>
+      </ShowcaseRow>
+    </ShowcaseSection>
   );
 };
 
 const ButtonsSection = (): ReactElement => (
-  <Section title="Buttons">
+  <ShowcaseSection title="Buttons">
     {(['md', 'sm'] as const).map((size) => (
-      <Row key={size}>
+      <ShowcaseRow key={size}>
         {buttonVariants.map((variant) => (
           <Button key={variant} variant={variant} size={size}>
             {variant === 'warn-outline' ? 'Force send' : `Button ${variant}`}
@@ -200,17 +184,17 @@ const ButtonsSection = (): ReactElement => (
         <Button variant="primary" size={size} iconOnly aria-label="Search">
           <Icon name="search" size={16} />
         </Button>
-      </Row>
+      </ShowcaseRow>
     ))}
-    <Row>
+    <ShowcaseRow>
       <IconButton aria-label="Chat">
         <Icon name="chat" size={15} />
       </IconButton>
       <IconButton aria-label="Chat open" active>
         <Icon name="chat" size={15} />
       </IconButton>
-    </Row>
-  </Section>
+    </ShowcaseRow>
+  </ShowcaseSection>
 );
 
 const FieldsSection = (): ReactElement => {
@@ -219,7 +203,7 @@ const FieldsSection = (): ReactElement => {
   const [picked, setPicked] = useState<Array<string>>(['executor']);
   const [query, setQuery] = useState('');
   return (
-    <Section title="Fields">
+    <ShowcaseSection title="Fields">
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Name">{(id) => <TextInput id={id} defaultValue="executor" />}</Field>
         <Field label="Name, empty">
@@ -283,7 +267,7 @@ const FieldsSection = (): ReactElement => {
           )}
         </Field>
       </div>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
@@ -292,8 +276,8 @@ const ControlsSection = (): ReactElement => {
   const [pressed, setPressed] = useState(true);
   const [tab, setTab] = useState('rules');
   return (
-    <Section title="Checkbox, chips, badges, tabs, tooltip">
-      <Row>
+    <ShowcaseSection title="Checkbox, chips, badges, tabs, tooltip">
+      <ShowcaseRow>
         <Checkbox aria-label="Unticked" checked={false} />
         <Checkbox aria-label="Ticked" checked />
         <Checkbox aria-label="Half-ticked" checked="indeterminate" />
@@ -306,8 +290,8 @@ const ControlsSection = (): ReactElement => {
             Hover for a tooltip
           </Button>
         </Tooltip>
-      </Row>
-      <Row>
+      </ShowcaseRow>
+      <ShowcaseRow>
         <FilterChip pressed={pressed} onPressedChange={setPressed} count={14}>
           Built-in
         </FilterChip>
@@ -319,8 +303,8 @@ const ControlsSection = (): ReactElement => {
         >
           Custom
         </FilterChip>
-      </Row>
-      <Row>
+      </ShowcaseRow>
+      <ShowcaseRow>
         {badgeTones.map((tone) => (
           <Badge key={tone} tone={tone}>
             {tone}
@@ -335,7 +319,7 @@ const ControlsSection = (): ReactElement => {
         <Badge tone="outline" size="sm">
           also reviewer
         </Badge>
-      </Row>
+      </ShowcaseRow>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="identity">Identity</TabsTrigger>
@@ -356,7 +340,7 @@ const ControlsSection = (): ReactElement => {
           Runbooks tab
         </TabsContent>
       </Tabs>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
@@ -392,7 +376,7 @@ const ListSection = (): ReactElement => {
   const allAttached = attached.length === tools.length;
   const groupState: CheckState = allAttached || (attached.length === 0 ? false : 'indeterminate');
   return (
-    <Section title="Dense list: group header, sortable columns, 36px rows (checkbox attaches, click opens)">
+    <ShowcaseSection title="Dense list: group header, sortable columns, 36px rows (checkbox attaches, click opens)">
       <div className="max-w-[640px] bg-region">
         <DenseList label="Tools">
           <DenseHeaderRow columns={columns}>
@@ -450,22 +434,22 @@ const ListSection = (): ReactElement => {
             : null}
         </DenseList>
       </div>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
 const FeedbackSection = (): ReactElement => {
   const [dialogOpen, setDialogOpen] = useState(false);
   return (
-    <Section title="Meters, spinner, empty state, dialog">
-      <Row>
+    <ShowcaseSection title="Meters, spinner, empty state, dialog">
+      <ShowcaseRow>
         <Meter className="w-[150px]" label="Context" value={62} detail="executor · 124k of 200k" />
         <Meter className="w-[150px]" label="5-hour" value={79} detail="resets in 2h 14m" />
         <Meter className="w-[150px]" label="Weekly" value={80} detail="resets in 4d" />
         <Meter className="w-[150px]" label="Spend" value={96} />
         <Spinner />
         <Spinner size={28} label="Saving" />
-      </Row>
+      </ShowcaseRow>
       <div className="max-w-[640px] bg-bg">
         <EmptyState
           icon={<Icon name="library" size={28} />}
@@ -474,11 +458,11 @@ const FeedbackSection = (): ReactElement => {
           action={<Button size="sm">Create rule</Button>}
         />
       </div>
-      <Row>
+      <ShowcaseRow>
         <Button variant="secondary" onClick={() => setDialogOpen(true)}>
           Open dialog
         </Button>
-      </Row>
+      </ShowcaseRow>
       <Dialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
@@ -497,7 +481,7 @@ const FeedbackSection = (): ReactElement => {
           Three agents change. Nothing is written until you save.
         </p>
       </Dialog>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
