@@ -316,7 +316,7 @@ const SelectButton = ({
     }
   >
     <Button
-      variant="secondary"
+      variant="toggle"
       className="px-2.5 py-2 max-sm:min-h-10"
       aria-pressed={bulk.selecting}
       disabled={bulk.selecting ? bulk.slow : off !== null}
