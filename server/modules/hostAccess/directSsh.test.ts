@@ -3,6 +3,7 @@ import { chmod, lstat, mkdtemp, readdir, readFile, symlink, writeFile } from 'no
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, jest, test } from 'bun:test';
+import { listPids } from '../procPids';
 import { loadSshdFixtures } from '../../test/sshdFixtures';
 import type { SshdFixtures } from '../../test/sshdFixtures';
 import { createDirectSsh } from './directSsh';
@@ -78,17 +79,17 @@ const errorOf = (result: Result<RunOutput>): TransportError | { kind: 'ok' } =>
 
 // The pid of the process whose command line holds the connection's agent or master marker.
 const processWith = async (marker: string, within = workRoot): Promise<number> => {
-  for (const entry of await readdir('/proc')) {
-    if (!/^[0-9]+$/.test(entry)) continue;
-    const commandLine = (
-      await readFile(`/proc/${entry}/cmdline`, 'utf8').catch(() => '')
-    ).replaceAll('\0', ' ');
+  for (const pid of await listPids()) {
+    const commandLine = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).replaceAll(
+      '\0',
+      ' ',
+    );
     if (
       basename(commandLine.split(' ')[0] ?? '') === 'ssh' &&
       commandLine.includes(marker) &&
       commandLine.includes(within)
     ) {
-      return Number(entry);
+      return pid;
     }
   }
   throw new Error(`no ssh process with ${marker} under ${within}`);
@@ -103,10 +104,9 @@ const masterIsRunning = async (within: string): Promise<void> => {
 // The command line of every process on the machine.
 const allCommandLines = async (): Promise<Array<string>> => {
   const lines: Array<string> = [];
-  for (const entry of await readdir('/proc')) {
-    if (!/^[0-9]+$/.test(entry)) continue;
+  for (const pid of await listPids()) {
     lines.push(
-      (await readFile(`/proc/${entry}/cmdline`, 'utf8').catch(() => '')).replaceAll('\0', ' '),
+      (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).replaceAll('\0', ' '),
     );
   }
   return lines;
@@ -501,8 +501,7 @@ describe('the connection', () => {
     const keyBody = fixtures.keys.admin.split('\n')[1] ?? '';
     const agentSocket = join(folder, 'agent.sock');
     let agentPid = 0;
-    for (const processId of await readdir('/proc')) {
-      if (!/^[0-9]+$/.test(processId)) continue;
+    for (const processId of await listPids()) {
       const commandLine = (
         await readFile(`/proc/${processId}/cmdline`, 'utf8').catch(() => '')
       ).replaceAll('\0', ' ');
@@ -511,7 +510,7 @@ describe('the connection', () => {
         commandLine.includes(agentSocket) &&
         basename(commandLine.split(' ')[0] ?? '') === 'ssh-agent'
       ) {
-        agentPid = Number(processId);
+        agentPid = processId;
       }
     }
     expect(agentPid).toBeGreaterThan(0);

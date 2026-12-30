@@ -1,6 +1,7 @@
 // cspell:words utime stime cutime cstime
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { listPids } from '../procPids';
 
 /*
  * Reads the process tables the sampler needs from /proc (or another folder laid out the same way:
@@ -56,18 +57,15 @@ export const parseStat = (text: string): ProcessReading | null => {
  * container (a few hundred), all at once.
  */
 export const readProcessTable = async (procRoot = '/proc'): Promise<Array<ProcessReading>> => {
-  const names = await readdir(procRoot);
   const readings = await Promise.all(
-    names
-      .filter((name) => /^\d+$/.test(name))
-      .map(async (name) => {
-        try {
-          return parseStat(await readFile(join(procRoot, name, 'stat'), 'utf8'));
-        } catch {
-          // gone since the listing: the process ended
-          return null;
-        }
-      }),
+    (await listPids(procRoot)).map(async (pid) => {
+      try {
+        return parseStat(await readFile(join(procRoot, String(pid), 'stat'), 'utf8'));
+      } catch {
+        // gone since the listing: the process ended
+        return null;
+      }
+    }),
   );
   return readings.filter((reading): reading is ProcessReading => reading !== null);
 };
