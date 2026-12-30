@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { AAR_QUOTE_MIN } from '../../../../shared/validation/Aar';
-import { failure, toolText } from './contract';
+import { failure, toolText, runTool } from './contract';
 import type { HubOps } from './contract';
 
 /*
@@ -54,13 +54,9 @@ const readInput = { planId: planId('to read') };
 const submitInput = { planId: planId('to review'), answers: answersShape };
 
 export const readAarPackTool = (ops: HubOps): ReturnType<typeof tool<typeof readInput>> =>
-  tool('read_aar_pack', READ_AAR_PACK_DESCRIPTION, readInput, async ({ planId: id }) => {
-    try {
-      return toolText(await ops.aarRead(id));
-    } catch (error) {
-      return failure('After action review refused', error);
-    }
-  });
+  tool('read_aar_pack', READ_AAR_PACK_DESCRIPTION, readInput, async ({ planId: id }) =>
+    runTool('After action review refused', async () => ops.aarRead(id)),
+  );
 
 export const submitAarTool = (ops: HubOps): ReturnType<typeof tool<typeof submitInput>> =>
   tool('submit_aar', SUBMIT_AAR_DESCRIPTION, submitInput, async ({ planId: id, answers }) => {

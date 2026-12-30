@@ -10,7 +10,7 @@ import {
   scheduledOutcomes,
 } from '../../../../shared/validation/Scheduler';
 import { escapePromptText } from '../../notes/promptText';
-import { failure, toolText } from './contract';
+import { failure, toolText, runTool } from './contract';
 import type { HubOps } from './contract';
 import { sentFields } from './planEdit';
 import { jobLine, jobText, jobsText, previewText, runText, runsText } from './schedulerText';
@@ -144,13 +144,7 @@ export const listScheduledJobsTool = (
     'list_scheduled_jobs',
     LIST_JOBS_DESCRIPTION,
     {},
-    async () => {
-      try {
-        return toolText(jobsText(await ops.schedulerJobs()));
-      } catch (error) {
-        return failure('Read refused', error);
-      }
-    },
+    async () => runTool('Read refused', async () => jobsText(await ops.schedulerJobs())),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -159,13 +153,8 @@ export const readScheduledJobTool = (ops: HubOps): ReturnType<typeof tool<typeof
     'read_scheduled_job',
     READ_JOB_DESCRIPTION,
     jobOnly,
-    async ({ jobId: wanted }) => {
-      try {
-        return toolText(jobText(await ops.schedulerJob(wanted)));
-      } catch (error) {
-        return failure('Read refused', error);
-      }
-    },
+    async ({ jobId: wanted }) =>
+      runTool('Read refused', async () => jobText(await ops.schedulerJob(wanted))),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -207,26 +196,17 @@ export const deleteScheduledJobTool = (ops: HubOps): ReturnType<typeof tool<type
   });
 
 export const runScheduledJobNowTool = (ops: HubOps): ReturnType<typeof tool<typeof jobOnly>> =>
-  tool('run_scheduled_job_now', RUN_NOW_DESCRIPTION, jobOnly, async ({ jobId: wanted }) => {
-    try {
-      return toolText(`Started.\n${runText(await ops.schedulerRunNow(wanted))}`);
-    } catch (error) {
-      return failure('Run refused', error);
-    }
-  });
+  tool('run_scheduled_job_now', RUN_NOW_DESCRIPTION, jobOnly, async ({ jobId: wanted }) =>
+    runTool('Run refused', async () => `Started.\n${runText(await ops.schedulerRunNow(wanted))}`),
+  );
 
 export const previewScheduleTool = (ops: HubOps): ReturnType<typeof tool<typeof previewInput>> =>
   tool(
     'preview_schedule',
     PREVIEW_DESCRIPTION,
     previewInput,
-    async (input) => {
-      try {
-        return toolText(previewText(await ops.schedulerPreview(input)));
-      } catch (error) {
-        return failure('Preview refused', error);
-      }
-    },
+    async (input) =>
+      runTool('Preview refused', async () => previewText(await ops.schedulerPreview(input))),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -235,13 +215,8 @@ export const readScheduledRunsTool = (ops: HubOps): ReturnType<typeof tool<typeo
     'read_scheduled_runs',
     READ_RUNS_DESCRIPTION,
     runsInput,
-    async (filter) => {
-      try {
-        return toolText(runsText(await ops.schedulerRuns(sentFields(filter))));
-      } catch (error) {
-        return failure('Read refused', error);
-      }
-    },
+    async (filter) =>
+      runTool('Read refused', async () => runsText(await ops.schedulerRuns(sentFields(filter)))),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -250,12 +225,7 @@ export const readScheduledRunTool = (ops: HubOps): ReturnType<typeof tool<typeof
     'read_scheduled_run',
     READ_RUN_DESCRIPTION,
     runOnly,
-    async ({ runId }) => {
-      try {
-        return toolText(runText(await ops.schedulerRun(runId)));
-      } catch (error) {
-        return failure('Read refused', error);
-      }
-    },
+    async ({ runId }) =>
+      runTool('Read refused', async () => runText(await ops.schedulerRun(runId))),
     { annotations: { readOnlyHint: true } },
   );

@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import type { HubOps, PauseOutcome, ResumeOutcome } from './contract';
 import type { CreatedHeld } from './pauseOutcome';
 import { escapePromptText } from '../../notes/promptText';
@@ -94,19 +94,11 @@ const resumeText = (outcome: ResumeOutcome): string => {
 };
 
 export const pauseAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
-  tool('pause_agent', PAUSE_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }) => {
-    try {
-      return toolText(pauseText(await ops.pause(sessionId)));
-    } catch (error) {
-      return failure('Pause refused', error);
-    }
-  });
+  tool('pause_agent', PAUSE_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }) =>
+    runTool('Pause refused', async () => pauseText(await ops.pause(sessionId))),
+  );
 
 export const resumeAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
-  tool('resume_agent', RESUME_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }) => {
-    try {
-      return toolText(resumeText(await ops.resume(sessionId)));
-    } catch (error) {
-      return failure('Resume refused', error);
-    }
-  });
+  tool('resume_agent', RESUME_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }) =>
+    runTool('Resume refused', async () => resumeText(await ops.resume(sessionId))),
+  );

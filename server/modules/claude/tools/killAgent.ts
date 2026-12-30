@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { reportText } from './agentReportText';
-import { failure, signalOf, toolText } from './contract';
+import { signalOf, runTool } from './contract';
 import type { HubOps, KillOutcome } from './contract';
 
 /*
@@ -43,10 +43,6 @@ const outcomeText = (outcome: KillOutcome): string =>
   [ownText(outcome), belowText(outcome.below)].filter((part) => part !== '').join('\n');
 
 export const killAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
-  tool('kill_agent', KILL_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }, extra) => {
-    try {
-      return toolText(outcomeText(await ops.kill(sessionId, signalOf(extra))));
-    } catch (error) {
-      return failure('Kill refused', error);
-    }
-  });
+  tool('kill_agent', KILL_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }, extra) =>
+    runTool('Kill refused', async () => outcomeText(await ops.kill(sessionId, signalOf(extra)))),
+  );
