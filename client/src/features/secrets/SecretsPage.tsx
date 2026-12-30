@@ -2,9 +2,9 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { InlineNotice } from '@/components/ui/InlineNotice';
+import { PageFailed } from '@/components/ui/PageFailed';
 import { PageLoading } from '@/components/ui/PageLoading';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { inBackground } from '@/lib/background';
@@ -221,10 +221,9 @@ export const SecretsPage = (): ReactElement => {
   useHashScroll(!nothingToShow);
   if (failure !== null && nothingToShow && settled) {
     return (
-      <EmptyState
-        className="h-full"
-        title="The secrets could not be loaded"
-        description={failure.message}
+      <PageFailed
+        what="secrets"
+        message={failure.message}
         action={
           <Button
             variant="secondary"

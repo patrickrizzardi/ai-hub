@@ -107,7 +107,7 @@
     "title": "Backup",
     "routes": ["/settings/backups"],
     "paths": [
-      "client/src/components/ui/{Badge.tsx,Button.tsx,EmptyState.tsx,Field.tsx,Icon.tsx,KeyValueList.tsx,PageLoading.tsx,SaveState.tsx,SealedTokenRow.tsx,Spinner.tsx,StatusDot.tsx,TextInput.tsx,Tooltip.tsx}",
+      "client/src/components/ui/{Badge.tsx,Button.tsx,EmptyState.tsx,Field.tsx,Icon.tsx,KeyValueList.tsx,PageFailed.tsx,PageLoading.tsx,SaveState.tsx,SealedTokenRow.tsx,Spinner.tsx,StatusDot.tsx,TextInput.tsx,Tooltip.tsx}",
       "client/src/features/backup/BackupPage.tsx",
       "client/src/features/backup/api/**",
       "client/src/features/backup/banner/{BackupBanner.tsx,dismissedFailure.ts,useBackupBanner.ts}",
@@ -469,7 +469,7 @@
     "routes": ["/settings/secrets"],
     "paths": [
       "client/src/app/planLimits.tsx",
-      "client/src/components/ui/{Badge.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,Icon.tsx,InlineNotice.tsx,Menu.tsx,NoteTag.tsx,PageLoading.tsx,RequiredCard.tsx,SealedTokenRow.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx,ZoneHeader.tsx}",
+      "client/src/components/ui/{Badge.tsx,Button.tsx,Checkbox.tsx,CodeBlock.tsx,CollapsibleGroupHeader.tsx,Combobox.tsx,CopyButton.tsx,Dialog.tsx,DiffLines.tsx,DiffRows.tsx,EmptyState.tsx,Field.tsx,FieldTable.tsx,FilterChip.tsx,Icon.tsx,InlineNotice.tsx,Menu.tsx,NoteTag.tsx,PageFailed.tsx,PageLoading.tsx,RequiredCard.tsx,SealedTokenRow.tsx,SearchBox.tsx,SegmentedControl.tsx,Select.tsx,Spinner.tsx,StatusDot.tsx,Switch.tsx,TextArea.tsx,TextInput.tsx,Tooltip.tsx,ZoneHeader.tsx}",
       "client/src/features/backup/api/{cache.ts,queries.ts}",
       "client/src/features/hostAccess/api/{cache.ts,queries.ts,types.ts}",
       "client/src/features/hostAccess/components/{FieldNote.tsx,HostKeyPanel.tsx,KeyConnectStage.tsx,KeyDialog.tsx,KeyField.tsx,RiskDialog.tsx,ServerAccessGroup.tsx}",

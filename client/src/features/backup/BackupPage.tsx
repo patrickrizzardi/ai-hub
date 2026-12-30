@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageFailed } from '@/components/ui/PageFailed';
 import { PageLoading } from '@/components/ui/PageLoading';
 
 import { isNotAdmin, useBackup } from './api/queries';
@@ -26,11 +27,7 @@ export const BackupPage = (): ReactElement => {
     return isNotAdmin(backup.error) ? (
       <EmptyState title="Page not found" description="Nothing lives at this address." />
     ) : (
-      <EmptyState
-        className="h-full"
-        title="The backup settings could not be loaded"
-        description={backup.error.message}
-      />
+      <PageFailed what="backup settings" message={backup.error.message} />
     );
   }
   return (
