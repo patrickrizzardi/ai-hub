@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { ScheduledJobView, ScheduledRunDetail } from '@shared/validation/Scheduler';
 
 import { inBackground } from '@/lib/background';
-import { compareNames } from '@/lib/sort';
+import { compareNames, newestBy } from '@/lib/sort';
 
 import { schedulerKeys } from './keys';
 
@@ -47,8 +47,7 @@ export const dropJob = (client: QueryClient, jobId: number): void => {
   inBackground(client.invalidateQueries({ queryKey: schedulerKeys.inbox }));
 };
 
-const newestFirst = (a: ScheduledRunDetail, b: ScheduledRunDetail): number =>
-  Date.parse(b.dueAt) - Date.parse(a.dueAt) || b.id - a.id;
+const newestFirst = newestBy((run: ScheduledRunDetail) => run.dueAt);
 
 /** A run the hub wrote: into the Inbox list its `inboxState` names, and out of the other. */
 export const applyRun = (client: QueryClient, run: ScheduledRunDetail): void => {

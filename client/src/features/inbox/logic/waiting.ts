@@ -2,6 +2,7 @@ import type { TaskStatus, TaskView } from '@shared/validation/Board';
 
 import { isWaiting, statusLabels } from '@/lib/cards';
 import { applyVersioned } from '@/lib/liveCache';
+import { newestBy } from '@/lib/sort';
 
 import { askedByName } from '../../board/logic/askedBy';
 
@@ -11,8 +12,7 @@ import { askedByName } from '../../board/logic/askedBy';
  */
 
 /** The order GET /board/waiting lists in: newest status change first, the later id first among equals. */
-const newestFirst = (a: TaskView, b: TaskView): number =>
-  Date.parse(b.statusChangedAt) - Date.parse(a.statusChangedAt) || b.id - a.id;
+const newestFirst = newestBy((task: TaskView) => task.statusChangedAt);
 
 /** The waiting list as the hub lists it. */
 export const sortWaiting = (list: ReadonlyArray<TaskView>): Array<TaskView> =>
