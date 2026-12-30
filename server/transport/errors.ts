@@ -37,34 +37,34 @@ export interface ErrorResponse {
   body: ErrorResponseBody;
 }
 
+export const BASE_STATUS = {
+  notFound: httpStatusCode.notFound,
+  invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
+};
+
+const INTERNAL_ERROR: ErrorResponseBody = { error: 'Something went wrong' };
+
+const withIssues = <Issue>(error: {
+  readonly issues: ReadonlyArray<Issue>;
+}): { issues?: Array<Issue> } => (error.issues.length === 0 ? {} : { issues: [...error.issues] });
+
 const libraryStatus: Record<LibraryError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   conflict: httpStatusCode.conflict,
 };
 
-const boardStatus: Record<BoardError['kind'], InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
-};
+const boardStatus: Record<BoardError['kind'], InternalHttpStatusCode> = { ...BASE_STATUS };
 
 const noteStatus: Record<Exclude<NoteError['kind'], 'failed'>, InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
+  ...BASE_STATUS,
 };
 
 const artifactStatus: Record<Exclude<ArtifactError['kind'], 'failed'>, InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
+  ...BASE_STATUS,
 };
 
-const secretsStatus: Record<SecretsError['kind'], InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
-};
+const secretsStatus: Record<SecretsError['kind'], InternalHttpStatusCode> = { ...BASE_STATUS };
 
 // A clone that failed is answered as a bad request: the address or the token's reach is what the
 // caller can change. The library has no 502 or 503 in its status set. A user with no GitHub token
@@ -82,23 +82,13 @@ const gitStatus: Record<GitError['kind'], InternalHttpStatusCode> = {
 // A service start that failed is a conflict with the instance's state, its log lines the reasons;
 // the daemon refusing or not answering (DaemonError) and a state the instance cannot leave that way
 // (InvalidTransition) are too, both ServicesErrors: the library has no 503.
-const servicesStatus: Record<ServicesError['kind'], InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
-};
+const servicesStatus: Record<ServicesError['kind'], InternalHttpStatusCode> = { ...BASE_STATUS };
 
 const toolchainsStatus: Record<ToolchainsError['kind'], InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
+  ...BASE_STATUS,
 };
 
-const ruleSyncStatus: Record<RuleSyncError['kind'], InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
-};
+const ruleSyncStatus: Record<RuleSyncError['kind'], InternalHttpStatusCode> = { ...BASE_STATUS };
 
 // A sign-in refused is a 401 whatever the reason, so sign-in never says whether the email has an
 // account. Sign-up does say when it is open (http/auth.ts SIGN_UP_OPEN, closed today): a taken email is
@@ -131,24 +121,14 @@ const editorStatus: Record<EditorError['kind'], InternalHttpStatusCode> = {
   conflict: httpStatusCode.conflict,
 };
 
-const imageStatus: Record<ImageError['kind'], InternalHttpStatusCode> = {
-  invalid: httpStatusCode.badRequest,
-  notFound: httpStatusCode.notFound,
-  conflict: httpStatusCode.conflict,
-};
+const imageStatus: Record<ImageError['kind'], InternalHttpStatusCode> = { ...BASE_STATUS };
 
 const hostAccessStatus: Record<HostAccessError['kind'], InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
+  ...BASE_STATUS,
   failed: httpStatusCode.internalServerError,
 };
 
-const schedulerStatus: Record<SchedulerError['kind'], InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
-};
+const schedulerStatus: Record<SchedulerError['kind'], InternalHttpStatusCode> = { ...BASE_STATUS };
 
 const doorVerdictStatus: Record<DoorVerdictError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
@@ -156,22 +136,12 @@ const doorVerdictStatus: Record<DoorVerdictError['kind'], InternalHttpStatusCode
   unavailable: httpStatusCode.badGateway,
 };
 
-const questionStatus: Record<QuestionError['kind'], InternalHttpStatusCode> = {
-  invalid: httpStatusCode.badRequest,
-  notFound: httpStatusCode.notFound,
-  conflict: httpStatusCode.conflict,
-};
+const questionStatus: Record<QuestionError['kind'], InternalHttpStatusCode> = { ...BASE_STATUS };
 
-const reactionStatus: Record<ReactionError['kind'], InternalHttpStatusCode> = {
-  invalid: httpStatusCode.badRequest,
-  notFound: httpStatusCode.notFound,
-  conflict: httpStatusCode.conflict,
-};
+const reactionStatus: Record<ReactionError['kind'], InternalHttpStatusCode> = { ...BASE_STATUS };
 
 const walkthroughStatus: Record<WalkthroughError['kind'], InternalHttpStatusCode> = {
-  invalid: httpStatusCode.badRequest,
-  notFound: httpStatusCode.notFound,
-  conflict: httpStatusCode.conflict,
+  ...BASE_STATUS,
 };
 
 // A services refusal's answer; a failed start answers with its scrubbed log lines too.
@@ -182,7 +152,7 @@ const servicesResponse = (error: ServicesError): ErrorResponse => {
     body: {
       error: error.message,
       ...(error.code === undefined ? {} : { code: error.code }),
-      ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+      ...withIssues(error),
       ...(error.detail === null ? {} : { detail: error.detail }),
       ...(started !== null && started.logLines.length > 0
         ? { reasons: [...started.logLines] }
@@ -219,24 +189,24 @@ const walkthroughResponse = (error: WalkthroughError): ErrorResponse => ({
 // A 'failed' HostAccessError never reaches here: the route throws the error it holds instead.
 const hostAccessResponse = (error: HostAccessError): ErrorResponse =>
   error.kind === 'failed'
-    ? { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } }
+    ? { status: httpStatusCode.internalServerError, body: INTERNAL_ERROR }
     : {
         status: hostAccessStatus[error.kind],
         body: {
           error: error.message,
-          ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+          ...withIssues(error),
         },
       };
 
 // A 'failed' ArtifactError never reaches here: the route throws the error it holds instead.
 const artifactResponse = (error: ArtifactError): ErrorResponse =>
   error.kind === 'failed'
-    ? { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } }
+    ? { status: httpStatusCode.internalServerError, body: INTERNAL_ERROR }
     : {
         status: artifactStatus[error.kind],
         body: {
           error: error.message,
-          ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+          ...withIssues(error),
         },
       };
 
@@ -252,7 +222,7 @@ const backupResponse = (error: BackupError): ErrorResponse => {
       body: { error: error.message, issues: [...error.issues] },
     };
   }
-  return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
+  return { status: httpStatusCode.internalServerError, body: INTERNAL_ERROR };
 };
 
 // The answers for the toolchains, servers, editor, image, host access and question refusals, and the fixed
@@ -270,7 +240,7 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
       body: {
         error: error.message,
         code: error.code,
-        ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+        ...withIssues(error),
       },
     };
   }
@@ -303,11 +273,11 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
       status: schedulerStatus[error.kind],
       body: {
         error: error.message,
-        ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+        ...withIssues(error),
       },
     };
   }
-  return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
+  return { status: httpStatusCode.internalServerError, body: INTERNAL_ERROR };
 };
 
 export const toErrorResponse = (error: unknown): ErrorResponse => {
@@ -341,14 +311,14 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
     if (error.kind === 'failed') {
       return {
         status: httpStatusCode.internalServerError,
-        body: { error: 'Something went wrong' },
+        body: INTERNAL_ERROR,
       };
     }
     return {
       status: noteStatus[error.kind],
       body: {
         error: error.message,
-        ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+        ...withIssues(error),
         ...(error.current === undefined ? {} : { current: error.current }),
       },
     };
