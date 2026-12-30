@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type {
   AgentUsageDetail,
   AgentUsageRow,
@@ -394,9 +395,7 @@ const AgentFigures = ({
                   className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-[3px] text-label leading-[1.5]"
                 >
                   <span>{finding.text}</span>
-                  <span className="font-mono text-dim">
-                    {finding.count} {finding.count === 1 ? 'time' : 'times'}
-                  </span>
+                  <span className="font-mono text-dim">{plural(finding.count, 'time')}</span>
                   <span className="col-span-full h-[3px] overflow-hidden rounded-round bg-surface-2">
                     <i
                       className="block h-full rounded-round bg-acc-2 opacity-60"

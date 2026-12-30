@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { AgentNode } from '@/components/ui/AgentTree';
 import { agoFrom } from '@/lib/duration';
 
@@ -46,7 +47,7 @@ export const stripTitle = (count: number, finished: boolean): string => {
 /** "N observer looking" for the header badge; null while none is looking. */
 export const lookingBadge = (observers: ReadonlyArray<ObserverView>): string | null => {
   const looking = observers.filter(isLooking).length;
-  return looking === 0 ? null : `${looking} ${looking === 1 ? 'observer' : 'observers'} looking`;
+  return looking === 0 ? null : `${plural(looking, 'observer')} looking`;
 };
 
 /** "Watches A, B, C and 2 more": the sentence under an observer's name, in the past tense once finished. */
@@ -108,8 +109,7 @@ export const observerLine = (
     : { tone: 'idle', step: `Watching · ${lastLook}` };
 };
 
-export const suggestionCountText = (count: number): string =>
-  `${count} ${count === 1 ? 'suggestion' : 'suggestions'}`;
+export const suggestionCountText = (count: number): string => plural(count, 'suggestion');
 
 /**
  * The tree's rows with the observer marks: the rows of the sessions `marked` names carry the

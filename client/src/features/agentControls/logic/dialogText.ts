@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ControlsScope, ControlsSession } from '@shared/validation/AgentControls';
 
 import type { TrackedRow } from './dialogModel';
@@ -8,9 +9,6 @@ import type { AgentLabel } from './holds';
  * The words of the Stop and Kill dialogs that depend on the target and the live counts. Pure
  * functions: the dialogs only draw them.
  */
-
-export const plural = (count: number, one: string): string =>
-  `${count} ${one}${count === 1 ? '' : 's'}`;
 
 /** "Planner #31", or "this agent" when the preview does not hold the target (yet). */
 export const targetLabelOf = (

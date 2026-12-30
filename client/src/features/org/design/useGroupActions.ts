@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import { useMemo, useState } from 'react';
 
 import { useAssignGroup, useCreateGroup, useDeleteGroup, useRenameGroup } from '../api/queries';
@@ -46,7 +47,7 @@ const outcomeOf = async (write: () => Promise<unknown>): Promise<string | null> 
   }
 };
 
-const seatsText = (count: number): string => `${count} ${count === 1 ? 'seat' : 'seats'}`;
+const seatsText = (count: number): string => plural(count, 'seat');
 
 /**
  * The group edits made from the side column and the group's name on the canvas. Groups are

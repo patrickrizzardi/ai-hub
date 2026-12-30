@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { FormEvent, ReactElement } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
@@ -37,7 +38,7 @@ import { FooterNote, PanelFrame } from './PanelFrame';
 const timeOf = (iso: string): string =>
   new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
-const things = (count: number): string => `${count} ${count === 1 ? 'thing' : 'things'}`;
+const things = (count: number): string => plural(count, 'thing');
 
 const footerText = (form: NoteFormState): string => {
   if (form.conflict !== null) {

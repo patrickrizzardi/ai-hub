@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useRef, useState } from 'react';
 
@@ -184,8 +185,7 @@ const Editor = ({
         onViewChange={onViewChange}
         chips={
           <Badge>
-            {seatCount} {seatCount === 1 ? 'seat' : 'seats'} · {depth}{' '}
-            {depth === 1 ? 'level' : 'levels'} deep
+            {plural(seatCount, 'seat')} · {depth} {depth === 1 ? 'level' : 'levels'} deep
           </Badge>
         }
         note="Every edit saves as you make it. A running session gets it with its next message."

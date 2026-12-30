@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -362,7 +363,7 @@ export const ProjectsTab = ({
                 <SectionHead
                   label={`Via ${group.name}`}
                   source="org group"
-                  count={`${sections.via.length} ${sections.via.length === 1 ? 'project' : 'projects'}${
+                  count={`${plural(sections.via.length, 'project')}${
                     alsoDirect === 0
                       ? ''
                       : ` · ${alsoDirect} more ${alsoDirect === 1 ? 'is' : 'are'} also linked directly`
@@ -384,7 +385,7 @@ export const ProjectsTab = ({
               <>
                 <SectionHead
                   label="Linked directly"
-                  count={`${sections.direct.length} ${sections.direct.length === 1 ? 'project' : 'projects'}`}
+                  count={plural(sections.direct.length, 'project')}
                   phone={phone}
                 />
                 {ordered(sections.direct).map((project) => row(project, true))}
@@ -395,7 +396,7 @@ export const ProjectsTab = ({
                 <SectionHead
                   label="Not linked"
                   muted
-                  count={`${sections.rest.length} ${sections.rest.length === 1 ? 'project' : 'projects'}`}
+                  count={plural(sections.rest.length, 'project')}
                   phone={phone}
                 />
                 {ordered(sections.rest).map((project) => row(project, true))}

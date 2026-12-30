@@ -39,6 +39,3 @@ export const lastUsedLabel = (iso: string | null, now: number): string =>
 /** "ai-hub", "ai-hub and Docs site", "ai-hub, Storefront and Docs site". */
 export const listNames = (names: ReadonlyArray<string>): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-
-export const plural = (count: number, one: string, many = `${one}s`): string =>
-  `${count} ${count === 1 ? one : many}`;

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 
@@ -176,7 +177,7 @@ const TranscriptSection = (): ReactElement => {
           onForceSend={() => setStops((count) => count + 1)}
         />
         <p className="m-0 text-right text-small text-faint">
-          Force send pressed {stops} {stops === 1 ? 'time' : 'times'}
+          Force send pressed {plural(stops, 'time')}
         </p>
       </div>
     </Section>
@@ -357,9 +358,7 @@ const ComposerSection = (): ReactElement => {
           }
         />
       </div>
-      <p className="m-0 text-small text-faint">
-        Sent {sentCount} {sentCount === 1 ? 'message' : 'messages'}
-      </p>
+      <p className="m-0 text-small text-faint">Sent {plural(sentCount, 'message')}</p>
     </Section>
   );
 };

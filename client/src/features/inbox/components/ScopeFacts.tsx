@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ItemAgent } from '@shared/validation/ItemAgents';
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
@@ -116,7 +117,7 @@ export const RoleList = ({
 /** The most names a desktop strip lists before "+N more". */
 export const NAMES_SHOWN = 8;
 
-const nounOf = (count: number): string => `${count} agent${count === 1 ? '' : 's'}`;
+const nounOf = (count: number): string => plural(count, 'agent');
 
 const linkButton =
   'justify-self-start rounded-control border-0 bg-transparent p-0 text-small text-acc underline decoration-acc-dash underline-offset-[3px]';

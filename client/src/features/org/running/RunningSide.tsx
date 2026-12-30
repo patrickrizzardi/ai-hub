@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, ReactNode } from 'react';
 import { Link } from 'react-router';
 
@@ -69,9 +70,8 @@ const Summary = ({
       <Header title="Running now">
         {pauseAll === undefined ? null : (
           <>
-            {pauseAll.running} {pauseAll.running === 1 ? 'session' : 'sessions'} across{' '}
-            {projects.size} {projects.size === 1 ? 'project' : 'projects'}, from {agents.size}{' '}
-            {agents.size === 1 ? 'agent' : 'agents'}.{' '}
+            {plural(pauseAll.running, 'session')} across {plural(projects.size, 'project')}, from{' '}
+            {plural(agents.size, 'agent')}.{' '}
           </>
         )}
         Select a session in the chart for its detail.

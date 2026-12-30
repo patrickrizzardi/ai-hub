@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
@@ -22,7 +23,7 @@ const attachedWords = (count: number): string => {
   if (count === 0) {
     return 'Not attached to any agent yet';
   }
-  return `Attached to ${count} ${count === 1 ? 'agent' : 'agents'}`;
+  return `Attached to ${plural(count, 'agent')}`;
 };
 
 /**

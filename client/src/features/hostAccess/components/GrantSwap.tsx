@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import type { SshUntil } from '@shared/validation/SshAccess';
@@ -146,10 +147,8 @@ const RequestedEnd = ({
       <>
         <TimerLine action={action}>
           <span className="font-mono text-meta leading-[1.4] text-dim">
-            <b className="font-medium text-fg">
-              For {until.hours} {until.hours === 1 ? 'hour' : 'hours'}
-            </b>{' '}
-            · ends {endsLabel(endsAt, now)} if approved now
+            <b className="font-medium text-fg">For {plural(until.hours, 'hour')}</b> · ends{' '}
+            {endsLabel(endsAt, now)} if approved now
           </span>
         </TimerLine>
         <RequestedTicks hours={until.hours} />

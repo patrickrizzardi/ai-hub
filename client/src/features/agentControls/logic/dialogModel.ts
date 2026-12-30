@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ControlsSession } from '@shared/validation/AgentControls';
 
 /*
@@ -206,7 +207,7 @@ export const killDropsText = (totals: KillTotals): string => {
   }
   if (totals.reports > 0) {
     parts.push(
-      `${totals.reports} ${totals.reports === 1 ? 'report' : 'reports'} that would have gone up to ${totals.reports === 1 ? 'its lead' : 'their leads'}`,
+      `${plural(totals.reports, 'report')} that would have gone up to ${totals.reports === 1 ? 'its lead' : 'their leads'}`,
     );
   }
   return parts.join(' · ');

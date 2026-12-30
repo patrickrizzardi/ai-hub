@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -58,9 +59,7 @@ export const SharePass = ({ share }: { readonly share: ArtifactShare }): ReactEl
       <div className="flex flex-col gap-2 p-3">
         <div className={cx('flex items-center gap-2 font-semibold', isPublic && 'text-warn')}>
           <Icon name={isPublic ? 'globe' : 'users'} size={14} />
-          {isPublic
-            ? 'Public link'
-            : `Link for ${share.emails.length} ${share.emails.length === 1 ? 'person' : 'people'}`}
+          {isPublic ? 'Public link' : `Link for ${plural(share.emails.length, 'person', 'people')}`}
           {expired ? (
             <span className="rounded-chip bg-surface-3 px-1.5 py-[3px] text-micro font-medium text-prose">
               Expired
@@ -98,11 +97,7 @@ export const SharePass = ({ share }: { readonly share: ArtifactShare }): ReactEl
       <div className="grid grid-cols-4 gap-2 px-3 pt-2.5 pb-3 max-sm:grid-cols-2">
         <Stub
           label="Access"
-          value={
-            isPublic
-              ? 'Anyone'
-              : `${share.emails.length} ${share.emails.length === 1 ? 'email' : 'emails'}`
-          }
+          value={isPublic ? 'Anyone' : plural(share.emails.length, 'email')}
           warn={isPublic}
         />
         <Stub

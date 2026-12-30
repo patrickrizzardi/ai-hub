@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -79,8 +80,6 @@ export const useProjectLibrary = (projectId: number): ProjectLibraryState => {
 /** The number on the Library tab: every rule and runbook of the project. */
 export const libraryCount = (state: ProjectLibraryState): number | undefined =>
   state.kind === 'ready' ? state.items.rules.length + state.items.runbooks.length : undefined;
-
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 const ruleColumns: ReadonlyArray<SortColumn<Rule>> = [
   { key: 'name', label: 'Name', kind: 'text', value: (row) => row.name },

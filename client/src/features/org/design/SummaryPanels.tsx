@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -66,7 +67,7 @@ export const GroupPanel = ({
         <div className="px-3.5 py-[11px]">
           <Tooltip content="Removes the selected seats and their lines. Their delegates become unattached. You are never removed.">
             <Button variant="danger" size="sm" onClick={() => actions.askRemoveSeats(ids)}>
-              {`Remove ${ids.length} ${ids.length === 1 ? 'seat' : 'seats'}`}
+              {`Remove ${plural(ids.length, 'seat')}`}
             </Button>
           </Tooltip>
         </div>
@@ -88,7 +89,7 @@ export const ChartPanel = ({
 }): ReactElement => (
   <>
     <Header title="Chart">
-      {`${seatCount} ${seatCount === 1 ? 'seat' : 'seats'}, ${consultCount} consult ${consultCount === 1 ? 'line' : 'lines'}, ${observeCount} observe ${observeCount === 1 ? 'line' : 'lines'}${unattached > 0 ? `, ${unattached} ${unattached === 1 ? 'seat' : 'seats'} unattached` : ''}.`}
+      {`${plural(seatCount, 'seat')}, ${consultCount} consult ${consultCount === 1 ? 'line' : 'lines'}, ${observeCount} observe ${observeCount === 1 ? 'line' : 'lines'}${unattached > 0 ? `, ${plural(unattached, 'seat')} unattached` : ''}.`}
     </Header>
     <div className="min-h-0 flex-1 overflow-auto">
       <div className="grid gap-2.5 px-3.5 py-3.5 text-label leading-normal text-dim">

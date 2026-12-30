@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 /** How many days ahead an expiry is flagged on the Secrets page. */
 export const EXPIRY_WARN_DAYS = 30;
 
@@ -45,7 +46,7 @@ export const expiryText = (flag: ExpiryFlag, short = false): string | null => {
     return 'Expired';
   }
   if (flag.state === 'soon') {
-    return `${short ? 'In' : 'Expires in'} ${flag.days} ${flag.days === 1 ? 'day' : 'days'}`;
+    return `${short ? 'In' : 'Expires in'} ${plural(flag.days, 'day')}`;
   }
   return null;
 };

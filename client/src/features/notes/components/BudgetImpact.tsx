@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import type { Impact, ImpactLine } from '../logic/budget';
@@ -11,8 +12,6 @@ const useText = (line: ImpactLine): string =>
   hasBudget(line.budgetTokens)
     ? `${line.before} → ${line.after} / ${line.budgetTokens}`
     : `${line.before} → ${line.after}`;
-
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /**
  * The budget impact box (docs/mockups/notes.html), under Trigger: what the always-on header of the

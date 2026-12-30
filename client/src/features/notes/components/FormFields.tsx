@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { NoteShare, NoteTrigger } from '@shared/validation/Note';
 import { NOTE_BODY_MAX, NOTE_READ_WHEN_MAX, NOTE_TITLE_MAX } from '@shared/validation/Note';
 import type { ReactElement } from 'react';
@@ -236,9 +237,7 @@ const RoleChoices = ({
                 onCheckedChange={(on) => toggle(role.id, on)}
               />
               {role.name}
-              <span className="text-dim">
-                · {count} {count === 1 ? 'agent' : 'agents'}
-              </span>
+              <span className="text-dim">· {plural(count, 'agent')}</span>
             </label>
           );
         })

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type {
   RuleFileFieldsView,
   RuleFileProblem,
@@ -91,9 +92,7 @@ const DescriptionLine = ({
           <span className="font-mono text-crit">
             ✕ {length} / {limit}
           </span>
-          <span className="text-crit">
-            {over} {over === 1 ? 'character' : 'characters'} over
-          </span>
+          <span className="text-crit">{plural(over, 'character')} over</span>
         </>
       ) : (
         <span className="font-mono text-dim">

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ComponentProps, ReactElement } from 'react';
 import { useRef, useState } from 'react';
 
@@ -99,7 +100,7 @@ export const RunningView = ({
         chips={
           <>
             <Badge tone="accent">
-              {nodes.length} {nodes.length === 1 ? 'session' : 'sessions'} · {projects}{' '}
+              {plural(nodes.length, 'session')} · {projects}{' '}
               {projects === 1 ? 'project' : 'projects'}
             </Badge>
             {attention === 0 ? null : <Badge tone="warn">{attention} need a look</Badge>}

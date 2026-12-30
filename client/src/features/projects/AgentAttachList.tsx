@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useId, useState } from 'react';
 
@@ -13,8 +14,6 @@ import type { AttachAgent, AttachGroup, AttachSections } from './attachGroups';
 import { attachSections, attachSummary } from './attachGroups';
 
 const rowText = 'px-2 py-[7px] text-ui';
-
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 const Model = ({ agent }: { readonly agent: AttachAgent }): ReactElement => (
   <span className="font-mono text-meta leading-none text-faint max-sm:hidden">

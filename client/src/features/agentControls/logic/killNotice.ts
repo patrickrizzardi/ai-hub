@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import { useSyncExternalStore } from 'react';
 
 /*
@@ -20,8 +21,6 @@ const publish = (notice: KillNotice | null): void => {
   current = notice;
   listeners.forEach((notify) => notify());
 };
-
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 /** "Killed 6 agents · 14 unread messages dropped."; the unread part is left out when none were dropped. */
 export const killedText = (agents: number, unreadMessages: number): string =>

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type {
   AgentUsageRow,
   ChatUsageDetail,
@@ -27,8 +28,6 @@ export interface ExpansionSection {
   readonly head: string | null;
   readonly lines: Array<ExpansionLine>;
 }
-
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 const noAgent = 'No agent';
 

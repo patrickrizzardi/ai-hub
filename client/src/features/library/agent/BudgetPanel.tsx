@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -77,7 +78,7 @@ export const BudgetPanel = ({ agent }: { readonly agent: AgentDetailView }): Rea
         <span className="text-label text-dim">
           {projects === 0
             ? 'No projects yet: it cannot be launched anywhere'
-            : `${projects} project${projects === 1 ? '' : 's'}`}
+            : plural(projects, 'project')}
         </span>
       </PanelSection>
     </>

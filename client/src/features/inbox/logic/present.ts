@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type {
   LibraryChangeAuthor,
   LibraryChangeDetail,
@@ -39,7 +40,7 @@ export const kindWord = (kind: LibraryChangeKind): string => {
 export const changeSummary = (entry: LibraryChangeEntry): string => {
   if (entry.kind === 'org') {
     const count = entry.changedFields.length;
-    return `org chart: ${count} ${count === 1 ? 'change' : 'changes'}`;
+    return `org chart: ${plural(count, 'change')}`;
   }
   if (entry.kind === 'sshAccess' || entry.kind === 'toolchain') {
     return entry.targetName;

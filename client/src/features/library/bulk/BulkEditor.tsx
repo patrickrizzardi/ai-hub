@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useQueries } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -154,9 +155,7 @@ export const BulkEditor = ({
         status={
           <SaveState
             status={counts.total > 0 ? 'staged' : 'saved'}
-            {...(counts.total > 0
-              ? { detail: `${counts.total} change${counts.total === 1 ? '' : 's'}` }
-              : {})}
+            {...(counts.total > 0 ? { detail: plural(counts.total, 'change') } : {})}
             tip="Bulk changes are staged, not saved as you tick, so a stray click never edits several agents at once."
           />
         }
@@ -169,7 +168,7 @@ export const BulkEditor = ({
             {tab('projects', 'Projects', counts.projects)}
           </TabsList>
         }
-        footNote={`${counts.total} change${counts.total === 1 ? '' : 's'} staged across ${agents.length} agents`}
+        footNote={`${plural(counts.total, 'change')} staged across ${agents.length} agents`}
         footActions={
           <>
             <Button
