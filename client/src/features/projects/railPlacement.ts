@@ -4,6 +4,7 @@
  */
 
 import { clamp } from '@/lib/clamp';
+import { readStored, writeStored } from '@/lib/usePersistedChoice';
 
 /** The tab's height in px: the drag range is measured for a tab this tall. */
 export const TAB_HEIGHT = 48;
@@ -90,31 +91,26 @@ export const tabLabel = (open: boolean, needYou: number): string => {
   return `Show projects · ${needYou} ${needYou === 1 ? 'project needs' : 'projects need'} you`;
 };
 
-/** What this browser last kept; missing, unreadable or malformed storage gives the defaults. */
-export const readRailPrefs = (): RailPrefs => {
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(storageKey) ?? 'null');
-    if (typeof stored !== 'object' || stored === null) {
-      return defaultRailPrefs;
-    }
-    const { open, fraction } = stored as Record<string, unknown>;
-    return {
-      open: typeof open === 'boolean' ? open : defaultRailPrefs.open,
-      fraction:
-        typeof fraction === 'number' && fraction >= 0 && fraction <= 1
-          ? fraction
-          : defaultRailPrefs.fraction,
-    };
-  } catch {
+const parseRailPrefs = (stored: string | null): RailPrefs => {
+  const parsed: unknown = JSON.parse(stored ?? 'null');
+  if (typeof parsed !== 'object' || parsed === null) {
     return defaultRailPrefs;
   }
+  const { open, fraction } = parsed as Record<string, unknown>;
+  return {
+    open: typeof open === 'boolean' ? open : defaultRailPrefs.open,
+    fraction:
+      typeof fraction === 'number' && fraction >= 0 && fraction <= 1
+        ? fraction
+        : defaultRailPrefs.fraction,
+  };
 };
+
+/** What this browser last kept; missing, unreadable or malformed storage gives the defaults. */
+export const readRailPrefs = (): RailPrefs =>
+  readStored(storageKey, parseRailPrefs, defaultRailPrefs);
 
 /** Remembers the prefs in this browser; storage that refuses only means they are not kept. */
 export const writeRailPrefs = (prefs: RailPrefs): void => {
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify(prefs));
-  } catch {
-    // kept for this page only
-  }
+  writeStored(storageKey, JSON.stringify(prefs));
 };

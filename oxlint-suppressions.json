@@ -871,7 +871,7 @@
   },
   "client/src/features/backup/banner/dismissedFailure.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/backup/banner/useBackupBanner.ts": {
@@ -3041,7 +3041,7 @@
   },
   "client/src/features/projects/railPlacement.ts": {
     "local/no-prose-comments": {
-      "count": 18
+      "count": 17
     }
   },
   "client/src/features/projects/readiness/ReadinessLine.test.tsx": {
@@ -3686,7 +3686,7 @@
   },
   "client/src/features/sessions/api/images.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 4
     }
   },
   "client/src/features/sessions/api/queries.ts": {
@@ -3906,7 +3906,7 @@
   },
   "client/src/features/sessions/logic/filterTree.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 10
     }
   },
   "client/src/features/sessions/logic/imageLayout.ts": {
