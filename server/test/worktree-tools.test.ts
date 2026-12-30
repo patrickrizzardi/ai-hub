@@ -978,6 +978,50 @@ describe('what the review round fixed', () => {
     ]);
   });
 
+  // Bug caught: a worktree row whose folder is gone (auto-removed, or a handed-off session's)
+  // keeping the branch for good, so worktree_create is refused with no way to clear it. Tier: Medium.
+  test('worktree_create takes over a branch whose earlier worktree has no folder and nothing unpushed', async () => {
+    const earlier = await pushed('agent/stale-row');
+    await afterMove();
+    await endRun(earlier.session);
+    await rm(earlier.path, { recursive: true, force: true });
+    const successor = await caller();
+    const made = await successor.call('mcp__hub__worktree_create', { branch: 'agent/stale-row' });
+    expect(made.error).toBe(false);
+    const closed = await rowOfSession(earlier.session.sessionId);
+    expect([closed.status, (await rowOfSession(successor.sessionId)).status]).toEqual([
+      'removed',
+      'active',
+    ]);
+  });
+
+  // Bug caught: a worktree freed silently while its folder is still there or it holds commits
+  // GitHub never got. Tier: High (data loss).
+  test.each([
+    {
+      name: 'its folder is still there',
+      removeFolder: false,
+      expected: 'its folder is still there',
+    },
+    { name: 'it holds unpushed commits', removeFolder: true, expected: '1 commit not pushed' },
+  ])(
+    'worktree_create refuses a branch held by a worktree where $name, and names the holder',
+    async ({ removeFolder, expected }) => {
+      const branch = `agent/held-${removeFolder ? 'gone' : 'there'}`;
+      const holder = await committed(branch, 'ask');
+      await afterMove();
+      await endRun(holder.session);
+      if (removeFolder) await rm(holder.path, { recursive: true, force: true });
+      const successor = await caller();
+      const refused = await successor.call('mcp__hub__worktree_create', { branch });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toContain(`session ${holder.session.sessionId}`);
+      expect(refused.text).toContain(expected);
+      expect((await rowOfSession(holder.session.sessionId)).status).toBe('active');
+      expect(await localBranch(branch)).toBe(holder.sha);
+    },
+  );
+
   // Bug caught: work counted as pushed because the hub once pushed it, after the branch was deleted
   // on GitHub without a merge; and a GitHub failure flipping a held worktree back to active.
   test('a branch deleted on GitHub makes its work unpushed again; a GitHub failure changes nothing', async () => {
