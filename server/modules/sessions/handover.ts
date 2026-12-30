@@ -8,6 +8,7 @@ import TaskVerification from '../../database/models/TaskVerification';
 import { HandoverBodySchema } from '../../../shared/validation/Session';
 import type { HandoverReceivers, SessionView } from '../../../shared/validation/Session';
 import type { AgentReport } from '../claude/tools/contract';
+import { noTokens } from '../claude';
 import { LibraryError } from '../library/errors';
 import { publishFlow } from '../library/rowUpdated';
 import { delegatorReach } from '../org/reach';
@@ -330,7 +331,7 @@ export const takeBackSession = async (userId: number, sessionId: string): Promis
       error: null,
       errorKind: null,
       runMs: 0,
-      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      tokens: noTokens,
       backBrief: false,
       context: null,
     };

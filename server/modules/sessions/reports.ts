@@ -4,6 +4,7 @@ import { heldCards } from '../board/watches';
 import type { SessionMode } from '../../../shared/validation/Session';
 import type { FlowMessage } from '../../../shared/validation/Socket';
 import type { AgentReport } from '../claude/tools/contract';
+import { addTokens, noTokens } from '../claude';
 import type { TurnTokens } from '../claude/usage';
 import { publishFlow } from '../library/rowUpdated';
 import { endingOf, joinReplies, repliesOf } from './runLog';
@@ -108,15 +109,6 @@ const ownerMessaged = new Set<string>();
 
 // The sessions whose latest run started in brief mode.
 const briefing = new Set<string>();
-
-const add = (a: TurnTokens, b: TurnTokens): TurnTokens => ({
-  input: a.input + b.input,
-  output: a.output + b.output,
-  cacheRead: a.cacheRead + b.cacheRead,
-  cacheWrite: a.cacheWrite + b.cacheWrite,
-});
-
-const noTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 const stoppedByOwner = (run: TurnEnded): boolean =>
   run.interrupted && run.result?.cancelled === true;
@@ -347,7 +339,7 @@ onTurnEnd((ended) => {
   const so = work.get(ended.sessionId) ?? { runs: [], tokens: noTokens };
   work.set(ended.sessionId, {
     runs: [...so.runs, ended],
-    tokens: add(so.tokens, ended.result?.tokens ?? noTokens),
+    tokens: addTokens(so.tokens, ended.result?.tokens ?? noTokens),
   });
 });
 
