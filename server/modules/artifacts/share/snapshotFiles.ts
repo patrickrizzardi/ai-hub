@@ -3,6 +3,7 @@ import { chmod, mkdir, rename, unlink, writeFile, readFile } from 'node:fs/promi
 import { isAbsolute, join, resolve } from 'node:path';
 import { LINK_ID_PATTERN, parseSnapshot, snapshotFileName } from '../../../../hub-share/snapshot';
 import type { ShareSnapshot } from '../../../../hub-share/snapshot';
+import { orWhenMissing } from '../../fsMissing';
 import { ArtifactError } from '../errors';
 
 const shareDataRoot = (): string => {
@@ -64,18 +65,9 @@ export const writeSnapshot = async (snapshot: ShareSnapshot): Promise<void> => {
 };
 
 export const readSnapshot = async (linkId: string): Promise<ShareSnapshot | null> => {
-  try {
-    return parseSnapshot(await readFile(snapshotPath(linkId), 'utf8'));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
-  }
+  const text = await orWhenMissing(readFile(snapshotPath(linkId), 'utf8'), null);
+  return text === null ? null : parseSnapshot(text);
 };
 
-export const removeSnapshot = async (linkId: string): Promise<void> => {
-  try {
-    await unlink(snapshotPath(linkId));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-};
+export const removeSnapshot = async (linkId: string): Promise<void> =>
+  orWhenMissing(unlink(snapshotPath(linkId)), undefined);

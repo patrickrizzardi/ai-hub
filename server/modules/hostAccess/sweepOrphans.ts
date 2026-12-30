@@ -1,5 +1,6 @@
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { orWhenMissing } from '../fsMissing';
 import { failed, succeeded } from './transport';
 import type { Result } from './transport';
 import { isHubOwnedFolder } from './workFolder';
@@ -45,10 +46,7 @@ export const sweepOrphans = async (folder: string): Promise<Result<{ ended: numb
         // gone already, or not ours to end: either way not holding a key of this hub's
       }
     }
-    const stats = await lstat(folder).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    });
+    const stats = await orWhenMissing(lstat(folder), null);
     if (stats === null) return succeeded({ ended });
     if (!isHubOwnedFolder(stats)) {
       return failed({

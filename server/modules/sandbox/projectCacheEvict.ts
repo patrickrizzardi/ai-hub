@@ -1,5 +1,6 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { orWhenMissing } from '../fsMissing';
 import { removeTreeIn } from './removeTree';
 import {
   FLATTENED_UNITS,
@@ -37,15 +38,6 @@ export interface ScanFs {
 
 const realScanFs: ScanFs = { lstat, readdir: async (path) => readdir(path) };
 
-const missingAsNull = async <Value>(
-  read: () => Promise<Value>,
-  whenMissing: Value,
-): Promise<Value> =>
-  read().catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return whenMissing;
-    throw error;
-  });
-
 const measureAll = async (
   roots: ReadonlyArray<string>,
   scanFs: ScanFs,
@@ -56,7 +48,7 @@ const measureAll = async (
   const active = new Set<Promise<void>>();
 
   const visit = async (entry: { path: string; index: number }): Promise<void> => {
-    const info = await missingAsNull(async () => scanFs.lstat(entry.path), null);
+    const info = await orWhenMissing(scanFs.lstat(entry.path), null);
     if (info === null) return;
     const unit = units[entry.index];
     if (unit === undefined) return;
@@ -66,7 +58,7 @@ const measureAll = async (
       return;
     }
     unit.usedMs = Math.max(unit.usedMs, info.mtimeMs);
-    const names = await missingAsNull(async () => scanFs.readdir(entry.path), []);
+    const names = await orWhenMissing(scanFs.readdir(entry.path), []);
     for (const name of names) pending.push({ path: join(entry.path, name), index: entry.index });
   };
 
@@ -90,10 +82,7 @@ const measureAll = async (
 };
 
 const isRealFolder = async (path: string): Promise<boolean> => {
-  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
+  const info = await orWhenMissing(lstat(path), null);
   return info?.isDirectory() === true;
 };
 

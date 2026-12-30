@@ -9,6 +9,7 @@ import ArtifactMark from '../../../database/models/ArtifactMark';
 import ArtifactMarkEdit from '../../../database/models/ArtifactMarkEdit';
 import ArtifactShare from '../../../database/models/ArtifactShare';
 import { keepWatching, watchFolder } from '../../eventWork';
+import { orWhenMissing } from '../../fsMissing';
 import { createOutsideMark } from '../marks';
 import { applyOutsideEvent } from './events';
 import { refreshOutsideNumbers } from './refreshOutsideNumbers';
@@ -41,16 +42,11 @@ interface InboxNames {
 }
 
 const listInbox = async (linkId: string): Promise<InboxNames> => {
-  try {
-    const names = await readdir(join(inboxRoot(), linkId));
-    return {
-      marks: names.map(submissionIdOf).filter((id): id is string => id !== null),
-      events: names.map(eventIdOf).filter((id): id is string => id !== null),
-    };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { marks: [], events: [] };
-    throw error;
-  }
+  const names = await orWhenMissing(readdir(join(inboxRoot(), linkId)), []);
+  return {
+    marks: names.map(submissionIdOf).filter((id): id is string => id !== null),
+    events: names.map(eventIdOf).filter((id): id is string => id !== null),
+  };
 };
 
 const skip = (key: string, reason: string): void => {
@@ -61,14 +57,8 @@ const skip = (key: string, reason: string): void => {
 type Pending =
   { kind: 'mark'; id: string; value: Submission } | { kind: 'event'; id: string; value: MarkEvent };
 
-const readInboxFile = async (share: ArtifactShare, fileName: string): Promise<string | null> => {
-  try {
-    return await readFile(join(inboxRoot(), share.linkId, fileName), 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
-  }
-};
+const readInboxFile = async (share: ArtifactShare, fileName: string): Promise<string | null> =>
+  orWhenMissing(readFile(join(inboxRoot(), share.linkId, fileName), 'utf8'), null);
 
 const readPending = async (
   share: ArtifactShare,
