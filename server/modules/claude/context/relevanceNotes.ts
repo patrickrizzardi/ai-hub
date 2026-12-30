@@ -2,6 +2,7 @@ import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { renderPromptNoteFull } from '../../notes/promptText';
 import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
 import { compareNotes } from './noteIndex';
+import { stripTrailingBlock } from '../promptTags';
 
 /*
  * The relevance-triggered notes: each RELEVANCE note in the agent's audience (notes/audience.ts) is
@@ -61,9 +62,11 @@ export const withNotes = (text: string, notes: Array<SentNote>): string => {
  */
 export const withoutNotes = (text: string): { text: string; notesAdded: boolean } => {
   let rest = text;
+  let notesAdded = false;
   for (const { tag, lead } of [...BLOCKS].reverse()) {
-    const start = rest.lastIndexOf(`\n\n${open(tag, lead)}\n\n`);
-    if (start !== -1 && rest.endsWith(`\n\n${close(tag)}`)) rest = rest.slice(0, start);
+    const { rest: remaining, stripped } = stripTrailingBlock(rest, open(tag, lead), close(tag));
+    rest = remaining;
+    notesAdded ||= stripped;
   }
-  return { text: rest, notesAdded: rest !== text };
+  return { text: rest, notesAdded };
 };

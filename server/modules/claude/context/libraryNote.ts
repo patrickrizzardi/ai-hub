@@ -8,6 +8,7 @@ import type { RunbookAttributes } from '../../../../shared/validation/Runbook';
 import type { LibraryItem } from '../../../../shared/validation/Session';
 import { escapePromptText, renderPromptNoteHeader } from '../../notes/promptText';
 import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
+import { stripTrailingBlock } from '../promptTags';
 import { lineBlockBody } from './lineBlockBody';
 import { compareNotes } from './noteIndex';
 
@@ -185,7 +186,6 @@ export const withLibraryNote = (text: string, note: string): string => `${text}\
 // hub's, so a history view must not show it as something the user wrote. Text that does not end in
 // a note is returned as it is.
 export const withoutLibraryNote = (text: string): { text: string; noteAdded: boolean } => {
-  const start = text.lastIndexOf(`\n\n${OPEN}\n\n`);
-  if (start === -1 || !text.endsWith(`\n\n${CLOSE}`)) return { text, noteAdded: false };
-  return { text: text.slice(0, start), noteAdded: true };
+  const { rest, stripped } = stripTrailingBlock(text, OPEN, CLOSE);
+  return { text: rest, noteAdded: stripped };
 };
