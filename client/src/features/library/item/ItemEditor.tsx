@@ -7,7 +7,6 @@ import { EditorFrame } from '@/components/ui/EditorFrame';
 import { ItemId } from '@/components/ui/ItemId';
 import { Field } from '@/components/ui/Field';
 import { InlineNotice } from '@/components/ui/InlineNotice';
-import type { SaveStatus } from '@/components/ui/SaveState';
 import { SaveState } from '@/components/ui/SaveState';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
@@ -20,6 +19,7 @@ import type { ItemKind, Project, Rule, Runbook } from '../api/types';
 import { useDeleteItem, useProjects, useSaveItem } from '../api/queries';
 import { DeleteDialog } from '../components/DeleteDialog';
 import { setMember } from '../logic/agentDraft';
+import { saveStatus } from '../logic/saveStatus';
 import { JoinPreview } from '../roles/JoinPreview';
 import { RolePicker } from '../roles/RolePicker';
 import { useRoleOptions } from '../roles/useRoleOptions';
@@ -34,16 +34,6 @@ const triggerNotes: Record<Trigger['by'], string> = {
   ALWAYS: 'Loaded in full on every turn.',
   GLOB: '',
   RELEVANCE: 'Loaded when it looks relevant to the message.',
-};
-
-const saveStatus = (dirty: boolean, saving: boolean, failed: boolean): SaveStatus => {
-  if (saving) {
-    return 'saving';
-  }
-  if (failed) {
-    return 'error';
-  }
-  return dirty ? 'unsaved' : 'saved';
 };
 
 const Pattern = ({ children }: { readonly children: string }): ReactElement => (

@@ -1,6 +1,8 @@
 import type { RefObject } from 'react';
 import { useEffect, useRef } from 'react';
 
+import { isTyping } from '@/lib/focus';
+
 import type { Camera } from './useCanvasCamera';
 import { zoomAt } from './view';
 
@@ -58,10 +60,6 @@ export const useCanvasWheel = (camera: Camera): void => {
   }, [host, viewRef, setView, stopFly]);
 };
 
-const typing = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
-
 /** The zoom a Ctrl or Cmd key asks for, or null when the key is not a zoom key. */
 const zoomFactor = (event: KeyboardEvent): number | 'reset' | null => {
   if (!(event.ctrlKey || event.metaKey)) {
@@ -117,7 +115,7 @@ export const useCanvasKeys = (
     };
     const onKey = (event: KeyboardEvent): void => {
       const element = host.current;
-      if (element === null || typing(event.target)) {
+      if (element === null || isTyping(event.target)) {
         return;
       }
       if (!(input.hover.current || document.activeElement === element)) {
