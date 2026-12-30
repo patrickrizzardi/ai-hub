@@ -1,8 +1,8 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { signalOf } from './contract';
+import { runTool, signalOf } from './contract';
 import type { HubOps } from './contract';
-import { reasonField, runGitTool } from './git';
+import { reasonField } from './git';
 import { OWNER_READS } from '../../../../shared/ownerText';
 import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
 
@@ -272,7 +272,7 @@ const readOnly = { annotations: { readOnlyHint: true } };
 
 export const prCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof prCreate>> =>
   tool('pr_create', PR_CREATE_DESCRIPTION, prCreate, async (input) =>
-    runGitTool('Pull request not opened')(async () => ops.git.prCreate(input)),
+    runTool('Pull request not opened', async () => ops.git.prCreate(input)),
   );
 
 export const prReadTool = (ops: HubOps): ReturnType<typeof tool<typeof prNumber>> =>
@@ -280,23 +280,23 @@ export const prReadTool = (ops: HubOps): ReturnType<typeof tool<typeof prNumber>
     'pr_read',
     PR_READ_DESCRIPTION,
     prNumber,
-    async (input) => runGitTool('Pull request not read')(async () => ops.git.prRead(input)),
+    async (input) => runTool('Pull request not read', async () => ops.git.prRead(input)),
     readOnly,
   );
 
 export const prCommentTool = (ops: HubOps): ReturnType<typeof tool<typeof prComment>> =>
   tool('pr_comment', PR_COMMENT_DESCRIPTION, prComment, async (input) =>
-    runGitTool('Comment not added')(async () => ops.git.prComment(input)),
+    runTool('Comment not added', async () => ops.git.prComment(input)),
   );
 
 export const prUpdateTool = (ops: HubOps): ReturnType<typeof tool<typeof prUpdate>> =>
   tool('pr_update', PR_UPDATE_DESCRIPTION, prUpdate, async (input) =>
-    runGitTool('Pull request not changed')(async () => ops.git.prUpdate(input)),
+    runTool('Pull request not changed', async () => ops.git.prUpdate(input)),
   );
 
 export const prMergeTool = (ops: HubOps): ReturnType<typeof tool<typeof prMerge>> =>
   tool('pr_merge', PR_MERGE_DESCRIPTION, prMerge, async (input) =>
-    runGitTool('Merge refused')(async () => ops.git.prMerge(input)),
+    runTool('Merge refused', async () => ops.git.prMerge(input)),
   );
 
 export const issueReadTool = (ops: HubOps): ReturnType<typeof tool<typeof issueNumber>> =>
@@ -304,7 +304,7 @@ export const issueReadTool = (ops: HubOps): ReturnType<typeof tool<typeof issueN
     'issue_read',
     ISSUE_READ_DESCRIPTION,
     issueNumber,
-    async (input) => runGitTool('Issue not read')(async () => ops.git.issueRead(input)),
+    async (input) => runTool('Issue not read', async () => ops.git.issueRead(input)),
     readOnly,
   );
 
@@ -313,18 +313,18 @@ export const issueListTool = (ops: HubOps): ReturnType<typeof tool<typeof issueL
     'issue_list',
     ISSUE_LIST_DESCRIPTION,
     issueList,
-    async (input) => runGitTool('Issues not listed')(async () => ops.git.issueList(input)),
+    async (input) => runTool('Issues not listed', async () => ops.git.issueList(input)),
     readOnly,
   );
 
 export const issueCommentTool = (ops: HubOps): ReturnType<typeof tool<typeof issueComment>> =>
   tool('issue_comment', ISSUE_COMMENT_DESCRIPTION, issueComment, async (input) =>
-    runGitTool('Comment not added')(async () => ops.git.issueComment(input)),
+    runTool('Comment not added', async () => ops.git.issueComment(input)),
   );
 
 export const issueCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof issueCreate>> =>
   tool('issue_create', ISSUE_CREATE_DESCRIPTION, issueCreate, async (input) =>
-    runGitTool('Issue not opened')(async () => ops.git.issueCreate(input)),
+    runTool('Issue not opened', async () => ops.git.issueCreate(input)),
   );
 
 export const prChecksTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBranchOrNamed>> =>
@@ -332,7 +332,7 @@ export const prChecksTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBran
     'pr_checks',
     PR_CHECKS_DESCRIPTION,
     ownBranchOrNamed,
-    async (input) => runGitTool('Checks not read')(async () => ops.git.checks(input)),
+    async (input) => runTool('Checks not read', async () => ops.git.checks(input)),
     readOnly,
   );
 
@@ -341,7 +341,7 @@ export const prProofTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBranc
     'pr_proof',
     PR_PROOF_DESCRIPTION,
     ownBranchOrNamed,
-    async (input) => runGitTool('Proof not read')(async () => ops.git.prProof(input)),
+    async (input) => runTool('Proof not read', async () => ops.git.prProof(input)),
     readOnly,
   );
 
@@ -350,7 +350,7 @@ export const ciLogsTool = (ops: HubOps): ReturnType<typeof tool<typeof ciLogs>> 
     'ci_logs',
     CI_LOGS_DESCRIPTION,
     ciLogs,
-    async (input) => runGitTool('Log not read')(async () => ops.git.ciLogs(input)),
+    async (input) => runTool('Log not read', async () => ops.git.ciLogs(input)),
     readOnly,
   );
 
@@ -363,13 +363,13 @@ export const waitForChecksTool = (
     waitForChecksDescription(waitMs),
     ownBranchOrNamed,
     async (input, extra) =>
-      runGitTool('Wait refused')(async () => ops.git.waitForChecks(signalOf(extra), input)),
+      runTool('Wait refused', async () => ops.git.waitForChecks(signalOf(extra), input)),
     readOnly,
   );
 
 export const watchRunTool = (ops: HubOps): ReturnType<typeof tool<typeof runNaming>> =>
   tool('watch_run', WATCH_RUN_DESCRIPTION, runNaming, async (input) =>
-    runGitTool('Watch refused')(async () => ops.git.watchRun(input)),
+    runTool('Watch refused', async () => ops.git.watchRun(input)),
   );
 
 export const waitForRunTool = (
@@ -381,13 +381,13 @@ export const waitForRunTool = (
     waitForRunDescription(waitMs),
     runNaming,
     async (input, extra) =>
-      runGitTool('Wait refused')(async () => ops.git.waitForRun(signalOf(extra), input)),
+      runTool('Wait refused', async () => ops.git.waitForRun(signalOf(extra), input)),
     readOnly,
   );
 
 export const ciRerunFailedTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBranchOrNamed>> =>
   tool('ci_rerun_failed', CI_RERUN_FAILED_DESCRIPTION, ownBranchOrNamed, async (input) =>
-    runGitTool('Rerun refused')(async () => ops.git.ciRerunFailed(input)),
+    runTool('Rerun refused', async () => ops.git.ciRerunFailed(input)),
   );
 
 export const prListTool = (ops: HubOps): ReturnType<typeof tool<typeof prList>> =>
@@ -395,7 +395,7 @@ export const prListTool = (ops: HubOps): ReturnType<typeof tool<typeof prList>> 
     'pr_list',
     PR_LIST_DESCRIPTION,
     prList,
-    async (input) => runGitTool('Pull requests not listed')(async () => ops.git.prList(input)),
+    async (input) => runTool('Pull requests not listed', async () => ops.git.prList(input)),
     readOnly,
   );
 
@@ -404,7 +404,7 @@ export const prDiffTool = (ops: HubOps): ReturnType<typeof tool<typeof prDiff>> 
     'pr_diff',
     PR_DIFF_DESCRIPTION,
     prDiff,
-    async (input) => runGitTool('Diff not read')(async () => ops.git.prDiff(input)),
+    async (input) => runTool('Diff not read', async () => ops.git.prDiff(input)),
     readOnly,
   );
 
@@ -413,7 +413,7 @@ export const ciRunsTool = (ops: HubOps): ReturnType<typeof tool<typeof ciRuns>> 
     'ci_runs',
     CI_RUNS_DESCRIPTION,
     ciRuns,
-    async (input) => runGitTool('Runs not read')(async () => ops.git.ciRuns(input)),
+    async (input) => runTool('Runs not read', async () => ops.git.ciRuns(input)),
     readOnly,
   );
 
@@ -421,5 +421,5 @@ export const workflowDispatchTool = (
   ops: HubOps,
 ): ReturnType<typeof tool<typeof workflowDispatch>> =>
   tool('workflow_dispatch', WORKFLOW_DISPATCH_DESCRIPTION, workflowDispatch, async (input) =>
-    runGitTool('Workflow not started')(async () => ops.git.workflowDispatch(input)),
+    runTool('Workflow not started', async () => ops.git.workflowDispatch(input)),
   );

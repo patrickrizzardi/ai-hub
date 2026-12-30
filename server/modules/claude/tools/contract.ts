@@ -721,3 +721,11 @@ export const failure = (prefix: string, error: unknown): ToolText => {
   console.error(`${prefix}: unexpected error`, error);
   return toolText(`${prefix}: the hub could not do this. Try again later.`, true);
 };
+
+export const runTool = async (prefix: string, op: () => Promise<string>): Promise<ToolText> => {
+  try {
+    return toolText(await op());
+  } catch (error) {
+    return failure(prefix, error);
+  }
+};

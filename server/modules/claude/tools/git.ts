@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import type { HubOps } from './contract';
 
 /*
@@ -23,16 +23,6 @@ const reasonField = z
   .max(2000)
   .optional()
   .describe('Left out, the hub writes a one-line reason');
-
-const run =
-  (prefix: string) =>
-  async (work: () => Promise<string>): Promise<ReturnType<typeof toolText>> => {
-    try {
-      return toolText(await work());
-    } catch (error) {
-      return failure(prefix, error);
-    }
-  };
 
 const branchField = (what: string): z.ZodString => z.string().min(1).max(200).describe(what);
 
@@ -188,7 +178,7 @@ const sync = {
 
 export const worktreeCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof create>> =>
   tool('worktree_create', WORKTREE_CREATE_DESCRIPTION, create, async (input) =>
-    run('Worktree not created')(async () => ops.git.worktreeCreate(input)),
+    runTool('Worktree not created', async () => ops.git.worktreeCreate(input)),
   );
 
 export const worktreeStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
@@ -196,13 +186,13 @@ export const worktreeStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<s
     'worktree_status',
     WORKTREE_STATUS_DESCRIPTION,
     {},
-    async () => run('Worktree status refused')(async () => ops.git.worktreeStatus()),
+    async () => runTool('Worktree status refused', async () => ops.git.worktreeStatus()),
     { annotations: { readOnlyHint: true } },
   );
 
 export const worktreeRemoveTool = (ops: HubOps): ReturnType<typeof tool<typeof remove>> =>
   tool('worktree_remove', WORKTREE_REMOVE_DESCRIPTION, remove, async (input) =>
-    run('Worktree not removed')(async () => ops.git.worktreeRemove(input)),
+    runTool('Worktree not removed', async () => ops.git.worktreeRemove(input)),
   );
 
 export const gitStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
@@ -210,7 +200,7 @@ export const gitStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<string
     'git_status',
     GIT_STATUS_DESCRIPTION,
     {},
-    async () => run('git status refused')(async () => ops.git.status()),
+    async () => runTool('git status refused', async () => ops.git.status()),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -220,7 +210,7 @@ export const gitDiffTool = (ops: HubOps): ReturnType<typeof tool<typeof diff>> =
     GIT_DIFF_DESCRIPTION,
     diff,
     async ({ mode = 'unstaged', paths }) =>
-      run('git diff refused')(async () => ops.git.diff({ mode, paths })),
+      runTool('git diff refused', async () => ops.git.diff({ mode, paths })),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -229,7 +219,7 @@ export const gitLogTool = (ops: HubOps): ReturnType<typeof tool<typeof log>> =>
     'git_log',
     GIT_LOG_DESCRIPTION,
     log,
-    async (input) => run('git log refused')(async () => ops.git.log(input)),
+    async (input) => runTool('git log refused', async () => ops.git.log(input)),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -238,7 +228,7 @@ export const gitShowTool = (ops: HubOps): ReturnType<typeof tool<typeof show>> =
     'git_show',
     GIT_SHOW_DESCRIPTION,
     show,
-    async (input) => run('git show refused')(async () => ops.git.show(input)),
+    async (input) => runTool('git show refused', async () => ops.git.show(input)),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -247,33 +237,33 @@ export const gitReadTool = (ops: HubOps): ReturnType<typeof tool<typeof read>> =
     'git_read',
     GIT_READ_DESCRIPTION,
     read,
-    async (input) => run('git read refused')(async () => ops.git.read(input)),
+    async (input) => runTool('git read refused', async () => ops.git.read(input)),
     { annotations: { readOnlyHint: true } },
   );
 
 export const gitCommitTool = (ops: HubOps): ReturnType<typeof tool<typeof commit>> =>
   tool('git_commit', GIT_COMMIT_DESCRIPTION, commit, async (input) =>
-    run('Commit refused')(async () => ops.git.commit(input)),
+    runTool('Commit refused', async () => ops.git.commit(input)),
   );
 
 export const gitPushTool = (ops: HubOps): ReturnType<typeof tool<typeof remove>> =>
   tool('git_push', GIT_PUSH_DESCRIPTION, remove, async (input) =>
-    run('Push refused')(async () => ops.git.push(input)),
+    runTool('Push refused', async () => ops.git.push(input)),
   );
 
 export const gitSyncTool = (ops: HubOps): ReturnType<typeof tool<typeof sync>> =>
   tool('git_sync', GIT_SYNC_DESCRIPTION, sync, async (input) =>
-    run('Sync refused')(async () => ops.git.sync(input)),
+    runTool('Sync refused', async () => ops.git.sync(input)),
   );
 
 export const gitMergeTool = (ops: HubOps): ReturnType<typeof tool<typeof remove>> =>
   tool('git_merge', GIT_MERGE_DESCRIPTION, remove, async (input) =>
-    run('Merge refused')(async () => ops.git.merge(input)),
+    runTool('Merge refused', async () => ops.git.merge(input)),
   );
 
 export const gitAttachGithubTool = (ops: HubOps): ReturnType<typeof tool<typeof attach>> =>
   tool('git_attach_github', GIT_ATTACH_GITHUB_DESCRIPTION, attach, async (input) =>
-    run('Attach refused')(async () => ops.git.attachGithub(input)),
+    runTool('Attach refused', async () => ops.git.attachGithub(input)),
   );
 
-export { reasonField, run as runGitTool };
+export { reasonField };
