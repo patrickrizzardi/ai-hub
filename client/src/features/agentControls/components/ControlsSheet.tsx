@@ -2,6 +2,7 @@ import * as RadixDialog from '@radix-ui/react-dialog';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useEffect, useRef } from 'react';
 
+import { SheetGrabHandle, SheetOverlay } from '@/components/ui/BottomSheet';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
@@ -58,7 +59,7 @@ export const ControlsSheet = ({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-20 bg-scrim" />
+        <SheetOverlay />
         <RadixDialog.Content
           ref={content}
           onOpenAutoFocus={(event) => {
@@ -72,10 +73,7 @@ export const ControlsSheet = ({
             'max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-h-[88dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-sheet max-sm:rounded-b-none',
           )}
         >
-          <span
-            aria-hidden="true"
-            className="mx-auto mt-2 hidden h-1 w-9 flex-none rounded-round bg-line-strong max-sm:block"
-          />
+          <SheetGrabHandle className="hidden max-sm:block" />
           <div className="grid flex-none grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 px-[18px] pt-4 pb-3 max-sm:px-4 max-sm:pt-3">
             <span
               className={cx(
