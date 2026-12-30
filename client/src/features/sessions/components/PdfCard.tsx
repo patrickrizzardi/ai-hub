@@ -8,10 +8,12 @@ import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
 
+import { useFileGone } from '../api/files';
 import { fileUrl } from '../api/uploads';
 import type { PreviewSize } from '../logic/pdfFirstPage';
 import { drawFirstPage, PREVIEW_HEIGHT, PREVIEW_WIDTH } from '../logic/pdfFirstPage';
 import { pdfCaption } from '../logic/sharedMedia';
+import { GoneRow } from './GoneRow';
 
 type Phase = 'drawing' | 'drawn' | 'none';
 
@@ -65,7 +67,7 @@ const PagePreview = ({
   </div>
 );
 
-export const PdfCard = ({ file }: { readonly file: SessionFile }): ReactElement => {
+const LivePdfCard = ({ file }: { readonly file: SessionFile }): ReactElement => {
   const url = fileUrl(file.id);
   const { canvas, phase } = useFirstPage(url);
   return (
@@ -109,4 +111,16 @@ export const PdfCard = ({ file }: { readonly file: SessionFile }): ReactElement 
       </div>
     </div>
   );
+};
+
+export const PdfCard = ({ file }: { readonly file: SessionFile }): ReactElement => {
+  const gone = useFileGone(file, true);
+  if (gone) {
+    return (
+      <ul aria-label="Files" className="m-0 grid list-none gap-1 p-0">
+        <GoneRow file={file} />
+      </ul>
+    );
+  }
+  return <LivePdfCard file={file} />;
 };
