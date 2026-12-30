@@ -11,6 +11,8 @@ import {
 import { repoGit } from '../git/repoGit';
 import type { Identity } from '../git/repoGit';
 import { WorktreeError } from './errors';
+import { closeGoneHolders, holderRefusal } from './heldBranch';
+import type { HolderTools } from './heldBranch';
 import { isProtectedBranch, repoInfo } from './github';
 import { fetchedPullHead, reviewBranchOf } from './review';
 import { fetchHeld, fetchRepo } from './fetch';
@@ -362,6 +364,10 @@ export const createWorktree = async ({
   const planned = await planOf(userId, project, givenBase);
   await refuseMergeOnly(project, branch, planned);
   const ownRef = branchRefOf(project, branch);
+  const keptBecause = await closeGoneHolders(
+    { userId, projectId: project.id, branch },
+    holderTools,
+  );
   return withProjectLock(project.id, async () => {
     const { repoDir, baseRef, baseTip, plan } = await baseUnderLock(project, planned, async () =>
       planOf(userId, project, givenBase),
@@ -385,10 +391,12 @@ export const createWorktree = async ({
       baseBranch: base,
       path: newWorktreePath(),
       startSha: remoteTip ?? baseTip,
-    }).catch((error: unknown) => {
+    }).catch(async (error: unknown) => {
       if (error instanceof UniqueConstraintError) {
-        throw new WorktreeError(
-          `The branch ${branch} is already checked out in another session's worktree or a worktree of the owner's own in this project, or this session got one meanwhile. Pick another branch name.`,
+        throw await holderRefusal(
+          { userId, projectId: project.id, branch },
+          holderTools,
+          keptBecause,
         );
       }
       throw error;
@@ -726,3 +734,5 @@ export const clearAttention = async (row: Worktree): Promise<void> => {
   await row.update({ status: 'active', attention: null });
   publishWorktree(row);
 };
+
+const holderTools: HolderTools = { exists, assessLoss, removeWorktree };
