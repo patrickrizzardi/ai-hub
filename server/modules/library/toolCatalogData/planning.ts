@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The planning session and plan tools.
 export const PLANNING_TOOLS = {
   mcp__hub__edit_plan: {
     category: 'planning',

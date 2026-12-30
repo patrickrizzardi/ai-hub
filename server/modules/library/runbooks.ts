@@ -12,13 +12,6 @@ import { assertProjectItem } from './projectItems';
 import { assertRolesOwned } from './roles';
 import { within } from './transaction';
 
-/*
- * A user's runbooks: every way to read and write them, shaped exactly like rules.ts (see there for
- * how ownership, validation, token counts and errors work). Deleting a runbook also removes it
- * from every agent that used it (the agentRunbooks link cascades).
- */
-
-// The runbooks with the ids of their roles, the shape the API returns.
 export const viewsOfRunbooks = async (
   rows: Array<Runbook>,
   transaction?: Transaction,
@@ -29,7 +22,6 @@ export const viewsOfRunbooks = async (
     where: { runbookId: rows.map((row) => row.id) },
     ...(transaction === undefined ? {} : { transaction }),
   });
-  // one pass for the whole list; the rows are all one user's
   const agents = await findItemAgents(first.userId, 'runbook', transaction);
   return rows.map((row) => ({
     ...row.get({ plain: true }),
@@ -50,7 +42,6 @@ export const viewOfRunbook = async (
   return view;
 };
 
-// GET /runbooks, with the same `projectId` query as GET /rules (rules.ts findAllRules).
 export const findAllRunbooks = async (
   userId: number,
   query?: unknown,
@@ -64,8 +55,6 @@ export const findAllRunbooks = async (
   );
 };
 
-// The caller's runbooks as a list shows them, with no content, roles or agents read, in no
-// particular order.
 export const findRunbookList = async (
   userId: number,
 ): Promise<Array<Pick<RunbookView, 'id' | 'name' | 'description' | 'projectId'>>> =>
@@ -85,14 +74,12 @@ const findRunbookRow = async (userId: number, id: number): Promise<Runbook> => {
 export const findRunbook = async (userId: number, id: number): Promise<RunbookView> =>
   viewOfRunbook(await findRunbookRow(userId, id));
 
-// The user's runbooks among these ids; an id that is not the user's is simply not returned.
 export const findRunbooksByIds = async (
   userId: number,
   ids: Array<number>,
 ): Promise<Array<Runbook>> =>
   ids.length === 0 ? [] : Runbook.findAll({ where: { id: ids, userId } });
 
-// Replaces the runbook's roles with these (already owned) ones.
 const replaceRoles = async (
   userId: number,
   runbookId: number,
@@ -107,7 +94,6 @@ const replaceRoles = async (
   );
 };
 
-// Pass a transaction to write as part of it (transaction.ts); otherwise the save is its own.
 export const saveRunbook = async (
   userId: number,
   input: unknown,
@@ -139,8 +125,6 @@ export const updateRunbook = async (
   const { roleIds, projectId, ...fields } = v.parse(RunbookUpdateSchema, input);
   try {
     return await within(outer, async (transaction) => {
-      // locked first, so a save of the same runbook waits, and read for the project it keeps when the
-      // body leaves projectId out
       const current = await Runbook.findOne({
         attributes: ['projectId'],
         where: { id, userId },
@@ -177,7 +161,6 @@ export const updateRunbook = async (
   }
 };
 
-// Pass a transaction to delete as part of it (an approved delete request, changes.ts).
 export const deleteRunbook = async (
   userId: number,
   id: number,
@@ -190,9 +173,6 @@ export const deleteRunbook = async (
   if (removed === 0) throw new LibraryError('No such runbook', 'notFound');
 };
 
-// The agents that get this runbook, by hand or through a shared role they have not excluded, each
-// with the reason (shared/validation/ItemAgents.ts), so a client can say who uses it and warn
-// before a delete removes it from all of them.
 export const findRunbookAgents = async (userId: number, id: number): Promise<Array<ItemAgent>> => {
   await findRunbookRow(userId, id);
   return (await findItemAgents(userId, 'runbook')).get(id) ?? [];

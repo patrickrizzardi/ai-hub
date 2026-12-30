@@ -44,25 +44,6 @@ import { LibraryError } from './errors';
 import { assertNotProjectItems } from './projectItems';
 import { within } from './transaction';
 
-/*
- * A user's agents: every way to read and write them, shaped like rules.ts (see there for how
- * ownership, validation and errors work). An agent is its own row plus the roles, rules, runbooks
- * and projects it uses and the rules and runbooks it excludes (agentLibrary.ts says what they
- * add up to), so a save writes them in one transaction and every read returns them
- * (AgentView). A project link is the agent's permission to be launched in that project
- * (projects/launch.ts checks it). An update replaces the whole set of links, which makes it
- * idempotent: the same body twice leaves the same agent. The links cannot cross users: the ids are
- * checked against the caller's own rows here, and the composite foreign keys in the database
- * refuse it anyway. Its board edit access (boardGrants rows, board/grants.ts) travels on the view
- * too, and an update that names it replaces that agent's rows in the same transaction. The
- * definition and tools counts start null and are nulled by the database when either changes; the
- * count worker (countWorker.ts) fills them in. Deleting an agent also removes
- * its links and exclusions (the join tables cascade). Agent names are not unique,
- * so a save has no 'conflict' to report.
- */
-
-// Compile-time only: every tool the hub offers must be a tool the SDK has, so an SDK rename or
-// removal fails the build here instead of handing an agent a tool that does not exist.
 type MustBeTrue<T extends true> = T;
 export type EveryHubToolExistsInSdk = MustBeTrue<
   (typeof claudeTools)[number] extends (typeof BUILTIN_TOOL_NAMES)[number] ? true : false
@@ -72,7 +53,6 @@ interface LinkRow {
   agentId: number;
 }
 
-// agentId -> the ids it links to, ascending
 const idsByAgent = <T extends LinkRow>(
   links: Array<T>,
   target: (link: T) => number,
@@ -85,8 +65,6 @@ const idsByAgent = <T extends LinkRow>(
   return grouped;
 };
 
-// What an agent uses: the ids of its roles, rules, runbooks and projects, and of the rules and
-// runbooks it excludes.
 export interface AgentLinks {
   roleIds: Array<number>;
   ruleIds: Array<number>;
@@ -109,7 +87,6 @@ const toView = (
   boardGrants,
 });
 
-// The statuses the agent holds a boardGrants row on, in the board's order.
 const boardGrantsOf = async (
   userId: number,
   agentId: number,
@@ -121,8 +98,6 @@ const boardGrantsOf = async (
     ),
   );
 
-// The agents as views. The reads run one after another: with a transaction they share its one
-// connection, and without one the agents are few and each read is a single indexed query.
 export const viewsOf = async (
   agents: Array<Agent>,
   transaction?: Transaction,
@@ -171,11 +146,6 @@ export const viewsOf = async (
   );
 };
 
-// Throws a 'notFound' unless every id is one of the caller's own rules (or runbooks, or projects),
-// and a 'conflict' when a rule or runbook attached or excluded is a project item, which reaches its
-// project's sessions by itself (projectItems.ts). The counts run one after another: they share the
-// transaction's one connection, and pg warns of a query issued while another is running on it (an
-// error from pg 9).
 export const assertOwned = async (
   userId: number,
   links: AgentLinks,
@@ -213,8 +183,6 @@ export const assertOwned = async (
   }
 };
 
-// A server's view lists the agents it is attached to, so the clients showing it hear of a change
-// to those lists once it is committed (a push before the commit would read the old rows).
 const pushMcpServersAfterCommit = (
   userId: number,
   serverIds: Array<number>,
@@ -279,7 +247,6 @@ export const findAgent = async (userId: number, id: number): Promise<AgentView> 
   return view;
 };
 
-// Pass a transaction to write as part of it (transaction.ts); otherwise the save is its own.
 export const saveAgent = async (
   userId: number,
   input: unknown,
@@ -309,16 +276,10 @@ export const saveAgent = async (
     const created = await Agent.create({ ...fields, userId }, { transaction });
     await replaceLinks(created.id, userId, links, transaction);
     pushMcpServersAfterCommit(userId, links.mcpServerIds, transaction);
-    // a new agent has no seat, so no group
     return toView(created, links, [], []);
   });
 };
 
-/*
- * `boardChanged` is true when the save named boardGrants and they differ from the stored rows, or named
- * boardAdmin and it differs from the stored value: the
- * route pushes the agent's row then (pushAgents), since a client's agent list may show them.
- */
 export const updateAgentWithGrants = async (
   userId: number,
   id: number,
@@ -342,8 +303,6 @@ export const updateAgentWithGrants = async (
     ...fields
   } = v.parse(AgentUpdateSchema, input);
   return within(outer, async (transaction) => {
-    // The row is locked first, so two saves of one agent run one after the other and cannot
-    // interleave their delete and insert of the links; it also gives the boardAdmin the save replaces.
     const before = await Agent.findOne({
       attributes: ['boardAdmin'],
       where: { id, userId },
@@ -352,8 +311,6 @@ export const updateAgentWithGrants = async (
     });
     if (before === null) throw new LibraryError('No such agent', 'notFound');
     const adminChanged = boardAdmin !== undefined && boardAdmin !== before.boardAdmin;
-    // a description, defaultWatch, boardScope or verifierLens left out of the body is left as it is
-    // stored; a null description or verifierLens clears it
     const [count, [updated]] = await Agent.update(
       {
         ...fields,
@@ -369,7 +326,6 @@ export const updateAgentWithGrants = async (
     const attachedBefore = (
       await AgentMcpServer.findAll({ where: { agentId: id }, transaction })
     ).map((link) => link.mcpServerId);
-    // left out of the body, the agent keeps the servers it has
     const links: AgentLinks = {
       roleIds,
       ruleIds,
@@ -392,7 +348,6 @@ export const updateAgentWithGrants = async (
     if (boardGrants === undefined || sameStatuses(stored, boardGrants)) {
       return { agent: toView(updated, links, groupProjects, stored), boardChanged: adminChanged };
     }
-    // this agent's rows only: every other agent's grants stay as they are
     await BoardGrant.destroy({ where: { userId, agentId: id }, transaction });
     await BoardGrant.bulkCreate(
       boardGrants.map((status) => ({ userId, agentId: id, status })),
@@ -402,7 +357,6 @@ export const updateAgentWithGrants = async (
   });
 };
 
-// Both lists are in the board's order, so equal sets are equal arrays.
 const sameStatuses = (a: Array<TaskStatus>, b: Array<TaskStatus>): boolean =>
   a.length === b.length && a.every((status, index) => status === b[index]);
 
@@ -413,14 +367,6 @@ export const updateAgent = async (
   outer?: Transaction,
 ): Promise<AgentView> => (await updateAgentWithGrants(userId, id, input, outer)).agent;
 
-/*
- * Pass a transaction to delete as part of it (an approved delete request, changes.ts). Under the
- * user's chart lock, as a seat's delete is (org/org.ts): the agent's seat and lines go with it
- * through their keys, and a line PATCH that holds a line's row lock while it needs a key-share lock
- * on the seat would otherwise take those locks in the other order and deadlock. Its id leaves the
- * org's verifier list and every plan's own list in the same transaction, since nothing in the
- * database ties those lists to the agents table.
- */
 export const deleteAgent = async (
   userId: number,
   id: number,
@@ -438,8 +384,6 @@ export const deleteAgent = async (
   if (removed === 0) throw new LibraryError('No such agent', 'notFound');
 };
 
-// The caller's agents as a list shows them, with no links read: id, name and description, in no
-// particular order.
 export const findAgentList = async (
   userId: number,
 ): Promise<Array<Pick<AgentView, 'id' | 'name' | 'description'>>> =>
@@ -447,7 +391,6 @@ export const findAgentList = async (
     ({ id, name, description }) => ({ id, name, description }),
   );
 
-// The caller's agents with these ids, by name: what "used by" lists on a rule or a runbook show.
 export const findAgentSummaries = async (
   userId: number,
   agentIds: Array<number>,
@@ -461,13 +404,6 @@ export const findAgentSummaries = async (
   return agents.map(({ id, name }) => ({ id, name }));
 };
 
-/*
- * Who gets each rule or runbook of one kind, with the reason (agentLibrary.ts: the one resolver the
- * agent's tabs use), read for the user's whole library in one pass. A project item is attached to
- * no agent: its entry is the agents that may use its project (agentAccess.ts), by name, whose sessions there it
- * reaches (shared/validation/ItemAgents.ts). Pass the transaction to read what a save has just
- * written.
- */
 export const findItemAgents = async (
   userId: number,
   kind: ItemKind,
@@ -490,15 +426,11 @@ export const findItemAgents = async (
   return byItem;
 };
 
-// The agents that may use a project, by name as given: who a project's rule or runbook reaches
-// (byHand false, no viaRoles: it reaches their sessions in that project). O(agents).
 export const agentsOfProject = (agents: Array<AgentView>, projectId: number): Array<ItemAgent> =>
   agents
     .filter((agent) => effectiveProjectIds(agent).includes(projectId))
     .map((agent) => ({ id: agent.id, name: agent.name, byHand: false, viaRoles: [] }));
 
-// The agent's detail beyond its view: its roles, and the rules and runbooks it gets with the reason
-// for each (agentLibrary.ts), worked out on the server so a client never resolves roles itself.
 export const findAgentLibrary = async (
   agent: AgentView,
 ): Promise<Pick<AgentDetail, 'roles' | 'rules' | 'runbooks'>> => {

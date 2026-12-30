@@ -17,22 +17,6 @@ import RuleRole from '../../database/models/RuleRole';
 import Runbook from '../../database/models/Runbook';
 import RunbookRole from '../../database/models/RunbookRole';
 
-/*
- * Which rules and runbooks an agent gets, and why. The rules of the game (shared/validation/
- * AgentLibrary.ts, Role.ts, BulkAgent.ts) are decided here once, as pure functions over rows that
- * were already loaded, so the agent's detail, the role-impact answers, the bulk review and the
- * context a turn is built from cannot disagree:
- *
- *  - an item is attached when the agent has it by hand, or one of the agent's roles brings it in
- *    and the agent has not excluded it;
- *  - the sections, totals and deltas below are all derived from that one test.
- *
- * Nothing here touches the database except loadLibrary and the two effective-id readers at the end.
- */
-
-// A rule or a runbook as the resolver sees it. `trigger` is null for a runbook, which is sent up
-// front like an ALWAYS rule; `tokens` is the stored count of what the agent gets (a rule's
-// content, a runbook's header).
 export interface LibraryItem {
   id: number;
   name: string;
@@ -43,13 +27,11 @@ export interface LibraryItem {
 }
 
 export interface Library {
-  // the user's roles, by name ignoring case
   roles: Array<RoleSummary>;
   rules: Array<LibraryItem>;
   runbooks: Array<LibraryItem>;
 }
 
-// What decides which items an agent gets.
 export interface AgentItems {
   roleIds: Array<number>;
   ruleIds: Array<number>;
@@ -60,7 +42,6 @@ export interface AgentItems {
 
 export type ItemKind = 'rule' | 'runbook';
 
-// Names compare ignoring case, then by id, so an order never depends on the database's collation.
 const byName = (a: { id: number; name: string }, b: { id: number; name: string }): number => {
   const [x, y] = [a.name.toLowerCase(), b.name.toLowerCase()];
   if (x !== y) return x < y ? -1 : 1;
@@ -70,10 +51,6 @@ const byName = (a: { id: number; name: string }, b: { id: number; name: string }
 export const sortedByName = <T extends { id: number; name: string }>(items: Array<T>): Array<T> =>
   [...items].sort(byName);
 
-/*
- * Why one item is or is not in one agent. `viaRoleIds` are the agent's roles (in the order given)
- * that bring the item in, whether or not the agent excluded it.
- */
 interface ItemState {
   viaRoleIds: Array<number>;
   byHand: boolean;
@@ -98,29 +75,15 @@ const stateOf = (
   };
 };
 
-/*
- * The one rule for whether an agent gets a rule or runbook: attached by hand always wins, and a role
- * brings an item in unless the agent excluded it. Every resolver (the library views, the ids a turn
- * is built from, and a session view's stale items, sessions/sessions.ts) decides through this.
- */
 export const getsItem = (byHand: boolean, viaRole: boolean, excluded: boolean): boolean =>
   byHand || (viaRole && !excluded);
 
-/*
- * The one rule for whether a rule or runbook reaches a session (claude/context/loadContext.ts reads
- * every session's rows through it): a global item (projectId null) when the session's agent gets it
- * (`attached`, getsItem), a project item when the session is in its project, whatever the agent's
- * links say, and in no other session. A session with no project gets no project item. What the
- * item's trigger then does with it is the same either way.
- */
 export const reachesSession = (
   itemProjectId: number | null,
   attached: boolean,
   sessionProjectId: number | null,
 ): boolean => (itemProjectId === null ? attached : itemProjectId === sessionProjectId);
 
-// The ids of one kind an agent gets, from its hand-attached ids, the ids its roles bring in, and
-// its exclusions.
 const effectiveIds = (
   hand: Array<number>,
   viaRole: Array<number>,
@@ -143,11 +106,9 @@ const handOf = (agent: AgentItems, kind: ItemKind): ReadonlySet<number> =>
 const excludedOf = (agent: AgentItems, kind: ItemKind): ReadonlySet<number> =>
   new Set(kind === 'rule' ? agent.excludedRuleIds : agent.excludedRunbookIds);
 
-// The agent's roles that exist, by name: the order the library groups use.
 export const agentRolesOf = (library: Library, roleIds: Array<number>): Array<RoleSummary> =>
   library.roles.filter((role) => roleIds.includes(role.id));
 
-// The items of one kind the agent gets.
 export const attachedItems = (
   library: Library,
   agent: AgentItems,
@@ -159,10 +120,6 @@ export const attachedItems = (
   return itemsOf(library, kind).filter((item) => stateOf(item, roleIds, hand, excluded).attached);
 };
 
-// For every item of one kind, the agents that get it and why, in one pass over the agents (the
-// ItemAgents.ts contract): the list GET /rules/:id/agents answers with, and, by its length, the
-// `agentCount` of every row in the rule and runbook lists. Every item has an entry, empty when no
-// agent gets it; each list is by agent name.
 export const agentsByItem = (
   library: Library,
   agents: Array<AgentItems & { id: number; name: string }>,
@@ -189,8 +146,6 @@ export const agentsByItem = (
   return grouped;
 };
 
-// The first role (by name) of `roleIds` that is among the item's, and the rest of the item's
-// roles that are in `roleIds`.
 const split = (
   roleIds: Array<number>,
   roles: Array<RoleSummary>,
@@ -202,8 +157,6 @@ const split = (
 const isOnDemand = (item: LibraryItem): boolean =>
   item.trigger === 'GLOB' || item.trigger === 'RELEVANCE';
 
-// The tokens of items the agent sends up front and when triggered. `complete` is false while any
-// item has no count yet, and both figures are then lower bounds.
 export const totalsOf = (items: Array<LibraryItem>): TokenTotals => {
   const totals: TokenTotals = { upFront: 0, onDemand: 0, complete: true };
   for (const item of items) {
@@ -218,7 +171,6 @@ export const totalsOf = (items: Array<LibraryItem>): TokenTotals => {
   return totals;
 };
 
-// The change in an agent's tokens when it gains some items and loses others (lost counts negative).
 export const deltaOf = (gained: Array<LibraryItem>, lost: Array<LibraryItem>): TokenTotals => {
   const gain = totalsOf(gained);
   const loss = totalsOf(lost);
@@ -248,11 +200,6 @@ interface Group<Item> {
   items: Array<Item>;
 }
 
-/*
- * One tab for one agent, as AgentLibrary.ts describes it. `shape` turns an item and its state
- * into the wire item of the kind. A `hand` group and an `available` group with no items are left
- * out; a `via` group is always there, one for each role of the agent.
- */
 const sectionOf = <Item extends { name: string; id: number }>(
   library: Library,
   agent: AgentItems,
@@ -344,8 +291,6 @@ export const runbookSection = (library: Library, agent: AgentItems): AgentRunboo
   };
 };
 
-// The role that explains why an agent has an item, for the bulk review: null when it is attached
-// by hand (which wins when both are true), else the first of the agent's roles that brings it in.
 export const viaRoleOf = (
   library: Library,
   agent: AgentItems,
@@ -357,16 +302,8 @@ export const viaRoleOf = (
   return roles.find((role) => item.roleIds.includes(role.id)) ?? null;
 };
 
-/*
- * The database side. loadLibrary reads everything the resolver needs in five queries; rules and
- * runbooks are cheap rows, and the user's whole library is what every answer above is about. The
- * library is the global items only: a project item is never attached, so it is in no attachment
- * list, total, role impact or bulk review built here, and reaches sessions through reachesSession
- * alone. (The agent page shows it in a locked "In <project>" group, drawn from the Library's lists.)
- */
 export const loadLibrary = async (userId: number, transaction?: Transaction): Promise<Library> => {
   const options = transaction === undefined ? {} : { transaction };
-  // one after another: they share the transaction's one connection
   const roles = await Role.findAll({ where: { userId }, ...options });
   const rules = await Rule.findAll({ where: { userId, projectId: null }, ...options });
   const runbooks = await Runbook.findAll({ where: { userId, projectId: null }, ...options });
@@ -407,12 +344,6 @@ export const loadLibrary = async (userId: number, transaction?: Transaction): Pr
   };
 };
 
-/*
- * The ids of the rules and runbooks an agent has attached: what is attached by hand plus what the
- * agent's roles bring in, minus what it excluded. Two queries each, with no need to load the
- * user's whole library. A session's rows are these plus its project's items, through reachesSession
- * (claude/context/loadContext.ts), never these alone.
- */
 export const effectiveRuleIds = async (
   agent: Pick<AgentItems, 'roleIds' | 'ruleIds' | 'excludedRuleIds'> & { userId: number },
 ): Promise<Array<number>> => {

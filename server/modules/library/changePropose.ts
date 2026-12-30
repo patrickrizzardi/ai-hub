@@ -29,37 +29,15 @@ import { LibraryError } from './errors';
 import { withEditsApplied } from './itemEdits';
 import { revisionOf, editsStart, textNoteFor } from './changeRevision';
 
-/*
- * Proposing a Library change or a delete: a new request, a fold into the item's pending request, or
- * a replacement of it (changes.ts has the whole story; changeFold.ts the merge). A proposal for an
- * item that has a pending request is the same job as one of its authors (sameJob.ts: the same agent,
- * a hand-off lineage, a dispatcher and its dispatched, or siblings) or it is not. The same job
- * revises: its proposal becomes a new request and the old is replaced, the other authors' edits made
- * again on top of it (changeFold.ts rebuildAround). An unrelated job folds into the request, as
- * before. Either way the item never has two pending requests. proposeChange and proposeDelete are
- * called by the hub op bound to the proposing session (sessions/hubLibraryWrite.ts) and by the hub's
- * own proposals (git actions, SSH access and toolchain requests, which are never folded).
- */
-
 export const MAX_PENDING_PER_AGENT = 25;
 
-// The proposing session and its agent, both the user's, fixed by the hub op from the run; both null
-// for a request the hub files itself (rulesSync/publish.ts): no one is told, and no agent cap applies.
 export interface Proposer {
   userId: number;
   agentId: number | null;
   sessionId: string | null;
 }
 
-// The hub's own proposal runs under a project's lock while an approval holds its request's row and
-// waits for that lock: unbounded, they would wait on each other. It gives up after 3 s instead.
 const HUB_PROPOSAL_LOCK_WAIT_MS = 3000;
-/*
- * Holds the proposer's row (the user's, for the hub's) so its proposals, replacements and cap run in
- * turn. For an agent that proposes to a folded kind, call it after the item's card is locked
- * (agentAfterCard): an approval holds the card's row and then writes the item, which can be the
- * agent's own row (its definition, the org chart), so the other order deadlocks.
- */
 export const holdProposer = async (proposer: Proposer, transaction: Transaction): Promise<void> => {
   if (proposer.agentId === null) {
     await sequelize.query(`SET LOCAL lock_timeout = ${HUB_PROPOSAL_LOCK_WAIT_MS}`, { transaction });
@@ -81,19 +59,12 @@ export const holdProposer = async (proposer: Proposer, transaction: Transaction)
   if (held.length === 0) throw new LibraryError('Your agent no longer exists', 'notFound');
 };
 
-/*
- * The proposing agent's pending requests the new one replaces, for a kind that is not folded (a git
- * action, an SSH access request, a toolchain request): those of the same operation for the same
- * item, by kind and the name it asks for for a create (every pending one of the kind with a null
- * name). Another agent's are never among them. Read under the agent's lock (holdProposer).
- */
 const predecessorsOf = async (
   proposer: Proposer,
   proposal: {
     kind: LibraryChangeKind;
     operation: LibraryChangeOperation;
     targetId: number | null;
-    // null: every pending create of the kind, whatever it asks for
     name: string | null;
   },
   transaction: Transaction,
@@ -123,12 +94,9 @@ const predecessorsOf = async (
     )
   ).map(({ id }) => id);
 
-// Whether the proposer's row is held after the item's card, not before (see holdProposer).
 const agentAfterCard = (proposer: Proposer, foldable: boolean): boolean =>
   foldable && proposer.agentId !== null;
 
-// Refuses past the cap on the pending requests the agent wrote to; the ones this proposal replaces
-// do not count, so proposing again for an item never runs into it.
 const checkCap = async (
   proposer: Proposer,
   replacing: number,
@@ -144,10 +112,6 @@ const checkCap = async (
   }
 };
 
-/*
- * Marks the pending card as that cannot be approved and to be redone by its authors (nobody is asked yet:
- * that is the sessions module's, after the commit). O(1).
- */
 export const markClash = async (
   userId: number,
   id: number,
@@ -161,11 +125,6 @@ export const markClash = async (
   await clearAsked(userId, id, transaction);
 };
 
-/*
- * Marks the earlier requests replaced by the new one, only those still waiting: one approved or
- * rejected meanwhile keeps its decision. Answers the ids it actually replaced, so the caller never
- * says it replaced a request it did not.
- */
 const replacePending = async (
   userId: number,
   predecessors: Array<number>,
@@ -187,11 +146,6 @@ interface ItemOf {
   targetId: number | null;
 }
 
-/*
- * One proposal at a time per item, whoever proposes: without it two agents that find no card for an
- * item would each make one. The key is the user's, the kind, the operation and the item (a create
- * has no item yet, so all creates of a kind take turns). Held until the transaction ends.
- */
 const lockItem = async (
   { userId, kind, operation, targetId }: ItemOf,
   transaction: Transaction,
@@ -203,12 +157,6 @@ const lockItem = async (
   });
 };
 
-/*
- * The pending card for the item, locked: by kind, operation and targetId for an update or a delete,
- * by kind and the name it asks for for a create; null when there is none. The oldest when an older
- * version of the hub left several. A card that waits only in a chat is never one (only an SSH
- * access request does, and it is not folded).
- */
 const pendingCardOf = async (
   userId: number,
   item: {
@@ -233,8 +181,6 @@ const pendingCardOf = async (
     : LibraryChange.findOne({ where: { id: found.id, userId }, transaction });
 };
 
-// What the agent that proposed is told of a card being redone by others: only an author may write
-// to it, so nothing of another's part is dropped without them.
 const refuseNotAuthor = async (
   userId: number,
   card: LibraryChange,
@@ -250,11 +196,6 @@ const refuseNotAuthor = async (
   );
 };
 
-/*
- * The proposer joins the card as an author, its reason and session now the latest, and the card's
- * fields are what the fold made of them. Under the cap only when this is a card the agent has not
- * written to yet.
- */
 const writeToCard = async (
   { proposer, card, reason }: { proposer: Proposer; card: LibraryChange; reason: string },
   fields: {
@@ -296,13 +237,10 @@ interface NewCard {
   targetId: number | null;
   base: LibraryChangeFields | null;
   proposed: LibraryChangeFields;
-  // the fields the proposal set, kept with the author's entry of a create
   given?: Record<string, unknown>;
   reason: string;
 }
 
-// A new request for an item that has no pending one (or of a kind that is not folded, which replaces
-// the same agent's earlier one), checked as a proposal is.
 const newCard = async (
   { proposer, kind, operation, targetId, base, proposed, given, reason }: NewCard,
   transaction: Transaction,
@@ -372,14 +310,12 @@ interface FoldInto {
   operation: LibraryChangeOperation;
   targetId: number | null;
   base: LibraryChangeFields | null;
-  // the item with the proposal's fields applied, the proposal on its own (null for the org chart)
   fresh: LibraryChangeFields | null;
   card: LibraryChange;
   reason: string;
   transaction: Transaction;
 }
 
-// The proposal merged into the item's pending card (or the card sent back when it no longer applies).
 const foldIntoCard = async ({
   proposer,
   proposal,
@@ -433,7 +369,6 @@ const foldIntoCard = async ({
       `With this, change ${card.id} would change nothing: the ${proposal.kind} already has these fields. To take back what it asks, withdraw it if it is only yours.`,
     );
   }
-  // on top of the card (onPending), the entry is the whole result; otherwise the proposal on its own
   const entry =
     proposal.onPending === undefined
       ? entryOf(proposal.kind, base, fresh, proposal.fields)
@@ -455,7 +390,6 @@ interface ReplaceCard {
   base: LibraryChangeFields | null;
   fresh: LibraryChangeFields | null;
   card: LibraryChange;
-  // every author row of the card, oldest first, and the positions of those that are the proposer's job
   authors: Array<StoredAuthor>;
   sameJob: ReadonlySet<number>;
   editedOnOwn: boolean;
@@ -463,14 +397,6 @@ interface ReplaceCard {
   transaction: Transaction;
 }
 
-/*
- * A revision: the proposal is from the same job as some of the card's authors, so it replaces what
- * they wrote. The card is made again as the proposal on the item as it is now plus every other
- * job's contribution merged back in (changeFold.ts rebuildAround), stored as a new request, with the
- * other jobs' author rows copied onto it; the old one becomes 'replaced', pointing at the new. One
- * that cannot be merged sends the old request back to its authors and refuses the proposal, as a
- * fold does. O(authors * fields merged).
- */
 const replaceCard = async ({
   proposer,
   proposal,
@@ -510,7 +436,6 @@ const replaceCard = async ({
   if (changedFields.length === 0) {
     throw conflict(`This changes nothing: the ${kind} already has these fields.`);
   }
-  // the old card stops counting for the agent when it wrote to it; it is made new below
   const replacing = (await isAuthor(userId, card.id, proposer.agentId, transaction)) ? 1 : 0;
   await checkCap(proposer, replacing, transaction);
   const row = await LibraryChange.create(
@@ -555,7 +480,6 @@ const replaceCard = async ({
     if (sessionId === null || sessionId === proposer.sessionId) continue;
     told.set(sessionId, keptSessions.has(sessionId) || told.get(sessionId) === true);
   }
-  // the other agents of the replaced request's same-job authors: their text on it is gone
   const goneFrom = new Set<number>();
   authors.forEach(({ agentId }, position) => {
     if (sameJob.has(position) && agentId !== null && agentId !== proposer.agentId) {
@@ -576,7 +500,6 @@ const replaceCard = async ({
   };
 };
 
-// Refuses an onPending that does not name the item's pending change.
 const assertOnPending = (proposal: LibraryChangeProposal, card: LibraryChange | null): void => {
   if (proposal.onPending !== undefined && proposal.onPending !== card?.id) {
     throw conflict(
@@ -585,7 +508,6 @@ const assertOnPending = (proposal: LibraryChangeProposal, card: LibraryChange | 
   }
 };
 
-// The item's pending card, or null for a kind that is not folded.
 const cardOf = async (
   userId: number,
   item: {
@@ -598,7 +520,6 @@ const cardOf = async (
 ): Promise<LibraryChange | null> =>
   isFoldable(item.kind) ? pendingCardOf(userId, item, transaction) : null;
 
-// The proposal with its edits resolved into the whole text; onPending is judged first, as for any write.
 const withEdits = (
   asked: LibraryChangeProposal,
   base: LibraryChangeFields | null,
@@ -616,7 +537,6 @@ export const proposeChange = async (
   const { userId } = proposer;
   const reason = v.parse(LibraryChangeReasonSchema, asked.reason);
   const spec = specs[asked.kind];
-  // the org chart is the user's one chart, so its id is the user's
   const targetId = asked.kind === 'org' ? userId : asked.targetId;
   const operation: LibraryChangeOperation = targetId === null ? 'create' : 'update';
   const foldable = isFoldable(asked.kind);
@@ -630,7 +550,6 @@ export const proposeChange = async (
     if (targetId !== null && base === null) {
       throw new LibraryError(`No such ${asked.kind}: ${targetId}`, 'notFound');
     }
-    // an update's card is found by its item, so edits can start from it before the fields are merged
     const early =
       targetId === null
         ? null
@@ -641,7 +560,6 @@ export const proposeChange = async (
     );
     const proposal = withEdits(asked, base, early, own);
     const context = { userId, transaction };
-    // an org request is judged over the card's edits when there is one, so it is read after
     let fresh: LibraryChangeFields | null =
       proposal.kind === 'org'
         ? null
@@ -656,8 +574,6 @@ export const proposeChange = async (
     if (agentAfterCard(proposer, foldable)) await holdProposer(proposer, transaction);
     assertOnPending(proposal, card);
     if (card !== null) {
-      // Naming the card in onPending asks to write on top of it, which is a fold; so does a card sent
-      // back to its authors: it stays one card they redo, not a new one every time.
       const { authors, sameJob } =
         card === early && earlyRevision !== null
           ? earlyRevision
@@ -707,7 +623,6 @@ export const proposeDelete = async (
     await lockItem({ userId, kind, operation: 'delete', targetId }, transaction);
     const base = await specs[kind].current(userId, targetId, transaction, false);
     if (base === null) throw new LibraryError(`No such ${kind}: ${targetId}`, 'notFound');
-    // a delete has nothing to merge: the item's delete asked for twice is one card with both authors
     const card = await pendingCardOf(
       userId,
       { kind, operation: 'delete', targetId, name: null },
