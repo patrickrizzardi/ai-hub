@@ -15,6 +15,7 @@ import {
 } from '../worktrees/store';
 import { worktreeMoveMessage } from './hubMessage';
 import { heldCount, isBusy } from './turns';
+import { findOwned } from '../findOwned';
 
 /*
  * A replacement dispatch (dispatch_agent with replacesSessionId): the new session takes over the
@@ -43,8 +44,11 @@ const handoffRow = async (
   projectId: number,
   allowBusy: boolean,
 ): Promise<{ row: Worktree; release: () => void }> => {
-  const replaced = await Session.findOne({ where: { id: replacedSessionId, userId } });
-  if (replaced === null) throw new LibraryError('No such session', 'notFound');
+  const replaced = await findOwned(
+    Session,
+    { id: replacedSessionId, userId },
+    () => new LibraryError('No such session', 'notFound'),
+  );
   if (replaced.projectId !== projectId) {
     throw refused(`session ${replacedSessionId} is not in the project the new agent works in.`);
   }

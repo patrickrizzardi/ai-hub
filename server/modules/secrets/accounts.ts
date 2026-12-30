@@ -37,6 +37,7 @@ import {
 } from './store';
 import { loadRedactor } from './userRedactor';
 import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 /*
  * A user's Claude accounts and their tokens (shared/validation/Account.ts). Every function takes
@@ -526,8 +527,11 @@ export const removeToken = async (userId: number, id: number): Promise<AccountVi
  * a 'conflict'. The turn's stderr, logged when it fails, is scrubbed of the user's secret values.
  */
 export const testAccount = async (userId: number, id: number): Promise<AccountView> => {
-  const account = await Account.findOne({ where: { id, userId } });
-  if (account === null) throw new SecretsError('No such account', 'notFound');
+  const account = await findOwned(
+    Account,
+    { id, userId },
+    () => new SecretsError('No such account', 'notFound'),
+  );
   const { secretId } = account;
   if (secretId === null) {
     throw new SecretsError(

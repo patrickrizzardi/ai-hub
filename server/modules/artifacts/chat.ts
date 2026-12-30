@@ -2,6 +2,7 @@ import Artifact from '../../database/models/Artifact';
 import Session from '../../database/models/Session';
 import type { ArtifactChatView } from '../../../shared/validation/Artifact';
 import { checkArtifactId, noSuchArtifact } from './errors';
+import { findOwned } from '../findOwned';
 
 export interface ArtifactChat extends ArtifactChatView {
   members: ReadonlyArray<string>;
@@ -37,7 +38,6 @@ export const chatOfArtifact = async (
   artifactId: string,
 ): Promise<{ artifact: Artifact; chat: ArtifactChat }> => {
   checkArtifactId(artifactId);
-  const artifact = await Artifact.findOne({ where: { id: artifactId, userId } });
-  if (artifact === null) throw noSuchArtifact();
+  const artifact = await findOwned(Artifact, { id: artifactId, userId }, noSuchArtifact);
   return { artifact, chat: await chatOf(artifact) };
 };

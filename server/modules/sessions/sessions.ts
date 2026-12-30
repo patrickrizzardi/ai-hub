@@ -27,6 +27,7 @@ import { holdOf, markWaiting, pauseOf, runActivity } from './runState';
 import { currentToolCall, onToolCallsChange } from './toolCalls';
 import { isPaused, runningSessionIds, runningStarter } from './turns';
 import type { RunActivity, WaitReason } from './runState';
+import { findOwned } from '../findOwned';
 
 /*
  * A user's sessions, read. Every read is scoped to the caller: a session that is someone else's
@@ -252,8 +253,7 @@ const viewsOfListed = async (sessions: Array<Session>): Promise<Array<SessionVie
 // column is a uuid and anything else would reach Postgres as a cast error.
 export const ownedSession = async (userId: number, id: string): Promise<Session> => {
   if (!UUID.test(id)) throw notFound();
-  const session = await Session.findOne({ where: { id, userId } });
-  if (session === null) throw notFound();
+  const session = await findOwned(Session, { id, userId }, notFound);
   return session;
 };
 

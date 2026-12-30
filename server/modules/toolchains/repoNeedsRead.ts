@@ -8,6 +8,7 @@ import { ToolchainsError } from './errors';
 import { missingOf, neededByRoot } from './repoNeeds';
 import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
+import { findOwned } from '../findOwned';
 
 /*
  * GET /projects/:id/toolchains/missing (card #457): the toolchains a project's repository asks for
@@ -52,8 +53,11 @@ export const findMissingToolchains = async (
   projectId: number,
   ctx: Toolchains = toolchains(),
 ): Promise<ProjectMissingToolchainsView> => {
-  const project = await Project.findOne({ where: { id: projectId, userId } });
-  if (project === null) throw new ToolchainsError('No such project', 'notFound', 'projectNotFound');
+  const project = await findOwned(
+    Project,
+    { id: projectId, userId },
+    () => new ToolchainsError('No such project', 'notFound', 'projectNotFound'),
+  );
   if (project.status !== 'ready') throw unreadable('the project is not ready yet');
   if (!project.hubCheckout) throw unreadable("its folder is not the hub's checkout");
   const tip = await defaultTip(project.id, project.githubUrl !== null);
