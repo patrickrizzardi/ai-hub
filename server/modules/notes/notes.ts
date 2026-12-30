@@ -25,6 +25,7 @@ import type {
 import { publishRowUpdated } from '../library/rowUpdated';
 import { attempt, fail, invalidField, NoteError, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
+import { oneView } from '../oneView';
 
 /*
  * A user's notes (shared/validation/Note.ts): every way the owner reads and writes them. Every
@@ -86,11 +87,8 @@ export const viewsOfAttributes = async (
   }));
 };
 
-const viewOfNote = async (row: Note, transaction?: Transaction): Promise<NoteView> => {
-  const [view] = await viewsOfNotes([row], transaction);
-  if (view === undefined) throw noSuchNote();
-  return view;
-};
+const viewOfNote = async (row: Note, transaction?: Transaction): Promise<NoteView> =>
+  oneView(async (rows) => viewsOfNotes(rows, transaction), row, noSuchNote);
 
 // Sent after a write committed, to each note's owner's open clients; a push never fails the write
 // (library/rowUpdated.ts).

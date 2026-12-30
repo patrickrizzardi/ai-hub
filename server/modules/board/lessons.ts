@@ -21,6 +21,7 @@ import { delegateReach } from '../org/reach';
 import { hasItem, itemLines } from './aarItems';
 import { BoardError } from './errors';
 import { assertSees } from './visibility';
+import { oneView } from '../oneView';
 
 /*
  * Lessons (shared/validation/Lesson.ts has the shapes, the statuses and who may move them).
@@ -136,11 +137,12 @@ export const viewOf = async (
   userId: number,
   lesson: Lesson,
   transaction?: Transaction,
-): Promise<LessonView> => {
-  const [view] = await viewsOf(userId, [lesson], transaction);
-  if (view === undefined) throw new Error('A lesson has no view');
-  return view;
-};
+): Promise<LessonView> =>
+  oneView(
+    async (rows) => viewsOf(userId, rows, transaction),
+    lesson,
+    () => new Error('A lesson has no view'),
+  );
 
 export const publishLesson = (userId: number, row: LessonView): void => {
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'lesson', row });

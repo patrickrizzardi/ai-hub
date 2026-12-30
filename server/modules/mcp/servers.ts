@@ -46,6 +46,7 @@ import { testDatabaseEntry } from './database/testEntry';
 import { readState, sealableState } from './oauthState';
 import { summarizeSignIns, summaryOf } from './oauthSummary';
 import type { OAuthState } from './oauthState';
+import { oneView } from '../oneView';
 
 /*
  * The remote MCP servers a user added (shared/validation/McpServer.ts has every route and answer).
@@ -168,11 +169,8 @@ const lockServer = async (
   return server;
 };
 
-const viewOfOne = async (server: McpServer): Promise<McpServerView> => {
-  const [view] = await viewsOf([server]);
-  if (view === undefined) throw new Error('An MCP server had no view');
-  return view;
-};
+const viewOfOne = async (server: McpServer): Promise<McpServerView> =>
+  oneView(viewsOf, server, () => new Error('An MCP server had no view'));
 
 export const listMcpServers = async (userId: number): Promise<Array<McpServerView>> =>
   viewsOf(await McpServer.findAll({ where: { userId }, order: [['name', 'ASC']] }));
