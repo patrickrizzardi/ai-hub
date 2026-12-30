@@ -1,3 +1,5 @@
+import { isRecord } from './isRecord';
+
 type ShareAccess = 'public' | 'email';
 
 type ShareVersionMode = 'latest' | 'pinned';
@@ -66,9 +68,6 @@ export interface ShareSnapshot {
 }
 
 export const LINK_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isStringArray = (value: unknown): value is Array<string> =>
   Array.isArray(value) && value.every((entry) => typeof entry === 'string');

@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs
 import { join } from 'node:path';
 import { authorKeyOf, identityOfFile } from './author';
 import type { Identity } from './author';
+import { isRecord } from './isRecord';
 import { LINK_ID_PATTERN, isMarkShape } from './snapshot';
 import type { MarkShape } from './snapshot';
 
@@ -37,9 +38,6 @@ export const submissionIdOf = (fileName: string): string | null =>
 
 export const authorHash = (author: Pick<Identity, 'email' | 'guestId'>): string =>
   createHash('sha256').update(authorKeyOf(author)).digest('hex').slice(0, 16);
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const optionalText = (value: unknown, max: number): string | null | undefined => {
   if (value === undefined || value === null) return null;

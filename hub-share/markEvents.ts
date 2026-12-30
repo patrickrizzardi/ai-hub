@@ -1,14 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-  OUTSIDE_COMMENT_MAX,
-  OUTSIDE_MARK_POINTS_MAX,
-  authorHash,
-  isRecord,
-  writeInboxFile,
-} from './inbox';
+import { OUTSIDE_COMMENT_MAX, OUTSIDE_MARK_POINTS_MAX, authorHash, writeInboxFile } from './inbox';
 import type { ParseResult } from './inbox';
+import { isRecord } from './isRecord';
 import { identityOfFile } from './author';
 import { LINK_ID_PATTERN, isMarkShape } from './snapshot';
 import type { MarkShape } from './snapshot';

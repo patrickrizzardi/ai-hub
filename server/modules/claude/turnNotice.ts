@@ -1,5 +1,6 @@
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionEventBody } from '../../../shared/validation/SessionEvent';
+import { isRecord } from '../../../shared/utils/isRecord';
 
 /*
  * Notices a turn owes its session when the CLI did something the result does not say. Two things
@@ -43,9 +44,6 @@ export interface ModelWatch {
   // the notice the turn owes, from what was noted and the result; null when it owes none
   noticeFor: (result: SDKResultMessage) => TurnNotice | null;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // The CLI's count of safety stops this process saw; 0 where the result does not carry it.
 const safetyStops = (result: SDKResultMessage): number =>

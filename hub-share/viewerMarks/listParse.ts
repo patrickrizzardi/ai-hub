@@ -1,3 +1,4 @@
+import { isRecord } from '../isRecord';
 import type { PagePoint, PageShape } from './geometry';
 
 export type MarksSetting = 'hidden' | 'read' | 'write';
@@ -25,9 +26,6 @@ export interface ParsedList {
   setting: MarksSetting;
   marks: Array<ListedMark>;
 }
-
-const isRecord = (candidate: unknown): candidate is Record<string, unknown> =>
-  typeof candidate === 'object' && candidate !== null && !Array.isArray(candidate);
 
 const parseShape = (value: unknown): PageShape | null => {
   if (!isRecord(value) || !Array.isArray(value['points'])) {
