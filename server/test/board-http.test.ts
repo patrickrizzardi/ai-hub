@@ -14,13 +14,6 @@ import { RowUpdatedMessageSchema } from '../../shared/validation/RowUpdated';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
-/*
- * The task board's endpoints through the real HTTP layer and a real database (transport/http/
- * board.ts, modules/board/). Medium tier: one test per contract of an endpoint group, answers checked
- * against the shared schemas, the data they read seeded once in beforeAll. The move engine's edges are in board-moves.test.ts. Run with the compose stack up:
- * see harness.ts.
- */
-
 type TaskView = v.InferOutput<typeof TaskViewSchema>;
 
 let h: Harness;
@@ -28,14 +21,11 @@ let h: Harness;
 const api = '/api/v1';
 
 interface Seed {
-  // reads the board: a project card with a dependency and an agent, a card with no project
   boardUser: number;
   projectId: number;
   agentId: number;
   dependencyId: number;
-  // reads /board/waiting: two cards waiting on the owner, one on a lead, one waiting on someone else
   waitingUser: number;
-  // IDOR: a card, a todo and a plan the owner has and the stranger does not
   owner: number;
   stranger: number;
   ownerTask: number;
@@ -52,7 +42,6 @@ interface TreeSeed {
   leadId: number;
 }
 
-// A project's plan tree as the Plan page reads it, built for one user.
 const plantTree = async (user: number): Promise<TreeSeed> => {
   const [{ default: Project }, { default: Session }, { default: PlanSession }] = await Promise.all([
     import('../database/models/Project'),
@@ -170,10 +159,8 @@ const blockOn = async (
   });
 };
 
-// The agent that blocked a card assigned to another agent on the owner, set in beforeAll.
 let leadAsker: { agentId: number; name: string };
 
-// A card assigned to a worker, in progress, that the worker's lead blocks on the owner.
 const leadBlocksOnPatrick = async (user: number): Promise<{ agentId: number; name: string }> => {
   const { default: Session } = await import('../database/models/Session');
   const moves = await import('../modules/board/moves');
@@ -205,7 +192,6 @@ const leadBlocksOnPatrick = async (user: number): Promise<{ agentId: number; nam
 };
 
 beforeAll(async () => {
-  // an agent's GET measures its prompt; the real meter boots the CLI, which a test does not
   h = await startHarness({});
   const { default: Project } = await import('../database/models/Project');
   const [boardUser, waitingUser, other, owner, stranger] = await Promise.all([
@@ -215,7 +201,6 @@ beforeAll(async () => {
     h.newUser(),
     h.newUser(),
   ]);
-  // the users' worlds share nothing, so they are built side by side; each one's own order is kept
   const [board, , , mine] = await Promise.all([
     (async () => {
       const project = await Project.create({ userId: boardUser, name: 'p', workspacePath: '/w' });
@@ -267,8 +252,7 @@ afterAll(async () => {
 });
 
 describe('GET /board', () => {
-  // Bug caught: the board answering a task without dependsOn or its agent's name.
-  test('the global board carries each task with its dependsOn and its agent', async () => {
+  test("Medium: the global board carries each task with its dependsOn and its agent (catches: the board answering a task without dependsOn or its agent's name)", async () => {
     const parsed = v.parse(
       BoardViewSchema,
       (await h.api(seed.boardUser, 'GET', `${api}/board`)).json,
@@ -281,8 +265,7 @@ describe('GET /board', () => {
     expect(parsed.todos).toHaveLength(1);
   });
 
-  // Bug caught: the project filter mixing projects.
-  test('a project filter reads that project cards and plans', async () => {
+  test('Medium: a project filter reads that project cards and plans (catches: the project filter mixing projects)', async () => {
     const one = v.parse(
       BoardViewSchema,
       (await h.api(seed.boardUser, 'GET', `${api}/board?project=${seed.projectId}`)).json,
@@ -291,8 +274,7 @@ describe('GET /board', () => {
     expect(one.plans).toHaveLength(1);
   });
 
-  // Bug caught: `none` returning cards that have a project.
-  test('the filter none reads only the cards with no project', async () => {
+  test('Medium: the filter none reads only the cards with no project (catches: `none` returning cards that have a project)', async () => {
     const none = v.parse(
       BoardViewSchema,
       (await h.api(seed.boardUser, 'GET', `${api}/board?project=none`)).json,
@@ -301,24 +283,18 @@ describe('GET /board', () => {
     expect(none.plans).toEqual([]);
   });
 
-  // Bug caught: a malformed project filter reaching the query instead of answering 400.
-  test('a project filter that is not a number answers 400', async () => {
+  test('Medium: a project filter that is not a number answers 400 (catches: a malformed project filter reaching the query instead of answering 400)', async () => {
     expect((await h.api(seed.boardUser, 'GET', `${api}/board?project=abc`)).status).toBe(400);
   });
 });
 
 describe("the Plan page's reads", () => {
-  // a strategic plan, its child plan, a card of the child with a step and two verification rounds,
-  // and the child's planning session with its leader and R5 answer; its own hook, so its seeding
-  // does not share the harness start's time
   let tree: TreeSeed;
   beforeAll(async () => {
     tree = await plantTree(await h.newUser());
   });
 
-  // Bug caught: the project's board losing the plan tree the Plan page draws (a child plan's parent
-  // link, a card's plan, its steps) or a card's verifier results, or answering an older round's.
-  test('a project board carries the plan tree with each card its latest verification round', async () => {
+  test("Medium: a project board carries the plan tree with each card its latest verification round (catches: the project's board losing the plan tree the Plan page draws (a child plan's parent link, a card's plan, its steps) or a card's verifier results, or answering an older round's)", async () => {
     const board = v.parse(
       BoardViewSchema,
       (await h.api(tree.user, 'GET', `${api}/board?project=${tree.projectId}`)).json,
@@ -337,9 +313,7 @@ describe("the Plan page's reads", () => {
     expect(strangers).toEqual({ plans: [], tasks: [], todos: [] });
   });
 
-  // Bug caught: the planning read missing the leader or the R5 items and their approval, failing on a
-  // plan made by hand, or answering a stranger.
-  test('a plan planning names its leader and R5 answer, nulls for a hand-made plan, 404 to a stranger', async () => {
+  test('Medium: a plan planning names its leader and R5 answer, nulls for a hand-made plan, 404 to a stranger (catches: the planning read missing the leader or the R5 items and their approval, failing on a plan made by hand, or answering a stranger)', async () => {
     const [child, strategic, stranger] = await Promise.all([
       h.api(tree.user, 'GET', `${api}/plans/${tree.child}/planning`),
       h.api(tree.user, 'GET', `${api}/plans/${tree.strategic}/planning`),
@@ -359,8 +333,6 @@ describe("the Plan page's reads", () => {
 });
 
 describe('GET /board/reviews', () => {
-  // one user's plans in every review state, and a stranger's finished plan; seeded straight into
-  // the tables, since the review's own writes are board-aar.test.ts's
   let user: number;
   let stranger: number;
   let plans: Record<'reviewed' | 'asked' | 'unasked' | 'lessonOnly', number>;
@@ -462,10 +434,7 @@ describe('GET /board/reviews', () => {
     unasked = { closedAt };
   });
 
-  // Bug caught: the list leaving out a finished plan, an answered or asked one, or a plan only a
-  // lesson links to; listing a plan with an open card and no lesson, or one with no cards; losing
-  // the review's kind, time or agent, or when the last card closed; answering another user's plans.
-  test("lists the owner's finished, reviewed and lesson-linked plans with their review state", async () => {
+  test("Medium: lists the owner's finished, reviewed and lesson-linked plans with their review state (catches: the list leaving out a finished plan, an answered or asked one, or a plan only a lesson links to; listing a plan with an open card and no lesson, or one with no cards; losing the review's kind, time or agent, or when the last card closed; answering another user's plans)", async () => {
     const [mine, strangers] = await Promise.all([
       h.api(user, 'GET', `${api}/board/reviews`),
       h.api(stranger, 'GET', `${api}/board/reviews`),
@@ -500,7 +469,6 @@ describe('GET /board/reviews', () => {
       closedAt: null,
       aar: null,
     });
-    // the stranger sees only its own plan, never the user's
     const theirs = v.parse(PlanReviewsViewSchema, strangers.json);
     expect(theirs.map((row) => row.title)).toEqual(['strangers']);
   });
@@ -515,19 +483,15 @@ describe('GET /board/waiting', () => {
   const waiting = async (): Promise<Array<string>> =>
     (await waitingCards()).map((task) => task.title);
 
-  // Bug caught: listing a card blocked on a lead, or another user's card.
-  test('lists only the owner cards blocked on the owner', async () => {
+  test("Medium: lists only the owner cards blocked on the owner (catches: listing a card blocked on a lead, or another user's card)", async () => {
     expect((await waiting()).toSorted()).toEqual(['lead ask on patrick', 'newer ask', 'older ask']);
   });
 
-  // Bug caught: answering oldest first.
-  test('answers the newest ask first', async () => {
+  test('Medium: answers the newest ask first (catches: answering oldest first)', async () => {
     expect(await waiting()).toEqual(['newer ask', 'lead ask on patrick', 'older ask']);
   });
 
-  // Bug caught: a card a lead blocked on the owner naming its assignee (or nobody) as the one
-  // asking, so the Inbox shows the wrong agent.
-  test('names who blocked each card: the lead, not the assignee, or the owner', async () => {
+  test('Medium: names who blocked each card: the lead, not the assignee, or the owner (catches: a card a lead blocked on the owner naming its assignee (or nobody) as the one asking, so the Inbox shows the wrong agent)', async () => {
     const actors = Object.fromEntries(
       (await waitingCards()).map((task) => [task.title, task.blockedByActor]),
     );
@@ -541,8 +505,7 @@ describe('GET /board/waiting', () => {
 });
 
 describe('POST /tasks and PATCH /tasks/:id', () => {
-  // Bug caught: a create that writes no history line.
-  test('a create answers a backlog card at version 1 and writes one history line', async () => {
+  test('Medium: a create answers a backlog card at version 1 and writes one history line (catches: a create that writes no history line)', async () => {
     const user = await h.newUser();
     const created = await h.api(user, 'POST', `${api}/tasks`, {
       title: 'write it',
@@ -557,8 +520,7 @@ describe('POST /tasks and PATCH /tasks/:id', () => {
     expect(history).toMatchObject([{ fromStatus: null, toStatus: 'backlog', actorKind: 'owner' }]);
   });
 
-  // Bug caught: a PATCH answering with less than the whole card, or not bumping the version.
-  test('a PATCH answers the whole card at the next version', async () => {
+  test('Medium: a PATCH answers the whole card at the next version (catches: a PATCH answering with less than the whole card, or not bumping the version)', async () => {
     const user = await h.newUser();
     const task = await newCard(user);
     const saved = await h.api(user, 'PATCH', `${api}/tasks/${task.id}`, {
@@ -574,9 +536,7 @@ describe('POST /tasks and PATCH /tasks/:id', () => {
     });
   });
 
-  // Bug caught: a PATCH that skips the version check, or a 409 body missing `current` or carrying
-  // a stale row.
-  test('a PATCH against a stale version answers 409 with the current card', async () => {
+  test('Medium: a PATCH against a stale version answers 409 with the current card (catches: a PATCH that skips the version check, or a 409 body missing `current` or carrying a stale row)', async () => {
     const user = await h.newUser();
     const task = await newCard(user, 'write it');
     await h.api(user, 'PATCH', `${api}/tasks/${task.id}`, { version: 1, notes: 'n' });
@@ -589,10 +549,6 @@ describe('POST /tasks and PATCH /tasks/:id', () => {
     expect(body.current).toMatchObject({ id: task.id, title: 'write it', version: 2 });
   });
 
-  // Bug caught: a trigger accepted on a card that is not parked, a file trigger on a card with no
-  // project (no workspace to read) or with a path that climbs out of the repository, or a date
-  // that is not an ISO time with its zone or names a day the calendar lacks (which JavaScript
-  // would roll into March).
   test.each<[string, boolean, unknown]>([
     ['text on a card that is not parked', false, { kind: 'text', text: 'someday' }],
     ['fileChange on a card with no project', true, { kind: 'fileChange', path: 'src' }],
@@ -600,23 +556,25 @@ describe('POST /tasks and PATCH /tasks/:id', () => {
     ['fileChange with an absolute path', true, { kind: 'fileChange', path: '/etc' }],
     ['date with no zone', true, { kind: 'date', at: '2026-11-02T09:00:00' }],
     ['date that does not exist', true, { kind: 'date', at: '2026-02-31T09:00:00Z' }],
-  ])('a trigger of %s answers 400', async (_name, parked, trigger) => {
-    const user = await h.newUser();
-    let task = await newCard(user);
-    if (parked) {
-      task = (
-        await h.api(user, 'POST', `${api}/tasks/${task.id}/move`, { version: 1, to: 'parked' })
-      ).json;
-    }
-    const refused = await h.api(user, 'PATCH', `${api}/tasks/${task.id}`, {
-      version: task.version,
-      trigger,
-    });
-    expect(refused.status).toBe(400);
-  });
+  ])(
+    'Medium: a trigger of %s answers 400 (catches: a trigger accepted on a card that is not parked, a file trigger on a card with no project (no workspace to read) or with a path that climbs out of the repository, or a date that is not an ISO time with its zone or names a day the calendar lacks (which JavaScript would roll into March))',
+    async (_name, parked, trigger) => {
+      const user = await h.newUser();
+      let task = await newCard(user);
+      if (parked) {
+        task = (
+          await h.api(user, 'POST', `${api}/tasks/${task.id}/move`, { version: 1, to: 'parked' })
+        ).json;
+      }
+      const refused = await h.api(user, 'PATCH', `${api}/tasks/${task.id}`, {
+        version: task.version,
+        trigger,
+      });
+      expect(refused.status).toBe(400);
+    },
+  );
 
-  // Bug caught: a PATCH with nothing to change bumping the version.
-  test('a PATCH that changes nothing answers 400', async () => {
+  test('Medium: a PATCH that changes nothing answers 400 (catches: a PATCH with nothing to change bumping the version)', async () => {
     const user = await h.newUser();
     const task = await newCard(user);
     expect((await h.api(user, 'PATCH', `${api}/tasks/${task.id}`, { version: 1 })).status).toBe(
@@ -626,8 +584,7 @@ describe('POST /tasks and PATCH /tasks/:id', () => {
 });
 
 describe('POST /tasks/:id/move', () => {
-  // Bug caught: a move not answering with the card.
-  test('a move answers the moved card at the next version', async () => {
+  test('Medium: a move answers the moved card at the next version (catches: a move not answering with the card)', async () => {
     const user = await h.newUser();
     const task = await newCard(user);
     const moved = await h.api(user, 'POST', `${api}/tasks/${task.id}/move`, {
@@ -639,8 +596,7 @@ describe('POST /tasks/:id/move', () => {
     expect(v.parse(TaskViewSchema, moved.json)).toMatchObject({ status: 'done', version: 2 });
   });
 
-  // Bug caught: a move's side effect (a fired trigger) not reaching the owner's socket.
-  test('a move tells the socket about every card it changed', async () => {
+  test("Medium: a move tells the socket about every card it changed (catches: a move's side effect (a fired trigger) not reaching the owner's socket)", async () => {
     const user = await h.newUser();
     const waited = await newCard(user, 'waited on');
     const parkedCard = await newCard(user, 'parked');
@@ -663,8 +619,7 @@ describe('POST /tasks/:id/move', () => {
     await socket.close();
   });
 
-  // Bug caught: a refused move answering anything but 409 with the card.
-  test('a move into the status the card is in answers 409 with the card', async () => {
+  test('Medium: a move into the status the card is in answers 409 with the card (catches: a refused move answering anything but 409 with the card)', async () => {
     const user = await h.newUser();
     const task = await newCard(user);
     await h.api(user, 'POST', `${api}/tasks/${task.id}/move`, { version: 1, to: 'done' });
@@ -676,8 +631,7 @@ describe('POST /tasks/:id/move', () => {
     expect(again.json.current).toMatchObject({ id: task.id, status: 'done' });
   });
 
-  // Bug caught: a block with no reason accepted over HTTP.
-  test('a move to blocked with no reason answers 400', async () => {
+  test('Medium: a move to blocked with no reason answers 400 (catches: a block with no reason accepted over HTTP)', async () => {
     const user = await h.newUser();
     const task = await newCard(user);
     const noReason = await h.api(user, 'POST', `${api}/tasks/${task.id}/move`, {
@@ -702,15 +656,13 @@ describe('todos', () => {
     return { user, task, first: await todo('one'), second: await todo('two') };
   };
 
-  // Bug caught: a todo appended out of order.
-  test('todos are appended in order', async () => {
+  test('Medium: todos are appended in order (catches: a todo appended out of order)', async () => {
     const { first, second } = await withTodos();
     expect([first.position, second.position]).toEqual([0, 1]);
     v.parse(TaskTodoViewSchema, first);
   });
 
-  // Bug caught: a tick not answering the row, or not published.
-  test('ticking a todo answers the row and tells the socket', async () => {
+  test('Medium: ticking a todo answers the row and tells the socket (catches: a tick not answering the row, or not published)', async () => {
     const { user, first } = await withTodos();
     const socket = h.connect(user);
     await socket.opened;
@@ -720,8 +672,7 @@ describe('todos', () => {
     await socket.close();
   });
 
-  // Bug caught: the delete not answering { id, taskId }, or not published.
-  test('deleting a todo answers its id and card and tells the socket', async () => {
+  test('Medium: deleting a todo answers its id and card and tells the socket (catches: the delete not answering { id, taskId }, or not published)', async () => {
     const { user, task, second } = await withTodos();
     const socket = h.connect(user);
     await socket.opened;
@@ -731,9 +682,7 @@ describe('todos', () => {
     await socket.close();
   });
 
-  // Bug caught: a todo write bumping its card's version (an agent ticking a step would make the
-  // owner's open edit stale).
-  test('adding, ticking and deleting todos leave the card version alone', async () => {
+  test("Medium: adding, ticking and deleting todos leave the card version alone (catches: a todo write bumping its card's version (an agent ticking a step would make the owner's open edit stale))", async () => {
     const { user, first, second } = await withTodos();
     await h.api(user, 'PATCH', `${api}/todos/${first.id}`, { done: true });
     await h.api(user, 'DELETE', `${api}/todos/${second.id}`);
@@ -761,10 +710,7 @@ describe('plans', () => {
       body: '# Ship\n\n- the board',
     });
 
-  // High tier (data integrity) for the refusals. Bug caught: a create answering something other
-  // than an empty backlog plan in its project; a plan made with no project, or an edit clearing its
-  // project (the orphan plans the nullable column let in), accepted or answered 500 instead of 400.
-  test('a plan is created in its project in the backlog at version 1, and never without one', async () => {
+  test('High: a plan is created in its project in the backlog at version 1, and never without one (bug: a create answering something other than an empty backlog plan in its project; a plan made with no project, or an edit clearing its project (the orphan plans the nullable column let in), accepted or answered 500 instead of 400)', async () => {
     const user = await h.newUser();
     const projectId = await h.newProject(user, 'board');
     const created = await h.api(user, 'POST', `${api}/plans`, { title: 'Ship', projectId });
@@ -784,8 +730,7 @@ describe('plans', () => {
     expect(page.json).toMatchObject({ projectId: plan.projectId, version: 1 });
   });
 
-  // Bug caught: a plan edit ignoring the version.
-  test('a plan edit answers the plan at the next version', async () => {
+  test('Medium: a plan edit answers the plan at the next version (catches: a plan edit ignoring the version)', async () => {
     const user = await h.newUser();
     const edited = await edit(user, (await newPlan(user)).id);
     expect(edited.json).toMatchObject({
@@ -795,8 +740,7 @@ describe('plans', () => {
     });
   });
 
-  // Bug caught: a plan write not published, or published with its whole body.
-  test('a plan edit reaches the socket without the body', async () => {
+  test('Medium: a plan edit reaches the socket without the body (catches: a plan write not published, or published with its whole body)', async () => {
     const user = await h.newUser();
     const plan = await newPlan(user);
     const socket = h.connect(user);
@@ -807,8 +751,7 @@ describe('plans', () => {
     await socket.close();
   });
 
-  // Bug caught: the board list carrying every plan's body.
-  test('the page carries the body and the board list does not', async () => {
+  test("Medium: the page carries the body and the board list does not (catches: the board list carrying every plan's body)", async () => {
     const user = await h.newUser();
     const plan = await newPlan(user);
     await edit(user, plan.id);
@@ -818,8 +761,7 @@ describe('plans', () => {
     expect(listed.json.plans[0]).not.toHaveProperty('body');
   });
 
-  // Bug caught: a 409 without the current plan.
-  test('a stale plan edit answers 409 with the current plan', async () => {
+  test('Medium: a stale plan edit answers 409 with the current plan (catches: a 409 without the current plan)', async () => {
     const user = await h.newUser();
     const plan = await newPlan(user);
     await edit(user, plan.id);
@@ -828,14 +770,11 @@ describe('plans', () => {
     expect(stale.json.current).toMatchObject({ id: plan.id, version: 2 });
   });
 
-  // Bug caught: another user reading a plan page.
-  test("another user's plan page answers 404", async () => {
+  test("Medium: another user's plan page answers 404 (catches: another user reading a plan page)", async () => {
     expect((await h.api(seed.stranger, 'GET', `${api}/plans/${seed.ownerPlan}`)).status).toBe(404);
   });
 
-  // Bug caught: a plan with paragraphs keeping a stale or hand-written body, so a reader of `body`
-  // sees something other than the paragraphs; or a body sent beside them silently dropped.
-  test('paragraphs render the body in OPORD order, and a body sent beside them answers 400', async () => {
+  test('Medium: paragraphs render the body in OPORD order, and a body sent beside them answers 400 (catches: a plan with paragraphs keeping a stale or hand-written body, so a reader of `body` sees something other than the paragraphs; or a body sent beside them silently dropped)', async () => {
     const user = await h.newUser();
     const plan = await newPlan(user);
     const written = await h.api(user, 'PATCH', `${api}/plans/${plan.id}`, {
@@ -855,11 +794,7 @@ describe('plans', () => {
     ]);
   });
 
-  // High tier for the second half (untrusted input naming another user's row). Bug caught: a plan
-  // recorded as quoting the owner with no message to check the quote against; a quote pointed at a
-  // message in another user's session; an intent that stops being quoted keeping the old quote's
-  // message, so a reader takes an approved intent for the owner's words.
-  test('a quoted intent needs a message of the user own sessions, and loses it when no longer quoted', async () => {
+  test("High: a quoted intent needs a message of the user own sessions, and loses it when no longer quoted (bug: a plan recorded as quoting the owner with no message to check the quote against; a quote pointed at a message in another user's session; an intent that stops being quoted keeping the old quote's message, so a reader takes an approved intent for the owner's words)", async () => {
     const { default: Session } = await import('../database/models/Session');
     const { default: SessionMessage } = await import('../database/models/SessionMessage');
     const messageOf = async (owner: number): Promise<number> => {
@@ -893,11 +828,7 @@ describe('plans', () => {
     expect(approved.json).toMatchObject({ intentSource: 'approved', intentMessageId: null });
   });
 
-  // High tier (data integrity). Bug caught: two edits at once, each fine alone (A's parent B, B's
-  // parent A), both passing a chain walk that cannot see the other's uncommitted link, leaving a
-  // parent chain that loops; or the two deadlocking on each other's row (each holds its own plan and
-  // its key check wants the other's), so one answers 500.
-  test('two edits at once that would make a parent loop: one lands, the other answers 400', async () => {
+  test("High: two edits at once that would make a parent loop: one lands, the other answers 400 (bug: two edits at once, each fine alone (A's parent B, B's parent A), both passing a chain walk that cannot see the other's uncommitted link, leaving a parent chain that loops; or the two deadlocking on each other's row (each holds its own plan and its key check wants the other's), so one answers 500)", async () => {
     const user = await h.newUser();
     const [a, b] = [await newPlan(user), await newPlan(user)];
     const link = (id: number, parentPlanId: number) =>
@@ -906,9 +837,7 @@ describe('plans', () => {
     expect(answers.map((answer) => answer.status).toSorted()).toEqual([200, 400]);
   });
 
-  // Bug caught: a parent or superseded plan not stored or not read back on the board list; a plan
-  // linked to another user's plan; a parent chain that loops back to the plan.
-  test('parent and supersedes links round-trip, and a loop or a stranger plan answers 400', async () => {
+  test("Medium: parent and supersedes links round-trip, and a loop or a stranger plan answers 400 (catches: a parent or superseded plan not stored or not read back on the board list; a plan linked to another user's plan; a parent chain that loops back to the plan)", async () => {
     const user = await h.newUser();
     const [older, newer] = [await newPlan(user), await newPlan(user)];
     const linked = await h.api(user, 'PATCH', `${api}/plans/${newer.id}`, {
@@ -947,8 +876,7 @@ describe('PUT /board/grants', () => {
     };
   };
 
-  // Bug caught: grants kept from an earlier PUT.
-  test('a PUT replaces the list', async () => {
+  test('Medium: a PUT replaces the list (catches: grants kept from an earlier PUT)', async () => {
     const { user, mine } = await grantWorld();
     expect((await h.api(user, 'GET', `${api}/board/grants`)).json).toEqual([]);
     const put = await h.api(user, 'PUT', `${api}/board/grants`, [
@@ -966,8 +894,7 @@ describe('PUT /board/grants', () => {
     expect(replaced.json).toEqual([{ agentId: mine, status: 'inReview' }]);
   });
 
-  // Bug caught: a grant naming another user's agent accepted.
-  test("a grant naming another user's agent answers 400", async () => {
+  test("Medium: a grant naming another user's agent answers 400 (catches: a grant naming another user's agent accepted)", async () => {
     const { user, theirs } = await grantWorld();
     const put = await h.api(user, 'PUT', `${api}/board/grants`, [
       { agentId: theirs, status: 'backlog' },
@@ -975,8 +902,7 @@ describe('PUT /board/grants', () => {
     expect(put.status).toBe(400);
   });
 
-  // Bug caught: the same grant listed twice failing with a database error instead of a 400.
-  test('the same grant listed twice answers 400 and leaves the list as it was', async () => {
+  test('Medium: the same grant listed twice answers 400 and leaves the list as it was (catches: the same grant listed twice failing with a database error instead of a 400)', async () => {
     const { user, mine } = await grantWorld();
     await h.api(user, 'PUT', `${api}/board/grants`, [{ agentId: mine, status: 'inReview' }]);
     const twice = await h.api(user, 'PUT', `${api}/board/grants`, [
@@ -993,7 +919,6 @@ describe('PUT /board/grants', () => {
 describe('PUT /agents/:id boardGrants', () => {
   const boardTools = ['mcp__hub__move_task', 'mcp__hub__read_board', 'mcp__hub__read_task'];
 
-  // The agent's update body with every list it requires, and boardGrants only when given.
   const bodyOf = (agent: Record<string, unknown>, boardGrants?: Array<string>): object => ({
     name: agent['name'],
     definition: agent['definition'],
@@ -1009,11 +934,7 @@ describe('PUT /agents/:id boardGrants', () => {
     ...(boardGrants === undefined ? {} : { boardGrants }),
   });
 
-  // Medium tier. Bug caught: a save that drops the grants it was not sent, clears or rewrites
-  // another agent's rows, stores them in a different order than the board's, leaves the agent's
-  // granted hub tools without the board tools its grants hold, or pushes no row when only the grants
-  // changed (another tab keeps the old Board tab).
-  test('boardGrants replace, keep when left out, clear with [], and grant the board tools', async () => {
+  test("Medium: boardGrants replace, keep when left out, clear with [], and grant the board tools (catches: a save that drops the grants it was not sent, clears or rewrites another agent's rows, stores them in a different order than the board's, leaves the agent's granted hub tools without the board tools its grants hold, or pushes no row when only the grants changed (another tab keeps the old Board tab))", async () => {
     const user = await h.newUser();
     const [mine, other] = [
       await h.newAgent(user, { name: 'Mine' }),
@@ -1054,10 +975,7 @@ describe('PUT /agents/:id boardGrants', () => {
     await socket.close();
   });
 
-  // High tier (data integrity: concurrent writes to one table). Bug caught: two grant writes for
-  // one agent landing together deleting and inserting in separate transactions, so the second
-  // ends in a unique violation answered 500 instead of last write wins.
-  test('High: 500 on concurrent grant writes (PUT /board/grants twice, and against PUT /agents/:id)', async () => {
+  test('High: 500 on concurrent grant writes (PUT /board/grants twice, and against PUT /agents/:id) (bug: two grant writes for one agent landing together deleting and inserting in separate transactions, so the second ends in a unique violation answered 500 instead of last write wins)', async () => {
     const user = await h.newUser();
     const mine = await h.newAgent(user, { name: 'Raced' });
     const before = (await h.api(user, 'GET', `${api}/agents/${mine}`)).json;
@@ -1082,7 +1000,6 @@ describe('PUT /agents/:id boardGrants', () => {
 describe('PUT /agents/:id boardAdmin', () => {
   const adminTools = ['mcp__hub__read_board', 'mcp__hub__read_task', 'mcp__hub__update_task'];
 
-  // The agent's update body with every list it requires, and boardAdmin only when given.
   const bodyOf = (agent: Record<string, unknown>, boardAdmin?: boolean): object => ({
     name: agent['name'],
     definition: agent['definition'],
@@ -1098,12 +1015,7 @@ describe('PUT /agents/:id boardAdmin', () => {
     ...(boardAdmin === undefined ? {} : { boardAdmin }),
   });
 
-  // High tier (permissions: the switch lets an agent assign and edit any card). Bug caught: a new
-  // agent that starts as a board admin; a save that drops or flips the switch it was not sent; a
-  // switch that grants no tools (an admin with no tool list cannot call update_task) or grants
-  // move_task (admin is not a grant); another user's agent set by this owner; or no row pushed, so
-  // another tab keeps the old Board tab.
-  test('the owner sets, keeps and clears it, which holds update_task and the reads, never move_task', async () => {
+  test("High: the owner sets, keeps and clears it, which holds update_task and the reads, never move_task (bug: a new agent that starts as a board admin; a save that drops or flips the switch it was not sent; a switch that grants no tools (an admin with no tool list cannot call update_task) or grants move_task (admin is not a grant); another user's agent set by this owner; or no row pushed, so another tab keeps the old Board tab)", async () => {
     const user = await h.newUser();
     const mine = await h.newAgent(user, { name: 'Mine', tools: [] });
     const socket = h.connect(user);
@@ -1146,9 +1058,7 @@ describe('PUT /agents/:id boardAdmin', () => {
   });
 });
 
-// Bug caught: one user reading or changing another's card, todo or plan (IDOR), or an answer that
-// distinguishes "not yours" from "missing".
-describe("another user's cards", () => {
+describe('Medium: another user\'s cards (catches: one user reading or changing another\'s card, todo or plan (IDOR), or an answer that distinguishes "not yours" from "missing")', () => {
   test('a card, todo and plan route answers 404 to a stranger', async () => {
     const { stranger, ownerTask, ownerTodo, ownerPlan } = seed;
     const attempts = await Promise.all([

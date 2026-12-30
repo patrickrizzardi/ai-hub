@@ -6,14 +6,6 @@ import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { ApiResponse, Harness } from './harness';
 
-/*
- * The owner's push and pull request from their own worktree (worktrees/ownerPublish.ts), through
- * the real HTTP layer, on a real hub repository fetched from a real git smart HTTP server, GitHub's
- * REST API a fake on a local port (fakeGithub.ts). High tier: it writes to GitHub with the owner's
- * token and must never push another user's work, an agent's worktree, the default branch, a
- * protected one, or force anything.
- */
-
 const OWNER = 'octo';
 
 let h: Harness;
@@ -62,7 +54,6 @@ interface Made {
   branch: string;
 }
 
-// A worktree of the owner's own, made through the route, with one new commit in it.
 const ownerWorktreeWithCommit = async (file: string): Promise<Made> => {
   const made = await h.api(userId, 'POST', `/api/v1/projects/${projectId}/worktrees`, {});
   expect(made.status).toBe(201);
@@ -87,10 +78,7 @@ const openPull = (id: number, body: unknown, as = userId): Promise<ApiResponse> 
 
 const gitHubTip = (branch: string): Promise<string | null> => host.tip(OWNER, 'shop', branch);
 
-// Catches: a status that counts GitHub's copy wrong (a pushed branch still "ahead", or an unpushed
-// one "on GitHub"), a push that is not what the hub's push does (wrong commit or branch on GitHub),
-// or one that reports success while GitHub has nothing.
-test('the status counts commits not on GitHub, and a push puts the branch there, never forced', async () => {
+test('High: the status counts commits not on GitHub, and a push puts the branch there, never forced (bug: a status that counts GitHub\'s copy wrong (a pushed branch still "ahead", or an unpushed one "on GitHub"), a push that is not what the hub\'s push does (wrong commit or branch on GitHub), or one that reports success while GitHub has nothing)', async () => {
   const { id, path, branch } = await ownerWorktreeWithCommit('a.ts');
   await commit(path, 'b.ts');
   const head = await git(path, ['rev-parse', 'HEAD']);
@@ -118,15 +106,11 @@ test('the status counts commits not on GitHub, and a push puts the branch there,
   expect(await gitHubTip(branch)).toBe(head);
   expect(again.json.outcome).toBe('upToDate');
   expect(after.json).toMatchObject({ unpushed: 0, onGithub: true });
-  // a commit after the push is counted alone
   await commit(path, 'c.ts');
   expect((await publish(id)).json).toMatchObject({ unpushed: 1, onGithub: false });
 });
 
-// Catches: a non-owner, or an agent's worktree, reaching the owner's push or pull request, each
-// answered as a worktree that does not exist (another user's) or refused (the user's own agent's),
-// with nothing sent to GitHub.
-test('another user, a missing worktree and an agent worktree are refused, and nothing reaches GitHub', async () => {
+test("High: another user, a missing worktree and an agent worktree are refused, and nothing reaches GitHub (bug: a non-owner, or an agent's worktree, reaching the owner's push or pull request, each answered as a worktree that does not exist (another user's) or refused (the user's own agent's), with nothing sent to GitHub)", async () => {
   const { id, branch } = await ownerWorktreeWithCommit('own.ts');
   const { default: Worktree } = await import('../database/models/Worktree');
   const { newWorktreePath } = await import('../modules/worktrees/paths');
@@ -177,9 +161,7 @@ test('another user, a missing worktree and an agent worktree are refused, and no
   expect(created).toEqual([]);
 });
 
-// Catches: a push to a branch GitHub holds the default or protected (the simplest push would go
-// through), or one that is forced over commits GitHub has and the owner lacks.
-test('the default branch and a protected branch are never pushed, and a diverged branch is refused as non-fast-forward', async () => {
+test('High: the default branch and a protected branch are never pushed, and a diverged branch is refused as non-fast-forward (bug: a push to a branch GitHub holds the default or protected (the simplest push would go through), or one that is forced over commits GitHub has and the owner lacks)', async () => {
   const defaulted = await ownerWorktreeWithCommit('d.ts');
   await git(defaulted.path, ['checkout', '--quiet', '-B', 'main']);
   const { default: Worktree } = await import('../database/models/Worktree');
@@ -189,7 +171,6 @@ test('the default branch and a protected branch are never pushed, and a diverged
     body: { protected: true },
   });
   const diverged = await ownerWorktreeWithCommit('v.ts');
-  // someone else's commit on GitHub's copy of the branch
   const other = await ownerWorktreeWithCommit('other.ts');
   await git(other.path, ['push', '--quiet', bare, `HEAD:refs/heads/${diverged.branch}`]);
   const theirs = await gitHubTip(diverged.branch);
@@ -210,10 +191,7 @@ test('the default branch and a protected branch are never pushed, and a diverged
   expect(await gitHubTip(diverged.branch)).toBe(theirs);
 });
 
-// Catches: a pull request opened for a branch GitHub does not have at the latest commit, one made
-// twice for a branch that has one open, the title, base and description not sent as given, or the
-// pull request not recorded on the worktree for the status.
-test('a pull request opens from the pushed branch, and the open one is answered the second time', async () => {
+test('High: a pull request opens from the pushed branch, and the open one is answered the second time (bug: a pull request opened for a branch GitHub does not have at the latest commit, one made twice for a branch that has one open, the title, base and description not sent as given, or the pull request not recorded on the worktree for the status)', async () => {
   const { id, path, branch } = await ownerWorktreeWithCommit('pr.ts');
   let made = 0;
   api.route('GET', `/repos/${slug}/pulls`, { body: [] });
@@ -275,9 +253,6 @@ test('a pull request opens from the pushed branch, and the open one is answered 
   expect(status.json.unpushed).toBe(1);
 });
 
-// High tier (untrusted input that is written to GitHub). Catches: input the schema should stop
-// reaching GitHub (an empty title, a malformed base, a title or description one past its cap, a NUL
-// in the description), or the cap itself refusing a value exactly at it.
 test.each<[string, Record<string, unknown>, string | null]>([
   ['an empty title', { title: '   ' }, 'title'],
   ['a title of 257 characters', { title: 'x'.repeat(257) }, 'title'],
@@ -286,25 +261,24 @@ test.each<[string, Record<string, unknown>, string | null]>([
   ['a NUL in the description', { title: 'x', body: 'a\0b' }, 'body'],
   ['a title of exactly 256 characters', { title: 'x'.repeat(256) }, null],
   ['a description of exactly 60,000 characters', { title: 'x', body: 'y'.repeat(60_000) }, null],
-])('a pull request with %s', async (_name, body, refusedField) => {
-  const { id } = await ownerWorktreeWithCommit('bad.ts');
+])(
+  'High: a pull request with %s (bug: input the schema should stop reaching GitHub (an empty title, a malformed base, a title or description one past its cap, a NUL in the description), or the cap itself refusing a value exactly at it)',
+  async (_name, body, refusedField) => {
+    const { id } = await ownerWorktreeWithCommit('bad.ts');
 
-  const answer = await openPull(id, body);
+    const answer = await openPull(id, body);
 
-  if (refusedField === null) {
-    // past the schema: refused later only because this branch is not pushed, with nothing named
-    expect(answer.status).toBe(409);
-    expect(answer.json.issues).toBeUndefined();
-  } else {
-    expect(answer.status).toBe(400);
-    expect(answer.json.issues[0].path).toBe(refusedField);
-  }
-});
+    if (refusedField === null) {
+      expect(answer.status).toBe(409);
+      expect(answer.json.issues).toBeUndefined();
+    } else {
+      expect(answer.status).toBe(400);
+      expect(answer.json.issues[0].path).toBe(refusedField);
+    }
+  },
+);
 
-// Catches: a pull request opened for a branch GitHub has made protected after it was pushed (the
-// simplest open only checks that the tip matches), which would be a pull request into protected
-// work from the owner's token.
-test('a pushed branch that GitHub protects gets no pull request', async () => {
+test("High: a pushed branch that GitHub protects gets no pull request (bug: a pull request opened for a branch GitHub has made protected after it was pushed (the simplest open only checks that the tip matches), which would be a pull request into protected work from the owner's token)", async () => {
   const { id, branch } = await ownerWorktreeWithCommit('prot.ts');
   expect((await push(id)).status).toBe(200);
   api.route('GET', `/repos/${slug}/branches/${branch}`, { body: { protected: true } });
@@ -317,9 +291,7 @@ test('a pushed branch that GitHub protects gets no pull request', async () => {
   expect(api.requests.filter((request) => request.method === 'POST')).toHaveLength(postsBefore);
 });
 
-// Catches: an owner with no GitHub token pushing or opening a pull request with some other
-// credential, or the refusal not saying the token is what is missing.
-test('an owner with no GitHub token is refused a push and a pull request', async () => {
+test('High: an owner with no GitHub token is refused a push and a pull request (bug: an owner with no GitHub token pushing or opening a pull request with some other credential, or the refusal not saying the token is what is missing)', async () => {
   const lonely = await h.newUser();
   await h.newGitToken(lonely);
   const { default: Project } = await import('../database/models/Project');
@@ -348,9 +320,7 @@ test('an owner with no GitHub token is refused a push and a pull request', async
   expect(await gitHubTip(made.json.branch)).toBeNull();
 });
 
-// Catches: a project with no GitHub repository answering a push as if it could (its branches live
-// in the hub only), or the status failing instead of telling the client to hide the group.
-test('a project with no GitHub repository reports github false and refuses push and pull request', async () => {
+test('High: a project with no GitHub repository reports github false and refuses push and pull request (bug: a project with no GitHub repository answering a push as if it could (its branches live in the hub only), or the status failing instead of telling the client to hide the group)', async () => {
   const hubOnly = (await h.newHubProject(userId, 'hub-only')).id;
   const { commitToBranch } = await import('./harness');
   const { repoPath } = await import('../modules/worktrees/paths');
