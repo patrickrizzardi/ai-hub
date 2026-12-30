@@ -1,3 +1,4 @@
+import { firstLine } from '../../../shared/utils/firstLine';
 import { isSha } from './git';
 import { bare, fail } from './repoGitRun';
 
@@ -147,12 +148,7 @@ export const grepCommit = async (
       /-e option|command line/u.test(result.stderr)
     ) {
       throw new PatternError(
-        `git cannot use "${pattern}" as an extended regular expression: ${
-          result.stderr
-            .replace(/^fatal: /u, '')
-            .split('\n')[0]
-            ?.trim() ?? ''
-        }`,
+        `git cannot use "${pattern}" as an extended regular expression: ${firstLine(result.stderr.replace(/^fatal: /u, ''), { trim: true })}`,
       );
     }
     fail(`grep in ${repoDir}`, result);

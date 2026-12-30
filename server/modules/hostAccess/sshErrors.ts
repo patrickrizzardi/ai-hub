@@ -1,3 +1,4 @@
+import { firstLine } from '../../../shared/utils/firstLine';
 import type { TransportError } from './transport';
 
 /*
@@ -37,15 +38,9 @@ const UNREACHABLE_MESSAGES = [
   'broken pipe',
 ];
 
-const firstLine = (text: string): string =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .find((line) => line !== '') ?? '';
-
 // The message with the paths the hub keeps private named by their folder only, and cut short.
 const detailOf = (stderr: string, privatePaths: ReadonlyArray<string>): string => {
-  let detail = firstLine(stderr);
+  let detail = firstLine(stderr, { trim: true });
   for (const path of privatePaths) detail = detail.replaceAll(path, '<hub-only>');
   return detail.slice(0, DETAIL_LIMIT);
 };
