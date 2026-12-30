@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { HolderQuery } from '../../../../shared/validation/Holders';
-import { escapePromptText } from '../../notes';
+import { escapePromptText, idLabel } from '../../notes';
 import { failure, HubToolError, toolText } from './contract';
 import type { HubOps } from './contract';
 
@@ -60,9 +60,7 @@ export const findHoldersTool = (ops: HubOps): ReturnType<typeof tool<typeof inpu
             ? `None of the agents you may dispatch has ${askedText(query)}.`
             : [
                 `Agents you may dispatch that have ${askedText(query)}:`,
-                ...answer.agents.map(
-                  ({ agentId, name }) => `- ${escapePromptText(name)} (agentId ${agentId})`,
-                ),
+                ...answer.agents.map(({ agentId, name }) => `- ${idLabel(name, 'agent', agentId)}`),
               ].join('\n'),
         );
       } catch (error) {

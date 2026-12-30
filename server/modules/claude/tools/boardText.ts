@@ -1,6 +1,6 @@
 import type { TaskStatus, TaskView } from '../../../../shared/validation/Board';
 import { spikeOf } from '../../board/spike';
-import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
+import { escapePromptText, idLabel, neutralizePromptTags } from '../../notes/promptText';
 
 /*
  * How the board's cards read to an agent (read_board, read_task and the board writes): the meaning
@@ -96,7 +96,7 @@ export const cardHeader = (task: TaskView): Array<string> => [
   `#${task.id} "${escapePromptText(task.title)}"`,
   `Status: ${task.status}${task.status === 'blocked' ? ` (blocked on ${task.blockedBy}: ${escapePromptText(task.blockedReason ?? 'no reason given')})` : ''}`,
   `Version: ${task.version}`,
-  `Assigned to: ${task.assignedAgent === null ? 'nobody' : `${escapePromptText(task.assignedAgent.name)} (agentId ${task.assignedAgent.id})`}`,
+  `Assigned to: ${task.assignedAgent === null ? 'nobody' : idLabel(task.assignedAgent.name, 'agent', task.assignedAgent.id)}`,
   `Project: ${task.projectId ?? 'none'}   Plan: ${task.planId ?? 'none'}`,
   ...(task.exitTest === null ? [] : [`Exit test: ${neutralizePromptTags(task.exitTest)}`]),
   ...(task.links.length === 0 ? [] : [`Links: ${task.links.map(escapePromptText).join(', ')}`]),
