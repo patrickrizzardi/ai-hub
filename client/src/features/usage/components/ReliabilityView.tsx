@@ -40,16 +40,6 @@ import { Tiles } from './Tiles';
 import { AsideSlot } from './UsageFrame';
 import { TabToolbar } from './UsageToolbar';
 
-/*
- * The Reliability tab (docs/mockups/usage.html, `tabReliability`): where runs end badly. Four tiles
- * with their change on the range before, the range and account switches, a note on stopped runs,
- * the per-agent table (runs by outcome, error and stop rates, run time, main error kind), the error
- * kinds and the terminal reasons. A row of any table opens everything it holds in the right-hand
- * column; an agent's and an error kind's also list their runs that did not finish. The read is
- * `GET /usage/tabs/reliability` (shared/validation/UsageTabs.ts); a run belongs to the range it
- * started in.
- */
-
 const ReliabilityTiles = ({
   data,
   timeZone,
@@ -100,7 +90,6 @@ const ReliabilityTiles = ({
   );
 };
 
-/** The runs that did not finish, each with where it ran, how it ended and when; the newest the server lists. */
 const RunLines = ({
   runs,
   data,
@@ -112,7 +101,6 @@ const RunLines = ({
   readonly data: UsageReliability;
   readonly timeZone: string;
   readonly now: number;
-  /** Name each run's agent (a list that is not one agent's). */
   readonly withAgent: boolean;
 }): ReactElement => {
   const agentName = (run: ReliabilityRun): string =>
@@ -143,7 +131,6 @@ const Truncated = ({ data }: { readonly data: UsageReliability }): ReactElement 
     <Hint>{`The newest ${data.unfinished.length} runs that did not finish are listed; ${data.moreUnfinished} older ones are not.`}</Hint>
   ) : null;
 
-/** The right-hand column: where the figures come from, or what the picked row holds. */
 const ReliabilityAside = ({
   data,
   picked,

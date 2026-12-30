@@ -2,8 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { agentOf, trendMetricOf, trendSplitOf } from './useUsageAddress';
 
-// Bug: a reload, a link or a typo in ?metric= or ?split= lands on a blank Trends tab, or reads a
-// word it should not (a case-folded one). Tier: High (parsing the address).
 test.each<[string | null, string]>([
   [null, 'tokens'],
   ['', 'tokens'],
@@ -12,9 +10,12 @@ test.each<[string | null, string]>([
   ['findings', 'findings'],
   ['Tokens', 'tokens'],
   ['cost', 'tokens'],
-])('trendMetricOf(%p) is %s', (word, metric) => {
-  expect(trendMetricOf(word)).toBe(metric as ReturnType<typeof trendMetricOf>);
-});
+])(
+  'High: trendMetricOf(%p) is %s (bug: a reload, a link or a typo in ?metric= or ?split= lands on a blank Trends tab, or reads a word it should not (a case-folded one))',
+  (word, metric) => {
+    expect(trendMetricOf(word)).toBe(metric as ReturnType<typeof trendMetricOf>);
+  },
+);
 
 test.each<[string | null, string]>([
   [null, 'agent'],
@@ -26,8 +27,6 @@ test.each<[string | null, string]>([
   expect(trendSplitOf(word)).toBe(split as ReturnType<typeof trendSplitOf>);
 });
 
-// Bug: ?agent=1e1, 0x10 or " 7" read as an agent (Number() accepts them), so a mangled link opens
-// another agent's detail. Tier: High (parsing the address).
 test.each<[string | null, number | null]>([
   [null, null],
   ['7', 7],
@@ -37,6 +36,9 @@ test.each<[string | null, number | null]>([
   ['0x10', null],
   [' 7', null],
   ['7.5', null],
-])('agentOf(%p) is %p', (word, id) => {
-  expect(agentOf(word)).toBe(id);
-});
+])(
+  'High: agentOf(%p) is %p (bug: ?agent=1e1, 0x10 or " 7" read as an agent (Number() accepts them), so a mangled link opens another agent\'s detail)',
+  (word, id) => {
+    expect(agentOf(word)).toBe(id);
+  },
+);

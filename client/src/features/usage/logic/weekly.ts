@@ -2,34 +2,17 @@ import type { UsagePoint, WeekReport } from '@shared/validation/UsageStats';
 
 import { tokensPerPercentOf } from './format';
 
-/*
- * The header's weekly chart (docs/mockups/usage.html, weekChart): this week's cumulative use and
- * last week's, against the limit, with the line on pace to reset. The server sends tokens; with
- * this week's report they are divided by its tokens per 1% and drawn in percent of the limit. With
- * no report (or one of 0%) there is no percent to draw, so the chart keeps tokens and has no limit
- * line.
- */
-
-/** Hours in a weekly window: the chart's x axis runs 0 to this. */
 export const weekHours = 168;
 
 export interface WeeklyChart {
   readonly unit: 'percent' | 'tokens';
-  /** The top of the y axis, in `unit`. */
   readonly top: number;
-  /** The y axis labels, in `unit`. */
   readonly ticks: ReadonlyArray<number>;
-  /** [hour, value] points of this week, up to now. */
   readonly current: ReadonlyArray<readonly [number, number]>;
-  /** [hour, value] points of the week before, hours 0 to 168. */
   readonly previous: ReadonlyArray<readonly [number, number]>;
-  /** This week's last point; null before any. */
   readonly now: readonly [number, number] | null;
-  /** Where use reaches by the reset at the same rate; null with nothing to project from. */
   readonly pace: number | null;
-  /** Where last week ended; null with no points for it. */
   readonly lastWeek: number | null;
-  /** The weekly limit, 100 in percent; null in tokens, where it is not known. */
   readonly limit: number | null;
 }
 
@@ -37,11 +20,6 @@ const lastOf = (
   points: ReadonlyArray<readonly [number, number]>,
 ): readonly [number, number] | null => points.at(-1) ?? null;
 
-/**
- * The chart's figures. `pacePercent` is the server's projection of the weekly window at reset
- * (UsageWindow.pace); in percent it is drawn as given, and in tokens the same straight line is
- * drawn through this week's own tokens (now's tokens times 168 over now's hour).
- */
 export const weeklyChart = (
   weekly: {
     readonly current: ReadonlyArray<UsagePoint>;
@@ -65,7 +43,6 @@ export const weeklyChart = (
   }
   const highest = Math.max(now?.[1] ?? 0, pace ?? 0, lastWeek ?? 0);
   if (tokensPerPercent !== null) {
-    // the mockup's 110%, raised to fit a week that runs past the limit
     const top = Math.max(110, highest * 1.05);
     return {
       unit: 'percent',
@@ -93,10 +70,6 @@ export const weeklyChart = (
   };
 };
 
-/**
- * Spreads the labels at the chart's right edge so none overlaps the next: sorted top down, each sits
- * at least `gap` below the one above it. Returns the value each label is drawn at, by key.
- */
 export const spreadLabels = <Key extends string>(
   labels: ReadonlyArray<{ readonly key: Key; readonly value: number }>,
   gap: number,

@@ -43,18 +43,8 @@ import { Tiles } from './Tiles';
 import { AsideSlot } from './UsageFrame';
 import { TabToolbar } from './UsageToolbar';
 
-/*
- * The Efficiency tab (docs/mockups/usage.html, `tabEfficiency`): how well the user's agents use the
- * cache, the API and their context. Four tiles with their change on the range before, the range and
- * account switches with a Per agent / Per model switch, panels for the model mix, context and where
- * wall time went, the per-agent (or per-model) table, and the cache misses by reason. A row of
- * either table opens everything it holds in the right-hand column, with its expected misses and the
- * unexpected ones in the range. The read is `GET /usage/tabs/efficiency` (shared/validation/UsageTabs.ts).
- */
-
 const viewLabels: Readonly<Record<ViewName, string>> = { agent: 'Per agent', model: 'Per model' };
 
-/** What a row of the per-agent or per-model table adds to the side panel: its misses. */
 const RowMisses = ({
   data,
   row,
@@ -155,7 +145,6 @@ const EfficiencyTiles = ({
   );
 };
 
-/** The right-hand column: where the figures come from, or what the picked row holds. */
 const EfficiencyAside = ({
   data,
   rows,
@@ -167,7 +156,6 @@ const EfficiencyAside = ({
   side,
 }: {
   readonly data: UsageEfficiency | undefined;
-  /** The table's rows, with the row of sessions with no agent. */
   readonly rows: ReadonlyArray<EfficiencyRow>;
   readonly picked: Picked | null;
   readonly rowSpec: TabTableSpec<EfficiencyRow>;

@@ -11,13 +11,6 @@ import { perRunHeads, perRunValue } from '../logic/perRun';
 import type { ColumnMeta } from '../logic/tableColumns';
 import { ModelChip } from './ModelChip';
 
-/*
- * The Agents lens's columns (docs/mockups/usage.html, `COLS.agents`): the label, the header's
- * tooltip, the cell, and for the Columns menu the figure a column is a variant of and whether it
- * shows at first. The "Reviewers and verifiers" group is the last four. Per-run tokens and time
- * come in as an average, a median and a 95th percentile, off until the menu turns them on.
- */
-
 export interface AgentTableColumn extends ColumnMeta {
   readonly key: AgentColumn | 'spark';
   readonly number: boolean;
@@ -100,7 +93,6 @@ const reviewerFigure = (
 ): ReactElement | string | number =>
   row.reviewer === null ? <NotAReviewer tip={tip} /> : figure(row.reviewer);
 
-/** A per-run column: the spread's figure, or a faint dot for a row sent without one. */
 const perRunColumn = (
   key: 'tokensMedian' | 'tokensP95' | 'secsMedian' | 'secsP95',
 ): AgentTableColumn => {

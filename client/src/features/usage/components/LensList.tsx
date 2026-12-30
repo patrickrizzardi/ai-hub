@@ -50,32 +50,21 @@ import { ShareLegend } from './PlanShare';
 import { hasScatter, ReviewerScatter } from './ReviewerScatter';
 import { chatTableColumns, planTableColumns, taskTableColumns } from './lensColumns';
 
-/*
- * Everything under the toolbar: the filter chips and the lens's list. Agents draw the reviewers'
- * scatter and their table; Chats, Tasks and Plans draw a table with an "outside" row last; at 700px
- * and under every lens draws cards with a Sort row instead.
- */
-
 export interface LensListProps {
   readonly lens: UsageLens;
   readonly answer: UseQueryResult<UsageRows>;
   readonly week: WeekReport | null;
-  /** The account, range and zone the list is read for. */
   readonly scope: UsageScope;
-  /** The account's name, for the line shown when it ran nothing in the range. */
   readonly accountName: string | null;
   readonly query: string;
   readonly sort: SortState;
   readonly onSortChange: (sort: SortState) => void;
   readonly filter: string;
   readonly onFilterChange: (filter: string) => void;
-  /** The columns the Columns menu turned on or off for this lens's table (and its cards). */
   readonly choice: ColumnChoice;
   readonly phone: boolean;
-  /** The open agent (Agents lens). */
   readonly openAgent: number | null;
   readonly onOpenAgent: (agentId: number) => void;
-  /** The expanded rows (Chats, Tasks and Plans). */
   readonly openKeys: ReadonlySet<string>;
   readonly onToggle: (key: string) => void;
 }
@@ -88,7 +77,6 @@ interface RowsLensProps<Row extends TableRow & UsageTotals, Column extends strin
   readonly expandable: (row: Row) => ExpandableRow;
   readonly rows: ReadonlyArray<Row>;
   readonly outside: UsageTotals;
-  /** What goes between the chips and the table, given the rows it shows: the Plans' colour key. */
   readonly beforeTable?: (shown: ReadonlyArray<Row>) => ReactElement | null;
   readonly shared: LensListProps;
 }
@@ -231,7 +219,6 @@ export const LensList = (shared: LensListProps): ReactElement => {
       />
     );
   }
-  // an account that ran nothing in the range has nothing to list or filter
   if (data.total.runs === 0) {
     return (
       <LiveRegion role="status">

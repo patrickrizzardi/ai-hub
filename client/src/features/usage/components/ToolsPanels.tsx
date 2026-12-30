@@ -15,13 +15,6 @@ import { BarChart } from './BarChart';
 import type { Line } from './TabSide';
 import { Hint, Lines, Section } from './TabSide';
 
-/*
- * What a row of the Tools tab holds beneath its figures in the right-hand column
- * (docs/mockups/usage.html, `tabToolCalls`' `extra`): a project's test commands, slowest runs and
- * test time per bucket, a tool's slowest calls and its time per agent, a command group's newest
- * calls. The lists are the server's, already cut to the few it keeps.
- */
-
 interface Clocked {
   readonly timeZone: string;
   readonly now: number;
@@ -30,7 +23,6 @@ interface Clocked {
 const plural = (count: number, one: string, many: string): string =>
   `${formatCount(count)} ${count === 1 ? one : many}`;
 
-/** A call as a line of a panel: when, by whom and in which project, how long, and its label whole. */
 const callLine = (call: UsageToolCall, index: number, { timeZone, now }: Clocked): Line => ({
   key: `${call.at}-${index}`,
   name: callWhere(call, runTime(call.at, timeZone, now)),
@@ -39,7 +31,6 @@ const callLine = (call: UsageToolCall, index: number, { timeZone, now }: Clocked
   code: call.label,
 });
 
-/** A project's test commands (slowest median first), its slowest test runs (newest first) and its test time per bucket. */
 export const TestExtras = ({
   row,
   data,
@@ -91,7 +82,6 @@ export const TestExtras = ({
   );
 };
 
-/** A tool's slowest calls and its calls and time per agent. */
 export const ToolExtras = ({
   row,
   timeZone,
@@ -114,7 +104,6 @@ export const ToolExtras = ({
   </>
 );
 
-/** A command group's newest calls, the latest 40 the server keeps. */
 export const BashExtras = ({
   row,
   timeZone,

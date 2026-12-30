@@ -13,19 +13,10 @@ import type { AgentTableColumn } from './agentColumns';
 import { EmptyAnnouncement } from './Notes';
 import { cellSpacing, groupCell, groupEdge, groupHead, headCell } from './tableStyles';
 
-/*
- * The Agents lens's table (docs/mockups/usage.html, `table.t` with the agents' columns): one row per
- * agent that ran in the range, a "Reviewers and verifiers" column group on the right, and a click,
- * Enter or Space on a row opening its detail. The columns drawn are the ones the Columns menu
- * leaves on (the name always); the group's heading goes when none of its columns is.
- */
-
 interface AgentsTableProps {
-  /** Every column the table can draw (agentColumns.tsx), in order. */
   readonly columns: ReadonlyArray<AgentTableColumn>;
   readonly choice: ColumnChoice;
   readonly rows: ReadonlyArray<AgentUsageRow>;
-  /** How many rows the range has before the search and chips: says why the list is empty. */
   readonly total: number;
   readonly sort: SortState;
   readonly onSortChange: (sort: SortState) => void;

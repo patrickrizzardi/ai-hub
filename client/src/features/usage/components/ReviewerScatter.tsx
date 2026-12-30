@@ -8,12 +8,6 @@ import { useElementSize } from '@/lib/useElementSize';
 
 import { formatUsageTokens } from '../logic/format';
 
-/*
- * The reviewers' scatter (docs/mockups/usage.html, `.scat`): tokens per run across, findings per run
- * up, a dot per reviewer sized by its runs, with the two corners named and a short reading beside
- * it. A dot opens the reviewer's detail like its row does.
- */
-
 interface Point {
   readonly row: AgentUsageRow;
   readonly perRun: number;
@@ -26,17 +20,12 @@ const pointsOf = (rows: ReadonlyArray<AgentUsageRow>): Array<Point> =>
       : [{ row, perRun: row.reviewer.perRun }],
   );
 
-/** Whether the scatter has anything to draw: a reviewer with finished runs. */
 export const hasScatter = (rows: ReadonlyArray<AgentUsageRow>): boolean =>
   pointsOf(rows).length > 0;
 
 const overlaps = (a: DOMRect, b: DOMRect): boolean =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
-/**
- * Once drawn, each label takes the first spot beside its dot that overlaps no dot, corner name or
- * earlier label (the mockup's declutter), staying inside the plot.
- */
 const declutter = (plot: HTMLElement): void => {
   const taken = [...plot.querySelectorAll('[data-dot], [data-corner]')].map((node) =>
     node.getBoundingClientRect(),
@@ -96,7 +85,6 @@ export const ReviewerScatter = ({
   maxX = Math.max(1e5, Math.ceil((maxX * 1.15) / 1e5) * 1e5);
   maxY = Math.max(2, 2 * Math.ceil((maxY * 1.2) / 2));
   const x = (value: number): number => (value / maxX) * 100;
-  // zero findings sits a little above the axis so its dots and labels clear the tick labels
   const y = (value: number): number => (1 - (value + maxY * 0.06) / (maxY * 1.06)) * 100;
   const yTicks = [0, maxY / 2, maxY];
   const xTicks = [0, maxX / 4, maxX / 2, (maxX * 3) / 4, maxX];
@@ -113,7 +101,6 @@ export const ReviewerScatter = ({
     >
       <div
         ref={plot}
-        // re-run the declutter when the plot changes size
         data-width={size.width}
         className="relative mt-[22px] mr-2.5 mb-[26px] ml-10 h-[200px] max-[700px]:mr-1.5 max-[700px]:ml-[34px] max-[700px]:h-[190px]"
       >
@@ -232,7 +219,6 @@ export const ReviewerScatter = ({
         <span className="text-ui leading-[1.2] font-medium text-dim">
           Reviewers, {rangeLabel.toLowerCase()}
         </span>
-        {/* with one reviewer there is nothing to rank, so the reading names it and its rate */}
         {best !== undefined && points.length === 1 ? (
           <span>
             Only <b>{best.row.name}</b> reviewed here, {perMillion(best).toFixed(1)} findings per

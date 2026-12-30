@@ -19,13 +19,6 @@ import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { UsagePage } from './UsagePage';
 
-/*
- * What the Usage page's flow tests share: two accounts, the plan-limit meters the app shell reads, a
- * transport that answers the page's own reads and leaves the shell's to the library's fake server,
- * the page rendered in the app shell at an address, and a phone's screen.
- */
-
-// Claude is the default; VPM Solutions ran a little this week and nothing today.
 export const accounts: UsageAccounts = {
   accounts: [
     { id: 1, name: 'Claude', isDefault: true, weekResetsAt: '2036-11-17T00:00:00.000Z' },
@@ -33,14 +26,12 @@ export const accounts: UsageAccounts = {
   ],
 };
 
-/** A spread (average, median, 95th percentile) around one average. */
 export const spread = (avg: number): { avg: number; median: number; p95: number } => ({
   avg,
   median: avg,
   p95: avg * 2,
 });
 
-/** A range's answer: Friday 15:00 of the test week, with the week before it as the range to compare. */
 export const rangeOf = (name: UsageRangeName): UsageRange => ({
   name,
   from: '2026-11-09T00:00:00.000Z',
@@ -69,7 +60,6 @@ export const agentRow = (
   ...over,
 });
 
-/** The Agents lens's answer, which gives a tab's per-agent table each agent's model and whether it reviews. */
 export const agentsLens = (rows: Array<AgentUsageRow>): UsageRows => ({
   lens: 'agents',
   range: rangeOf('week'),
@@ -84,7 +74,6 @@ export const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' }
 export const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-// Each account's live figures; VPM Solutions reported last, so the newest report is its own.
 const vpmLimits = {
   fiveHour: { percent: 0, resetsAt: null },
   sevenDay: { percent: 11, resetsAt: '2036-11-19T18:00:00.000Z' },
@@ -108,10 +97,6 @@ export const planLimitsAnswer = {
   ],
 };
 
-/**
- * A transport that answers what `answer` does (its own reads of the page) and the shell's reads
- * (the plan meters, the Inbox's counts: nothing waits); every read of /usage/ is recorded in `reads`.
- */
 export const usageTransport = (
   answer: (path: string, url: URL) => Response | undefined,
 ): { readonly transport: Transport; readonly reads: Array<string> } => {
@@ -157,10 +142,6 @@ export const usageTransport = (
   };
 };
 
-/**
- * Runs `run` with the screen a phone's: `matchMedia` says every 700px query matches, so the page
- * lays out its cards and its way back, and puts the real one back afterwards.
- */
 export const onPhone = async (run: () => Promise<void>): Promise<void> => {
   const original = globalThis.matchMedia;
   globalThis.matchMedia = ((query: string) => ({
@@ -176,7 +157,6 @@ export const onPhone = async (run: () => Promise<void>): Promise<void> => {
   }
 };
 
-/** What an element's accessible description says: the text of each element its aria-describedby names, in order. */
 export const describedBy = (element: HTMLElement): string =>
   (element.getAttribute('aria-describedby') ?? '')
     .split(' ')

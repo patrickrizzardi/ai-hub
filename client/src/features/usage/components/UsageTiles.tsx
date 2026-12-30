@@ -12,11 +12,6 @@ import {
 } from '../logic/format';
 import { Tiles } from './Tiles';
 
-/*
- * The four tiles under the header (docs/mockups/usage.html, `.tiles`): tokens, agent time, runs and
- * findings in the range, each with its change on the range before.
- */
-
 export const UsageTiles = ({
   summary,
   timeZone,

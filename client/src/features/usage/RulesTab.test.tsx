@@ -8,12 +8,6 @@ import { Harness, json, rangeOf, spread, usageTransport } from './usageTestKit';
 
 afterEach(cleanup);
 
-/*
- * The Rules and picker tab's flow, with the network mocked at the HTTP boundary: the injected fetch
- * answers GET /usage/tabs/rules (which names no account) and the Library's agents, and records each
- * request's query.
- */
-
 const tokens = { input: 40, cacheWrite: 0, cacheRead: 1_100, output: 20, total: 1_160 };
 
 const agent = (over: Partial<PickerAgent>): PickerAgent => ({
@@ -162,7 +156,6 @@ const claude: UsagePicker = {
   alwaysByTokens: [2],
 };
 
-// Session naming's answer: 23 calls, none of the picker's rules, offers or agents
 const naming: UsagePicker = {
   ...claude,
   purpose: 'session-title',
@@ -226,12 +219,7 @@ const fakeRules = (
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-// Medium tier (the Rules and picker tab's flow). Catches: the tab asking for one account's figures
-// (the picker's calls belong to the user, so the request must name none, however the address names
-// the account); the account switch still choosing an account on a tab it does not change; the
-// dollars shown as if they were a bill; and the cap change missing from the chart, so a drop in
-// timeouts shows with nothing to explain it.
-test('Rules and picker reads no account, marks the cap change and says the dollars are an estimate', async () => {
+test("Medium: Rules and picker reads no account, marks the cap change and says the dollars are an estimate (catches: the tab asking for one account's figures (the picker's calls belong to the user, so the request must name none, however the address names the account); the account switch still choosing an account on a tab it does not change; the dollars shown as if they were a bill; and the cap change missing from the chart, so a drop in timeouts shows with nothing to explain it)", async () => {
   const server = fakeRules();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=rules&account=2" />);
@@ -247,7 +235,6 @@ test('Rules and picker reads no account, marks the cap change and says the dolla
     server.reads.filter((read) => read.includes('accountId') && read.includes('rules')),
   ).toEqual([]);
 
-  // the account line still names the account in the address, but the switch chooses none
   const claudeButton = screen.getByRole('radio', { name: /Claude/ });
   expect(claudeButton.hasAttribute('disabled')).toBe(true);
   expect(claudeButton.getAttribute('aria-checked')).toBe('false');
@@ -255,7 +242,6 @@ test('Rules and picker reads no account, marks the cap change and says the dolla
   await user.click(claudeButton);
   expect(server.reads).toHaveLength(reads);
 
-  // the dollars say they are an estimate, and the chart marks where the cap changed
   const panel = within(screen.getByRole('region', { name: 'The picker, this week' }));
   expect(panel.getByText('Estimated dollars')).toBeTruthy();
   expect(panel.getByText('$0.310')).toBeTruthy();
@@ -270,24 +256,18 @@ test('Rules and picker reads no account, marks the cap change and says the dolla
       .some((column) => column.getAttribute('aria-label')?.includes('Cap 2.5 s → 4.0 s')),
   ).toBe(true);
 
-  // another range reads again, still naming no account
   await user.click(screen.getByRole('radio', { name: 'Last week' }));
   await waitFor(() => {
     expect(server.reads).toContain(`/usage/tabs/rules?range=last&tz=${zone}`);
   });
 });
 
-// Medium tier (the Rules and picker tables and their side panels). Catches: the Never picked chip
-// keeping a rule the picker did pick; a column that is off at first (Trigger) not turning on; a
-// glob rule's panel not naming its patterns; and the calls of deleted agents vanishing from the
-// per-agent table, so its rows stop adding up to the tiles.
-test('Rules and picker narrows its rules, shows a column and opens rows and the deleted-agent row', async () => {
+test("Medium: Rules and picker narrows its rules, shows a column and opens rows and the deleted-agent row (catches: the Never picked chip keeping a rule the picker did pick; a column that is off at first (Trigger) not turning on; a glob rule's panel not naming its patterns; and the calls of deleted agents vanishing from the per-agent table, so its rows stop adding up to the tiles)", async () => {
   const server = fakeRules();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=rules" />);
   const rules = await screen.findByRole('table', { name: 'Rule effectiveness' });
 
-  // relevance rules the picker never picked
   const chips = within(screen.getByRole('group', { name: 'Filter Rule effectiveness' }));
   await user.click(chips.getByRole('button', { name: /Never picked/ }));
   expect(within(rules).queryByRole('row', { name: 'Never use any, open details' })).toBeNull();
@@ -299,7 +279,6 @@ test('Rules and picker narrows its rules, shows a column and opens rows and the 
     ),
   ).toBeTruthy();
 
-  // the trigger column is off at first
   expect(within(rules).queryByRole('columnheader', { name: /Trigger/ })).toBeNull();
   await user.click(
     within(screen.getByRole('region', { name: 'Rule effectiveness' })).getByRole('button', {
@@ -310,7 +289,6 @@ test('Rules and picker narrows its rules, shows a column and opens rows and the 
   expect(await within(rules).findByRole('columnheader', { name: /Trigger/ })).toBeTruthy();
   await user.keyboard('{Escape}');
 
-  // a glob rule names its patterns
   await user.click(
     within(rules).getByRole('row', { name: 'Migrations are append only, open details' }),
   );
@@ -320,7 +298,6 @@ test('Rules and picker narrows its rules, shows a column and opens rows and the 
   expect(within(side).getByText('server/migrations/**')).toBeTruthy();
   expect(within(side).getByText('No agent')).toBeTruthy();
 
-  // the calls of agents since deleted are a row of their own
   const agents = screen.getByRole('table', { name: 'Picker calls per agent' });
   expect(within(agents).getByRole('row', { name: 'executor, open details' })).toBeTruthy();
   await user.click(within(agents).getByRole('row', { name: 'Deleted agents, open details' }));
@@ -329,12 +306,7 @@ test('Rules and picker narrows its rules, shows a column and opens rows and the 
   ).toBeTruthy();
 });
 
-// Medium tier (the "Haiku calls for" switch). Catches: choosing Session naming still reading the
-// picker's figures (the request must carry purpose=session-title), the picker-only panels (Picks per
-// call, the rule and agent tables) staying on screen for naming calls that have none, the switch's
-// counts missing, naming that is off giving no sign that its calls are old, and a failed read of the
-// naming calls leaving the picker's figures on screen under a naming switch.
-test('Session naming shows only its own figures, holds the choice in the address, and says when it cannot be read', async () => {
+test("Medium: Session naming shows only its own figures, holds the choice in the address, and says when it cannot be read (catches: choosing Session naming still reading the picker's figures (the request must carry purpose=session-title), the picker-only panels (Picks per call, the rule and agent tables) staying on screen for naming calls that have none, the switch's counts missing, naming that is off giving no sign that its calls are old, and a failed read of the naming calls leaving the picker's figures on screen under a naming switch)", async () => {
   let namingFails = false;
   const server = fakeRules(() =>
     namingFails ? json({ error: 'The hub did not answer' }, 503) : json(naming),
@@ -342,7 +314,6 @@ test('Session naming shows only its own figures, holds the choice in the address
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=rules" />);
 
-  // the picker is the tab as it was, with each purpose's calls on the switch
   expect(await screen.findByRole('table', { name: 'Rule effectiveness' })).toBeTruthy();
   const choice = within(screen.getByRole('radiogroup', { name: 'Haiku calls for' }));
   expect(await choice.findByRole('radio', { name: /Session naming\s*23/ })).toBeTruthy();
@@ -355,7 +326,6 @@ test('Session naming shows only its own figures, holds the choice in the address
     expect(server.reads).toContain(`/usage/tabs/rules?purpose=session-title&range=week&tz=${zone}`);
   });
 
-  // only the figures that apply: tokens instead of picks, no tables, no picker-only fact
   const tokensTile = within(await screen.findByRole('region', { name: 'Tokens' }));
   expect(tokensTile.getByText('64k')).toBeTruthy();
   expect(tokensTile.getByText('2.9k per answered call')).toBeTruthy();
@@ -373,10 +343,8 @@ test('Session naming shows only its own figures, holds the choice in the address
     screen.getByRole('group', { name: 'Naming calls per day: answered, timed out and errored' }),
   ).toBeTruthy();
 
-  // naming is off by default, and these calls were made while it was on
   expect(await screen.findByText(/Naming is off now;/)).toBeTruthy();
 
-  // the failure to read the naming calls shows alone, with the switch still in place
   namingFails = true;
   await user.click(screen.getByRole('radio', { name: 'Last week' }));
   await waitFor(() => {
@@ -389,7 +357,6 @@ test('Session naming shows only its own figures, holds the choice in the address
     'true',
   );
 
-  // back to the picker: its tables again, and the address names no purpose
   await user.click(screen.getByRole('radio', { name: /Relevance picker/ }));
   expect(await screen.findByRole('table', { name: 'Rule effectiveness' })).toBeTruthy();
 });

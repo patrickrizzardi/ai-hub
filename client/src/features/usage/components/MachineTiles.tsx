@@ -13,13 +13,6 @@ import {
 } from '../logic/machine';
 import { Tiles } from './Tiles';
 
-/*
- * The four tiles under the Machine tab's status line (the approved frame of card #1473): CPU and
- * memory of everything the hub runs against the machine, the sessions running and the services
- * running. Memory's bar is the machine's own use, amber from 80% as the page's meters are; with no
- * machine reading (the answer names it in `problems`) the bars and the machine lines are left out.
- */
-
 export const MachineTiles = ({ live }: { readonly live: ResourceUsageLive }): ReactElement => {
   const { machine, hub } = live;
   const hubCpu = cpuShare(hub.cpuCores, machine);

@@ -4,13 +4,6 @@ import type { ColumnChoice, TableView } from './tableColumns';
 import { freshView } from './tableColumns';
 import type { Picked } from './usePickedRow';
 
-/*
- * What the user has done to each table of the page, by the table's id: its search, its chip, its
- * order, and the columns chosen in its Columns menu. Kept in memory for the visit, so leaving a tab
- * and coming back finds every table as it was; a reload starts them over (none of it is in the
- * address, which holds only the tab, account, range and open agent).
- */
-
 export interface TableViews {
   readonly view: (id: string) => TableView;
   readonly setView: (id: string, change: Partial<TableView>) => void;
@@ -18,7 +11,6 @@ export interface TableViews {
   readonly setChoice: (id: string, choice: ColumnChoice) => void;
 }
 
-/** What a tab's `TabTable` takes from the page's memory of it, and whether the picked row is one of its own. */
 export interface TableState {
   readonly view: TableView;
   readonly onView: (change: Partial<TableView>) => void;

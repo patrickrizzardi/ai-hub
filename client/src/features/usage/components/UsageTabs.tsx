@@ -5,14 +5,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import type { UsageTabId } from '../logic/tabs';
 import { tabOf, usageTabs } from '../logic/tabs';
 
-/*
- * The page's tab strip and the panel under it (docs/mockups/usage.html, `tabStrip`): the nine
- * tabs in the mockup's order as an ARIA tablist. Arrow keys, Home and End move the selection and
- * focus together (roving tabindex), and the panel is a `tabpanel` labelled by its tab; the panel is
- * a Tab stop (Radix's) and keeps the page's focus ring. On a phone the strip scrolls sideways inside
- * its own row.
- */
-
 export const UsageTabs = ({
   tab,
   onTabChange,
@@ -20,7 +12,6 @@ export const UsageTabs = ({
 }: {
   readonly tab: UsageTabId;
   readonly onTabChange: (tab: UsageTabId) => void;
-  /** The selected tab's content. */
   readonly children: ReactNode;
 }): ReactElement => (
   <Tabs value={tab} onValueChange={(next) => onTabChange(tabOf(next))}>
@@ -35,7 +26,6 @@ export const UsageTabs = ({
         </TabsTrigger>
       ))}
     </TabsList>
-    {/* the panel fills the scrolling column, so its focus ring sits inside the edge or the column clips it */}
     <TabsContent value={tab} className="focus-visible:-outline-offset-2">
       {children}
     </TabsContent>

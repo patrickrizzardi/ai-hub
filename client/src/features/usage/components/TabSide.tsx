@@ -10,14 +10,6 @@ import { formatCell } from '../logic/tableColumns';
 import { useSideFocus } from '../logic/useSideFocus';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * The right-hand column on a tab other than Spend (docs/mockups/usage.html, `tabSide`): with no row
- * picked, where the tab's figures come from; with one picked, everything the row holds, hidden
- * columns included, the table's own extras beneath (a list of its misses, its calls), and a close
- * button (Escape closes it too). On a phone the column takes the list's place and a link back to the
- * tab sits above the name.
- */
-
 export const panel = 'grid content-start gap-[18px] px-4 pt-4 pb-6';
 
 export const Section = ({
@@ -42,19 +34,13 @@ export const Hint = ({ children }: { readonly children: ReactNode }): ReactEleme
 export interface Line {
   readonly key: string;
   readonly name: string;
-  /** The right-hand figure; leave out for a line that is only a name and what is under it. */
   readonly figure?: string;
-  /** A word after the figure in the critical colour ("error", "failed"). */
   readonly flag?: string;
-  /** The name is code (a command): in the mono face, wrapping rather than cut short. */
   readonly mono?: boolean;
-  /** A second line under the name and figure. */
   readonly more?: string;
-  /** A third line: a call's label in full, in the mono face, wrapping where it must. */
   readonly code?: string;
 }
 
-/** A list in a side panel: each line a name and a figure, and under them what else is known of it. */
 export const Lines = ({ lines }: { readonly lines: ReadonlyArray<Line> }): ReactElement => (
   <div className="grid">
     {lines.map((line) => (
@@ -99,17 +85,13 @@ export interface Fact {
   readonly key: string;
   readonly label: string;
   readonly value: ReactNode;
-  /** What the label means, where it could be read two ways. */
   readonly tip?: string;
-  /** Drawn faint: an estimate. */
   readonly muted?: boolean;
 }
 
-/** The look of a list of labelled figures (the mockup's `.kv`): rows 1.5 lines of 13px and 7px apart. */
 export const factsClass =
   'm-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-[7px] text-ui leading-normal [&_dd]:m-0 [&_dd]:text-right [&_dd]:font-mono [&_dd]:tabular-nums [&_dt]:text-dim';
 
-/** A list of labelled figures (the mockup's `.kv`): a side panel's columns, a panel's figures. */
 export const Facts = ({ facts }: { readonly facts: ReadonlyArray<Fact> }): ReactElement => (
   <dl className={factsClass}>
     {facts.map((fact) => (
@@ -129,14 +111,12 @@ export const Facts = ({ facts }: { readonly facts: ReadonlyArray<Fact> }): React
   </dl>
 );
 
-/** A sentence set apart on the panel by an accent rule: a long text of the row, or a note on it. */
 export const Callout = ({ children }: { readonly children: ReactNode }): ReactElement => (
   <p className="m-0 rounded-control bg-bg px-3 py-2.5 text-ui leading-normal shadow-[inset_2px_0_0_var(--color-acc)]">
     {children}
   </p>
 );
 
-/** With nothing picked: what the tab's figures are read from, and how to see a row's. */
 export const TabAbout = ({ about }: { readonly about: ReactNode }): ReactElement => (
   <div className={panel}>
     <Section title="Where these figures come from">{about}</Section>
@@ -146,23 +126,17 @@ export const TabAbout = ({ about }: { readonly about: ReactNode }): ReactElement
 
 interface TabSideProps<Row> {
   readonly spec: TabTableSpec<Row>;
-  /** The tab's name, on the link back to it. */
   readonly tabName: string;
-  /** The picked row; null when it is not in the range any more. */
   readonly row: Row | null;
-  /** What the table says of a row that is gone: the name it was picked by. */
   readonly pickedName: string;
   readonly rangeWords: string;
   readonly extra?: (row: Row) => ReactNode;
   readonly onClose: () => void;
   readonly phone: boolean;
-  /** Counts the rows picked; each one moves focus into the panel. */
   readonly focusSignal: number;
-  /** What a `when` figure reads against. */
   readonly clock: Clock;
 }
 
-/** What a view hands every TabSide it draws: the tab, the range, how to close, the layout and the clock. */
 export type SideContext = Pick<
   TabSideProps<unknown>,
   'tabName' | 'rangeWords' | 'onClose' | 'phone' | 'focusSignal' | 'clock'

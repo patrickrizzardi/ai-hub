@@ -17,12 +17,6 @@ import {
 import { AgentName } from './ModelChip';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * The Rules and picker tab's two tables as `TabTableSpec`s (docs/mockups/usage.html, `tabRules`):
- * the picker's calls per agent, and what each rule costs and earns. The columns, chips and wording
- * are `logic/rules.ts`; this adds how a name and a trigger chip are drawn.
- */
-
 export const pickerAgentSpec = (agents: AgentInfos): TabTableSpec<PickerAgentRow> => ({
   id: 'rules-agent',
   title: 'Picker calls per agent',

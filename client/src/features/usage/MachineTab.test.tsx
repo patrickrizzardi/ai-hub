@@ -8,12 +8,6 @@ import { Harness, json, usageTransport } from './usageTestKit';
 
 afterEach(cleanup);
 
-/*
- * The Machine tab's flow, with the network mocked at the HTTP boundary: the injected fetch answers
- * GET /resource-usage and /resource-usage/history, and the Library's /projects (ai-hub, id 1) comes
- * from the shared fake server.
- */
-
 const GIB = 1024 ** 3;
 const MINUTE = 60_000;
 const START = Date.parse('2026-11-30T10:00:00.000Z');
@@ -97,7 +91,6 @@ const live: ResourceUsageLive = {
 const gb = (values: Array<number | null>): Array<number | null> =>
   values.map((one) => (one === null ? null : one * GIB));
 
-// three minutes: a quiet one, the machine's peak, and one the hub was down for
 const history: ResourceHistory = {
   from: new Date(START).toISOString(),
   to: new Date(START + 3 * MINUTE).toISOString(),
@@ -168,16 +161,11 @@ const rowAt = (rows: ReadonlyArray<HTMLElement>, position: number): HTMLElement 
 const readsOf = (server: Setup, path: string): Array<string> =>
   server.reads.filter((read) => read.startsWith(path));
 
-// Medium tier (the Machine tab's flow). Catches: the table not leading with the heaviest project;
-// CPU shown as cores where the page says a share of the machine; a project's sessions, their agent
-// and heaviest process, or a container near its limit, not reaching the user; the history asking
-// for the wrong project or window; and the readout losing the minute the machine ran short.
-test('Machine shows the heaviest project first, opens it into sessions and services, and reads history for it', async () => {
+test("Medium: Machine shows the heaviest project first, opens it into sessions and services, and reads history for it (catches: the table not leading with the heaviest project; CPU shown as cores where the page says a share of the machine; a project's sessions, their agent and heaviest process, or a container near its limit, not reaching the user; the history asking for the wrong project or window; and the readout losing the minute the machine ran short)", async () => {
   const server = fakeMachine();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=machine" />);
 
-  // CPU: 8 of 16 cores is 50%; memory against the machine's own use, 54 of 64 GB
   const cpu = within(await screen.findByRole('region', { name: 'CPU, everything the hub runs' }));
   expect(cpu.getByText('50')).toBeTruthy();
   expect(cpu.getByText('8.0 of 16 cores · machine total 78%')).toBeTruthy();
@@ -198,7 +186,6 @@ test('Machine shows the heaviest project first, opens it into sessions and servi
   expect(table.getByText('3.6 / 4 GB')).toBeTruthy();
   expect(table.getByText('2 more sessions, under 1 GB each')).toBeTruthy();
 
-  // history opens on the heaviest project, for today
   await waitFor(() => expect(readsOf(server, '/resource-usage/history').length).toBeGreaterThan(0));
   const query = new URLSearchParams(
     (readsOf(server, '/resource-usage/history')[0] ?? '').split('?')[1],
@@ -208,7 +195,6 @@ test('Machine shows the heaviest project first, opens it into sessions and servi
     Date.parse(query.get('to') ?? '') - Date.parse(query.get('from') ?? ''),
   ).toBeLessThanOrEqual(24 * 3600 * 1000);
 
-  // the readout opens on the machine's peak and the arrow keys move it
   const readout = within(await screen.findByRole('group', { name: 'What ran at this minute' }));
   expect(readout.getByText('Cart coupon fix · builder').closest('li')?.textContent).toContain(
     '14.6 GB',
@@ -225,9 +211,7 @@ test('Machine shows the heaviest project first, opens it into sessions and servi
   expect(readout.queryByText('machine at 95%')).toBeNull();
 });
 
-// Medium tier. Catches: a source the hub could not read hiding what it did read (the services
-// daemon down must leave the sessions shown), and Try again not reading again.
-test('a source that could not be read is named with Try again, and what was read is still shown', async () => {
+test('Medium: a source that could not be read is named with Try again, and what was read is still shown (catches: a source the hub could not read hiding what it did read (the services daemon down must leave the sessions shown), and Try again not reading again)', async () => {
   const server = fakeMachine(() => ({
     ...live,
     problems: [{ source: 'services', message: 'Docker did not answer: permission denied.' }],

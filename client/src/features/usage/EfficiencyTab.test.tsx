@@ -20,13 +20,6 @@ import {
 
 afterEach(cleanup);
 
-/*
- * The Usage page's tabs and the Efficiency tab's flow, with the network mocked at the HTTP
- * boundary: the injected fetch answers GET /usage/tabs/efficiency (per agent and per model, for each
- * account) and the Agents lens's rows (which give each agent its model and whether it reviews), and
- * records each request's query.
- */
-
 const figures = (over: Partial<EfficiencyFigures> = {}): EfficiencyFigures => ({
   runs: 14,
   tokens: 5_000_000,
@@ -67,7 +60,6 @@ const place = (title: string): EfficiencyAlarm['place'] => ({
   chat: { sessionId: 's-root', title: null },
 });
 
-// Claude: three agents, one of which (code-reviewer) had an unexpected miss. VPM Solutions: one agent.
 const claudeAgents: UsageEfficiency = {
   view: 'agent',
   range: rangeOf('week'),
@@ -198,10 +190,7 @@ const fakeEfficiency = (): ReturnType<typeof usageTransport> =>
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-// Medium tier (the Efficiency tab's flow). Catches: the tab not opening from the address or not
-// reading with the account, range, zone and view; and search, a chip or a column turned on in the
-// Columns menu not changing the table.
-test('Efficiency opens from the address, narrows and shows a column', async () => {
+test('Medium: Efficiency opens from the address, narrows and shows a column (catches: the tab not opening from the address or not reading with the account, range, zone and view; and search, a chip or a column turned on in the Columns menu not changing the table)', async () => {
   const server = fakeEfficiency();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=efficiency" />);
@@ -220,10 +209,8 @@ test('Efficiency opens from the address, narrows and shows a column', async () =
     within(screen.getByRole('region', { name: 'Cache hit rate' })).getByText('−1 pts'),
   ).toBeTruthy();
   expect(within(table).getByRole('row', { name: 'executor, open details' })).toBeTruthy();
-  // the runs of sessions with no agent are a row of their own, so the rows add up to the tiles
   expect(within(table).getByRole('row', { name: 'No agent, open details' })).toBeTruthy();
 
-  // search, then the chip for agents with unexpected misses
   await user.click(screen.getByRole('searchbox', { name: 'Search agents' }));
   await user.paste('security');
   expect(within(table).queryByRole('row', { name: 'executor, open details' })).toBeNull();
@@ -234,7 +221,6 @@ test('Efficiency opens from the address, narrows and shows a column', async () =
   expect(within(table).getByRole('row', { name: 'code-reviewer, open details' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: /With unexpected misses/ }));
 
-  // a column that is off at first: cache reads
   expect(within(table).queryByRole('columnheader', { name: /Reads/ })).toBeNull();
   await user.click(
     within(screen.getByRole('region', { name: 'Per agent' })).getByRole('button', {
@@ -249,30 +235,24 @@ test('Efficiency opens from the address, narrows and shows a column', async () =
   await user.keyboard('{Escape}');
 });
 
-// Medium tier (the Efficiency tab's side panel and switches). Catches: a row not opening everything
-// it holds with its unexpected misses; the per-agent / per-model switch not reading the other view;
-// and another account leaving the old account's figures or its open row on screen.
-test('Efficiency rows open their misses, and the view and account switches read again', async () => {
+test("Medium: Efficiency rows open their misses, and the view and account switches read again (catches: a row not opening everything it holds with its unexpected misses; the per-agent / per-model switch not reading the other view; and another account leaving the old account's figures or its open row on screen)", async () => {
   const server = fakeEfficiency();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=efficiency" />);
   const table = await screen.findByRole('table', { name: 'Per agent' });
 
-  // a row opens everything it holds, hidden columns included, and its unexpected misses
   await user.click(within(table).getByRole('row', { name: 'code-reviewer, open details' }));
   const side = await screen.findByRole('complementary', { name: 'code-reviewer details' });
   expect(within(side).getByText('Save returns the full row, round 2')).toBeTruthy();
   expect(within(side).getByText('Cache reads')).toBeTruthy();
   expect(within(side).getByText('Web searches')).toBeTruthy();
 
-  // the row of sessions with no agent lists the unexpected misses of runs that had none
   await user.click(within(table).getByRole('row', { name: 'No agent, open details' }));
   const none = await screen.findByRole('complementary', { name: 'No agent details' });
   expect(within(none).getByText('Plan the inbox, round 2')).toBeTruthy();
   expect(within(none).queryByText('Save returns the full row, round 2')).toBeNull();
   await user.click(within(table).getByRole('row', { name: 'code-reviewer, open details' }));
 
-  // per model reads the model view and closes the open row
   await user.click(screen.getByRole('radio', { name: 'Per model' }));
   expect(await screen.findByRole('table', { name: 'Per model' })).toBeTruthy();
   expect(server.reads).toContain(
@@ -281,7 +261,6 @@ test('Efficiency rows open their misses, and the view and account switches read 
   expect(screen.queryByRole('complementary', { name: 'code-reviewer details' })).toBeNull();
   expect(screen.getByRole('row', { name: 'opus, open details' })).toBeTruthy();
 
-  // another account reads its own figures
   await user.click(screen.getByRole('radio', { name: 'VPM Solutions' }));
   await waitFor(() => {
     expect(
@@ -293,9 +272,7 @@ test('Efficiency rows open their misses, and the view and account switches read 
   );
 });
 
-// Medium tier (the tab strip). Catches: the strip not keeping its place in the address, and the
-// keys that move a tablist (arrows, Home, End) not moving the selection and focus together.
-test('the tab strip moves by keyboard', async () => {
+test('Medium: the tab strip moves by keyboard (catches: the strip not keeping its place in the address, and the keys that move a tablist (arrows, Home, End) not moving the selection and focus together)', async () => {
   const server = fakeEfficiency();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage" />);
@@ -340,6 +317,5 @@ test('the tab strip moves by keyboard', async () => {
     expect(screen.getByRole('tab', { name: 'Spend' }).getAttribute('aria-selected')).toBe('true');
   });
   expect(document.activeElement === screen.getByRole('tab', { name: 'Spend' })).toBe(true);
-  // Spend still draws the page as it was
   expect(await screen.findByRole('tabpanel', { name: 'Spend' })).toBeTruthy();
 });

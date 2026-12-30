@@ -48,9 +48,7 @@ const trends = (over: Partial<UsageTrends> = {}): UsageTrends => ({
   ...over,
 });
 
-// Bug: the chart stacks a series that has nothing in the range (a legend entry with no bar), puts
-// sessions with no agent in an agent's colour, or lets two agents share one. Tier: High (shaping).
-test('the series are the agents or models with some of the metric, then sessions with no agent', () => {
+test("High: the series are the agents or models with some of the metric, then sessions with no agent (bug: the chart stacks a series that has nothing in the range (a legend entry with no bar), puts sessions with no agent in an agent's colour, or lets two agents share one)", () => {
   const series = trendSeries(trends());
   expect(series.map((one) => one.key)).toEqual(['1', '2', 'no-agent']);
   expect(series.at(-1)?.colour).toBe('bg-faint');
@@ -71,10 +69,7 @@ test('the series are the agents or models with some of the metric, then sessions
   ]);
 });
 
-// Bug: a column's stack does not add up to its bucket (a part of sessions with no agent lost), the
-// week-earlier tick is dropped where there is none or shown as 0, or the tooltip names the wrong
-// bucket in the user's zone. Tier: High (shaping).
-test('a column stacks the parts, carries the week-earlier tick and says what it holds', () => {
+test("High: a column stacks the parts, carries the week-earlier tick and says what it holds (bug: a column's stack does not add up to its bucket (a part of sessions with no agent lost), the week-earlier tick is dropped where there is none or shown as 0, or the tooltip names the wrong bucket in the user's zone)", () => {
   const data = trends();
   const columns = trendColumns(data, trendSeries(data), 'UTC');
   expect(columns[0]?.parts.map((part) => part.value)).toEqual([1_000_000, 400_000, 100_000]);
@@ -99,10 +94,7 @@ test('on Today a column is an hour', () => {
   expect(column?.tip).toBe('14:00: 5');
 });
 
-// Bug: the table's rows do not add up to the total tile (sessions with no agent missing), an empty
-// "No agent" row clutters every account, a share is taken of the wrong whole, or a change over a
-// previous of 0 shows as infinite. Tier: High (row shaping).
-test('the table adds sessions with no agent as a row when they have some, and gives each row its buckets', () => {
+test('High: the table adds sessions with no agent as a row when they have some, and gives each row its buckets (bug: the table\'s rows do not add up to the total tile (sessions with no agent missing), an empty "No agent" row clutters every account, a share is taken of the wrong whole, or a change over a previous of 0 shows as infinite)', () => {
   const rows = trendTableRows(trends());
   expect(rows.map((row) => row.key)).toEqual(['1', '2', '3', 'no-agent']);
   expect(rows[0]?.series).toEqual([1_000_000, 0]);
@@ -123,9 +115,7 @@ test('the table adds sessions with no agent as a row when they have some, and gi
   );
 });
 
-// Bug: the day table reports a change against a week earlier of 0 (a division by zero) or against
-// no week earlier at all. Tier: High (derived figure).
-test('a day’s change is against the same day a week earlier, and absent without one', () => {
+test('High: a day’s change is against the same day a week earlier, and absent without one (bug: the day table reports a change against a week earlier of 0 (a division by zero) or against no week earlier at all)', () => {
   const data = trends();
   const rows = dayRows(data, trendSeries(data), 'UTC');
   expect(rows[0]).toMatchObject({

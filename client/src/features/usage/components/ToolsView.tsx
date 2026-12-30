@@ -26,16 +26,6 @@ import { BashExtras, TestExtras, ToolExtras } from './ToolsPanels';
 import { AsideSlot } from './UsageFrame';
 import { TabToolbar } from './UsageToolbar';
 
-/*
- * The Tools tab (docs/mockups/usage.html, `tabToolCalls`): where the agents' time outside the API
- * goes. Four tiles with their change on the range before (tool calls, time in tools, the slowest
- * tool, error rate), the range and account switches, the test runs of each project, every tool, and
- * the Bash commands by group. A row of a table opens everything it holds in the right-hand column:
- * a project's test commands, slowest runs and test time per bucket, a tool's slowest calls and its
- * time per agent, a command group's newest calls. The read is `GET /usage/tabs/tools`
- * (shared/validation/UsageTools.ts).
- */
-
 const ToolsTiles = ({
   data,
   timeZone,
@@ -87,7 +77,6 @@ const ToolsTiles = ({
   );
 };
 
-/** The right-hand column: where the figures come from, or what the picked row holds. */
 const ToolsAside = ({
   data,
   picked,

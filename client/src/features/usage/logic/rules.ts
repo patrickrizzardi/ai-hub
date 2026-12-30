@@ -15,22 +15,6 @@ import { dayDateTime, formatCount, formatMs, formatRate } from './format';
 import type { Chip, DataColumn } from './tableColumns';
 import { figureColumns } from './tableColumns';
 
-/*
- * The Rules and picker tab as data (docs/mockups/usage.html, `tabRules`): how the relevance picker
- * is doing, per agent, and what each rule costs and earns. Every figure is the server's
- * (shared/validation/UsagePicker.ts, `UsagePickerSchema`); where the mockup's wording differed from
- * that contract's, the text here follows the contract. The figures are the user's own, not one
- * Claude account's: the tab names no account, and its weeks run from Monday 00:00.
- */
-
-/* ---------- the range ---------- */
-
-/**
- * The range as this tab states it. The other tabs' week is an account's own weekly limit window;
- * this tab has no account to anchor one, so `week` is the calendar week from Monday 00:00 in the
- * user's time zone until now and `last` the whole week before it. The dates are the ones the server
- * read, so a week that did not start on a Monday would show as one.
- */
 export const rangeStatement = (range: UsageRange, timeZone: string): string => {
   const { name, from, to } = range;
   if (name === 'all' || from === null) {
@@ -44,13 +28,9 @@ export const rangeStatement = (range: UsageRange, timeZone: string): string => {
     : `Last week ran from ${dayDateTime(from, timeZone)} to ${dayDateTime(to, timeZone)}.`;
 };
 
-/* ---------- the picker panel and its chart ---------- */
-
-/** "2.5 s cap: 46%, 4 s cap: 12%": each cap in force and the share of its calls that timed out. */
 export const capRates = (caps: ReadonlyArray<PickerCap>): string =>
   caps.map((cap) => `${formatMs(cap.timeoutMs)} cap: ${formatRate(cap.timeoutRate)}`).join(', ');
 
-/** A cap change as the chart words it: "2.5 s → 4 s". Changes that follow on from one another read as one path. */
 const capPath = (changes: ReadonlyArray<PickerCapChange>): string =>
   changes.reduce((text, change, index) => {
     const before = changes[index - 1];
@@ -60,11 +40,6 @@ const capPath = (changes: ReadonlyArray<PickerCapChange>): string =>
     return `${text}${index > 0 ? ', ' : ''}${formatMs(change.fromMs)} → ${formatMs(change.toMs)}`;
   }, '');
 
-/**
- * The chart's markers: one at the left of each bucket the cap changed in, worded from the answer's
- * own list (never from a date). Two changes in one bucket share a marker. A change that names a
- * bucket the chart does not have is left out.
- */
 export const capMarkers = (
   changes: ReadonlyArray<PickerCapChange>,
   buckets: number,
@@ -83,7 +58,6 @@ export const capMarkers = (
 const callsWord = (count: number): string =>
   `${formatCount(count)} ${count === 1 ? 'call' : 'calls'}`;
 
-/** The chart's columns: a bucket's answered, timed out and errored calls stacked, with its cap change in its tooltip. */
 export const pickerColumns = (data: UsagePicker, timeZone: string): Array<BarColumn> => {
   const markers = capMarkers(data.capChanges, data.buckets.length);
   return data.buckets.map((bucket, index) => {
@@ -115,19 +89,13 @@ export const pickerLegend = [
   { key: 'errored', label: 'errored', colour: 'bg-crit' },
 ] as const;
 
-/** The most buckets whose columns the keyboard walks one by one; past this the chart is one image. */
 export const FOCUSABLE_BUCKETS = 14;
 
-/* ---------- per agent ---------- */
-
-/** The key and name of the row that holds the calls of agents that have since been deleted. */
 export const DELETED_AGENT_KEY = 'deleted';
 export const DELETED_AGENT_NAME = 'Deleted agents';
 
-/** An agent's calls, as a row of the per-agent table. */
 export interface PickerAgentRow extends PickerAgent {
   readonly key: string;
-  /** The agent's name; the row of deleted agents has none of its own. */
   readonly label: string;
 }
 
@@ -140,7 +108,6 @@ export const agentRows = (data: UsagePicker): Array<PickerAgentRow> =>
 
 const estimate = 'The SDK’s estimate from a price table bundled with it, not a bill';
 
-/** The per-agent table's columns, in the mockup's order. */
 export const agentColumns: ReadonlyArray<DataColumn<PickerAgentRow>> = [
   { key: 'name', label: 'Agent', format: 'text', value: (row) => row.label },
   { key: 'calls', label: 'Calls', format: 'count', value: (row) => row.calls },
@@ -172,7 +139,6 @@ export const agentColumns: ReadonlyArray<DataColumn<PickerAgentRow>> = [
     key: 'tokens',
     name: 'Tokens',
     spread: (row) => row.tokens,
-    // the average over answered calls times the answered calls is the tokens of them all
     total: (row) => (row.tokens === null ? null : Math.round(row.tokens.avg * row.answered)),
     format: 'tokens',
     on: ['avg'],
@@ -220,13 +186,9 @@ export const agentColumns: ReadonlyArray<DataColumn<PickerAgentRow>> = [
   },
 ];
 
-/** The per-agent table's chips: the agent chips without Haiku, which the picker itself runs on. */
 export const pickerAgentChips = (agents: AgentInfos): Array<Chip<PickerAgentRow>> =>
   agentChips<PickerAgentRow>(agents).filter((chip) => chip.id !== 'haiku');
 
-/* ---------- rule effectiveness ---------- */
-
-/** A rule, as a row of the rule effectiveness table. */
 export interface RuleRow extends RuleEffect {
   readonly key: string;
 }
@@ -254,7 +216,6 @@ export const triggers: Readonly<Record<RuleEffect['trigger'], TriggerInfo>> = {
   },
 };
 
-/** The rule effectiveness table's columns, in the mockup's order. */
 export const ruleColumns: ReadonlyArray<DataColumn<RuleRow>> = [
   { key: 'name', label: 'Rule', format: 'text', value: (row) => row.name },
   {
@@ -316,7 +277,6 @@ export const ruleColumns: ReadonlyArray<DataColumn<RuleRow>> = [
   },
 ];
 
-/** The rule table's chips; "Never picked" keeps the relevance rules the answer names as never picked. */
 export const ruleChips = (neverPicked: ReadonlyArray<number>): Array<Chip<RuleRow>> => [
   { id: 'all', label: 'All' },
   { id: 'relevance', label: 'Relevance', keeps: (row) => row.trigger === 'RELEVANCE' },
@@ -330,7 +290,6 @@ export const ruleChips = (neverPicked: ReadonlyArray<number>): Array<Chip<RuleRo
   },
 ];
 
-/** The rules of a list of ids, in the list's order; an id with no rule is left out. */
 export const rulesOfIds = (
   rules: ReadonlyArray<RuleRow>,
   ids: ReadonlyArray<number>,
@@ -340,13 +299,11 @@ export const rulesOfIds = (
     return rule === undefined ? [] : [rule];
   });
 
-/** Who carries a rule, as a sentence's list: "executor, author", or that nothing does. */
 export const carriedByWords = (rule: RuleEffect): string =>
   rule.carriedBy.length === 0
     ? 'No agent carries it now.'
     : rule.carriedBy.map((one) => one.name).join(', ');
 
-/** A never-picked rule's line: who it is offered to, and a hint at why it may not be picked. */
 export const neverPickedWords = (rule: RuleEffect): string =>
   `${
     rule.carriedBy.length === 0
@@ -354,13 +311,10 @@ export const neverPickedWords = (rule: RuleEffect): string =>
       : `Offered to ${rule.carriedBy.map((one) => one.name).join(', ')}.`
   } Its description may not say when it applies.`;
 
-/** How a rule is described in the lists: its tokens each and the sessions and agents it reached. */
 export const alwaysWords = (rule: RuleEffect): string =>
   `${rule.tokens === null ? 'Not measured yet' : `${formatCount(rule.tokens)} in each`} of ${formatCount(rule.sessions)} ${
     rule.sessions === 1 ? 'session' : 'sessions'
   }, ${formatCount(rule.agents)} ${rule.agents === 1 ? 'agent' : 'agents'}`;
-
-/* ---------- words ---------- */
 
 export const rulesTips = {
   calls: 'One call per message to an agent with relevance rules',
@@ -369,7 +323,6 @@ export const rulesTips = {
   picks: 'Rules picked per answered call, and the share of answered calls that picked none',
 } as const;
 
-/** The sentence under the rule table's heading: what the figures are and what the data cannot supply. */
 export const ruleSub =
   'How often each rule reaches an agent and what it adds. Picked counts the picker’s choices; injected counts the sessions it was sent into, once each. A picker call records how many rules it was offered, not which, so a rule’s own pick rate and the times it was offered are not shown. Who carries a rule and its trigger are as they are now.';
 

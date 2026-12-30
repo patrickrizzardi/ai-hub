@@ -17,13 +17,9 @@ const reset = '2026-11-16T00:00:00.000Z';
 const windowStart = Date.parse('2026-11-09T00:00:00.000Z');
 const now = Date.parse('2026-11-12T02:00:00.000Z');
 
-// Bug: the definition-change marker lands on the wrong bar (or on one when the change is older than
-// the four weeks), because the weeks are counted from now instead of from the account's weekly
-// window. Tier: High (date arithmetic over the server's window rule).
-test('the weekly window opens a week before the reset, or a week before now with none reported', () => {
+test("High: the weekly window opens a week before the reset, or a week before now with none reported (bug: the definition-change marker lands on the wrong bar (or on one when the change is older than the four weeks), because the weeks are counted from now instead of from the account's weekly window)", () => {
   expect(weekWindowStart(reset, now)).toBe(windowStart);
   expect(weekWindowStart(null, now)).toBe(now - 7 * DAY);
-  // a page left open past the reset it was given rolls to the new week, as the server does
   expect(weekWindowStart('2026-11-09T09:00:00.000Z', Date.parse('2026-11-09T12:00:00.000Z'))).toBe(
     Date.parse('2026-11-09T09:00:00.000Z'),
   );
@@ -42,16 +38,17 @@ test.each<[string, number | null]>([
   expect(weekOf(at, windowStart, now)).toBe(week);
 });
 
-// Bug: the side panel says a fix cut a finding when the weeks before and after it are swapped, or
-// counts the change's own week as "before". Tier: High (derived figure).
 test.each<[Array<number>, number | null, number | null, number]>([
   [[3, 4, 1, 0], 2, 7, 1],
   [[3, 4, 1, 0], 0, 0, 8],
   [[3, 4, 1, 0], 3, 8, 0],
   [[3, 4, 1, 0], null, null, 8],
-])('aroundChange(%p, week %p) is before %p, since %p', (perWeek, week, before, since) => {
-  expect(aroundChange(perWeek, week)).toEqual({ before, since });
-});
+])(
+  'High: aroundChange(%p, week %p) is before %p, since %p (bug: the side panel says a fix cut a finding when the weeks before and after it are swapped, or counts the change\'s own week as "before")',
+  (perWeek, week, before, since) => {
+    expect(aroundChange(perWeek, week)).toEqual({ before, since });
+  },
+);
 
 const finding = (over: Partial<RecurringFinding>): RecurringFinding => ({
   text: 'Missing await on a db call',
@@ -69,9 +66,7 @@ const finding = (over: Partial<RecurringFinding>): RecurringFinding => ({
   ...over,
 });
 
-// Bug: the same finding from two reviewers, or against two workers, collapses into one row's
-// selection (opening one opens the other). Tier: High (identity of a row).
-test('a recurring finding is identified by its text, its reviewer and its worker', () => {
+test("High: a recurring finding is identified by its text, its reviewer and its worker (bug: the same finding from two reviewers, or against two workers, collapses into one row's selection (opening one opens the other))", () => {
   const keys = [
     finding({}),
     finding({ reviewer: { id: 58, name: 'test-quality' } }),
@@ -81,9 +76,7 @@ test('a recurring finding is identified by its text, its reviewer and its worker
   expect(new Set(keys).size).toBe(4);
 });
 
-// Bug: the Falling, Rising and After-a-change chips keep the wrong rows (a change of 0 counts as
-// either), or a worker chip is offered for a worker with no recurring finding. Tier: Medium (filter).
-test('the recurring chips follow the rows', () => {
+test('Medium: the recurring chips follow the rows (bug: the Falling, Rising and After-a-change chips keep the wrong rows (a change of 0 counts as either), or a worker chip is offered for a worker with no recurring finding)', () => {
   const rows = [
     finding({ change: -3 }),
     finding({
@@ -113,9 +106,7 @@ test('the recurring chips follow the rows', () => {
 const lens = (name: string, agents: Array<string>): QualityLens =>
   ({ lens: name, agents }) as QualityLens;
 
-// Bug: a model chip keeps a lens none of whose agents run on it, or is offered before the Agents
-// lens says which model each agent runs on. Tier: Medium (filter).
-test('a lens falls under the models of the agents that ran it', () => {
+test('Medium: a lens falls under the models of the agents that ran it (bug: a model chip keeps a lens none of whose agents run on it, or is offered before the Agents lens says which model each agent runs on)', () => {
   const models = new Map<string, AgentInfo['model']>([
     ['code-reviewer', 'sonnet'],
     ['security', 'opus'],
@@ -146,9 +137,7 @@ const card = (over: Partial<QualityCard>): QualityCard => ({
   ...over,
 });
 
-// Bug: a card waiting on the owner reads as plain blocked, or a card with no plan shows a stray
-// separator. Tier: Medium (the worker panel's list).
-test('a card in a worker’s list says what it took and where it stands', () => {
+test('Medium: a card in a worker’s list says what it took and where it stands (bug: a card waiting on the owner reads as plain blocked, or a card with no plan shows a stray separator)', () => {
   expect(cardLine(card({}))).toEqual({
     key: '1',
     name: 'Board column drag',

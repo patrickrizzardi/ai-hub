@@ -20,12 +20,6 @@ import {
 
 afterEach(cleanup);
 
-/*
- * The Reliability tab's flow, with the network mocked at the HTTP boundary: the injected fetch
- * answers GET /usage/tabs/reliability for each account and the Agents lens's rows (which give each
- * agent its model), and records each request's query.
- */
-
 const figures = (over: Partial<ReliabilityFigures> = {}): ReliabilityFigures => ({
   runs: 10,
   finished: 10,
@@ -64,8 +58,6 @@ const run = (over: Partial<ReliabilityRun>): ReliabilityRun => ({
   ...over,
 });
 
-// Claude: code-reviewer failed once and stalled twice, security was stopped, executor finished all
-// of its runs, and three runs of sessions with no agent failed.
 const claude: UsageReliability = {
   range: rangeOf('week'),
   tiles: {
@@ -188,11 +180,7 @@ const fakeReliability = (): ReturnType<typeof usageTransport> =>
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-// Medium tier (the Reliability tab's flow). Catches: the tab not opening from the address or not
-// reading with the account, range and zone; the tiles misreading a rate or the open runs; a run
-// of a session with no agent vanishing from the per-agent table, so its rows stop adding up to the
-// tiles; and search, a chip or a column turned on in the Columns menu not changing the table.
-test('Reliability opens from the address, shows its tiles, narrows and shows a column', async () => {
+test('Medium: Reliability opens from the address, shows its tiles, narrows and shows a column (catches: the tab not opening from the address or not reading with the account, range and zone; the tiles misreading a rate or the open runs; a run of a session with no agent vanishing from the per-agent table, so its rows stop adding up to the tiles; and search, a chip or a column turned on in the Columns menu not changing the table)', async () => {
   const server = fakeReliability();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=reliability" />);
@@ -212,7 +200,6 @@ test('Reliability opens from the address, shows its tiles, narrows and shows a c
   ).toBeTruthy();
   expect(within(screen.getByRole('region', { name: 'Run time' })).getByText('25m')).toBeTruthy();
 
-  // the runs of sessions with no agent are a row of their own
   expect(within(table).getByRole('row', { name: 'No agent, open details' })).toBeTruthy();
   expect(
     within(within(table).getByRole('row', { name: 'code-reviewer, open details' })).getByText(
@@ -220,7 +207,6 @@ test('Reliability opens from the address, shows its tiles, narrows and shows a c
     ),
   ).toBeTruthy();
 
-  // search, then the chip for agents that failed or stalled
   await user.click(screen.getByRole('searchbox', { name: 'Search agents' }));
   await user.paste('security');
   expect(within(table).queryByRole('row', { name: 'executor, open details' })).toBeNull();
@@ -231,7 +217,6 @@ test('Reliability opens from the address, shows its tiles, narrows and shows a c
   expect(within(table).getByRole('row', { name: 'code-reviewer, open details' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: /With errors/ }));
 
-  // Running is off at first
   expect(within(table).queryByRole('columnheader', { name: /Running/ })).toBeNull();
   await user.click(
     within(screen.getByRole('region', { name: 'Per agent' })).getByRole('button', {
@@ -243,16 +228,12 @@ test('Reliability opens from the address, shows its tiles, narrows and shows a c
   await user.keyboard('{Escape}');
 });
 
-// Medium tier (the Reliability tab's side panels). Catches: a row not listing its runs that did not
-// finish with how they ended and why; an error kind's panel listing another kind's runs; and
-// another account leaving the old account's figures or its open row on screen.
-test('Reliability rows list their runs that did not finish, and another account closes them', async () => {
+test("Medium: Reliability rows list their runs that did not finish, and another account closes them (catches: a row not listing its runs that did not finish with how they ended and why; an error kind's panel listing another kind's runs; and another account leaving the old account's figures or its open row on screen)", async () => {
   const server = fakeReliability();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=reliability" />);
   const table = await screen.findByRole('table', { name: 'Per agent' });
 
-  // an agent's row lists its runs that did not finish, with how and why
   await user.click(within(table).getByRole('row', { name: 'security, open details' }));
   let side = await screen.findByRole('complementary', { name: 'security details' });
   expect(within(side).getByText('Planning the sockets')).toBeTruthy();
@@ -262,7 +243,6 @@ test('Reliability rows list their runs that did not finish, and another account 
   side = await screen.findByRole('complementary', { name: 'executor details' });
   expect(within(side).getByText('Every run in this range finished.')).toBeTruthy();
 
-  // an error kind lists its own runs, the unclassified failures included in their own row
   const kinds = screen.getByRole('table', { name: 'Error kinds' });
   expect(within(kinds).getByRole('row', { name: 'Not classified, open details' })).toBeTruthy();
   await user.click(within(kinds).getByRole('row', { name: 'stall, open details' }));
@@ -271,11 +251,9 @@ test('Reliability rows list their runs that did not finish, and another account 
   expect(within(side).getByText(/No output for 10 minutes/)).toBeTruthy();
   expect(within(side).queryByText('Planning the sockets')).toBeNull();
 
-  // the terminal reasons name a run with no result
   const terminal = screen.getByRole('table', { name: 'Terminal reasons' });
   expect(within(terminal).getByRole('row', { name: 'No result, open details' })).toBeTruthy();
 
-  // another account reads its own figures and closes the open row
   await user.click(screen.getByRole('radio', { name: 'VPM Solutions' }));
   await waitFor(() => {
     expect(

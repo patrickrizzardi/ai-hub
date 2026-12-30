@@ -6,13 +6,6 @@ import { MEMORY_WARN_FRACTION } from '../logic/machine';
 import type { HistoryStack, Readout } from '../logic/machineHistory';
 import { formatChartValue, formatClock, formatDayClock } from '../logic/machineHistory';
 
-/*
- * The panel beside the history chart (the approved frame of card #1473, `.readout`): what ran at
- * the minute the chart points at and what each part used, the project's total against the machine's,
- * the machine at 80% or more flagged with a warning mark and words, and the other projects then.
- * This answers "what was running when it ran short".
- */
-
 export const MachineReadout = ({
   stack,
   readout,
@@ -23,11 +16,9 @@ export const MachineReadout = ({
   timeZone,
 }: {
   readonly stack: HistoryStack;
-  /** Null for a minute with no reading. */
   readonly readout: Readout | null;
   readonly timeMs: number;
   readonly pinned: boolean;
-  /** The minute shown is the busiest one, shown while the pointer is off the chart. */
   readonly isPeak: boolean;
   readonly projectName: string;
   readonly timeZone: string;

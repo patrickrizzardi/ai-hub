@@ -48,31 +48,13 @@ import { inBackground } from '@/lib/background';
 import { ApiError, useRequest } from '../../library/api/http';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 
-/*
- * The Usage page's reads (server/transport/http/usageStats.ts, shared/validation/UsageStats.ts and
- * UsageTabs.ts, UsageCards.ts).
- * Every answer is read-only and nothing pushes it: the page reads the user's accounts on arrival,
- * then the figures of the account in view, again on every lens, range or account change (each is
- * its own key), and everything again after its socket reconnects. Every request carries the
- * browser's time zone, which sets where today starts and how days are bucketed, and the account it
- * counts; the Rules and picker tab counts the user's own records and names no account. An answer that does not match the contract fails the read instead of drawing wrong
- * figures.
- */
-
-/** Why a read failed: the hub's own refusal, or that the answer could not be read. */
 export const readFailure = (error: Error): string =>
   error instanceof ApiError
     ? error.message
     : 'The hub’s answer could not be read. Reload the page to try again.';
 
-/** The browser's IANA time zone, such as "Europe/London". */
 export const browserTimeZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/**
- * What every figure read is for: the account it counts (null for a user with no account, whose
- * reads name none), the range and the browser's time zone. `ready` is false until the accounts
- * have been read and the account chosen, and no figure is read before then.
- */
 export interface UsageScope {
   readonly accountId: number | null;
   readonly range: UsageRangeName;
@@ -80,7 +62,6 @@ export interface UsageScope {
   readonly ready: boolean;
 }
 
-/** A scope's part of a cache key: one key per account, range and zone. */
 const scopeKey = ({ accountId, range, tz }: UsageScope) =>
   [accountId ?? 'none', range, tz] as const;
 
@@ -102,12 +83,10 @@ export const usageKeys = {
   trends: (metric: TrendMetric, split: TrendSplit, scope: UsageScope) =>
     ['usage', 'trends', metric, split, ...scopeKey(scope)] as const,
   tools: (scope: UsageScope) => ['usage', 'tools', ...scopeKey(scope)] as const,
-  // the user's own figures: no account in the key, so another account finds the same entry
   rules: (purpose: string, range: UsageRangeName, tz: string) =>
     ['usage', 'rules', purpose, range, tz] as const,
 };
 
-/** A read's query string: its own parameters, the range and zone, and the account when there is one. */
 export const usageQuery = (scope: UsageScope, params: Record<string, string> = {}): string =>
   new URLSearchParams({
     ...params,
@@ -116,7 +95,6 @@ export const usageQuery = (scope: UsageScope, params: Record<string, string> = {
     ...(scope.accountId === null ? {} : { accountId: String(scope.accountId) }),
   }).toString();
 
-/** The user's accounts, for the account switch and the account line (GET /usage/accounts). */
 export const useUsageAccounts = (): UseQueryResult<UsageAccounts, ApiError | Error> => {
   const request = useRequest();
   return useQuery({
@@ -125,7 +103,6 @@ export const useUsageAccounts = (): UseQueryResult<UsageAccounts, ApiError | Err
   });
 };
 
-/** The header and the tiles (GET /usage/summary). */
 export const useUsageSummary = (
   scope: UsageScope,
 ): UseQueryResult<UsageSummary, ApiError | Error> => {
@@ -145,10 +122,6 @@ const readRows = async (
 ): Promise<UsageRows> =>
   v.parse(UsageRowsSchema, await request('GET', `/usage/rows?${usageQuery(scope, { lens })}`));
 
-/**
- * Every lens's rows for the range (GET /usage/rows): the lens switch shows each lens's count, so
- * all four are read; the open lens draws its own from the same cache.
- */
 export const useUsageRows = (
   scope: UsageScope,
 ): Record<UsageLens, UseQueryResult<UsageRows, ApiError | Error>> => {
@@ -167,10 +140,6 @@ export const useUsageRows = (
   return { agents, chats, tasks, plans };
 };
 
-/**
- * The Agents lens's rows alone, from the same cache entry as the page's: the Efficiency tab reads
- * each agent's model, effort and whether it reviews from them, which its own rows do not carry.
- */
 export const useAgentRows = (scope: UsageScope): UseQueryResult<UsageRows, ApiError | Error> => {
   const request = useRequest();
   return useQuery({
@@ -180,7 +149,6 @@ export const useAgentRows = (scope: UsageScope): UseQueryResult<UsageRows, ApiEr
   });
 };
 
-/** One agent's runs and findings in the range (GET /usage/agents/:id); idle with no agent open. */
 export const useAgentUsage = (
   agentId: number | null,
   scope: UsageScope,
@@ -197,10 +165,6 @@ export const useAgentUsage = (
   });
 };
 
-/**
- * The Efficiency tab (GET /usage/tabs/efficiency): per agent or per model. Each view, account, range
- * and zone is its own key, so switching one back finds it cached.
- */
 export const useEfficiency = (
   view: EfficiencyView,
   scope: UsageScope,
@@ -217,7 +181,6 @@ export const useEfficiency = (
   });
 };
 
-/** The Reliability tab (GET /usage/tabs/reliability), one key per account, range and zone. */
 export const useReliability = (
   scope: UsageScope,
 ): UseQueryResult<UsageReliability, ApiError | Error> => {
@@ -233,7 +196,6 @@ export const useReliability = (
   });
 };
 
-/** The Waiting tab (GET /usage/tabs/waiting), one key per account, range and zone. */
 export const useWaiting = (scope: UsageScope): UseQueryResult<UsageWaiting, ApiError | Error> => {
   const request = useRequest();
   return useQuery({
@@ -244,7 +206,6 @@ export const useWaiting = (scope: UsageScope): UseQueryResult<UsageWaiting, ApiE
   });
 };
 
-/** The Quality tab (GET /usage/tabs/quality), one key per account, range and zone. */
 export const useQuality = (scope: UsageScope): UseQueryResult<UsageQuality, ApiError | Error> => {
   const request = useRequest();
   return useQuery({
@@ -255,10 +216,6 @@ export const useQuality = (scope: UsageScope): UseQueryResult<UsageQuality, ApiE
   });
 };
 
-/**
- * The Trends tab (GET /usage/tabs/trends): one metric split by agent or by model. Each metric,
- * split, account, range and zone is its own key, so switching one back finds it cached.
- */
 export const useTrends = (
   metric: TrendMetric,
   split: TrendSplit,
@@ -276,7 +233,6 @@ export const useTrends = (
   });
 };
 
-/** The Tools tab (GET /usage/tabs/tools), one key per account, range and zone. */
 export const useTools = (scope: UsageScope): UseQueryResult<UsageTools, ApiError | Error> => {
   const request = useRequest();
   return useQuery({
@@ -287,12 +243,6 @@ export const useTools = (scope: UsageScope): UseQueryResult<UsageTools, ApiError
   });
 };
 
-/**
- * The Rules and picker tab (GET /usage/tabs/rules). Its figures are the user's own, whichever
- * account a session ran on, so the request names no account and nothing waits for the accounts to be
- * read. The purpose of call defaults to relevance, the only one the hub makes, and is named in the
- * request only when it is another.
- */
 export const useRules = (
   range: UsageRangeName,
   tz: string,
@@ -313,7 +263,6 @@ export const useRules = (
   });
 };
 
-/** The three lenses whose rows open into a detail. */
 export type DetailLens = 'chats' | 'tasks' | 'plans';
 
 interface DetailRead<Schema extends v.GenericSchema> {
@@ -343,12 +292,6 @@ const useDetail = <Schema extends v.GenericSchema>({
   });
 };
 
-/*
- * What an open row expands into (GET /usage/chats/:id, /usage/tasks/:id, /usage/plans/:id). A row
- * mounts its read only while it is open, so a closed row reads nothing; `refetch` is the error
- * line's retry. `enabled` is false for the lenses a row is not of (a row calls all three, because
- * hooks cannot be called by condition).
- */
 export const useChatUsage = (
   key: string,
   scope: UsageScope,
@@ -370,11 +313,6 @@ export const usePlanUsage = (
 ): UseQueryResult<PlanUsageDetail, ApiError | Error> =>
   useDetail({ schema: PlanUsageDetailSchema, lens: 'plans', key, scope, enabled });
 
-/**
- * Reads the page again after the user's socket comes back from a gap, as every page does
- * (.claude/rules/transport-and-state.md). Nothing on this socket is for the page: its frames are
- * ignored.
- */
 export const useUsageReconnect = (): void => {
   const client = useQueryClient();
   useReconnectingSocket({

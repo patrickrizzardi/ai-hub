@@ -55,10 +55,7 @@ const event = (over: Partial<WaitingEvent>): WaitingEvent => ({
   ...over,
 });
 
-// Bug: cards of no worker or no plan are dropped from the table (its rows stop accounting for the
-// cards the tiles count), or an empty row is added for an account with none.
-// Tier: High (row shaping).
-test('cards of no worker are a row of their own, with no list, only when there are some', () => {
+test('High: cards of no worker are a row of their own, with no list, only when there are some (bug: cards of no worker or no plan are dropped from the table (its rows stop accounting for the cards the tiles count), or an empty row is added for an account with none)', () => {
   expect(groupRows([], null, 'no-worker', 'No worker')).toEqual([]);
   const [only] = groupRows([], figures, 'no-worker', 'No worker');
   expect(only).toMatchObject({
@@ -70,8 +67,6 @@ test('cards of no worker are a row of their own, with no list, only when there a
   });
 });
 
-// Bug: a plan the owner cancelled or parked counts as Active, or one with no plan (null status)
-// counts as Active or Done. Tier: High (a filter over states).
 test.each<[WaitingRow['status'], boolean]>([
   [null, false],
   ['inProgress', true],
@@ -79,14 +74,14 @@ test.each<[WaitingRow['status'], boolean]>([
   ['done', false],
   ['cancelled', false],
   ['parked', false],
-])('a plan with status %p is active: %p', (status, active) => {
-  expect(planActive(plan(status))).toBe(active);
-});
+])(
+  'High: a plan with status %p is active: %p (bug: a plan the owner cancelled or parked counts as Active, or one with no plan (null status) counts as Active or Done)',
+  (status, active) => {
+    expect(planActive(plan(status))).toBe(active);
+  },
+);
 
-// Bug: backlog and parked time (served so a card's statuses add up to its life) crowd the table at
-// first, or the blocked-on-you total the tab is about is hidden. Tier: High (the columns a table
-// starts with).
-test('the per-worker table starts with cycle time, the working statuses and the time blocked on you', () => {
+test("High: the per-worker table starts with cycle time, the working statuses and the time blocked on you (bug: backlog and parked time (served so a card's statuses add up to its life) crowd the table at first, or the blocked-on-you total the tab is about is hidden)", () => {
   expect(visibleColumns(waitingColumns('worker'), {}).map((column) => column.key)).toEqual([
     'name',
     'cards',
@@ -103,9 +98,7 @@ test('the per-worker table starts with cycle time, the working statuses and the 
   ]);
 });
 
-// Bug: two blocks of one card share a key and one row opens the other's history, or two cards'
-// blocks at the same moment collide. Tier: High (a row's identity).
-test('a block is keyed by its card and the moment it was blocked', () => {
+test("High: a block is keyed by its card and the moment it was blocked (bug: two blocks of one card share a key and one row opens the other's history, or two cards' blocks at the same moment collide)", () => {
   const block = (id: number, at: string): WaitingBlock => ({
     task: { id, title: 't' },
     plan: null,
@@ -140,16 +133,17 @@ test.each<[Partial<WaitingCard>, { figure: string; more?: string }]>([
   ).toEqual(shown);
 });
 
-// Bug: a move made by a deleted agent (actorName null) reads as the owner or as "null".
-// Tier: High (a label over a nullable name).
 test.each<[Partial<WaitingEvent>, string]>([
   [{ actorKind: 'hub', actorName: null }, 'Hub'],
   [{ actorKind: 'agent', actorName: null }, 'A deleted agent'],
   [{ actorKind: 'agent', actorName: 'executor' }, 'executor'],
   [{ actorKind: 'owner', actorName: 'Grace Hopper' }, 'Grace Hopper'],
-])('the actor of %p reads %s', (over, label) => {
-  expect(actorLabel(event(over))).toBe(label);
-});
+])(
+  'High: the actor of %p reads %s (bug: a move made by a deleted agent (actorName null) reads as the owner or as "null")',
+  (over, label) => {
+    expect(actorLabel(event(over))).toBe(label);
+  },
+);
 
 test('a card’s first move has no "from" side', () => {
   expect(moveLabel(event({}))).toBe('Queued');

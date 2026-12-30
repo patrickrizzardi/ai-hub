@@ -20,24 +20,14 @@ import { EmptyAnnouncement, LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
 import { cellSpacing, headCell } from './tableStyles';
 
-/*
- * The Chats, Tasks and Plans lenses' table (docs/mockups/usage.html, `table.t` with `subRows`): one
- * row per chat, task or plan, a click, Enter or Space on a row opening what it is made of beneath
- * it, and the "outside" row last, so the tokens, time and cost columns add up to the Tokens tile.
- * The columns drawn are the ones the Columns menu leaves on (the name always).
- */
-
-/** The columns the open row's lines line up under, and the outside row fills. */
 export type Slot = 'tokens' | 'ofWeek' | 'secs' | 'cost' | 'status';
 
 export interface TableColumn<Row> extends ColumnMeta {
-  /** Whether a click on the header orders by it. */
   readonly sortable: boolean;
   readonly number?: boolean;
   readonly tip?: string;
   readonly className?: string;
   readonly slot?: Slot;
-  /** The cell's content; `open` is whether the row is open, for the first cell's chevron. */
   readonly cell: (row: Row, open: boolean) => ReactNode;
 }
 
@@ -46,7 +36,6 @@ export interface TableRow {
   readonly name: string;
 }
 
-/** "≈ 0.4%", or "learning" while the estimate has too few reports. */
 export const OfWeek = ({
   tokens,
   week,
@@ -76,10 +65,8 @@ const SubRow = ({
   readonly line: ExpansionLine;
   readonly columns: ReadonlyArray<TableColumn<never>>;
   readonly week: WeekReport | null;
-  /** Plans put a task's chip in the status column; the others put it after the name. */
   readonly statusColumn: boolean;
 }): ReactElement => {
-  // the lines line up under the first column that holds a figure; with none shown, the name takes the row
   const found = columns.findIndex((column) => column.slot !== undefined);
   const first = found < 0 ? columns.length : found;
   const cell = (column: TableColumn<never>): ReactNode => {
@@ -125,7 +112,6 @@ const SubRow = ({
               findings && 'border-b-0',
               column.number === true && 'text-right font-mono tabular-nums',
               column.slot === 'ofWeek' && 'text-dim',
-              // a verifier that spent nothing on this card in the range
               line.tokens === 0 && line.secs === 0 && 'text-faint',
             )}
           >
@@ -147,7 +133,6 @@ const SubRow = ({
   );
 };
 
-/** The lines beneath an open row, or the line saying they are loading or could not be read. */
 const OpenRows = ({
   open,
   columns,
@@ -156,7 +141,6 @@ const OpenRows = ({
 }: {
   readonly open: ExpandableRow;
   readonly columns: ReadonlyArray<TableColumn<never>>;
-  /** What the open rows' details are read for. */
   readonly scope: UsageScope;
   readonly week: WeekReport | null;
 }): ReactElement => {
@@ -241,14 +225,11 @@ const SectionRows = ({
 );
 
 interface LensTableProps<Row extends TableRow> {
-  /** The table's accessible name: the lens. */
   readonly label: string;
-  /** Every column the lens can draw, in order; the table draws the ones `choice` leaves on. */
   readonly columns: ReadonlyArray<TableColumn<Row>>;
   readonly choice: ColumnChoice;
   readonly kindOf: (key: string) => SortKind;
   readonly rows: ReadonlyArray<Row>;
-  /** Says why the list is empty. */
   readonly emptyText: string;
   readonly outside: UsageTotals | null;
   readonly outsideRow: { readonly label: string; readonly tip: string };
@@ -257,9 +238,7 @@ interface LensTableProps<Row extends TableRow> {
   readonly onSortChange: (sort: SortState) => void;
   readonly openKeys: ReadonlySet<string>;
   readonly onToggle: (key: string) => void;
-  /** The row as an expansion reads it. */
   readonly expandable: (row: Row) => ExpandableRow;
-  /** What the open rows' details are read for. */
   readonly scope: UsageScope;
 }
 
@@ -399,7 +378,6 @@ const RowAndOpen = <Row extends TableRow>({
   readonly onRowKey: (event: KeyboardEvent<HTMLTableRowElement>, key: string) => void;
   readonly expandable: (row: Row) => ExpandableRow;
   readonly week: WeekReport | null;
-  /** What the open rows' details are read for. */
   readonly scope: UsageScope;
 }): ReactElement => (
   <>
@@ -429,7 +407,6 @@ const RowAndOpen = <Row extends TableRow>({
   </>
 );
 
-/** The first cell of a lens's row: the chevron that turns when the row opens, and its name. */
 export const NameCell = ({
   name,
   open,

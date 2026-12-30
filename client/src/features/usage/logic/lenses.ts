@@ -11,33 +11,21 @@ import { compareCells } from '@/lib/sort';
 import { chatStatusChip, planStatusChip, taskStatusChip } from './format';
 import { isPerRunKey, perRunKeys, perRunValue } from './perRun';
 
-/*
- * The Chats, Tasks and Plans lenses' lists (docs/mockups/usage.html, `shown()` and `CHIPS`): which
- * rows the search and the filter chip keep, their order, the chips' counts, and the "outside" row
- * that makes each column add up to the Tokens tile. Numbers sort by value and start high to low,
- * text A to Z; a figure a row does not have sorts last in either direction.
- */
-
-/** What a filter chip says. */
 export interface ChipLabel {
   readonly value: string;
   readonly label: string;
   readonly tip?: string;
 }
 
-/** One filter chip of a lens, with the rows it keeps. */
 export interface LensChip<Row> extends ChipLabel {
   readonly keeps: (row: Row) => boolean;
 }
 
-/** What a lens is made of: its sortable columns, its chips and what its search reads. */
 export interface LensSpec<Row, Column extends string> {
   readonly columns: ReadonlyArray<Column>;
   readonly kind: (column: Column) => SortKind;
-  /** The value a column sorts by; null for a figure the row does not have. */
   readonly value: (row: Row, column: Column) => number | string | null;
   readonly chips: ReadonlyArray<LensChip<Row>>;
-  /** The texts the search matches, in any case. */
   readonly searchText: (row: Row) => ReadonlyArray<string | null>;
 }
 
@@ -83,7 +71,6 @@ export const planColumns = [
 ] as const;
 export type PlanColumn = (typeof planColumns)[number];
 
-/** The figures every lens shares. "Of week" is tokens over the estimate, so it orders as tokens do. */
 const shared = (
   row: ChatUsageRow | TaskUsageRow | PlanUsageRow,
   column: string,
@@ -211,7 +198,6 @@ export const planSpec: LensSpec<PlanUsageRow, PlanColumn> = {
   searchText: (row) => [row.name],
 };
 
-/** How a header's key sorts; a key the lens does not know sorts as a number. */
 export const sortKindOf = <Row, Column extends string>(
   spec: LensSpec<Row, Column>,
   key: string,
@@ -220,7 +206,6 @@ export const sortKindOf = <Row, Column extends string>(
   return column === undefined ? 'number' : spec.kind(column);
 };
 
-/** How a lens is looked at: its order, its chip and the search text. */
 export interface LensView {
   readonly sort: SortState;
   readonly filter: string;
@@ -228,22 +213,11 @@ export interface LensView {
 }
 
 export interface AssembledLens<Row> {
-  /** The rows to draw, in order. */
   readonly rows: Array<Row>;
-  /**
-   * The runs that belong to no row, shown last whatever the order, only when no chip and no search
-   * narrows the list: that is when the column plus this row adds up to the Tokens tile. Null
-   * otherwise, and when nothing ran outside.
-   */
   readonly outside: UsageTotals | null;
-  /** Each chip's count over every row of the range, before the search. */
   readonly counts: Readonly<Record<string, number>>;
 }
 
-/**
- * The rows in the sort's column order; a figure a row lacks goes last either way, and ties keep the
- * incoming (most tokens first) order. A key the lens does not know leaves the order as it came.
- */
 const orderBy = <Row, Column extends string>(
   spec: LensSpec<Row, Column>,
   rows: ReadonlyArray<Row>,
@@ -262,10 +236,6 @@ const orderBy = <Row, Column extends string>(
   return [...present, ...absent];
 };
 
-/**
- * The lens's rows as the toolbar asks for them: the chip and the search keep some, the column orders
- * them, and the outside total is carried only when the whole range is in view.
- */
 export const assembleLens = <Row, Column extends string>(
   spec: LensSpec<Row, Column>,
   rows: ReadonlyArray<Row>,
@@ -291,7 +261,6 @@ export const assembleLens = <Row, Column extends string>(
   };
 };
 
-/** The last row of Chats, Tasks and Plans: the runs that belong to none of the rows above it. */
 export const outsideRows: Readonly<
   Record<'chats' | 'tasks' | 'plans', { label: string; tip: string }>
 > = {

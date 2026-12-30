@@ -14,12 +14,6 @@ import {
 import { AgentName } from './ModelChip';
 import type { TabTableSpec } from './TabTable';
 
-/*
- * The Efficiency tab's two tables as `TabTableSpec`s (docs/mockups/usage.html, `tabEfficiency`): the
- * per-agent or per-model figures, and the cache misses by reason. The columns, chips and wording are
- * `logic/efficiency.ts`; this adds how a row's name is drawn.
- */
-
 const Unexpected = (): ReactElement => (
   <Badge size="sm" tone="warn">
     Unexpected

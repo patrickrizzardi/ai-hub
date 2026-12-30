@@ -14,18 +14,9 @@ import { placeWhere } from './places';
 import type { Chip, DataColumn } from './tableColumns';
 import { figureColumns } from './tableColumns';
 
-/*
- * The Efficiency tab's tables and panels (docs/mockups/usage.html, `tabEfficiency`), as data: the
- * columns of the per-agent and per-model table and of the cache misses by reason, the filter chips,
- * the words for each miss reason and context band, and the split of wall time. Every figure is the
- * server's (shared/validation/UsageTabs.ts, `UsageEfficiencySchema`); where the mockup's tooltip
- * described a figure differently from the server's definition, the text here follows the server.
- */
-
 const apiTip =
   'API time against wall time. The rest is time in tools and other waiting. Requests made side by side add up, so it can pass 100%';
 
-/** The columns of the per-agent and the per-model table, in the mockup's order. */
 export const efficiencyColumns = (view: EfficiencyView): Array<DataColumn<EfficiencyRow>> => [
   {
     key: 'name',
@@ -191,7 +182,6 @@ export const efficiencyColumns = (view: EfficiencyView): Array<DataColumn<Effici
   },
 ];
 
-/** The words for each reason a request wrote the cache again, from the hub's detector. */
 export const missReasonInfo: Readonly<Record<MissReason, { name: string; what: string }>> = {
   firstRequest: {
     name: 'First request',
@@ -216,7 +206,6 @@ export const missReasonInfo: Readonly<Record<MissReason, { name: string; what: s
   },
 };
 
-/** The columns of the cache misses by reason (the key of a row is its reason). */
 export const missColumns: Array<DataColumn<EfficiencyMiss>> = [
   { key: 'name', label: 'Reason', format: 'text', value: (row) => missReasonInfo[row.reason].name },
   {
@@ -238,10 +227,6 @@ export const missColumns: Array<DataColumn<EfficiencyMiss>> = [
   },
 ];
 
-/**
- * The per-agent table's chips: the agent chips (`agentChips`), and the agents with unexpected misses.
- * The per-model table has no chips.
- */
 export const efficiencyChips = (
   view: EfficiencyView,
   agents: AgentInfos,
@@ -255,11 +240,6 @@ export const efficiencyChips = (
   ];
 };
 
-/**
- * The per-agent or per-model table's rows: the answer's, then (per agent) the runs of sessions with
- * no agent as a row of their own when there are any, so the rows add up to the tokens and runs the
- * tiles count.
- */
 export const efficiencyRows = (data: UsageEfficiency): Array<EfficiencyRow> => [
   ...data.rows,
   ...(data.noAgent !== null && data.noAgent.runs > 0
@@ -267,7 +247,6 @@ export const efficiencyRows = (data: UsageEfficiency): Array<EfficiencyRow> => [
     : []),
 ];
 
-/** The row's unexpected misses (the newest the server lists): its agent's (or no agent's), or its model's. */
 export const alarmsOf = (
   view: EfficiencyView,
   row: EfficiencyRow,
@@ -280,10 +259,8 @@ export const alarmsOf = (
     return row.key === NO_AGENT_KEY ? alarm.agentId === null : String(alarm.agentId) === row.key;
   });
 
-/** Where a request happened: the card and its round, else the chat. */
 export const alarmWhere = (alarm: EfficiencyAlarm): string => placeWhere(alarm.place);
 
-/** The reasons a row's requests missed for, with their counts, in the detector's order; none at 0. */
 export const expectedMisses = (
   row: EfficiencyRow,
 ): Array<{ readonly reason: MissReason; readonly name: string; readonly requests: number }> =>
@@ -298,15 +275,9 @@ export interface WallSlice {
   readonly part: WallPart;
   readonly label: string;
   readonly secs: number;
-  /** Its share of the three parts together (0 to 1). */
   readonly share: number;
 }
 
-/**
- * Where wall time went: on the API, in tools, and what is left (never below 0). The API time of
- * requests made side by side adds up and can pass the wall time, so the shares are over the three
- * parts together and always fill the bar. Empty when nothing ran.
- */
 export const wallSlices = (time: UsageEfficiency['time']): Array<WallSlice> => {
   const parts: Array<[WallPart, string, number]> = [
     ['api', 'On the API', time.apiSecs],
@@ -328,7 +299,6 @@ export const contextBandLabels: Readonly<Record<ContextBand, string>> = {
   '85up': '85% and over',
 };
 
-/** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const efficiencyAbout: ReadonlyArray<string> = [
   'Cache figures come from each API request of a session (sessionRequests): its cache reads, its 5 minute and 1 hour cache writes, and the cache-miss detector’s verdict. Time, first token, turns, thinking and web searches come from each result’s usage row. Requests of the CLI’s own sub-agents inside a session are not recorded, so request figures cover main conversations only. Per model, a request’s own model family places only the cache figures read per request (cache writes by lifetime, misses and expected misses); requests, tokens per request, turns and context go by the run, on the model that spent most of the run’s tokens.',
   '“Not on the API” is wall time less API time, in two parts. “In tools” is the time at least one tool was running, from each call to its result and no later than its run’s end, with calls that overlap counted once; the Tools tab’s Time in tools is the same figure. “Other waiting” is what is left: the hub’s own handling and the time between steps.',

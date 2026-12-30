@@ -5,14 +5,6 @@ import { cx } from '@/lib/cx';
 
 import { sparkHeights } from '../logic/bars';
 
-/*
- * The small chart in a table cell (docs/mockups/usage.html, `.wks`): a row of thin bars, one per
- * week or day, the tallest 18px. `label` says what the bars hold and is both the tooltip and the
- * name a screen reader reads; `mark` puts an amber line at the left of one bar (the week a
- * definition changed). It always sits inside a table row or a phone card, which are the Tab stops
- * and act on Enter, so it is an image and not a stop of its own.
- */
-
 export const Spark = ({
   values,
   label,
@@ -21,9 +13,7 @@ export const Spark = ({
 }: {
   readonly values: ReadonlyArray<number>;
   readonly label: string;
-  /** The width of a bar in pixels. */
   readonly barWidth?: number;
-  /** The index of the bar to mark, or null. */
   readonly mark?: number | null;
 }): ReactElement => {
   const heights = sparkHeights(values);

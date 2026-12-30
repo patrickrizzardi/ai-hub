@@ -7,7 +7,6 @@ import { chatSections, planSections, taskSections } from '../logic/expansion';
 import type { UsageScope } from './queries';
 import { readFailure, useChatUsage, usePlanUsage, useTaskUsage } from './queries';
 
-/** The row an expansion belongs to, with the lens it is a row of. */
 export type ExpandableRow =
   | { readonly lens: 'chats'; readonly row: ChatUsageRow }
   | { readonly lens: 'tasks'; readonly row: TaskUsageRow }
@@ -18,10 +17,6 @@ export type Expansion =
   | { readonly phase: 'failed'; readonly message: string; readonly retry: () => void }
   | { readonly phase: 'ready'; readonly sections: Array<ExpansionSection> };
 
-/**
- * What an open row shows: its detail while it loads, why it could not be read (with the retry that
- * reads it again), or its lines. The row mounts this only while open.
- */
 export const useExpansion = (open: ExpandableRow, scope: UsageScope): Expansion => {
   const { key } = open.row;
   const chat = useChatUsage(key, scope, open.lens === 'chats');
