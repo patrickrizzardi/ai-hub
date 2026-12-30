@@ -3434,12 +3434,7 @@ describe('retiring many sessions in one request', () => {
     return observer.id;
   };
 
-  // High tier (data integrity, authorization). Bug caught (card #4547): an undo that brings back
-  // more than the retire changed (an observer the owner had retired on its own, which single
-  // un-retire revives with its chat), a response that omits the cascaded rows the sidebar must
-  // swap in, a refusal that stops the other sessions or retires part of its tree, a reason that
-  // differs from single retire's, and a stranger's session retired through the list.
-  test('High: retires many, answers every changed row, refuses by id, and undoes exactly what it changed', async () => {
+  test("High: bulk retire answers every cascaded row, refuses by id without stopping the rest, and its undo revives only what it changed, never a self-retired observer or a stranger's session", async () => {
     const lead = await startSession(socket, owner.agentId, owner.projectId);
     const idleBelow = await dispatchedBelow(lead, 'bulk sub-agent that ends on its own');
     const plain = await startSession(socket, owner.agentId, owner.projectId);
