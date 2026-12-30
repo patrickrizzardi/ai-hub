@@ -8,8 +8,8 @@ import {
   observerFeedMessage,
   observerRecapMessage,
   observerRulingsMessage,
-} from '../sessions/hubMessage';
-import type { ObserverFeedSession } from '../sessions/hubMessage';
+} from '../sessions/hubMessageObserver';
+import type { ObserverFeedSession } from '../sessions/hubMessageObserver';
 import { feedOf, firstCursorOf } from './feed';
 import type { FeedLine } from './feed';
 import { agentNameOf, labelsOf } from './names';

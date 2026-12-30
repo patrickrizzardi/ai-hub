@@ -3,7 +3,7 @@ import { sequelize } from '../database/models';
 import Session from '../database/models/Session';
 import { noteSender, sessionStore } from '../modules/claude/sessionStore';
 import { findTranscript } from '../modules/sessions/transcript';
-import { suggestionMessage } from '../modules/sessions/hubMessage';
+import { suggestionMessage } from '../modules/sessions/hubMessageObserver';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 

@@ -5,7 +5,7 @@ import {
   boardAnswerMessage,
   cardReassignedMessage,
   planWakeMessage,
-} from '../../sessions/hubMessage';
+} from '../../sessions/hubMessageBoard';
 import { agentStatusTool } from './agentStatus';
 import { createTaskTool } from './boardWrite';
 import { readBoardTool, readPlanTool, readTaskTool } from './boardRead';

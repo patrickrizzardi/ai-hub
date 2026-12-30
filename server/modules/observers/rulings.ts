@@ -1,7 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
-import { rulingLineText } from '../sessions/hubMessage';
-import type { RulingLine } from '../sessions/hubMessage';
+import { rulingLineText } from '../sessions/hubMessageObserver';
+import type { RulingLine } from '../sessions/hubMessageObserver';
 import { ownerTypedWords } from '../sessions/ownerWords';
 import { MESSAGE_TEXTS_SQL, storedCte } from '../sessions/transcriptSql';
 import { answerTextOf, QUESTION_RESULTS_SQL } from './feedQuestions';
