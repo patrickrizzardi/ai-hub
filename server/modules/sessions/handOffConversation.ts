@@ -10,6 +10,7 @@ import {
   PREDECESSOR_HANDOFF_HEADER,
 } from './replacementHandoff';
 import { findTranscript } from './transcript';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * The conversation a hand-off carries to the successor (handOff.ts), or a replacement dispatch to
@@ -228,7 +229,7 @@ export const conversationText = async (
     });
     return conversationBlock(lineage, entries, carriedCount);
   } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
+    const why = errorText(error);
     throw new LibraryError(
       `Nothing was changed because the conversation to carry could not be read or counted: ${why}`,
       'conflict',

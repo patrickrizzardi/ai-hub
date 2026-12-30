@@ -15,6 +15,7 @@ import { reservePlaces } from './places';
 import { reportTo } from './reports';
 import { restartCutSessions } from './runLog';
 import { holdAheadAfterRestart, holdFlagsOf, onCountsChange } from './turns';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * What a hub restart does with the sessions whose run it cut (runLog.ts reconcileRuns): every one
@@ -155,7 +156,7 @@ const attemptStart = async (
     await sendHubMessage(userId, id, restartCarryOn().join('\n\n'), null);
     return { kind: 'started' };
   } catch (error) {
-    return { kind: 'left', why: error instanceof Error ? error.message : String(error) };
+    return { kind: 'left', why: errorText(error) };
   } finally {
     release();
   }
