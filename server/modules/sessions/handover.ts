@@ -14,7 +14,7 @@ import { publishFlow } from '../library/rowUpdated';
 import { delegatorReach } from '../org/reach';
 import { keyedQueue } from './keyedQueue';
 import { handoverMessage, wakeUpMessage } from './hubMessage';
-import { sendHubMessage } from './dispatch';
+import { sendHubMessage, tellInBackground } from './dispatch';
 import { reportToWaits } from './inbox';
 import { questionsFor, withdrawQuestion } from './questions';
 import { reportTo, setParentDispatcher } from './reports';
@@ -95,9 +95,12 @@ const toReceiver = (
   text: string,
   fromSessionId: string | null,
 ): void => {
-  sendHubMessage(userId, receiverId, text, fromSessionId).catch((error: unknown) => {
-    console.error(`Sending a hub message to session ${receiverId} failed`, error);
-  });
+  tellInBackground(
+    userId,
+    receiverId,
+    { text, fromSessionId },
+    `Sending a hub message to session ${receiverId} failed`,
+  );
 };
 
 export const receiverDispatcher = (userId: number, receiverId: string): Dispatcher => ({
