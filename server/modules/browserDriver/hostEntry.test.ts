@@ -11,6 +11,9 @@ describe('parseHostEntry', () => {
     ['*.talodeals.com', '*.talodeals.com', 443],
     ['*.dev.talodeals.com:8443', '*.dev.talodeals.com', 8443],
     ['*.example.co.uk', '*.example.co.uk', 443],
+    ['dev.talodeals.com.', 'dev.talodeals.com', 443],
+    ['https://DEV.talodeals.com.:8443/', 'dev.talodeals.com', 8443],
+    ['*.talodeals.com.', '*.talodeals.com', 443],
   ])('High: accepts %s', (text, host, port) => {
     expect(parseHostEntry(text)).toEqual({ ok: true, entry: { host, port } });
   });
@@ -43,6 +46,9 @@ describe('parseHostEntry', () => {
     '*.github.io',
     '*.127.0.0.1',
     '*.localhost',
+    'dev.talodeals.com..',
+    '*.com.',
+    '.',
     '',
   ])('High: refuses %p with a reason', (text) => {
     const parsed = parseHostEntry(text);
