@@ -1,11 +1,11 @@
 import * as v from 'valibot';
 import { ToolchainRequestSettingPutSchema } from '../../../shared/validation/Toolchains';
 import type { ToolchainRequestSetting } from '../../../shared/validation/Toolchains';
-import { findChange, withdrawPending } from '../library/changes';
 import {
   readRequestSetting,
   writeRequestSetting,
 } from '../toolchains/toolchainRequestAvailability';
+import { withdrawPendingAndTell } from '../library/changes';
 import { sendHubMessage } from './dispatch';
 import { toolchainDecisionMessage } from './hubMessage';
 
@@ -35,15 +35,12 @@ export const changeToolchainRequestSetting = async (
   const { canAsk } = v.parse(ToolchainRequestSettingPutSchema, body);
   const written = await writeRequestSetting(userId, agentId, canAsk);
   if (canAsk) return written;
-  const withdrawn = await withdrawPending(
+  const withdrawn = await withdrawPendingAndTell(
     userId,
     { kind: 'toolchain', agentId },
     WITHDRAWN_FOR_AGENT,
-  );
-  for (const entry of withdrawn) {
-    try {
-      const change = await findChange(userId, entry.id);
-      if (change.kind !== 'toolchain' || change.proposerSessionId === null) continue;
+    async (change) => {
+      if (change.kind !== 'toolchain' || change.proposerSessionId === null) return;
       await sendHubMessage(
         userId,
         change.proposerSessionId,
@@ -55,12 +52,7 @@ export const changeToolchainRequestSetting = async (
         }),
         null,
       );
-    } catch (error) {
-      console.error(
-        `Telling the agent of the withdrawn toolchain request ${entry.id} failed`,
-        error,
-      );
-    }
-  }
+    },
+  );
   return { ...written, withdrawnRequestIds: withdrawn.map(({ id }) => id) };
 };

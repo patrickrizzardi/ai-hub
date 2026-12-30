@@ -269,7 +269,7 @@ export const rejectChange = async (
   return findChange(userId, id);
 };
 
-export const withdrawPending = async (
+const withdrawPending = async (
   userId: number,
   scope: { kind: LibraryChangeKind; agentId?: number },
   why: string,
@@ -291,6 +291,26 @@ export const withdrawPending = async (
   for (const id of ids) {
     await publishChange(userId, id);
     entries.push(await findEntry(userId, id));
+  }
+  return entries;
+};
+
+export const withdrawPendingAndTell = async (
+  userId: number,
+  scope: { kind: LibraryChangeKind; agentId?: number },
+  why: string,
+  tell: (change: LibraryChangeDetail) => Promise<void>,
+): Promise<Array<LibraryChangeEntry>> => {
+  const entries = await withdrawPending(userId, scope, why);
+  for (const entry of entries) {
+    try {
+      await tell(await findChange(userId, entry.id));
+    } catch (error) {
+      console.error(
+        `Telling the agent of the withdrawn ${scope.kind} request ${entry.id} failed`,
+        error,
+      );
+    }
   }
   return entries;
 };
