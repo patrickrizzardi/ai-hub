@@ -11833,11 +11833,6 @@
       "count": 3
     }
   },
-  "server/test/run-suite.ts": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
   "server/test/seeds.ts": {
     "local/no-prose-comments": {
       "count": 2
