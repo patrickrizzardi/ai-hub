@@ -1,4 +1,4 @@
-import { plural } from '@/lib/words';
+import { lowerFirst, plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
@@ -45,7 +45,7 @@ const buttonLabel = (counts: ChangeCounts, send: StripSend, retry: boolean): str
   }
   const label = sendLabelOf(counts);
   if (!retry) return label;
-  return `Try again: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+  return `Try again: ${lowerFirst(label)}`;
 };
 
 const Group = ({

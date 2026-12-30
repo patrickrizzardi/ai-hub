@@ -1,3 +1,4 @@
+import { capitalise } from '@/lib/words';
 import type { ReactElement, ReactNode } from 'react';
 import { Fragment, useState } from 'react';
 
@@ -277,7 +278,7 @@ export const BulkList = ({
         ]}
       />
       <TokenSummary>{summary}</TokenSummary>
-      <DenseList label={noun.charAt(0).toUpperCase() + noun.slice(1)}>
+      <DenseList label={capitalise(noun)}>
         <DenseHeaderRow columns={bulkColumns}>
           <span />
           {header(nameLabel, 'name')}
