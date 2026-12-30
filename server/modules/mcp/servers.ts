@@ -29,6 +29,7 @@ import {
 } from '../secrets/store';
 import { SecretOpenError } from '../secrets/crypto';
 import { McpConnectError } from './errors';
+import { literalAddressRefusal } from './guardedFetch';
 import { connectServer } from './connectServer';
 import { proxyServer } from './proxyServer';
 import type { RemoteConnection } from './remoteClient';
@@ -271,8 +272,14 @@ const assertBastion = async (
   }
 };
 
+const assertAddressAllowed = (url: string | undefined): void => {
+  const refusal = url === undefined ? null : literalAddressRefusal(url);
+  if (refusal !== null) throw new McpConnectError(`refused: ${refusal}`, 'invalid');
+};
+
 export const createMcpServer = async (userId: number, input: unknown): Promise<McpServerView> => {
   const body = v.parse(McpServerCreateSchema, input);
+  assertAddressAllowed(body.url);
   const ssh = body.ssh ?? null;
   if (ssh !== null) await assertTunnelable(userId, ssh.serverId);
   await assertBastion(userId, body.database?.bastionServerId);
@@ -406,6 +413,7 @@ export const updateMcpServer = async (
   input: unknown,
 ): Promise<McpServerView> => {
   const patch = v.parse(McpServerPatchSchema, input);
+  assertAddressAllowed(patch.url);
   if (patch.ssh !== undefined) await assertTunnelable(userId, patch.ssh.serverId);
   await assertBastion(userId, patch.database?.bastionServerId);
   const changed = await guardedWrite(async () =>
