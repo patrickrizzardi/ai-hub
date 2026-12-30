@@ -36,6 +36,7 @@ import {
   viewOf,
 } from './store';
 import { loadRedactor } from './userRedactor';
+import { oneView } from '../oneView';
 
 /*
  * A user's Claude accounts and their tokens (shared/validation/Account.ts). Every function takes
@@ -127,11 +128,12 @@ const viewsOf = async (
   });
 };
 
-const oneView = async (userId: number, account: Account): Promise<AccountView> => {
-  const [view] = await viewsOf(userId, [account]);
-  if (view === undefined) throw new Error('An account had no view');
-  return view;
-};
+const viewOfAccount = async (userId: number, account: Account): Promise<AccountView> =>
+  oneView(
+    async (rows) => viewsOf(userId, rows),
+    account,
+    () => new Error('An account had no view'),
+  );
 
 // Pushes an account's whole view to its owner's open clients (a "row updated" account), after any
 // write to it but a delete, so a second tab or the top bar never keeps the old name, default, token
@@ -221,7 +223,7 @@ export const createAccount = async (userId: number, input: unknown): Promise<Acc
     }),
   );
   if (account.isDefault) await pushResolving(userId, movedByDefault);
-  return pushAccount(userId, await oneView(userId, account));
+  return pushAccount(userId, await viewOfAccount(userId, account));
 };
 
 const rename = async (
@@ -377,7 +379,7 @@ export const updateAccount = async (
   if (pickers.length > 0) {
     await pushResolving(userId, (session) => pickers.some((picks) => picks(session)));
   }
-  return pushAccount(userId, await oneView(userId, account));
+  return pushAccount(userId, await viewOfAccount(userId, account));
 };
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -514,7 +516,7 @@ export const removeToken = async (userId: number, id: number): Promise<AccountVi
     }),
   );
   await pushResolving(userId, onAccount(account.id));
-  return pushAccount(userId, await oneView(userId, account));
+  return pushAccount(userId, await viewOfAccount(userId, account));
 };
 
 /*
@@ -541,7 +543,7 @@ export const testAccount = async (userId: number, id: number): Promise<AccountVi
       await testModelToken(userId, secretId, async (token) => modelCheck(token, redactor));
     },
   );
-  return pushAccount(userId, await oneView(userId, account));
+  return pushAccount(userId, await viewOfAccount(userId, account));
 };
 
 // The account one project runs on (ProjectAccountSchema): one of the user's, or null for the default.

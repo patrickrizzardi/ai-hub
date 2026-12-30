@@ -21,6 +21,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { BoardError } from './errors';
 import { fileOwnerCard } from './ownerCards';
 import { inBoardTransaction } from './write';
+import { oneView } from '../oneView';
 
 /*
  * Hub suggestions (shared/validation/HubSuggestion.ts has the shapes, the statuses and the routes).
@@ -93,11 +94,12 @@ const viewOf = async (
   userId: number,
   suggestion: HubSuggestion,
   transaction?: Transaction,
-): Promise<HubSuggestionView> => {
-  const [view] = await viewsOf(userId, [suggestion], transaction);
-  if (view === undefined) throw new Error('A hub suggestion has no view');
-  return view;
-};
+): Promise<HubSuggestionView> =>
+  oneView(
+    async (rows) => viewsOf(userId, rows, transaction),
+    suggestion,
+    () => new Error('A hub suggestion has no view'),
+  );
 
 export const fileSuggestion = async (
   userId: number,
