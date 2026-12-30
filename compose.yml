@@ -72,9 +72,9 @@ services:
     mem_limit: '${HUB_SERVER_MEMORY:-30g}'
     memswap_limit: '${HUB_SERVER_MEMORY:-30g}'
     # A fresh database needs `bun run migrate` in this service before the hub starts. It then has no
-    # users: whoever signs up first (POST /api/v1/auth/signup) gets an ordinary user and its default
-    # Claude account, whose token they add in Settings › Secrets. Every route but sign-up, sign-in
-    # and health answers 401 without a session (server/transport/http/auth.ts).
+    # users, and nobody can sign up: POST /api/v1/auth/signup answers 403 while SIGN_UP_OPEN is false,
+    # which only a code change turns on (server/transport/http/auth.ts). Every route but sign-up,
+    # sign-in and health answers 401 without a session.
     command: bun start
     # GET /api/v1/health answers 200 only while the hub is up and its database answers; it needs no
     # sign-in. start_period covers the database connection and the first start.
