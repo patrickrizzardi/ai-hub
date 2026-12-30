@@ -8,6 +8,7 @@ import {
   isBranchName,
   liveWorktreeStatuses,
 } from '../../../shared/validation/Worktree';
+import { orWhenMissing } from '../fsMissing';
 import { repoGit } from '../git/repoGit';
 import type { Identity } from '../git/repoGit';
 import { WorktreeError } from './errors';
@@ -171,12 +172,9 @@ export const assessLoss = async (row: Worktree, safe: Array<string> = []): Promi
 // mount gone bad, a permission) is thrown, so nothing that closes a row or deletes a branch on
 // "gone" (the reconcile pass, a project's delete) acts on a path it could not read.
 export const exists = async (path: string): Promise<boolean> =>
-  stat(path).then(
-    () => true,
-    (error: unknown) => {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-      throw error;
-    },
+  orWhenMissing(
+    stat(path).then(() => true),
+    false,
   );
 
 // What a session is told once its new worktree is where it works: after worktree_create, or as

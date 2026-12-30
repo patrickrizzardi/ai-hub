@@ -2,6 +2,7 @@ import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../../database/models';
+import { orWhenMissing } from '../../fsMissing';
 import { isMediaId, mediaDirectory, mediaPath, tempDirectory } from './paths';
 
 export const TEMP_FILE_GRACE_MS = 60 * 60_000;
@@ -26,14 +27,8 @@ export const removeMediaFiles = async (mediaIds: ReadonlyArray<string>): Promise
   await Promise.all(mediaIds.map(async (mediaId) => rm(mediaPath(mediaId), { force: true })));
 };
 
-const namesIn = async (directory: string): Promise<Array<string>> => {
-  try {
-    return await readdir(directory);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-};
+const namesIn = async (directory: string): Promise<Array<string>> =>
+  orWhenMissing(readdir(directory), []);
 
 export interface SweepResult {
   orphanMediaRemoved: number;
