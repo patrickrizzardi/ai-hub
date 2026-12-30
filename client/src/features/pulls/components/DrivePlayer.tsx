@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -108,7 +109,7 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
       </div>
       <div className="mt-2.5">
         <h3 className="m-0 text-meta font-semibold tracking-[0.02em] text-dim">
-          Route line · {stations.length} {stations.length === 1 ? 'route' : 'routes'}{' '}
+          Route line · {plural(stations.length, 'route')}{' '}
           {drive.status === 'finished' ? 'visited, in order' : 'reached before it stopped'}
         </h3>
         <RouteLine

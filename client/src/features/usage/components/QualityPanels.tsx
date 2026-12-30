@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { QualityLens, QualityWorker, RecurringFinding } from '@shared/validation/UsageCards';
 import type { ReactElement } from 'react';
 
@@ -78,8 +79,8 @@ export const WhereRaised = ({
         <Callout>
           {`${row.worker.name}’s definition changed ${dayDateTime(change.at, context.timeZone)} (an approved library change): “${change.reason}” `}
           {around.before === null
-            ? `Raised ${around.since} ${around.since === 1 ? 'time' : 'times'} in the last four weeks, all after it.`
-            : `Raised ${around.before} ${around.before === 1 ? 'time' : 'times'} in the weeks before that week, and ${around.since} in it and since.`}
+            ? `Raised ${plural(around.since, 'time')} in the last four weeks, all after it.`
+            : `Raised ${plural(around.before, 'time')} in the weeks before that week, and ${around.since} in it and since.`}
         </Callout>
       )}
       <Section title="Where it was raised, newest first">

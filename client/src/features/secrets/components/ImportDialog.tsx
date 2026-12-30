@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, RefObject } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -19,7 +20,7 @@ import type { Project } from '../../library/api/types';
 import type { ImportItem } from '../api/queries';
 import { useImportSecrets } from '../api/queries';
 import { parseEnvFile } from '../logic/envFile';
-import { dayMonth, plural } from '../logic/format';
+import { dayMonth } from '../logic/format';
 import type { ImportRow, ImportStatus } from '../logic/importRows';
 import { classifyImport, importCapProblem } from '../logic/importRows';
 import { Hint, KindChoice, refusalAlert } from './dialogParts';

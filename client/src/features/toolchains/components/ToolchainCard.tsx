@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useId, useRef, useState } from 'react';
 
@@ -101,7 +102,7 @@ export const ToolchainCard = ({
             enabled && allowed.length > 0 ? (
               <span className="text-dim">
                 <span className="max-sm:hidden">
-                  {allowed.length} {allowed.length === 1 ? 'version' : 'versions'}
+                  {plural(allowed.length, 'version')}
                   {bytes > 0 ? ' · ' : ''}
                 </span>
                 {bytes > 0 ? formatSize(bytes) : null}

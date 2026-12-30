@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { Agent } from '../../library/api/types';
 import type { NoteCleanup, NoteCleanupChange, NoteCleanupNote, Note } from '../../notes/api/types';
 import type { Car } from '../../notes/logic/budget';
@@ -48,11 +49,10 @@ export const tokensSaved = (
 };
 
 /** "1 note" / "3 notes". */
-export const noteCount = (count: number): string => `${count} ${count === 1 ? 'note' : 'notes'}`;
+export const noteCount = (count: number): string => plural(count, 'note');
 
 /** "3 changes" / "1 change". */
-export const changeCount = (count: number): string =>
-  `${count} ${count === 1 ? 'change' : 'changes'}`;
+export const changeCount = (count: number): string => plural(count, 'change');
 
 /** The notes of `cleanup` named by `ids`, in that order; one the hub did not list reads as its id. */
 export const notesNamed = (

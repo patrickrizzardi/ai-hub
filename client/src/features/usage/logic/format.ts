@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { TaskStatus } from '@shared/validation/Board';
 import type {
   WeekReport,
@@ -288,7 +289,7 @@ export const verificationChip = (
     return { label: 'Passed', tone: 'ok', live: false };
   }
   return {
-    label: findings === 0 ? 'Failed' : `${findings} finding${findings === 1 ? '' : 's'}`,
+    label: findings === 0 ? 'Failed' : plural(findings, 'finding'),
     tone: 'warn',
     live: false,
   };

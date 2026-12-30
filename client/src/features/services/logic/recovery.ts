@@ -1,11 +1,10 @@
+import { plural } from '@/lib/words';
 import type { StartFailureCause } from '@shared/validation/Services';
 import {
   readStartFailure,
   STARTING_CAP_MS,
   STARTING_CEILING_MS,
 } from '@shared/validation/Services';
-
-import { plural } from '../../secrets/logic/format';
 
 /*
  * What the Services page says about a slow start: the clock against the hub's limit, why the

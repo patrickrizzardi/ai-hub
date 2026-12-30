@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 
@@ -50,8 +51,6 @@ const TIP_NOTHING_TO_KILL = 'Nothing running to kill';
 
 const tipResume = (waiting: number): string =>
   `${waiting === 0 ? 'Lets agents start again' : `Delivers the ${waiting} waiting message${waiting === 1 ? '' : 's'}, in order; agents carry on`}. Holds an agent set stay: you can resume those one by one.`;
-
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 const Hairline = (): ReactElement => (
   <span aria-hidden="true" className="mx-0.5 h-3.5 w-px flex-none self-center bg-line-strong" />

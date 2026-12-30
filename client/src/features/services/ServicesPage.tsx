@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import { Banner } from '@/components/ui/Banner';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -110,9 +111,7 @@ const Header = ({
             {counts.failed > 1 ? <span className="sr-only">, go to the next</span> : null}
           </a>
         )}
-        <span>
-          {counts.total} {counts.total === 1 ? 'instance' : 'instances'}
-        </span>
+        <span>{plural(counts.total, 'instance')}</span>
       </div>
     </header>
   );

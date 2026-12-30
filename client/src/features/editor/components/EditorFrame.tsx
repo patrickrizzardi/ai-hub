@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -73,7 +74,7 @@ const StartingNote = ({
   <CentreNote
     mark={<Spinner size={14} label="Starting" />}
     title="Starting VS Code"
-    description={`It opens here with all ${rowCount} ${rowCount === 1 ? 'worktree' : 'worktrees'} as roots once its server answers, inside ${project.name}’s sandbox.`}
+    description={`It opens here with all ${plural(rowCount, 'worktree')} as roots once its server answers, inside ${project.name}’s sandbox.`}
   />
 );
 

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -74,7 +75,7 @@ const itemTokens = (tokens: number | null, what: string): ReactElement => (
   </Tooltip>
 );
 
-const agentsLabel = (count: number): string => `${count} agent${count === 1 ? '' : 's'}`;
+const agentsLabel = (count: number): string => plural(count, 'agent');
 
 /**
  * A rule's or runbook's name, with the project it belongs to as a tag after it; a global item has

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
@@ -57,9 +58,7 @@ export const PaneRunBadges = ({
         <PauseGlyph size={10} />
         {counts.held + state.pausedOwn} paused
       </Badge>
-      <Badge>
-        {state.held} message{state.held === 1 ? '' : 's'} waiting
-      </Badge>
+      <Badge>{plural(state.held, 'message')} waiting</Badge>
     </>
   );
 };

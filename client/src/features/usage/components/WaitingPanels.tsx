@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { UsageWaiting } from '@shared/validation/UsageCards';
 import type { ReactElement } from 'react';
 
@@ -22,7 +23,7 @@ const Bars = ({
       columns={weeks.map((week, index) => ({
         key: week.from,
         axis: `from ${dayMonth(week.from, timeZone)}`,
-        tip: `Week from ${dayDateTime(week.from, timeZone)}${index === last ? ', so far' : ''}: ${week.cards} ${week.cards === 1 ? 'card' : 'cards'}`,
+        tip: `Week from ${dayDateTime(week.from, timeZone)}${index === last ? ', so far' : ''}: ${plural(week.cards, 'card')}`,
         parts: [{ key: 'cards', colour: 'bg-acc', value: week.cards }],
       }))}
     />

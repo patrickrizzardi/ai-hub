@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { EventRow } from '@/components/ui/EventRow';
@@ -13,7 +14,7 @@ interface TurnRowProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
-const toolsWord = (tools: number): string => `${tools} ${tools === 1 ? 'tool' : 'tools'}`;
+const toolsWord = (tools: number): string => plural(tools, 'tool');
 
 const Words = ({ turn }: { readonly turn: TurnSummary }): ReactElement => {
   switch (turn.state) {

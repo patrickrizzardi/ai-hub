@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -92,7 +93,7 @@ const DriveRow = ({
             {drive.sessionId === null ? 'no session' : `${drive.sessionId.slice(0, 8)}…`}
             {seconds === null ? '' : ` · ${formatClock(seconds)}`} · {drive.routes.length}{' '}
             {drive.routes.length === 1 ? 'route' : 'routes'}
-            {drive.artifactId === null ? '' : ` · ${shots} ${shots === 1 ? 'shot' : 'shots'}`}
+            {drive.artifactId === null ? '' : ` · ${plural(shots, 'shot')}`}
           </span>
         </span>
       </button>
@@ -170,7 +171,7 @@ export const CoverageGrid = ({
               <th scope="row" className="px-3.5 py-[7px] text-left font-normal">
                 <div>{entry.title}</div>
                 <div className="font-mono text-micro text-dim">
-                  {entry.id} · {entry.fileCount} {entry.fileCount === 1 ? 'file' : 'files'}
+                  {entry.id} · {plural(entry.fileCount, 'file')}
                 </div>
               </th>
               {drives.map(({ drive, tag }) => (
@@ -212,7 +213,7 @@ export const CoverageGrid = ({
                 <span className="min-w-0 flex-1">
                   <span className="block text-fg">{entry.title}</span>
                   <span className="block font-mono text-micro text-dim">
-                    {entry.id} · {entry.fileCount} {entry.fileCount === 1 ? 'file' : 'files'}
+                    {entry.id} · {plural(entry.fileCount, 'file')}
                   </span>
                 </span>
                 <span className="rounded-chip bg-crit-soft px-1.5 py-0.5 text-small text-crit ring-1 ring-crit-edge ring-inset">

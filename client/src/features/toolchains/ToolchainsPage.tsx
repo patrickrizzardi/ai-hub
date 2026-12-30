@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -73,9 +74,7 @@ const Header = ({ view }: { readonly view: ToolchainsView }): ReactElement => {
             {counts.failed > 1 ? <span className="sr-only">, go to the next</span> : null}
           </a>
         )}
-        <span>
-          {counts.allowed} {counts.allowed === 1 ? 'version' : 'versions'} allowed
-        </span>
+        <span>{plural(counts.allowed, 'version')} allowed</span>
       </div>
     </header>
   );

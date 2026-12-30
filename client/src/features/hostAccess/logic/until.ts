@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { SshUntil } from '@shared/validation/SshAccess';
 
 /** An `until` that waits on a board card or plan, not on the clock. */
@@ -16,7 +17,7 @@ export const waitsTarget = (until: WaitsUntil): string =>
  */
 export const untilWords = (until: SshUntil): string => {
   if (until.kind === 'hours') {
-    return `for ${until.hours} ${until.hours === 1 ? 'hour' : 'hours'}`;
+    return `for ${plural(until.hours, 'hour')}`;
   }
   return waitsOn(until) ? `until ${waitsTarget(until)} is done` : 'with no limit';
 };
