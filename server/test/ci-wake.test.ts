@@ -215,19 +215,17 @@ describe('the red-CI wake', () => {
     expect(received.get(opener)).toEqual([]);
   });
 
-  // Bug caught: waking on green, on checks still running (a red job while others run, or workflow
-  // runs not yet registered as jobs), or on a pull request nobody opened through pr_create.
-  test('Medium: green, unfinished and unopened pull requests wake nobody', async () => {
+  // Bug caught: waking on checks still running (a red job while others run, or workflow runs not
+  // yet registered as jobs), or on a pull request nobody opened through pr_create.
+  test('Medium: unfinished and unopened pull requests wake nobody', async () => {
     const opener = await newSession('Backend Engineer');
-    await Promise.all([openedBy(opener, 73), openedBy(opener, 74), openedBy(opener, 75)]);
-    const [green, mixed, starting, unopened] = [
-      await commit('quiet green'),
+    await Promise.all([openedBy(opener, 74), openedBy(opener, 75)]);
+    const [mixed, starting, unopened] = [
       await commit('quiet mixed'),
       await commit('quiet starting'),
       await commit('quiet unopened'),
     ];
     open(
-      { number: 73, sha: green, runs: [ok(6, 'unit tests')] },
       { number: 74, sha: mixed, runs: [red(7, 'unit tests'), running(8, 'types')] },
       { number: 76, sha: unopened, runs: [red(10, 'unit tests')] },
     );
@@ -235,8 +233,35 @@ describe('the red-CI wake', () => {
     open({ number: 75, sha: starting, runs: [red(9, 'unit tests')], unfinishedWorkflows: 1 });
     await sweepVerdicts();
     expect(received.get(opener)).toEqual([]);
-    expect(await wokenHead(73)).toBeNull();
     expect(await wokenHead(76)).toBeNull();
+  });
+
+  // Bug caught: sessions told "waiting for CI" on a green pull request that never hear it passed
+  // (the hub told them on red only); the pass message repeating on every sweep; a new green head
+  // after a push not telling again; the lead or pusher getting it.
+  test('Medium: all-pass checks message exactly the opener once per head, and a new green head messages again', async () => {
+    const opener = await newSession('Backend Engineer');
+    const lead = await newSession('Director');
+    await openedBy(opener, 73);
+    const first = await commit('green one');
+    open({ number: 73, sha: first, runs: [ok(6, 'unit tests'), ok(16, 'lint')] });
+
+    await sweepVerdicts();
+    expect(received.get(opener)).toHaveLength(1);
+    expect(received.get(opener)?.[0]).toContain('#73');
+    expect(received.get(opener)?.[0]).toContain(first);
+    expect(received.get(opener)?.[0]).toContain('none failed');
+    expect(received.get(lead)).toEqual([]);
+    expect(await wokenHead(73)).toBe(first);
+
+    await sweepVerdicts();
+    expect(received.get(opener)).toHaveLength(1);
+
+    const second = await commit('green two');
+    open({ number: 73, sha: second, runs: [ok(17, 'unit tests')] });
+    await sweepVerdicts();
+    expect(received.get(opener)).toHaveLength(2);
+    expect(received.get(opener)?.[1]).toContain(second);
   });
 });
 
@@ -284,7 +309,7 @@ describe('the green-but-undriven proof nudge', () => {
   // Bug caught: a builder whose checks are green waits for a merge the hub is holding for a drive
   // it never made, and drives only after the PR sat HELD (the second drive Chief does not want);
   // the nudge repeating on every sweep; a drive made before the PR counting too little to stop it.
-  test('Medium: green checks with a held proof message the opener once per head, naming the undriven feature; a drive at the head, or red checks, send none', async () => {
+  test('Medium: green checks with a held proof message the opener once per head, in one message naming the undriven feature; a drive at the head sends the plain pass message, red checks the failure and no nudge', async () => {
     const opener = await newSession('Backend Engineer');
     await Promise.all([openedBy(opener, 81), openedBy(opener, 82)]);
     const first = await commitWithMap('nudge one');
@@ -298,6 +323,7 @@ describe('the green-but-undriven proof nudge', () => {
     expect(message).toContain('cart');
     expect(message).toContain('/cart');
     expect(await nudgedHead(81)).toBe(first);
+    expect(await wokenHead(81)).toBe(first);
 
     await sweepVerdicts();
     expect(received.get(opener)).toHaveLength(1);
@@ -312,7 +338,9 @@ describe('the green-but-undriven proof nudge', () => {
     await driveAt(driven, '/cart');
     open({ number: 81, sha: driven, runs: [ok(13, 'ci')] });
     await sweepVerdicts();
-    expect(received.get(opener)).toHaveLength(2);
+    expect(received.get(opener)).toHaveLength(3);
+    expect(received.get(opener)?.[2]).toContain('none failed');
+    expect(received.get(opener)?.[2]).not.toContain('not driven');
 
     const failing = await commitWithMap('nudge four');
     open({ number: 82, sha: failing, runs: [red(14, 'ci')] });
