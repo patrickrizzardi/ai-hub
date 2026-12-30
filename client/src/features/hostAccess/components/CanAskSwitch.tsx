@@ -11,8 +11,7 @@ import { formatClockTime } from '@/lib/duration';
 
 import { usePendingChanges } from '../../inbox/api/queries';
 import { useRestoreRequest, useSetSshRequestSetting, useSshRequestSetting } from '../api/requests';
-
-const linkLook = 'text-acc underline decoration-acc-dash underline-offset-2';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 /** Chief's words for the greyed-out switch, whatever the cause; the line under it names the fix. */
 const unavailableTip = 'Agent needs SSH access checked on';
@@ -53,7 +52,7 @@ export const CanAskSwitch = ({
     sshSwitchOff: (
       <>
         Not available while your SSH switch is off.{' '}
-        <Link to="/settings/toolchains#ssh" className={linkLook}>
+        <Link to="/settings/toolchains#ssh" className={LINK_CLASS_TIGHT}>
           Turn on SSH in Settings › Toolchains
         </Link>
       </>
@@ -61,7 +60,7 @@ export const CanAskSwitch = ({
     noServers: (
       <>
         Not available until you add a server.{' '}
-        <Link to="/settings/toolchains#ssh" className={linkLook}>
+        <Link to="/settings/toolchains#ssh" className={LINK_CLASS_TIGHT}>
           Add a server in Settings › Toolchains › SSH
         </Link>
       </>
@@ -82,7 +81,7 @@ export const CanAskSwitch = ({
     return waiting === 0 ? null : (
       <>
         {waiting} waiting ·{' '}
-        <Link to="/inbox" className={linkLook}>
+        <Link to="/inbox" className={LINK_CLASS_TIGHT}>
           Open
         </Link>
       </>

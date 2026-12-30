@@ -7,6 +7,8 @@ import type { ServerRow } from '../api/types';
 import type { ServerDraft, ServerField, ServerProblems } from '../logic/serverForm';
 import { FieldError, FieldHint } from './FieldNote';
 import { KeyField } from './KeyField';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 export const ServerFormFields = ({
   draft,
@@ -124,7 +126,7 @@ export const ServerFormFields = ({
         {draft.privateKey === '' ? null : (
           <button
             type="button"
-            className="border-0 bg-transparent p-0 text-label text-acc underline decoration-acc-dash underline-offset-2"
+            className={cx(LINK_CLASS_TIGHT, 'border-0 bg-transparent p-0 text-label')}
             onClick={() => {
               onEdit('privateKey', '');
             }}

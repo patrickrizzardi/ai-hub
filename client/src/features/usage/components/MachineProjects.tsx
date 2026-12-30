@@ -26,6 +26,7 @@ import {
   sessionName,
   sortedProjectRows,
 } from '../logic/machine';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 const columns = 'grid-cols-[24px_minmax(180px,1.6fr)_1.3fr_1.5fr_70px_70px_70px]';
 const rowBase = cx('grid items-center gap-2.5 border-b border-line px-3.5', columns);
@@ -185,7 +186,7 @@ const FoldedRow = ({
         <button
           type="button"
           onClick={onShow}
-          className="cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-acc underline decoration-acc-dash underline-offset-[3px]"
+          className={cx(LINK_CLASS, 'cursor-pointer border-0 bg-transparent p-0 font-[inherit]')}
         >
           Show
         </button>

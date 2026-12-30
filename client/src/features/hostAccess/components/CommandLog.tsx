@@ -34,6 +34,7 @@ import {
 import { neutraliseTerminalText } from '../logic/terminal';
 import { CommandOutput } from './CommandOutput';
 import { EventMark, LevelMark, StatusMark } from './CommandMarks';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 /** Time, level, agent · server, command, reason, status, exit, Show; the phone stacks them. */
 const columns =
@@ -115,10 +116,7 @@ const EventRow = ({
       </span>
       <span role="cell" />
       <span role="cell">
-        <Link
-          to="/inbox"
-          className="text-small text-acc underline decoration-acc-dash underline-offset-2"
-        >
+        <Link to="/inbox" className={cx(LINK_CLASS_TIGHT, 'text-small')}>
           View
         </Link>
       </span>

@@ -6,6 +6,8 @@ import type { IconName } from '@/components/ui/Icon';
 
 import type { Scope } from '../logic/scope';
 import { Fact, FactSentence, FactValue, WasLine } from './ScopeFacts';
+import { LINK_CLASS } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 type Trigger = RuleChangeFields['trigger'];
 
@@ -57,7 +59,7 @@ const GlobChips = ({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="rounded-control border-0 bg-transparent p-0 text-small text-acc underline decoration-acc-dash underline-offset-[3px]"
+          className={cx(LINK_CLASS, 'rounded-control border-0 bg-transparent p-0 text-small')}
         >
           +{globs.length - GLOBS_SHOWN} more
         </button>
