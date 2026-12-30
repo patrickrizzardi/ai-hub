@@ -1,5 +1,6 @@
 import type { SshUntil } from '@shared/validation/SshAccess';
 
+import { clamp } from '@/lib/clamp';
 import { pad } from '@/lib/duration';
 
 import type { SshAccess } from '../api/types';
@@ -45,9 +46,9 @@ export type GrantClock =
  * O(ticks) time and memory, ticks at most MAX_TICKS.
  */
 const tickStrip = (totalMs: number, leftMs: number, perTickMs: number): Array<TickState> => {
-  const count = Math.max(1, Math.min(MAX_TICKS, Math.ceil(totalMs / perTickMs)));
+  const count = clamp(Math.ceil(totalMs / perTickMs), 1, MAX_TICKS);
   const each = totalMs / count;
-  const spent = Math.min(Math.max(totalMs - leftMs, 0), totalMs);
+  const spent = clamp(totalMs - leftMs, 0, totalMs);
   const wholeGone = Math.floor(spent / each);
   return Array.from({ length: count }, (_, position): TickState => {
     if (position < wholeGone) {
@@ -135,6 +136,6 @@ export const untilToKeep = (clock: GrantClock): SshUntil => {
   }
   return {
     kind: 'hours',
-    hours: Math.min(MAX_GRANT_HOURS, Math.max(1, Math.floor(clock.msLeft / HOUR))),
+    hours: clamp(Math.floor(clock.msLeft / HOUR), 1, MAX_GRANT_HOURS),
   };
 };

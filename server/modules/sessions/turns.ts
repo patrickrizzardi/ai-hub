@@ -93,6 +93,9 @@ const stopped = new WeakSet<Turn>();
 const stoppedAfterCancel = new WeakSet<Turn>();
 const cancelAsked = new WeakSet<Turn>();
 
+const cancelWasAsked = (turn: Turn): boolean =>
+  cancelAsked.has(turn) || turn.cancelAsked?.() === true;
+
 const noteCancels = (turn: Turn): Turn => {
   const { cancel } = turn;
   turn.cancel = (): void => {
@@ -105,7 +108,7 @@ const noteCancels = (turn: Turn): Turn => {
 const sentAfterCancel = new WeakMap<Turn, Set<string>>();
 
 const noteSentAfterCancel = (turn: Turn, id: string): void => {
-  if (!cancelAsked.has(turn)) return;
+  if (!cancelWasAsked(turn)) return;
   const ids = sentAfterCancel.get(turn) ?? new Set<string>();
   ids.add(id);
   sentAfterCancel.set(turn, ids);
@@ -386,7 +389,7 @@ export interface StoppedTurn {
 export const stopTurn = (sessionId: string): Promise<StoppedTurn> | null => {
   const turn = running.get(sessionId)?.turn;
   if (turn === undefined) return null;
-  if (!stopped.has(turn) && cancelAsked.has(turn)) stoppedAfterCancel.add(turn);
+  if (!stopped.has(turn) && cancelWasAsked(turn)) stoppedAfterCancel.add(turn);
   stopped.add(turn);
   turn.cancel();
   return turn.done.then(

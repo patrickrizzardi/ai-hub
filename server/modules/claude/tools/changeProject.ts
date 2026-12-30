@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import type { HubOps, ProjectMove, ProjectRef } from './contract';
 import { escapePromptText } from '../../notes/promptText';
 
@@ -65,10 +65,6 @@ const outcomeText = (outcome: ProjectMove): string => {
 };
 
 export const changeProjectTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
-  tool('change_project', CHANGE_PROJECT_DESCRIPTION, inputSchema, async ({ projectId }) => {
-    try {
-      return toolText(outcomeText(await ops.changeProject(projectId)));
-    } catch (error) {
-      return failure('Move refused', error);
-    }
-  });
+  tool('change_project', CHANGE_PROJECT_DESCRIPTION, inputSchema, async ({ projectId }) =>
+    runTool('Move refused', async () => outcomeText(await ops.changeProject(projectId))),
+  );

@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import type { HubOps, OrgAgentEntry, OrgChartEntry, OrgLineEntry, OrgSeatEntry } from './contract';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
 import { escapePromptText } from '../../notes/promptText';
@@ -100,16 +100,11 @@ export const viewOrgTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSch
     'view_org',
     VIEW_ORG_DESCRIPTION,
     inputSchema,
-    async ({ agentId }) => {
-      try {
-        return toolText(
-          agentId === undefined
-            ? chartText(await ops.orgChart())
-            : agentText(await ops.orgAgent(agentId)),
-        );
-      } catch (error) {
-        return failure('View refused', error);
-      }
-    },
+    async ({ agentId }) =>
+      runTool('View refused', async () =>
+        agentId === undefined
+          ? chartText(await ops.orgChart())
+          : agentText(await ops.orgAgent(agentId)),
+      ),
     { annotations: { readOnlyHint: true } },
   );

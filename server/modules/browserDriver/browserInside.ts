@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { listPidsSync } from '../procPids';
 
 const LISTEN_STATE = '0A';
 const MAX_PROCESSES_SHOWN = 20;
@@ -33,12 +34,10 @@ const readProcess = (pid: number): InsideProcess | null => {
 };
 
 const descendantsOf = (rootPid: number): Array<InsideProcess> => {
-  const everyone = readdirSync('/proc')
-    .filter((name) => /^\d+$/.test(name))
-    .flatMap((name) => {
-      const found = readProcess(Number(name));
-      return found === null ? [] : [found];
-    });
+  const everyone = listPidsSync().flatMap((pid) => {
+    const found = readProcess(pid);
+    return found === null ? [] : [found];
+  });
   const wanted = new Set([rootPid]);
   const found: Array<InsideProcess> = [];
   for (let grew = true; grew;) {

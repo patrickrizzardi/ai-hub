@@ -11,7 +11,7 @@ import { parseInput, succeed } from '../hostAccess/errors';
 import type { HostAccessResult } from '../hostAccess/errors';
 import { readRequestSetting, writeRequestSetting } from '../hostAccess/sshRequestAvailability';
 import { updateSshSettings } from '../hostAccess/sshSwitch';
-import { findChange, withdrawPending } from '../library/changes';
+import { findChange, withdrawPendingAndTell } from '../library/changes';
 import { sendHubMessage } from './dispatch';
 import { sshAccessDecisionMessage } from './hubMessage';
 import { ownedSession } from './sessions';
@@ -115,26 +115,19 @@ const withdrawAndTell = async (
   userId: number,
   scope: { agentId?: number },
   why: string,
-): Promise<Array<LibraryChangeEntry>> => {
-  const entries = await withdrawPending(userId, { kind: 'sshAccess', ...scope }, why);
-  for (const entry of entries) {
-    try {
-      const change = asSshChange(await findChange(userId, entry.id));
-      if (change === null) continue;
-      await logEvent({
-        ...eventOf(change),
-        userId,
-        eventKind: 'withdrawn',
-        grantId: null,
-        reason: why,
-      });
-      if (!deliverToWaiter(change.id)) await tellAgent(userId, change);
-    } catch (error) {
-      console.error(`Telling the agent of the withdrawn request ${entry.id} failed`, error);
-    }
-  }
-  return entries;
-};
+): Promise<Array<LibraryChangeEntry>> =>
+  withdrawPendingAndTell(userId, { kind: 'sshAccess', ...scope }, why, async (detail) => {
+    const change = asSshChange(detail);
+    if (change === null) return;
+    await logEvent({
+      ...eventOf(change),
+      userId,
+      eventKind: 'withdrawn',
+      grantId: null,
+      reason: why,
+    });
+    if (!deliverToWaiter(change.id)) await tellAgent(userId, change);
+  });
 
 /*
  * The owner's switch "Can ask for SSH access" for one agent (SshAccess.ts PUT). Off withdraws the

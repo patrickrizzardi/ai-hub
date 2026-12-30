@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import { projectLines, projectTag, rolesLine } from './libraryText';
 import type { HubOps, LibraryRuleEntry, LibraryRuleListEntry } from './contract';
 import { escapePromptText } from '../../notes/promptText';
@@ -65,16 +65,11 @@ export const readRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSc
     'read_rule',
     READ_RULE_DESCRIPTION,
     inputSchema,
-    async ({ ruleId }) => {
-      try {
-        return toolText(
-          ruleId === undefined
-            ? listText(await ops.libraryRules())
-            : ruleText(await ops.libraryRule(ruleId)),
-        );
-      } catch (error) {
-        return failure('Read refused', error);
-      }
-    },
+    async ({ ruleId }) =>
+      runTool('Read refused', async () =>
+        ruleId === undefined
+          ? listText(await ops.libraryRules())
+          : ruleText(await ops.libraryRule(ruleId)),
+      ),
     { annotations: { readOnlyHint: true } },
   );

@@ -23,6 +23,9 @@ const isGroupState = (value: unknown): value is GroupState =>
   'outputFile' in value &&
   (value.outputFile === null || typeof value.outputFile === 'string');
 
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === 'ENOENT';
+
 const writeJson = (stateDir: string, name: string, value: unknown): void => {
   mkdirSync(stateDir, { recursive: true });
   const target = join(stateDir, name);
@@ -35,9 +38,9 @@ const writeJson = (stateDir: string, name: string, value: unknown): void => {
 // The parsed file, or null when there is none; a file that is there but unreadable throws.
 const readJson = (stateDir: string, name: string): unknown => {
   try {
-    return JSON.parse(readFileSync(join(stateDir, name), 'utf8'));
+    return JSON.parse(readFileSync(join(stateDir, name), 'utf8')) as unknown;
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    if (isMissing(error)) return null;
     throw error;
   }
 };

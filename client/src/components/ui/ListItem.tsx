@@ -1,6 +1,7 @@
 import type { CSSProperties, KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { createContext, useContext, useId, useRef, useState } from 'react';
 
+import { clamp } from '@/lib/clamp';
 import { cx } from '@/lib/cx';
 
 import type { CheckState } from './Checkbox';
@@ -222,7 +223,7 @@ export const ListItem = ({
   const active = listBox?.activeId === id;
   const lead = checked === undefined ? leading : <CheckMark checked={checked} />;
   const hasLead = lead !== undefined && lead !== null;
-  const share = progress === undefined ? null : Math.min(Math.max(progress, 0), 100);
+  const share = progress === undefined ? null : clamp(progress, 0, 100);
   return (
     <div
       id={id}

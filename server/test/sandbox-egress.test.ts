@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { getPriority, hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import type { Writable } from 'node:stream';
+import { listPidsSync } from '../modules/procPids';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -248,8 +249,7 @@ describe("the relay's own start", () => {
 
 // The command line of every live process (a zombie's is empty), as its arguments.
 const liveCommands = (): Array<Array<string>> =>
-  readdirSync('/proc')
-    .filter((entry) => /^\d+$/.test(entry))
+  listPidsSync()
     .map((pid) => {
       try {
         return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');

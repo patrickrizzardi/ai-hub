@@ -16,6 +16,7 @@ import { issuesText } from '../validation/issueText';
 import type { AuthorEntry, StoredAuthor } from './changeAuthors';
 import { agentNames, conflict, specs, unchangedSince } from './changeKinds';
 import { LibraryError } from './errors';
+import { cutAfter } from '../clipText';
 
 export const isFoldable = (kind: LibraryChangeKind): boolean =>
   kind === 'org' || specs[kind].fields !== undefined;
@@ -29,7 +30,7 @@ const EXCERPT_MAX = 300;
 
 const excerpt = (value: unknown): string => {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
-  const shown = text.length > EXCERPT_MAX ? `${text.slice(0, EXCERPT_MAX)}...` : text;
+  const shown = cutAfter(text, EXCERPT_MAX, '...');
   return JSON.stringify(shown);
 };
 

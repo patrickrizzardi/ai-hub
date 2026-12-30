@@ -46,11 +46,21 @@ const dialDirect = async (port: number): Promise<Socket> =>
     socket.once('error', reject);
   });
 
-const freePort = async (): Promise<number> => {
-  const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
-  const port = probe.port ?? 0;
-  await probe.stop(true);
-  return port;
+const CDP_PORT_WAIT_MS = 10_000;
+const CDP_PORT_POLL_MS = 20;
+
+const reportedCdpPort = async (profile: string, exited: Promise<string>): Promise<number> => {
+  const reportFile = Bun.file(join(profile, 'DevToolsActivePort'));
+  const deadline = Date.now() + CDP_PORT_WAIT_MS;
+  while (Date.now() < deadline) {
+    if (await reportFile.exists()) {
+      const port = Number((await reportFile.text()).split('\n')[0]);
+      if (Number.isInteger(port) && port > 0) return port;
+    }
+    const ended = await Promise.race([exited, Bun.sleep(CDP_PORT_POLL_MS).then(() => null)]);
+    if (ended !== null) throw new Error(ended);
+  }
+  throw new Error(`The test browser reported no debugging port within ${CDP_PORT_WAIT_MS} ms`);
 };
 
 const KIT_FONTS = '/toolchains/playwright/1.65.0/fonts/fonts.conf';
@@ -66,13 +76,13 @@ export const directLauncher =
       'chrome-headless-shell',
     );
     const proxy = await startDriveProxy(dial, { kind: 'loopback' }, hubOutsideAccess(allowedHosts));
-    const cdpPort = await freePort();
+    const profile = join(folder, 'profile');
     const child = spawn(
       executable,
       [
-        ...chromiumFlags(proxy.port ?? 0, cdpPort),
+        ...chromiumFlags(proxy.port ?? 0, 0),
         '--no-sandbox',
-        `--user-data-dir=${join(folder, 'profile')}`,
+        `--user-data-dir=${profile}`,
         'about:blank',
       ],
       {
@@ -85,7 +95,7 @@ export const directLauncher =
       child.once('exit', (code) => resolve(`The test browser ended (${code})`));
     });
     return {
-      dialCdp: async () => dialDirect(cdpPort),
+      dialCdp: async () => dialDirect(await reportedCdpPort(profile, exited)),
       exited,
       diagnose: () => 'the test browser, outside a sandbox',
       close: async () => {

@@ -22,6 +22,8 @@
  * levels so the nearer child's run is lower.
  */
 
+import { clamp } from '@/lib/clamp';
+
 import type { Context, Strictness } from './routeKit';
 import { boxOf, clearAtEnds, LANE0, LANE_STEP } from './routeKit';
 import type { Box, Point } from './routing';
@@ -103,9 +105,6 @@ const gapsInSpan = (
   gaps.push({ low: right + BESIDE_SEAT, high: right + BESIDE_SEAT + OPEN_REACH });
   return gaps;
 };
-
-const clamp = (value: number, low: number, high: number): number =>
-  Math.min(Math.max(value, low), high);
 
 /** A candidate for one line: a gap, the side of the child its lane is anchored at, and its cost. */
 interface Candidate {

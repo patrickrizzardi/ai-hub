@@ -1,6 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { orWhenMissing } from '../fsMissing';
 import {
   projectDotCachePath,
   projectGeneralCachePath,
@@ -47,10 +48,7 @@ const exitedWithin = async (exited: Promise<unknown>, graceMs: number): Promise<
 const liveLaunchDirs = new Set<string>();
 
 const sweepStaleLaunches = async (launchesDir: string): Promise<void> => {
-  const names = await readdir(launchesDir).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
+  const names = await orWhenMissing(readdir(launchesDir), []);
   for (const name of names) {
     const stale = join(launchesDir, name);
     if (!liveLaunchDirs.has(stale)) await removeTree(stale);

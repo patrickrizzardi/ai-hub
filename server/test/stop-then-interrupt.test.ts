@@ -65,6 +65,7 @@ const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
 interface StoppedBeforeSpawn {
   turn: Turn;
   openingId: string;
+  stall: () => void;
   endStopped: (undelivered: TurnResult['undelivered']) => void;
 }
 
@@ -80,14 +81,19 @@ const startRecorder = (): {
   const start: StartTurn = (prompt, _resume, carried, { openingId }) => {
     prompts.push(prompt);
     const { promise, resolve } = Promise.withResolvers<TurnResult>();
+    let askedByTurn = false;
     const turn: Turn = {
       send: (_message, id) => id ?? crypto.randomUUID(),
       cancel: () => undefined,
+      cancelAsked: () => askedByTurn,
       done: promise,
     };
     started.push({
       turn,
       openingId,
+      stall: () => {
+        askedByTurn = true;
+      },
       endStopped: (undelivered) => {
         resolve(
           result({ cancelled: true, undelivered, unopened: { id: openingId, prompt, carried } }),
@@ -133,12 +139,13 @@ describe('a Stop and an interrupt on one turn', () => {
   const stopThenSend = (
     sessionId: string,
     recorder: ReturnType<typeof startRecorder>,
+    askCancel: (first: StoppedBeforeSpawn) => void = () => turns.runningTurn(sessionId)?.cancel(),
   ): { endStopped: () => void } => {
     turns.deliver({ sessionId, userId, agentId: 1 }, 'first, to be stopped', recorder.start, true);
     const [first] = recorder.started;
     const before = turns.sendInto(sessionId, 'sent before the Stop', null);
     if (first === undefined || before === null) throw new Error('the first turn did not start');
-    turns.runningTurn(sessionId)?.cancel();
+    askCancel(first);
     const after = turns.sendInto(sessionId, 'sent after the Stop', null);
     if (after === null) throw new Error('the first turn was no longer running');
     return {
@@ -164,6 +171,24 @@ describe('a Stop and an interrupt on one turn', () => {
     const sessionId = await newSession();
     const recorder = startRecorder();
     const { endStopped } = stopThenSend(sessionId, recorder);
+    const stopping = interruptStopped(sessionId);
+    endStopped();
+    await interruptWith(sessionId, 'the interrupt', recorder.start, stopping);
+    expect(recorder.prompts).toEqual([
+      'first, to be stopped',
+      ['sent after the Stop', 'the interrupt'],
+    ]);
+    await endLastTurn(recorder);
+  });
+
+  // Bug caught: a cancel the turn asks for itself (the stall watchdog, a client that went away) is not
+  // seen as a Stop, so the interrupt that follows carries what the stopped turn left, which runs anyway.
+  test('Medium: an interrupt after a stall stop carries what was sent after it, and only that', async () => {
+    const sessionId = await newSession();
+    const recorder = startRecorder();
+    const { endStopped } = stopThenSend(sessionId, recorder, (first) => {
+      first.stall();
+    });
     const stopping = interruptStopped(sessionId);
     endStopped();
     await interruptWith(sessionId, 'the interrupt', recorder.start, stopping);

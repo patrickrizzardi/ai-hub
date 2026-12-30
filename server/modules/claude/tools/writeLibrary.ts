@@ -9,7 +9,7 @@ import {
   LIBRARY_DESCRIPTION_MAX,
   LIBRARY_NAME_MAX,
 } from '../../../../shared/validation/LibraryItem';
-import { HubToolError, failure, toolText } from './contract';
+import { HubToolError, failure, runTool } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { ProposeOutcome } from './libraryChangeOps';
 import { textEditsInput } from './textEditsInput';
@@ -252,16 +252,8 @@ const textEditsOf = (
   return { textEdits: { version, edits } };
 };
 
-export const submitChange = async (
-  ops: HubOps,
-  proposal: LibraryToolProposal,
-): Promise<ToolText> => {
-  try {
-    return toolText(submittedText(await ops.proposeLibraryChange(proposal)));
-  } catch (error) {
-    return failure('Proposal refused', error);
-  }
-};
+export const submitChange = async (ops: HubOps, proposal: LibraryToolProposal): Promise<ToolText> =>
+  runTool('Proposal refused', async () => submittedText(await ops.proposeLibraryChange(proposal)));
 
 export const writeAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof agentInput>> =>
   tool(

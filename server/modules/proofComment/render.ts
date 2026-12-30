@@ -1,5 +1,6 @@
 import type { DoorVerdictKind, DoorVerdictView } from '../../../shared/validation/DoorVerdict';
 import type { MergeApproval } from '../../../shared/validation/Project';
+import { cutAfter } from '../clipText';
 
 export const proofMarker = (projectId: number, prNumber: number): string =>
   `<!-- ai-hub:pr-proof project=${projectId} pr=${prNumber} -->`;
@@ -25,7 +26,7 @@ const REASON_CHARS = 300;
 const MARKDOWN_PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?[\\\]^_`{|}~]/gu;
 
 export const quoteUntrusted = (text: string): string =>
-  (text.length > REASON_CHARS ? `${text.slice(0, REASON_CHARS)}…` : text)
+  cutAfter(text, REASON_CHARS)
     .replaceAll(/\s+/gu, ' ')
     .replaceAll(MARKDOWN_PUNCTUATION, (punctuation) => `\\${punctuation}`)
     .replaceAll('@', '@​');

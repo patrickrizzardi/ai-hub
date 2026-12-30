@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Kbd } from '@/components/ui/Kbd';
 import { SearchBox } from '@/components/ui/SearchBox';
+import { clamp } from '@/lib/clamp';
 import { cx } from '@/lib/cx';
 
 import type { PointFilter } from './listRows';
@@ -190,7 +191,7 @@ export const ContentsPanel = ({
   const move = (step: number): void => {
     const keys = shown.map((point) => point.key);
     const index = keys.indexOf(activeKey ?? '');
-    const next = shown[Math.min(keys.length - 1, Math.max(0, index + step))];
+    const next = shown[clamp(index + step, 0, keys.length - 1)];
     if (next !== undefined) {
       setPicked(next.key);
       scrollToIndex(rowIndexOf(next.key), 'nearest');

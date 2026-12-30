@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import type { HubOps, PauseOutcome } from './contract';
 import { belowPausedText } from './pauseAgent';
 
@@ -25,10 +25,6 @@ const stopText = ({ sessionId, already, below }: PauseOutcome): string => {
 };
 
 export const stopAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
-  tool('stop_agent', STOP_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }) => {
-    try {
-      return toolText(stopText(await ops.stop(sessionId)));
-    } catch (error) {
-      return failure('Stop refused', error);
-    }
-  });
+  tool('stop_agent', STOP_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }) =>
+    runTool('Stop refused', async () => stopText(await ops.stop(sessionId))),
+  );

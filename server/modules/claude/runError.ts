@@ -1,5 +1,6 @@
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunErrorKind } from '../../../shared/validation/Run';
+import { cutCodePoints } from '../cutCodePoints';
 
 /*
  * Why a run failed, from the two places the hub learns it: an error a run threw (the agent process
@@ -116,8 +117,9 @@ const CONVERSATION_MISSING_FAILURE: RunFailure = {
 const STARTUP_AUTH = new Set(['gateway_signin_required', 'gateway_access_denied']);
 
 const bounded = (text: string, max = DETAIL_MAX_LENGTH): string => {
-  const characters = Array.from(text);
-  return characters.length <= max ? text : `${characters.slice(0, max - 1).join('')}…`;
+  const kept = cutCodePoints(text, max);
+  if (!kept.cut) return text;
+  return `${cutCodePoints(text, max - 1).text}…`;
 };
 
 const maxFor = (kind: RunErrorKind): number =>

@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { RECON_CAPS } from '../../recon/recon';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import type { HubOps } from './contract';
 
 /*
@@ -58,10 +58,6 @@ const inputSchema = {
 };
 
 export const reconTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
-  tool('recon', RECON_DESCRIPTION, inputSchema, async ({ projectId, requests }) => {
-    try {
-      return toolText(await ops.recon({ projectId, requests }));
-    } catch (error) {
-      return failure('Recon refused', error);
-    }
-  });
+  tool('recon', RECON_DESCRIPTION, inputSchema, async ({ projectId, requests }) =>
+    runTool('Recon refused', async () => ops.recon({ projectId, requests })),
+  );

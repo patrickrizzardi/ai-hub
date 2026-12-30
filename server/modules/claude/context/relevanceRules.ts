@@ -2,6 +2,7 @@ import { renderPromptRule } from '../../library/promptText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
+import { stripTrailingBlock } from '../promptTags';
 
 /*
  * The relevance-triggered rules: each rule of the agent whose trigger is RELEVANCE is sent, once
@@ -45,9 +46,8 @@ export const withRules = (
 // block is the hub's, appended after the user's text, so a history view must not show it as
 // something the user wrote. Text that does not end in a block is returned as it is.
 export const withoutRules = (text: string): { text: string; rulesAdded: boolean } => {
-  const start = text.lastIndexOf(`\n\n${OPEN}\n\n`);
-  if (start === -1 || !text.endsWith(`\n\n${CLOSE}`)) return { text, rulesAdded: false };
-  return { text: text.slice(0, start), rulesAdded: true };
+  const { rest, stripped } = stripTrailingBlock(text, OPEN, CLOSE);
+  return { text: rest, rulesAdded: stripped };
 };
 
 // What the block adds around one rule beyond the rule's own text, for the context breakdown: the

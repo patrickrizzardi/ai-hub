@@ -7073,7 +7073,7 @@
       "count": 12
     },
     "local/no-prose-comments": {
-      "count": 116
+      "count": 44
     }
   },
   "server/modules/claude/mainFrame.ts": {
@@ -7492,7 +7492,7 @@
   },
   "server/modules/claude/tools/planning.ts": {
     "boundaries/module-boundaries": {
-      "count": 3
+      "count": 2
     },
     "local/no-prose-comments": {
       "count": 10
@@ -8881,7 +8881,7 @@
   },
   "server/modules/planning/steps.ts": {
     "local/no-prose-comments": {
-      "count": 2
+      "count": 1
     }
   },
   "server/modules/planning/strategicCommit.ts": {
@@ -10333,7 +10333,7 @@
   },
   "server/modules/sessions/sessionOrder.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "server/modules/sessions/sessionPlace.ts": {

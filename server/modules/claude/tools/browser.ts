@@ -10,7 +10,7 @@ import {
   SNAPSHOT_MAX_CHARS,
 } from '../../browserDriver/limits';
 import type { DriveOutcome } from '../../browserDriver/drive';
-import { failure, toolText } from './contract';
+import { failure, toolText, runTool } from './contract';
 import type { HubOps } from './contract';
 
 export const BROWSER_START_DRIVE_DESCRIPTION = `Open this session's browser drive, or on the drive already open set the pull request it records. A proof for a new head SHA of the same pull request replaces the proofs of its older heads, while drives on the same head all stay. The hub allows ${MAX_DRIVES_HUB_WIDE} drives at once across all sessions and one per session. Refused: a pull request number for a session with no project, a second pull request on a drive that has one, no free drive, the browser kit still downloading on the hub's first use (retry shortly) and a browser that cannot start.`;
@@ -107,13 +107,10 @@ export const browserStartDriveTool = (ops: HubOps): ReturnType<typeof tool<typeo
     'browser_start_drive',
     BROWSER_START_DRIVE_DESCRIPTION,
     startInput,
-    async ({ prNumber, headSha }) => {
-      try {
-        return toolText(startText(await ops.browser.startDrive({ prNumber, headSha })));
-      } catch (error) {
-        return failure('Drive not started', error);
-      }
-    },
+    async ({ prNumber, headSha }) =>
+      runTool('Drive not started', async () =>
+        startText(await ops.browser.startDrive({ prNumber, headSha })),
+      ),
   );
 
 export const browserNavigateTool = (ops: HubOps): ReturnType<typeof tool<typeof navigateInput>> =>
@@ -195,10 +192,6 @@ export const browserScreenshotTool = (
   );
 
 export const browserEndDriveTool = (ops: HubOps): ReturnType<typeof tool<typeof none>> =>
-  tool('browser_end_drive', BROWSER_END_DRIVE_DESCRIPTION, none, async () => {
-    try {
-      return toolText(endText(await ops.browser.endDrive()));
-    } catch (error) {
-      return failure('Drive not ended', error);
-    }
-  });
+  tool('browser_end_drive', BROWSER_END_DRIVE_DESCRIPTION, none, async () =>
+    runTool('Drive not ended', async () => endText(await ops.browser.endDrive())),
+  );

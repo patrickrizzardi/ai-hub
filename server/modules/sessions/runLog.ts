@@ -3,6 +3,7 @@ import Run from '../../database/models/Run';
 import { REPLY_MAX_LENGTH } from '../../../shared/validation/Run';
 import type { RunErrorKind, RunOutcome } from '../../../shared/validation/Run';
 import { UNKNOWN_FAILURE } from '../claude/runError';
+import { cutCodePoints } from '../cutCodePoints';
 import type { TurnEnded } from './turns';
 
 /*
@@ -110,10 +111,8 @@ export const endingOf = (run: TurnEnded): RunEnding => {
 
 // The reply cut to the column's length in whole characters, and whether it was cut.
 const bounded = (reply: string): { reply: string; replyTruncated: boolean } => {
-  const characters = Array.from(reply);
-  return characters.length <= REPLY_MAX_LENGTH
-    ? { reply, replyTruncated: false }
-    : { reply: characters.slice(0, REPLY_MAX_LENGTH).join(''), replyTruncated: true };
+  const kept = cutCodePoints(reply, REPLY_MAX_LENGTH);
+  return { reply: kept.text, replyTruncated: kept.cut };
 };
 
 // Told after a run's row has been written, opened or closed, so what a listener reads from the runs

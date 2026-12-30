@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 
 import type { SshUntil } from '@shared/validation/SshAccess';
 
+import { clamp } from '@/lib/clamp';
 import { cx } from '@/lib/cx';
 
 import type { AccessSwap, Direction, Holding, Returns } from '../logic/accessRequest';
@@ -99,7 +100,7 @@ export const ReturnsLine = ({
 
 /** One tick per hour of the requested grant, all of it still ahead; the longest grants share ticks. */
 const RequestedTicks = ({ hours }: { readonly hours: number }): ReactElement => {
-  const count = Math.min(Math.max(hours, 1), 24);
+  const count = clamp(hours, 1, 24);
   return (
     <div
       aria-hidden="true"

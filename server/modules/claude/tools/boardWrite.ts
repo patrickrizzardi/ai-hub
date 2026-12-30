@@ -12,6 +12,7 @@ import {
   parseNewCard,
 } from './briefFields';
 import { OWNER_READS } from '../../../../shared/ownerText';
+import { BOARD_TITLE_MAX } from '../../../../shared/validation/Board';
 
 export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one whose status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now. A project holds at most ${MAX_FILE_TRIGGERS} waiting fileChange triggers. verifyLenses sets the lenses whose verifiers check the card when it is finished; setting them on a card already in needsReview with no round running starts the round. ["none"] with verifyNoneReason says nothing on the card needs review.`;
 
@@ -19,7 +20,6 @@ export const CREATE_TASK_DESCRIPTION = `Adds a card to the task board backlog an
 
 const id = z.number().int().positive();
 
-const TITLE_MAX = 300;
 const NOTES_MAX = 200_000;
 const LINKS_MAX = 100;
 const SHORT_TEXT_MAX = 2000;
@@ -70,7 +70,7 @@ const trigger = z
 const updateInput = {
   id: id.describe(CARD_ID),
   version: z.number().int().positive().optional().describe('From read_task; ignored without notes'),
-  title: z.string().min(1).max(TITLE_MAX).optional(),
+  title: z.string().min(1).max(BOARD_TITLE_MAX).optional(),
   notes: z.string().max(NOTES_MAX).optional().describe(`The notes, whole. ${OWNER_READS}`),
   exitTest: z
     .string()
@@ -119,7 +119,7 @@ const updateInput = {
 };
 
 const createInput = {
-  title: z.string().min(1).max(TITLE_MAX),
+  title: z.string().min(1).max(BOARD_TITLE_MAX),
   notes: z.string().max(NOTES_MAX).optional().describe(OWNER_READS),
   exitTest: z.string().max(NOTES_MAX).optional().describe('What proves the card done'),
   links: z.array(SHORT_TEXT).max(LINKS_MAX).optional().describe(LINKS),

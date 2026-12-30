@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { cp, lstat, mkdir, open, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { orWhenMissing } from '../fsMissing';
 import { removeTree } from './removeTree';
 
 const JSON_START = new Set(['{', '[']);
@@ -132,9 +133,7 @@ const publishFolder = async (source: string, target: string, folder: string): Pr
   const staged = join(folder, `.${crypto.randomUUID()}.tmp`);
   const replaced = join(folder, `.${crypto.randomUUID()}.old`);
   if (!(await copyTreeNoFollow(source, staged))) return;
-  await rename(target, replaced).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-  });
+  await orWhenMissing(rename(target, replaced), undefined);
   await rename(staged, target);
   await removeTree(replaced);
 };
