@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import type { CanvasApi, View } from '@/components/canvas/Canvas';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { PageFailed } from '@/components/ui/PageFailed';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
 
@@ -48,10 +48,9 @@ const RunningBody = ({
   }
   if (running.status === 'error') {
     return (
-      <EmptyState
-        className="h-full"
-        title="The sessions could not be loaded"
-        description={running.failure ?? 'The hub did not answer.'}
+      <PageFailed
+        what="sessions"
+        message={running.failure ?? 'The hub did not answer.'}
         action={
           <Button variant="secondary" onClick={running.retry}>
             Try again

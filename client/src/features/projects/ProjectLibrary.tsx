@@ -8,7 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
@@ -249,7 +249,7 @@ export const ProjectLibrary = ({
   const [openKey, setOpenKey] = useState<string | null>(null);
 
   if (state.kind === 'loading') {
-    return <Spinner className="m-auto" label="Loading the project's Library" />;
+    return <PageLoading label="Loading the project's Library" />;
   }
   if (state.kind === 'failed') {
     return (

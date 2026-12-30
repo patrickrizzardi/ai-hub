@@ -9,7 +9,7 @@ import type { DiffLayout } from '@/components/ui/DiffRows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 
 import {
   approveEffect,
@@ -245,7 +245,7 @@ export const ChangeDetail = ({
         description={query.error.message}
       />
     ) : (
-      <Spinner className="m-auto" label="Loading the request" />
+      <PageLoading label="Loading the request" />
     );
   }
 

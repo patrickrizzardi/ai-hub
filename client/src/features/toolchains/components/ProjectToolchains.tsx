@@ -8,8 +8,9 @@ import { Badge } from '@/components/ui/Badge';
 import { buttonClasses } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageFailed } from '@/components/ui/PageFailed';
 import { Icon } from '@/components/ui/Icon';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
@@ -171,16 +172,10 @@ export const ProjectToolchains = ({
     return (): void => clearTimeout(timer);
   }, [anyMissing]);
   if (view.isPending || held.isPending) {
-    return <Spinner className="m-auto" label="Loading the toolchains" />;
+    return <PageLoading label="Loading the toolchains" />;
   }
   if (view.isError || held.isError) {
-    return (
-      <EmptyState
-        className="h-full"
-        title="The toolchains could not be loaded"
-        description={(view.error ?? held.error)?.message ?? ''}
-      />
-    );
+    return <PageFailed what="toolchains" message={(view.error ?? held.error)?.message ?? ''} />;
   }
   // the list being saved and the ticks waiting behind it show at once; a refusal puts the hub's back
   const picks = withEdits(save.isPending ? save.variables.picks : held.data.picks, waiting);
