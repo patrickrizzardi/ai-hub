@@ -1,6 +1,8 @@
 import type { CSSProperties, RefObject } from 'react';
 import { useLayoutEffect, useState } from 'react';
 
+import { clamp } from './clamp';
+
 /** Room left between a list and the edge it opens toward. */
 const EDGE_MARGIN_PX = 8;
 
@@ -73,7 +75,7 @@ export const useViewportFit = (
       const goesAbove = roomBelow < natural && roomAbove > roomBelow;
       setAbove(goesAbove);
       const room = goesAbove ? roomAbove : roomBelow;
-      setMaxHeight(Math.floor(Math.min(cap, Math.max(MIN_LIST_HEIGHT_PX, room))));
+      setMaxHeight(Math.floor(clamp(room, MIN_LIST_HEIGHT_PX, cap)));
     };
     measure();
     window.addEventListener('resize', measure);

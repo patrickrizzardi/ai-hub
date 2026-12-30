@@ -1,5 +1,7 @@
 import type { ResourceHistory, ResourceSeries } from '@shared/validation/ResourceUsage';
 
+import { clamp } from '@/lib/clamp';
+
 import { serviceName } from './machine';
 
 const GIB = 1024 ** 3;
@@ -257,7 +259,7 @@ export const bucketAt = (stack: HistoryStack, timeMs: number): number => {
   }
   const first = stack.times[0] ?? stack.fromMs;
   const index = Math.floor((timeMs - first) / stack.stepMs);
-  return Math.min(stack.times.length - 1, Math.max(0, index));
+  return clamp(index, 0, stack.times.length - 1);
 };
 
 export const peakBucket = (stack: HistoryStack): number => {

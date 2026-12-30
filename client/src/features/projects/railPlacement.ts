@@ -3,6 +3,8 @@
  * the tab's arithmetic and what is remembered of it: no React, so the limits are tested alone.
  */
 
+import { clamp } from '@/lib/clamp';
+
 /** The tab's height in px: the drag range is measured for a tab this tall. */
 export const TAB_HEIGHT = 48;
 /** The gap the tab keeps from the strips above it and from the window's foot, in px. */
@@ -30,9 +32,6 @@ export interface RailPrefs {
 export const defaultRailPrefs: RailPrefs = { open: false, fraction: 0.5 };
 
 const storageKey = 'editorRail';
-
-const clamp = (value: number, low: number, high: number): number =>
-  Math.min(high, Math.max(low, value));
 
 /**
  * The range the tab moves in: from `gap` below the strips (`stripsBottom`, in the container's own

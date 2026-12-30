@@ -1,6 +1,8 @@
 import type { RefObject } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { clamp } from '@/lib/clamp';
+
 import type { CanvasItem } from './Minimap';
 import type { Size, View } from './view';
 import { boundsOf, clampZoom, fitView, zoomAt } from './view';
@@ -91,7 +93,7 @@ export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOpti
       const from = viewRef.current;
       const t0 = performance.now();
       const step = (now: number): void => {
-        const t = Math.min(Math.max((now - t0) / 250, 0), 1);
+        const t = clamp((now - t0) / 250, 0, 1);
         const e = easeOut(t);
         // zoom in log space so it looks even
         show({

@@ -1,5 +1,7 @@
 import type { ReactElement } from 'react';
 
+import { clamp } from '@/lib/clamp';
+
 import { formatClock } from '../../artifacts/logic/proofFrames';
 import type { RouteStation } from '../logic/proofModel';
 
@@ -14,7 +16,7 @@ interface RouteLineProps {
 }
 
 const fractionOf = (seconds: number, durationSeconds: number): number =>
-  durationSeconds <= 0 ? 0 : Math.min(1, Math.max(0, seconds / durationSeconds));
+  durationSeconds <= 0 ? 0 : clamp(seconds / durationSeconds, 0, 1);
 
 const leftOf = (fraction: number): string =>
   `calc(${END_PADDING}px + (100% - ${END_PADDING * 2}px) * ${fraction})`;
