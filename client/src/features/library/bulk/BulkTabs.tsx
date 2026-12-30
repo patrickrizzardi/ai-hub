@@ -4,6 +4,7 @@ import { InlineNotice } from '@/components/ui/InlineNotice';
 import { MixedValue } from '@/components/ui/MixedValue';
 import { NoteTag } from '@/components/ui/NoteTag';
 import { RoleChip } from '@/components/ui/RoleChip';
+import { byName } from '@/lib/sort';
 import { formatTokenDelta } from '@/lib/tokens';
 import type { ToolGroup } from '@shared/validation/ToolCatalog';
 import { claudeEffort, claudeModel, isAttachedHubTool } from '@shared/validation/Claude';
@@ -16,7 +17,7 @@ import {
   isGrantLockedHubTool,
   toolDetail,
 } from '../logic/hubTools';
-import { byName, ruleScope, sortRoles, triggerTips } from '../logic/libraryLists';
+import { ruleScope, sortRoles, triggerTips } from '../logic/libraryLists';
 import type { ItemChange, ListField, Staged, StagedAction, StagedList } from '../logic/staged';
 import { itemChange, nextItemChange, shownCheck } from '../logic/staged';
 import { RolePicker } from '../roles/RolePicker';

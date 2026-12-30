@@ -861,7 +861,7 @@
   },
   "client/src/features/backup/banner/BackupBanner.test.tsx": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 15
     }
   },
   "client/src/features/backup/banner/BackupBanner.tsx": {
@@ -2136,7 +2136,7 @@
   },
   "client/src/features/library/logic/libraryLists.ts": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 15
     }
   },
   "client/src/features/library/logic/projectSections.ts": {
@@ -2186,7 +2186,7 @@
   },
   "client/src/features/mcpServers/McpOauthConnect.test.tsx": {
     "local/no-prose-comments": {
-      "count": 55
+      "count": 54
     }
   },
   "client/src/features/mcpServers/McpServersPage.test.tsx": {
@@ -6963,11 +6963,8 @@
     }
   },
   "server/modules/artifacts/errors.ts": {
-    "boundaries/module-boundaries": {
-      "count": 1
-    },
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "server/modules/artifacts/format.ts": {
@@ -7090,11 +7087,8 @@
     }
   },
   "server/modules/backup/errors.ts": {
-    "boundaries/module-boundaries": {
-      "count": 1
-    },
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/modules/backup/objects.ts": {
@@ -8601,11 +8595,6 @@
       "count": 26
     }
   },
-  "server/modules/github/pause.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "server/modules/github/usageLog.ts": {
     "events/no-unlisted-timers": {
       "count": 1
@@ -8658,11 +8647,8 @@
     }
   },
   "server/modules/hostAccess/errors.ts": {
-    "boundaries/module-boundaries": {
-      "count": 1
-    },
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/modules/hostAccess/hostKeyScan.ts": {
@@ -9364,11 +9350,8 @@
     }
   },
   "server/modules/notes/errors.ts": {
-    "boundaries/module-boundaries": {
-      "count": 1
-    },
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/modules/notes/expiry.ts": {
@@ -10238,7 +10221,7 @@
       "count": 2
     },
     "local/no-prose-comments": {
-      "count": 29
+      "count": 28
     }
   },
   "server/modules/services/daemon.ts": {
@@ -10660,7 +10643,7 @@
   },
   "server/modules/sessions/hubGitPulls.ts": {
     "boundaries/module-boundaries": {
-      "count": 6
+      "count": 5
     },
     "local/no-prose-comments": {
       "count": 9
@@ -11608,7 +11591,7 @@
   },
   "server/modules/worktrees/gatedWorkflow.ts": {
     "boundaries/module-boundaries": {
-      "count": 3
+      "count": 2
     },
     "local/no-prose-comments": {
       "count": 9

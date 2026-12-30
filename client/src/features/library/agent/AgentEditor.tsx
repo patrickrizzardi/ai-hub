@@ -7,11 +7,11 @@ import { EditorFrame } from '@/components/ui/EditorFrame';
 import { ItemId } from '@/components/ui/ItemId';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InlineNotice } from '@/components/ui/InlineNotice';
-import type { SaveStatus } from '@/components/ui/SaveState';
 import { SaveState } from '@/components/ui/SaveState';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { inBackground } from '@/lib/background';
+import { byName } from '@/lib/sort';
 
 import type { AgentDetailView, Project, Rule, Runbook } from '../api/types';
 import {
@@ -46,8 +46,8 @@ import { BoardTab } from './BoardTab';
 import { IdentityTab } from './IdentityTab';
 import { McpTab } from './McpTab';
 import { effectiveProjectCount, effectiveProjectIds } from '../logic/projectSections';
+import { saveStatus } from '../logic/saveStatus';
 import { ProjectsTab } from './ProjectsTab';
-import { byName } from '../logic/libraryLists';
 import type { ProjectItemGroup } from './RoleItemsTab';
 import { RoleItemsTab } from './RoleItemsTab';
 import { ToolsTab } from './ToolsTab';
@@ -128,16 +128,6 @@ const projectItemGroups = (
       })),
     ),
   };
-};
-
-const saveStatus = (dirty: boolean, saving: boolean, failed: boolean): SaveStatus => {
-  if (saving) {
-    return 'saving';
-  }
-  if (failed) {
-    return 'error';
-  }
-  return dirty ? 'unsaved' : 'saved';
 };
 
 interface AgentEditorProps {

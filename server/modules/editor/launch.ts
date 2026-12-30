@@ -15,6 +15,7 @@ import { projectEnvironment } from '../secrets/store';
 import { loadRedaction, withLaunchValues } from '../secrets/userRedactor';
 import { ServicesError } from '../services/errors';
 import { serviceRuntime } from '../services/services';
+import { sleep } from '../time';
 import {
   launchLayout,
   makeLaunchHome,
@@ -265,19 +266,6 @@ const answers = async (socket: string, launchId: string): Promise<boolean> =>
     asked.end();
   });
 
-const sleep = async (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
-
 // What a launch has taken so far, given back once (giveBack) however it ends.
 interface Taken {
   access: ProjectAccess | null;
@@ -471,7 +459,7 @@ const untilReady = async (launch: EditorLaunch, socket: string, server: Started)
       );
     }
     if (await answers(socket, launch.launchId)) return;
-    await sleep(READY_POLL_MS, signal);
+    await sleep(READY_POLL_MS, { signal }).catch(() => undefined);
   }
 };
 

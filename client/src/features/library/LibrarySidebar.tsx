@@ -16,6 +16,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
+import { byName } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 import { claudeModel } from '@shared/validation/Claude';
 
@@ -30,7 +31,6 @@ import type {
   SortColumn,
 } from './logic/libraryLists';
 import {
-  byName,
   filterAgents,
   filterRules,
   filterRunbooks,

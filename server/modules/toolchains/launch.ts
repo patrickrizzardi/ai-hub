@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import ProjectToolchain from '../../database/models/ProjectToolchain';
 import { removeTree } from '../sandbox/removeTree';
+import { sleep } from '../time';
 import { mayLaunchSet } from './definition';
 import type { ToolchainDefinition } from './definition';
 import type { Hold } from './state';
@@ -152,18 +153,14 @@ interface Wait {
 
 // Settles after `ms`, or at once when the signal aborts.
 const waitFor = (ms: number, signal: AbortSignal): Wait => {
-  const ends = Promise.withResolvers<'waiting'>();
-  const stop = (): void => {
-    ends.resolve('waiting');
-  };
-  const timer = setTimeout(stop, ms);
-  signal.addEventListener('abort', stop, { once: true });
-  if (signal.aborted) stop();
+  const cleared = new AbortController();
   return {
-    passed: ends.promise,
+    passed: sleep(ms, { signal: AbortSignal.any([signal, cleared.signal]) }).then(
+      () => 'waiting',
+      () => 'waiting',
+    ),
     clear: () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', stop);
+      cleared.abort();
     },
   };
 };

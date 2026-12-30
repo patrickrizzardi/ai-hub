@@ -16,7 +16,7 @@ import { UserMessage } from '@/components/ui/UserMessage';
 import { assertNever } from '@/lib/assertNever';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
-import { formatCallTime, formatUsdMicros } from '@/lib/duration';
+import { formatCallTime, formatUsdMicros, pad } from '@/lib/duration';
 
 import { ArtifactLinkCards } from '../../artifacts/components/ArtifactLinkCards';
 import { useTranscript } from '../api/queries';
@@ -265,7 +265,7 @@ const clockTime = (iso: string | null): string => {
     return '';
   }
   const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
 const closedReasons = {

@@ -258,3 +258,24 @@ test('Medium: a deleted video shown as "This browser can’t play" with a dead D
     true,
   );
 });
+
+test('Medium: a deleted PDF kept its "No preview" card with live Open and Download: it says it is no longer in the hub, as a deleted video or file row does', async () => {
+  nextIndex = 1;
+  openChat(
+    [
+      stored(0, 'user', 'Show me the review.'),
+      ...shared('share_file', pdf.path ?? '', { type: 'file', index: 0, file: pdf }),
+      stored(100, 'assistant', 'Done.'),
+    ],
+    new Set([pdf.id]),
+  );
+
+  expect(await screen.findByText('No longer in the hub.')).toBeDefined();
+  expect(screen.queryByText(/No preview/)).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Open' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Download settings-review.pdf' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Download unavailable' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+});

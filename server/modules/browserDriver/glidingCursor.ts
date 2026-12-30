@@ -1,4 +1,5 @@
 import type { Locator, Page } from 'playwright-core';
+import { sleep } from '../time';
 import { VIEWPORT } from './limits';
 
 interface Point {
@@ -101,11 +102,6 @@ const CURSOR_SCRIPT = `(() => {
   };
   Object.defineProperty(window, '${CURSOR_HANDLE}', { value: handle });
 })()`;
-
-const sleep = async (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 const glideMs = (from: Point, to: Point): number =>
   Math.min(

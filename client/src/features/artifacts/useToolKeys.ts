@@ -1,14 +1,12 @@
 import { useEffect } from 'react';
 
+import { isTyping } from '@/lib/focus';
+
 import type { MarkTool } from './logic/marks';
 import { toolInfos } from './logic/marks';
 
 const toolOfKey = (key: string): MarkTool | null =>
   toolInfos.find((info) => info.key.toLowerCase() === key.toLowerCase())?.tool ?? null;
-
-const isTyping = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
 
 /**
  * V, O, A, F, C pick a tool and Escape returns to Interact, unless a box has the keys (or a

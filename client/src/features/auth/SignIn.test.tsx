@@ -67,6 +67,25 @@ test('a signed-out visit goes to sign-in, a refusal shows in the banner, and the
   await screen.findByText('Hub page');
 });
 
+test.each(['/login', '/sign-in'])(
+  'Medium: signing in after arriving through the alias %s lands on the front page, not on "Page not found" (the address no page lives at was kept as the return path)',
+  async (alias) => {
+    const user = userEvent.setup({ delay: null });
+    const server = fakeAuthServer([grace]);
+    const { app, router } = renderAuthApp(server.transport, alias);
+    render(app);
+
+    await screen.findByRole('heading', { name: 'Sign in to the hub' });
+    await user.type(screen.getByRole('textbox', { name: 'Email' }), grace.email);
+    await user.type(screen.getByLabelText('Password'), grace.password);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await screen.findByText('Hub page');
+    expect(screen.queryByText('Page not found')).toBeNull();
+    expect(router.state.location.pathname).toBe('/hub');
+  },
+);
+
 // Bug: the hub refuses sign-up, yet the client still offers it (a link on the sign-in page, or a /signup page that opens), so a visitor is led to a form that can only fail. Tier: Medium (the signed-out user flow).
 test('the sign-in page offers no sign-up, and no /signup page opens', async () => {
   const server = fakeAuthServer([grace]);

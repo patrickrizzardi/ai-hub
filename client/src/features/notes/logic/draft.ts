@@ -6,6 +6,8 @@ import {
   NOTE_TITLE_MAX,
 } from '@shared/validation/Note';
 
+import { pad } from '@/lib/duration';
+
 import type { Note, NoteCreateBody, NoteUpdateBody } from '../api/types';
 
 /*
@@ -94,8 +96,6 @@ export const readWhenLength = (draft: Pick<NoteDraft, 'readWhenText'>): number =
 
 /** A rough count for the body's hint: about four characters to a token. */
 export const approximateTokens = (text: string): number => Math.ceil(text.length / 4);
-
-const pad = (figure: number): string => String(figure).padStart(2, '0');
 
 /** The local calendar day of an ISO time, as a date field holds it. */
 export const dayOf = (iso: string): string => {

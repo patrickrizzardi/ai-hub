@@ -2,6 +2,7 @@ import type ServiceInstance from '../../database/models/ServiceInstance';
 import { startFailureReasons } from '../../../shared/validation/Services';
 import { createRedactor } from '../secrets/redact';
 import type { RedactionEntry, Redactor } from '../secrets/redact';
+import { sleep } from '../time';
 import type { ContainerData, ContainerState, Daemon } from './daemon';
 import { generatePassword } from './definition';
 import type { AdminTarget, ServiceDefinition } from './definition';
@@ -171,24 +172,6 @@ export const removeInstanceData = async (daemon: Daemon, row: ServiceInstance): 
   await daemon.removeVolume(volumeName(row));
 };
 
-// Waits ms on the clock; rejects with the signal's reason once it aborts.
-export const sleep = async (clock: Clock, ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    const onAbort = (): void => {
-      clock.clearTimeout(timer);
-      reject(signal.reason);
-    };
-    const timer = clock.setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-
 /*
  * What a start reports while it waits for a container whose health check is still `starting`
  * after the normal window: the container as last inspected and how long the start has gone on.
@@ -263,7 +246,7 @@ export const waitHealthy = async (
         signal.throwIfAborted();
       }
     }
-    await sleep(clock, timing.pollMs, signal);
+    await sleep(timing.pollMs, { signal, clock });
   }
 };
 

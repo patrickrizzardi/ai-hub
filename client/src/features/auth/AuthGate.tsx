@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { hashKey, useQueryClient } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router';
+import { Navigate, Outlet, useLocation, useMatches } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -183,6 +183,7 @@ export const RequireSignIn = (): ReactElement => {
   const client = useQueryClient();
   const parent = useTransport();
   const signOutIntent = useContext(SignOutIntent);
+  const addressHasNoPage = useMatches().some((match) => match.params['*'] !== undefined);
   // every request and socket under the shell re-asks who is signed in when it meets a 401 or a
   // closed session; a 401 answer to that unmounts the shell and lands on the sign-in page
   const transport = useMemo(
@@ -197,7 +198,7 @@ export const RequireSignIn = (): ReactElement => {
   if (me.data === null) {
     // a session that ended under the page returns there after sign-in; a sign-out does not
     const state: HeadedFor =
-      signOutIntent?.current === true
+      signOutIntent?.current === true || addressHasNoPage
         ? {}
         : { from: `${location.pathname}${location.search}${location.hash}` };
     return <Navigate to="/signin" replace state={state} />;

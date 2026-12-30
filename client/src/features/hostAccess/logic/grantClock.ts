@@ -1,5 +1,7 @@
 import type { SshUntil } from '@shared/validation/SshAccess';
 
+import { pad } from '@/lib/duration';
+
 import type { SshAccess } from '../api/types';
 import type { WaitsUntil } from './until';
 import { waitsOn } from './until';
@@ -106,8 +108,6 @@ export const timeLeftLabel = (msLeft: number): string => {
   }
   return rest === 0 ? `${hours}h left` : `${hours}h ${rest}m left`;
 };
-
-const pad = (value: number): string => String(value).padStart(2, '0');
 
 /** "17:40" for a moment today, "17:40 on 3 Dec" for another day, in the browser's time zone. */
 export const endsLabel = (at: number, now: number): string => {

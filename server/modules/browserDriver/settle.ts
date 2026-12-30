@@ -1,10 +1,6 @@
 import type { Page } from 'playwright-core';
+import { sleep } from '../time';
 import { SETTLE_DOM_MAX_MS, SETTLE_DOM_QUIET_MS, SETTLE_MAX_MS, SETTLE_QUIET_MS } from './limits';
-
-const sleep = async (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 const domQuietScript = (quietMs: number, maxMs: number): string => `
   new Promise((resolve) => {

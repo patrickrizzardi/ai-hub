@@ -1,3 +1,5 @@
+import { pad } from '@/lib/duration';
+
 import type { ArtifactShare } from '../api';
 
 export type EdgeTone = 'acc' | 'warn' | 'crit';
@@ -33,13 +35,11 @@ export const leadShareOf = (behind: ReadonlyArray<ArtifactShare>): ArtifactShare
 
 const SAME_DAY_MS = 86_400_000;
 
-const twoDigits = (value: number): string => String(value).padStart(2, '0');
-
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const whenOf = (iso: string, now: Date): string => {
   const at = new Date(iso);
-  const clock = `${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
+  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
   const sameDay =
     at.toDateString() === now.toDateString() && now.getTime() - at.getTime() < SAME_DAY_MS;
   return sameDay ? clock : `${at.getDate()} ${MONTHS[at.getMonth()] ?? ''} ${clock}`;

@@ -1,4 +1,4 @@
-const pad = (value: number): string => String(value).padStart(2, '0');
+export const pad = (value: number): string => String(value).padStart(2, '0');
 
 /** How long something has run, as the hub shows it: "0:08", "3:41", "1:02:05". */
 export const formatElapsed = (ms: number): string => {

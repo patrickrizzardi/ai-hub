@@ -5,12 +5,13 @@ import { DenseRow } from '@/components/ui/DenseRow';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Spinner } from '@/components/ui/Spinner';
 import type { SortState } from '@/lib/sort';
+import { byName } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 
 import type { Agent, ItemAgent, ItemKind, Rule, Runbook } from '../api/types';
 import { useAgents, useBulkSave, useItemAgents, useProjects } from '../api/queries';
 import type { SortColumn } from '../logic/libraryLists';
-import { byName, matchesSearch, sortedBy } from '../logic/libraryLists';
+import { matchesSearch, sortedBy } from '../logic/libraryLists';
 import { ListToolbar, NameCell, SortBar } from '../components/ListParts';
 import { PanelFigure, PanelSection } from '../components/PanelFigure';
 

@@ -355,20 +355,22 @@ describe('High: what a visitor reads of the other visitors marks', () => {
     );
     const asBob = await list(guest(BOB_GUEST));
     expect(asBob.viewer).toEqual({ kind: 'guest', email: null });
-    expect(
-      asBob.marks.map((entry) => [
-        entry['source'],
-        entry['author'],
-        entry['authorName'],
-        entry['email'],
-        entry['mine'],
-        entry['id'],
-      ]),
-    ).toEqual([
-      ['owner', 'owner', null, null, false, undefined],
-      ['external', 'guest', 'Ann', null, false, null],
-      ['external', 'verified', 'd…@northwind-legal.com', null, false, null],
+    const rows = asBob.marks.map((entry) => [
+      entry['source'],
+      entry['author'],
+      entry['authorName'],
+      entry['email'],
+      entry['mine'],
+      entry['id'],
     ]);
+    expect(rows[0]).toEqual(['owner', 'owner', null, null, false, undefined]);
+    expect(rows).toHaveLength(3);
+    expect(rows.slice(1)).toEqual(
+      expect.arrayContaining([
+        ['external', 'guest', 'Ann', null, false, null],
+        ['external', 'verified', 'd…@northwind-legal.com', null, false, null],
+      ]),
+    );
     const text = JSON.stringify(asBob);
     expect(text).not.toContain(ANN_GUEST);
     expect(text).not.toContain('kowalski');

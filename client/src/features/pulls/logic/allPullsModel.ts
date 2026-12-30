@@ -1,3 +1,5 @@
+import { compareNames } from '@/lib/sort';
+
 import type { ProjectLoad } from './projectLoad';
 import type { ListedPull, PullTab } from './pullListModel';
 import { matchesPullSearch, tabNouns } from './pullListModel';
@@ -6,9 +8,6 @@ export type ShownLoad = Exclude<ProjectLoad, { readonly kind: 'noGithub' }>;
 
 export const openCountOf = (load: ProjectLoad): number =>
   load.kind === 'ok' ? load.listed.filter(({ pull }) => pull.state === 'open').length : 0;
-
-const byName = (left: ShownLoad, right: ShownLoad): number =>
-  left.project.name.localeCompare(right.project.name, undefined, { sensitivity: 'base' });
 
 const chipRank = (load: ShownLoad): number => {
   if (load.kind === 'ok') {
@@ -24,7 +23,7 @@ export const chipLoadsOf = (loads: ReadonlyArray<ProjectLoad>): Array<ShownLoad>
       (left, right) =>
         chipRank(left) - chipRank(right) ||
         openCountOf(right) - openCountOf(left) ||
-        byName(left, right),
+        compareNames(left.project.name, right.project.name),
     );
 
 export const failedLoadsOf = (
