@@ -95,13 +95,13 @@ describe('who a card moved into blocked waits on', () => {
     await board.moveTask(user, owner, lead.id, {
       to: 'blocked',
       reason: 'needs Chief',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
     });
     await board.moveTask(user, owner, lead.id, { to: 'inProgress', decision: 'approved' });
     expect(await eventsOf(lead.id)).toEqual([
       { toStatus: 'blocked', blockedBy: 'lead' },
       { toStatus: 'inProgress', blockedBy: null },
-      { toStatus: 'blocked', blockedBy: 'patrick' },
+      { toStatus: 'blocked', blockedBy: 'owner' },
       { toStatus: 'inProgress', blockedBy: null },
     ]);
   });
@@ -215,22 +215,22 @@ describe('version and refused moves', () => {
     expect(queued.version).toBe(created.version + 1);
   });
 
-  // Bug caught: blockedBy always 'patrick'.
-  test('blocked is by the lead unless the move says patrick', async () => {
+  // Bug caught: blockedBy always 'owner'.
+  test('blocked is by the lead unless the move says owner', async () => {
     const user = await h.newUser();
     const byLead = await put(user, (await card(user)).id, 'blocked');
     expect([byLead.blockedBy, byLead.blockedReason]).toEqual(['lead', 'waiting']);
   });
 
   // Bug caught: blockedBy always 'lead'.
-  test('a move that says patrick blocks the card on patrick', async () => {
+  test('a move that says owner blocks the card on the owner', async () => {
     const user = await h.newUser();
-    const byPatrick = await board.moveTask(user, owner, (await card(user)).id, {
+    const byOwner = await board.moveTask(user, owner, (await card(user)).id, {
       to: 'blocked',
       reason: 'needs a ruling',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
     });
-    expect(byPatrick.blockedBy).toBe('patrick');
+    expect(byOwner.blockedBy).toBe('owner');
   });
 
   // Bug caught: a block leaving its fields behind when the card moves on.
@@ -248,7 +248,7 @@ describe('the owner’s decision on a card waiting on Patrick', () => {
     return board.moveTask(user, owner, task.id, {
       to: 'blocked',
       reason: 'Order the Noctua fan, $34',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
     });
   };
 

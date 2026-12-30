@@ -20,7 +20,7 @@ test("a project's board holds that project's cards only, live, and New card adds
       makeTask(2, {
         title: 'Order the GPU fan',
         status: 'blocked',
-        blockedBy: 'patrick',
+        blockedBy: 'owner',
         blockedReason: 'Order the quiet fan for $34?',
         projectId: 1,
       }),
@@ -28,7 +28,7 @@ test("a project's board holds that project's cards only, live, and New card adds
       makeTask(4, {
         title: 'Other project wait',
         status: 'blocked',
-        blockedBy: 'patrick',
+        blockedBy: 'owner',
         blockedReason: 'Not this project',
         projectId: 2,
       }),

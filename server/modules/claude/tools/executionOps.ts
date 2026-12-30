@@ -16,7 +16,7 @@ export interface ExecutionOps {
   taskEscalate: (request: {
     id: number;
     reason: string;
-  }) => Promise<{ task: TaskView; to: 'lead' | 'patrick' }>;
+  }) => Promise<{ task: TaskView; to: 'lead' | 'owner' }>;
   // a verifier session's verdict on the card it was launched for (board/verify.ts submitVerdict)
   taskVerdict: (request: {
     taskId: number;

@@ -73,7 +73,7 @@ export const STATUS_WORD: Record<ChecklistItem['status'], string> = {
 };
 
 export const waitsOnOwner = (item: Pick<ChecklistItem, 'status' | 'blockedBy'>): boolean =>
-  item.status === 'blocked' && item.blockedBy === 'patrick';
+  item.status === 'blocked' && item.blockedBy === 'owner';
 
 export const lineTextOf = (item: ChecklistItem, text: string | null): string | null => {
   if (item.status !== 'blocked') return text;

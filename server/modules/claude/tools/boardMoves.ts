@@ -1,10 +1,9 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { taskStatuses, verdicts } from '../../../../shared/validation/Board';
+import { blockedByValues, taskStatuses, verdicts } from '../../../../shared/validation/Board';
 import { CLAIM_EVIDENCE_MAX } from '../../../../shared/validation/ClaimEvidence';
 import type { TaskView } from '../../../../shared/validation/Board';
 import { escapePromptText } from '../../notes/promptText';
-import { storedBlockedBy, toolBlockedBy } from './boardText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_READS } from '../../../../shared/ownerText';
@@ -67,7 +66,7 @@ const moveInput = {
       `Required for blocked; the card history's note on any other move. For a card blocked on the owner: ${OWNER_READS}`,
     ),
   blockedBy: z
-    .enum(toolBlockedBy)
+    .enum(blockedByValues)
     .optional()
     .describe('For a move to blocked: who must unblock it. Left out: lead'),
   noSteps: z
@@ -141,7 +140,7 @@ export const moveTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof moveInp
     async ({ escalate, blockedBy, ...request }) => {
       try {
         if (escalate !== true) {
-          const stored = blockedBy === undefined ? {} : { blockedBy: storedBlockedBy(blockedBy) };
+          const stored = blockedBy === undefined ? {} : { blockedBy };
           return toolText(movedText(await ops.taskMove({ ...request, ...stored }), 'moved'));
         }
         if (request.to !== 'blocked' || request.reason === undefined) {

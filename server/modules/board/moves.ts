@@ -48,7 +48,7 @@ import { assertSees } from './visibility';
  * Every move into a working status is refused for a card of a plan that is held (write.ts
  * setStatus, planApproval.ts).
  *
- * Answering a wait: the owner moving a card out of blocked with `blockedBy: patrick` answers the
+ * Answering a wait: the owner moving a card out of blocked with `blockedBy: owner` answers the
  * session that moved it into blocked (askerOf). That session, if it still exists and is the user's,
  * is woken with the owner's decision (or, on a move to another status, their reason) after the commit (sessions/boardWake.ts); if it also runs the
  * card's assignee agent and the card goes to inProgress, the card is handed back to it
@@ -85,7 +85,7 @@ export interface MoveRequest {
   reason?: string | undefined;
   // for a move to blocked; defaults to 'lead'
   blockedBy?: BlockedBy | undefined;
-  // the owner's answer to a blockedBy 'patrick' card: required on its move to inProgress, refused
+  // the owner's answer to a blockedBy 'owner' card: required on its move to inProgress, refused
   // on any other move; a rejection's note is `reason`
   decision?: Decision | undefined;
   // an agent's finishing move (inProgress to needsReview or done) of a card with no steps is
@@ -140,7 +140,7 @@ const ownerAnswer = async (
   actor: MoveActor,
   move: { to: TaskStatus; decision: Decision | undefined; reason: string },
 ): Promise<Answer | null> => {
-  if (actor.kind !== 'owner' || task.status !== 'blocked' || task.blockedBy !== 'patrick') {
+  if (actor.kind !== 'owner' || task.status !== 'blocked' || task.blockedBy !== 'owner') {
     return null;
   }
   const { to, decision, reason } = move;
@@ -156,7 +156,7 @@ export const APPROVED_NOTE = 'Approved';
 export const REJECTED_PREFIX = 'Rejected: ';
 
 // What the move's history line says, once the reason and the decision are in order: a blocked card
-// needs a reason; a release of a card waiting on Patrick carries his decision (a rejection with its
+// needs a reason; a release of a card waiting on the owner carries his decision (a rejection with its
 // note as the reason), and nothing else carries one.
 const joinedNote = (first: string | null, second: string | null): string | null =>
   first === null || second === null ? (first ?? second) : `${first}\n${second}`;
@@ -400,7 +400,7 @@ const performMove = async (
     userId,
     async (write) => {
       const task = await lockTask(write, taskId);
-      if (request.inChat === true && (task.status !== 'blocked' || task.blockedBy !== 'patrick')) {
+      if (request.inChat === true && (task.status !== 'blocked' || task.blockedBy !== 'owner')) {
         throw await taskConflict(write, task, 'The card no longer waits on the owner');
       }
       if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId, actor.sessionId);
@@ -411,7 +411,7 @@ const performMove = async (
         throw await taskConflict(write, task, `The card is already ${from}`);
       }
       const reason = request.reason?.trim() ?? '';
-      const answering = from === 'blocked' && task.blockedBy === 'patrick';
+      const answering = from === 'blocked' && task.blockedBy === 'owner';
       const { decision } = request;
       const answered =
         request.inChat === true
@@ -543,7 +543,7 @@ export const blockUnfinished = async (
 
 /*
  * A card the hub files for the owner to decide (the planning module's intent approvals): created
- * by the asking agent's session and moved by it straight into blocked, blockedBy patrick, inside the
+ * by the asking agent's session and moved by it straight into blocked, blockedBy owner, inside the
  * caller's write, so it is the owner's to answer like any card waiting on them (GET /board/waiting,
  * the Inbox) and the answer wakes that session (askerOf, sessions/boardWake.ts). No agent rule
  * applies: the move is the hub's own on the agent's behalf, which is why it lives here and not
@@ -558,7 +558,7 @@ export const fileForOwner = async (
 ): Promise<void> => {
   const { taskDependencyGate: gate } = await hubSettings();
   const from = task.status;
-  await setStatus(write, task, { to: 'blocked', actor, note: reason, blockedBy: 'patrick' });
+  await setStatus(write, task, { to: 'blocked', actor, note: reason, blockedBy: 'owner' });
   await applySideEffects(write, task, from, gate);
 };
 
@@ -581,7 +581,7 @@ export const ownerDecision = async (write: Write, taskId: number): Promise<Owner
     transaction: write.transaction,
   });
   if (task === null) return { state: 'withdrawn', note: null };
-  if (task.status === 'blocked' && task.blockedBy === 'patrick') return { state: 'waiting' };
+  if (task.status === 'blocked' && task.blockedBy === 'owner') return { state: 'waiting' };
   const left = await TaskEvent.findOne({
     where: { taskId, userId: write.userId, fromStatus: 'blocked' },
     order: [['id', 'DESC']],

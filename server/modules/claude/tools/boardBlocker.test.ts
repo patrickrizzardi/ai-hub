@@ -2,13 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import type { TaskView } from '../../../../shared/validation/Board';
 import { moveTaskTool } from './boardMoves';
-import { blockerName, storedBlockedBy, toolBlockedBy } from './boardText';
 import type { HubOps, ToolText } from './contract';
 
 /*
- * The owner alias on move_task's blockedBy (High tier: a mapping across the tool boundary). The
- * tools say "owner"; the store, the REST routes and the client keep 'patrick'. No database: the
- * handler runs against an ops stub that records what the board would be asked to store.
+ * move_task's blockedBy takes the stored values, lead and owner (High tier: the value crosses the
+ * tool boundary into the board's state machine). No database: the handler runs against an ops stub
+ * that records what the board would be asked to store.
  */
 
 const blockedCard = (blockedBy: TaskView['blockedBy']): TaskView =>
@@ -28,9 +27,9 @@ const moveRecorder = () => {
   const ops = {
     taskMove: async (request: { blockedBy?: string }) => {
       requests.push(request);
-      return blockedCard(request.blockedBy === 'patrick' ? 'patrick' : 'lead');
+      return blockedCard(request.blockedBy === 'owner' ? 'owner' : 'lead');
     },
-    taskEscalate: async () => ({ task: blockedCard('patrick'), to: 'patrick' as const }),
+    taskEscalate: async () => ({ task: blockedCard('owner'), to: 'owner' as const }),
   } as unknown as HubOps;
   return { requests, tool: moveTaskTool(ops) };
 };
@@ -44,14 +43,10 @@ const callMove = async (
     { signal: new AbortController().signal } as never,
   )) as ToolText;
 
-describe('the blockedBy owner alias maps both ways', () => {
-  test('every tool value survives the round trip', () => {
-    for (const value of toolBlockedBy) expect(blockerName(storedBlockedBy(value))).toBe(value);
-  });
-
-  // Bug caught: the stored name 'patrick' still accepted from an agent, so the tool text and the
-  // input contract disagree about what an agent may send.
-  test('move_task takes lead and owner, and refuses the stored name patrick', () => {
+describe('move_task blockedBy', () => {
+  // Bug caught: the old stored name 'patrick' still accepted from an agent, so the tool text and
+  // the input contract disagree about what an agent may send.
+  test('move_task takes lead and owner, and refuses the old name patrick', () => {
     const schema = z.object(moveRecorder().tool.inputSchema as z.ZodRawShape);
     const base = { id: 7, to: 'blocked', reason: 'needs a call' };
     expect(schema.safeParse({ ...base, blockedBy: 'lead' }).success).toBe(true);
@@ -60,16 +55,16 @@ describe('the blockedBy owner alias maps both ways', () => {
     expect(schema.safeParse({ ...base, blockedBy: 'patrick' }).success).toBe(false);
   });
 
-  // Bug caught: the handler passing the tool value through unmapped, or adding a blocker the agent
-  // did not ask for, so the board stores or defaults the wrong one.
-  test.each([
-    ['owner', 'patrick'],
-    ['lead', 'lead'],
-  ] as const)('move_task blockedBy %s reaches the board as %s', async (sent, stored) => {
-    const { requests, tool } = moveRecorder();
-    await callMove(tool, { id: 7, to: 'blocked', reason: 'needs a call', blockedBy: sent });
-    expect(requests[0]?.blockedBy).toBe(stored);
-  });
+  // Bug caught: the handler dropping the blocker the agent named, or adding one it did not ask
+  // for, so the board stores or defaults the wrong one.
+  test.each(['owner', 'lead'] as const)(
+    'move_task blockedBy %s reaches the board',
+    async (sent) => {
+      const { requests, tool } = moveRecorder();
+      await callMove(tool, { id: 7, to: 'blocked', reason: 'needs a call', blockedBy: sent });
+      expect(requests[0]?.blockedBy).toBe(sent);
+    },
+  );
 
   test('move_task with no blockedBy sends none, so the board defaults it', async () => {
     const { requests, tool } = moveRecorder();

@@ -68,7 +68,7 @@ export type UsageQualityQuery = v.InferOutput<typeof UsageQualityQuerySchema>;
 /*
  * A card on a worker's side panel: its id and title, its plan's title (null with none), its review
  * rounds and findings (every round counted), its status now, and whether it waits on the owner now
- * (blocked, blockedBy patrick).
+ * (blocked, blockedBy owner).
  */
 export const QualityCardSchema = v.object({
   id: v.number(),
@@ -89,7 +89,7 @@ export const QualityCardSchema = v.object({
  *                     done cards; null with none done
  *  - byRound2         done cards with at most one failed round over done cards; null with none done
  *  - needsOwner       cards that wait on the owner now after the review loop gave out: blocked,
- *                     blockedBy patrick, with failedVerifications at VERIFY_FAIL_LIMIT (Board.ts)
+ *                     blockedBy owner, with failedVerifications at VERIFY_FAIL_LIMIT (Board.ts)
  *                     or more, the point past which the hub sends a card up the chain
  *  - rounds           verification rounds per card (taskVerifications), spread over its cards
  *  - findings         findings on its cards, total and spread per card
@@ -251,7 +251,7 @@ export type UsageWaitingQuery = v.InferOutput<typeof UsageWaitingQuerySchema>;
  * no status's; a card moved out of done lives again from that move. Blocked splits two ways:
  *  - blockedOwner  a block that the owner's decision ended (the owner's move out of blocked to
  *                  inProgress with an approval or a rejection), or the latest block of a card that
- *                  waits on the owner now (blocked, blockedBy patrick)
+ *                  waits on the owner now (blocked, blockedBy owner)
  *  - blockedLead   every other block: one the lead, the hub or the owner without a decision ended,
  *                  and the latest of a card that waits on its lead now
  * backlog and parked are served so a card's statuses add up to its life in the range.

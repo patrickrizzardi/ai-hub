@@ -39,11 +39,11 @@ export const StatusPill = ({ status }: { readonly status: TaskStatus }): ReactEl
 /** An agent as a round mark with its initials and its name; the owner's mark is amber. */
 export const AgentMark = ({
   name,
-  patrick = false,
+  owner = false,
   hideName = false,
 }: {
   readonly name: string | null;
-  readonly patrick?: boolean;
+  readonly owner?: boolean;
   readonly hideName?: boolean;
 }): ReactElement => {
   if (name === null) {
@@ -55,7 +55,7 @@ export const AgentMark = ({
         aria-hidden="true"
         className={cx(
           'inline-grid size-5 flex-none place-items-center rounded-round font-mono text-[8.5px] leading-none font-semibold ring-1 ring-inset',
-          patrick ? 'bg-warn-soft text-warn ring-warn-hair' : 'bg-hover text-dim ring-line-strong',
+          owner ? 'bg-warn-soft text-warn ring-warn-hair' : 'bg-hover text-dim ring-line-strong',
         )}
       >
         {initialsOf(name)}

@@ -82,7 +82,7 @@ interface MoveBody {
   version: number;
   to: TaskStatus;
   reason?: string;
-  blockedBy?: 'lead' | 'patrick';
+  blockedBy?: 'lead' | 'owner';
   decision?: 'approved' | 'rejected';
 }
 
@@ -156,7 +156,7 @@ export const fakeBoardServer = (initial: {
       return conflict(`The card is already ${task.status}`, task);
     }
     const reason = (body.reason ?? '').trim();
-    const answering = task.status === 'blocked' && task.blockedBy === 'patrick';
+    const answering = task.status === 'blocked' && task.blockedBy === 'owner';
     if (body.to === 'blocked' && reason === '') {
       return json({ error: 'A blocked card needs a reason' }, 400);
     }

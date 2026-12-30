@@ -258,7 +258,7 @@ describe('a project on GitHub', () => {
     await world.fetch();
     const cards = await Task.findAll({ where: { projectId: world.projectId, title } });
     expect(cards.map((card) => [card.status, card.blockedBy, card.assignedAgentId])).toEqual([
-      ['blocked', 'patrick', null],
+      ['blocked', 'owner', null],
     ]);
   });
 });

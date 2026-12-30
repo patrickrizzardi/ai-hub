@@ -114,7 +114,7 @@ test('a plan lists its planning chats then its open tasks; a done task carries n
         tokens: 2,
         secs: 1,
         status: 'blocked',
-        blockedBy: 'patrick',
+        blockedBy: 'owner',
       },
     ],
   };

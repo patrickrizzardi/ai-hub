@@ -33,7 +33,7 @@ export const waitingCard = (over: Partial<TaskView> = {}): TaskView => ({
   failedVerifications: 0,
   verifyFailLimit: 3,
   verifications: [],
-  blockedBy: 'patrick',
+  blockedBy: 'owner',
   blockedReason: 'Order the quiet fan: $34, arriving Thursday.',
   triggerKind: null,
   triggerText: null,

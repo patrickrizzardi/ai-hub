@@ -122,7 +122,7 @@ beforeAll(async () => {
   });
   world.withReason = await card('Blocked on the owner', {
     status: 'blocked',
-    blockedBy: 'patrick',
+    blockedBy: 'owner',
     blockedReason: 'Approve the merge',
   });
   await TaskEvent.create({

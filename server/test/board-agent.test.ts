@@ -471,7 +471,7 @@ describe('an agent moving a card', () => {
         : await moves.moveTask(w.user, actorOf(w.worker), (await cardAt('inProgress')).id, {
             to: 'blocked',
             reason: 'needs a call',
-            blockedBy: 'patrick',
+            blockedBy: 'owner',
           });
     // this table is about who may move, not about steps (the table below)
     await addStep(card.id, true);
@@ -486,10 +486,10 @@ describe('a card waiting on Patrick', () => {
     moves.moveTask(w.user, actorOf(w.worker), (await cardAt('inProgress')).id, {
       to: 'blocked',
       reason: 'needs a call',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
     });
 
-  // Bug caught: a grant on blocked letting its holder release a blockedBy patrick card, which only
+  // Bug caught: a grant on blocked letting its holder release a blockedBy owner card, which only
   // the owner moves.
   test('a grant holder on blocked cannot release it', async () => {
     const blocked = await onPatrick();
@@ -1026,7 +1026,7 @@ describe('a board admin', () => {
           w.user,
           actorOf(w.worker),
           (await cardAt('inProgress')).id,
-          { to: 'blocked', reason: 'needs a call', blockedBy: 'patrick' },
+          { to: 'blocked', reason: 'needs a call', blockedBy: 'owner' },
         );
         return moveBy(w.admin, blocked, 'queued');
       },

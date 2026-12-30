@@ -80,7 +80,7 @@ const WAITING = `WITH
            coalesce(e."until", $7::timestamptz) AS "end", e."until" IS NULL AS "open",
            CASE WHEN e."toStatus" <> 'blocked' THEN e."toStatus"
                 WHEN coalesce(CASE WHEN e."until" IS NULL
-                                   THEN t."status" = 'blocked' AND t."blockedBy" = 'patrick'
+                                   THEN t."status" = 'blocked' AND t."blockedBy" = 'owner'
                                    ELSE e."nextActor" = 'owner' AND e."nextFrom" = 'blocked'
                                     AND e."nextTo" = 'inProgress'
                                     AND (e."nextNote" = $13::text
@@ -107,7 +107,7 @@ const WAITING = `WITH
       FROM "iv" WHERE "status" = 'done' GROUP BY 1),
   "card" AS (
     SELECT t."id" AS "taskId", t."title", t."status", t."planId",
-           (t."status" = 'blocked' AND t."blockedBy" = 'patrick') AS "waitsOnOwner",
+           (t."status" = 'blocked' AND t."blockedBy" = 'owner') AS "waitsOnOwner",
            ${STATUS_COLUMNS},
            coalesce(sum(s."now"), 0) AS "life",
            coalesce(sum(s."before") FILTER (WHERE s."kind" = 'blockedOwner'), 0) AS "ownerBefore",

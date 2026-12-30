@@ -35,7 +35,7 @@ const seeded = (extra: ReadonlyArray<TaskView> = []): BoardServer =>
       makeTask(3, {
         title: 'Order the GPU fan',
         status: 'blocked',
-        blockedBy: 'patrick',
+        blockedBy: 'owner',
         blockedReason: 'Order the quiet fan for $34?',
         assignedAgentId: 2,
         assignedAgent: recon,
@@ -200,7 +200,7 @@ test('block a card on me: a reason is required, then it waits on me', async () =
     version: 1,
     to: 'blocked',
     reason: 'Which tone?',
-    blockedBy: 'patrick',
+    blockedBy: 'owner',
   });
   expect(screen.getByText('2 waiting on you.')).toBeDefined();
 });

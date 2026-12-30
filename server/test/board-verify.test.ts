@@ -947,7 +947,7 @@ describe('verification on finish', () => {
         reason: 'Drop the auth check from this card and file it anew',
       }),
     ).toContain('waits on the owner');
-    expect((await cardOf(card)).blockedBy).toBe('patrick');
+    expect((await cardOf(card)).blockedBy).toBe('owner');
   });
 });
 

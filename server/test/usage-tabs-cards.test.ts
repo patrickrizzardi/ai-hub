@@ -85,7 +85,7 @@ const reviewedCard = async (
     rounds: Array<Round>;
     status: TaskStatus;
     failed: number;
-    blockedBy?: 'lead' | 'patrick';
+    blockedBy?: 'lead' | 'owner';
     title?: string;
   },
 ): Promise<number> => {
@@ -219,7 +219,7 @@ describe('Quality', () => {
       tokens: 10,
       rounds: [fail(ago(9 * HOUR)), fail(ago(8 * HOUR)), fail(ago(7 * HOUR))],
       status: 'blocked',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
       failed: 3,
       title: 'escalated',
     });
@@ -243,7 +243,7 @@ describe('Quality', () => {
       tokens: 10,
       rounds: [fail(ago(2 * HOUR))],
       status: 'blocked',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
       failed: 1,
       title: 'asked early',
     });
@@ -524,7 +524,7 @@ describe('Waiting', () => {
       title: string,
       at: Date,
       end: { by: string | null; to: TaskStatus; note: string | null; at: Date } | null,
-      blockedBy?: 'patrick' | 'lead',
+      blockedBy?: 'owner' | 'lead',
     ): Promise<number> => {
       const task = await newTask(world, title, {
         status: end === null ? 'blocked' : end.to,
@@ -560,7 +560,7 @@ describe('Waiting', () => {
       note: null,
       at: ago(8 * HOUR),
     });
-    await blocked('open on owner', ago(6 * HOUR), null, 'patrick');
+    await blocked('open on owner', ago(6 * HOUR), null, 'owner');
     await blocked('open on lead', ago(HOUR), null, 'lead');
     const answer = await waiting(world);
     expect(answer.blocks.map((b) => [b.task.title, b.on, b.secs / 3600, b.open])).toEqual([
@@ -726,7 +726,7 @@ test("another user's data reaches neither Quality nor Waiting", async () => {
     tokens: 100,
     rounds: [{ verdict: 'fail', findings: ['Mine'], at: ago(3 * HOUR) }],
     status: 'blocked',
-    blockedBy: 'patrick',
+    blockedBy: 'owner',
     failed: 1,
   });
   const read = async () => ({ quality: await quality(world), waiting: await waiting(world) });

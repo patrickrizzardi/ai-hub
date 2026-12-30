@@ -629,7 +629,7 @@ const buildInboxServer = ({
       requests.push({ method, path, body });
       return json(
         [...cards.values()]
-          .filter((card) => card.status === 'blocked' && card.blockedBy === 'patrick')
+          .filter((card) => card.status === 'blocked' && card.blockedBy === 'owner')
           .sort(
             (a, b) => Date.parse(b.statusChangedAt) - Date.parse(a.statusChangedAt) || b.id - a.id,
           ),

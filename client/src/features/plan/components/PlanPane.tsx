@@ -264,7 +264,7 @@ export const PlanPane = ({
               <div className="grid min-w-0 gap-1">
                 <small className="text-meta leading-none text-faint">Owner</small>
                 <b className="flex text-ui font-medium">
-                  <AgentMark name="You" patrick />
+                  <AgentMark name="You" owner />
                 </b>
               </div>
             </div>

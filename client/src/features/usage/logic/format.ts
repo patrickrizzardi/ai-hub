@@ -301,7 +301,7 @@ export interface StatusChip {
  */
 export const taskStatusChip = (
   status: TaskStatus,
-  blockedBy: 'lead' | 'patrick' | null,
+  blockedBy: 'lead' | 'owner' | null,
 ): StatusChip => {
   if (status === 'needsReview' || status === 'inReview') {
     return {
@@ -311,7 +311,7 @@ export const taskStatusChip = (
       tip: 'Verifiers are reading the latest round',
     };
   }
-  if (status === 'blocked' && blockedBy === 'patrick') {
+  if (status === 'blocked' && blockedBy === 'owner') {
     return { label: 'Needs you', tone: 'warn', live: false, tip: 'It waits for you to unblock it' };
   }
   return { label: statusLabels[status], tone: 'neutral', live: false };

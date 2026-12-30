@@ -40,7 +40,7 @@ export const BlockedForm = ({
   readonly onClose: () => void;
 }): ReactElement => {
   const [reason, setReason] = useState('');
-  const [by, setBy] = useState<'lead' | 'patrick'>('lead');
+  const [by, setBy] = useState<'lead' | 'owner'>('lead');
   const [missing, setMissing] = useState(false);
   const submit = async (): Promise<void> => {
     if (reason.trim() === '') {
@@ -85,14 +85,14 @@ export const BlockedForm = ({
           onValueChange={setBy}
           segments={[
             { value: 'lead', label: 'A lead' },
-            { value: 'patrick', label: 'Me' },
+            { value: 'owner', label: 'Me' },
           ]}
         />
       </div>
       <Failure scope="blocked" task={task} data={data} actions={actions} />
       <FormActions
         hint={
-          by === 'patrick'
+          by === 'owner'
             ? 'It turns amber and joins what waits on you.'
             : 'The move wakes the lead.'
         }

@@ -35,7 +35,7 @@ const cards = (): SessionChecklist => ({
     checklistItem(4, {
       title: 'Merge the pull request',
       status: 'blocked',
-      blockedBy: 'patrick',
+      blockedBy: 'owner',
       line: { text: 'approve the merge', progress: null, changedAt: minutesAgo(5) },
     }),
     checklistItem(5, {
