@@ -373,7 +373,6 @@ line, which brings back its `editor.localhost` address.
 
 ## Not covered here
 
-Anyone who reaches the hub can still create an account, and any account can change the hub's
-settings and services; that is open in `.claude/plans/parked.md`, "Any signed-in user may change
+Any account can change the hub's settings and services; that is open in `.claude/plans/parked.md`, "Any signed-in user may change
 the hub's settings". The entries starting "Editor" there say what the editors on these names leave
 open.
