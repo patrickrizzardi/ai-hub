@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -36,7 +37,7 @@ const IssueSummary = ({ issues }: { readonly issues: ReadonlyArray<ShareIssue> }
   <ShareNotice
     tone="crit"
     role="alert"
-    lead={`${issues.length} ${issues.length === 1 ? 'thing' : 'things'} to fix before saving:`}
+    lead={`${plural(issues.length, 'thing')} to fix before saving:`}
   >
     {issues.map((issue) => (
       <button
@@ -136,7 +137,7 @@ export const ShareForm = ({ artifact, share, savedAt, onSaved }: ShareFormProps)
       )}
       {givenUp === 0 ? null : (
         <ShareNotice tone="warn" lead="Anyone can open it and add marks.">
-          The {givenUp} {givenUp === 1 ? 'person' : 'people'} on the list no longer{' '}
+          The {plural(givenUp, 'person', 'people')} on the list no longer{' '}
           {givenUp === 1 ? 'needs' : 'need'} to sign in. People who aren’t signed in type a name,
           and it isn’t checked.
         </ShareNotice>

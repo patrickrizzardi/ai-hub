@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 /*
  * How the Toolchains screens write a size and a time. A size is what the cache's disk holds, which
  * `du` counts in blocks, so it is written the way `du -h` and `df -h` write it (1 MB is 1,048,576
@@ -25,8 +26,6 @@ export const formatSize = (bytes: number): string => {
   return `${bytes} B`;
 };
 
-const unit = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
-
 /** How long ago, in the words the rows use: "just now", "4 min ago", "3 hours ago", "12 days ago". */
 export const agoWords = (ms: number): string => {
   const seconds = Math.max(0, Math.floor(ms / 1_000));
@@ -38,7 +37,9 @@ export const agoWords = (ms: number): string => {
     return `${minutes} min ago`;
   }
   const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${unit(hours, 'hour')} ago` : `${unit(Math.round(hours / 24), 'day')} ago`;
+  return hours < 24
+    ? `${plural(hours, 'hour')} ago`
+    : `${plural(Math.round(hours / 24), 'day')} ago`;
 };
 
 /** "A", "A and B", "A, B and C": project names in a sentence. */

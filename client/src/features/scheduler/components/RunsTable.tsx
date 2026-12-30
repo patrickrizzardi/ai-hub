@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ScheduledRunView } from '@shared/validation/Scheduler';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -64,8 +65,8 @@ const RunCards = ({
         </div>
         {run.agentCount === null ? null : (
           <div className="font-mono text-small">
-            {run.agentCount} {run.agentCount === 1 ? 'agent' : 'agents'} ·{' '}
-            {formatTokens(run.totalTokens)} tokens · max context <ContextShare run={run} />
+            {plural(run.agentCount, 'agent')} · {formatTokens(run.totalTokens)} tokens · max context{' '}
+            <ContextShare run={run} />
           </div>
         )}
         {run.sessionId === null ? null : (

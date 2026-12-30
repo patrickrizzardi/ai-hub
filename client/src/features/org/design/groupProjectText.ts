@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 /** The agents in a group, as far as its projects are concerned. */
 export interface GroupMember {
   readonly id: number;
@@ -5,8 +6,6 @@ export interface GroupMember {
   /** The projects attached to the agent by hand: the ones it keeps when the group's link goes. */
   readonly directProjectIds: ReadonlyArray<number>;
 }
-
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 /** "A", "A and B", "A, B and C". */
 const named = (names: ReadonlyArray<string>): string =>

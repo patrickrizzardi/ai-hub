@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -132,14 +133,14 @@ export const ReviewDialog = ({
   <Dialog
     open={open}
     onOpenChange={onOpenChange}
-    title={`Save changes to ${count} agent${count === 1 ? '' : 's'}`}
+    title={`Save changes to ${plural(count, 'agent')}`}
     description="What each agent gains, loses or changes. Definitions are not touched."
     footer={
       <ReviewFooter
         saveError={saveError}
         saving={saving}
         canSave={preview !== undefined}
-        saveLabel={`Save to ${count} agent${count === 1 ? '' : 's'}`}
+        saveLabel={`Save to ${plural(count, 'agent')}`}
         onBack={() => onOpenChange(false)}
         onSave={onSave}
       />
@@ -186,7 +187,7 @@ const movedText = (change: ItemReview['changes'][number]): string => {
   const upFront = change.agents.reduce((sum, { delta }) => sum + delta.upFront, 0);
   const onDemand = change.agents.reduce((sum, { delta }) => sum + delta.onDemand, 0);
   const parts = [
-    `${change.change === 'gain' ? 'joins' : 'leaves'} ${count} agent${count === 1 ? '' : 's'}`,
+    `${change.change === 'gain' ? 'joins' : 'leaves'} ${plural(count, 'agent')}`,
     `${formatTokenDelta(upFront)} tokens`,
   ];
   if (onDemand !== 0) {

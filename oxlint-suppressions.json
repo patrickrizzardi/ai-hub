@@ -7168,7 +7168,7 @@
       "count": 1
     },
     "local/no-prose-comments": {
-      "count": 33
+      "count": 32
     }
   },
   "server/modules/claude/toolGroups/agentsBlock.ts": {
@@ -10173,7 +10173,7 @@
       "count": 6
     },
     "local/no-prose-comments": {
-      "count": 14
+      "count": 12
     }
   },
   "server/modules/sessions/pause.ts": {
@@ -10381,7 +10381,7 @@
       "count": 8
     },
     "local/no-prose-comments": {
-      "count": 11
+      "count": 8
     }
   },
   "server/modules/sessions/sshJobs.ts": {

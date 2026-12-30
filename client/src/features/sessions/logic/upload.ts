@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { FileKind, SessionFile } from '@shared/validation/SessionFile';
 import {
   ATTACHMENTS_PER_MESSAGE,
@@ -213,11 +214,11 @@ export const sendHold = (attachments: ReadonlyArray<Attachment>): string | null 
     (attachment) => attachment.phase.kind === 'uploading' || attachment.phase.kind === 'queued',
   ).length;
   if (uploading > 0) {
-    return `Waiting for ${uploading} ${uploading === 1 ? 'upload' : 'uploads'} to finish`;
+    return `Waiting for ${plural(uploading, 'upload')} to finish`;
   }
   const failed = attachments.filter((attachment) => attachment.phase.kind === 'failed').length;
   if (failed > 0) {
-    return `${failed} ${failed === 1 ? 'upload' : 'uploads'} stopped. Retry or remove ${failed === 1 ? 'it' : 'them'} to send.`;
+    return `${plural(failed, 'upload')} stopped. Retry or remove ${failed === 1 ? 'it' : 'them'} to send.`;
   }
   return null;
 };

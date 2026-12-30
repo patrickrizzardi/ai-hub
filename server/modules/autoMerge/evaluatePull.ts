@@ -13,6 +13,7 @@ import { isRulesSyncHead } from '../rulesSync';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees';
 import { withPullLock } from './pullLock';
 import { releasePullWhileLocked } from './releaseSweep';
+import { errorText } from '../../../shared/utils/errorText';
 
 export type EvaluateResult =
   { kind: 'evaluated' } | { kind: 'skipped'; why: string } | { kind: 'failed'; error: Error };
@@ -180,7 +181,7 @@ export const evaluatePullsAtHeadSoon = (
         }
       } catch (error) {
         console.warn(
-          `Finding the open pull requests at ${headSha.slice(0, 7)} in project ${projectId} for auto-merge failed: ${error instanceof Error ? error.message : String(error)}`,
+          `Finding the open pull requests at ${headSha.slice(0, 7)} in project ${projectId} for auto-merge failed: ${errorText(error)}`,
         );
       }
     })(),

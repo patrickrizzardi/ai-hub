@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Spinner } from '@/components/ui/Spinner';
@@ -56,8 +57,7 @@ export const McpTestState = ({
   const ago = agoFrom(server.testedAt, now);
   if (server.testResult.ok) {
     const count = server.testResult.tools.length;
-    const found =
-      server.database === null ? `${count} ${count === 1 ? 'tool' : 'tools'}` : 'a test read ran';
+    const found = server.database === null ? plural(count, 'tool') : 'a test read ran';
     return (
       <span role="status" className="flex items-center gap-2 text-label leading-[1.35] text-ok">
         <StatusDot status="ok" label="reachable" pulse={false} />

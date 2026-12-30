@@ -10,6 +10,7 @@ import type { Message } from './turnInput';
 import type { PromptPart } from './platformPrompt';
 import { turnProject } from './turnAccess';
 import type { TurnControl } from './turnControl';
+import { noTokens } from './usage';
 
 /*
  * A turn stopped before its agent was spawned: a Stop while the turn waited for its project's
@@ -101,7 +102,7 @@ export const stoppedBeforeSpawn = (
     terminalReason: null,
     turnUsd: 0,
     totalUsd: 0,
-    tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    tokens: noTokens,
     durationMs: 0,
     contextUsed: null,
     contextMax: max,

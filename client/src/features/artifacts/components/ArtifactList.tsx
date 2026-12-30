@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -245,9 +246,7 @@ export const ArtifactList = ({
                   {artifact.kinds.map((kind) => (
                     <KindChip key={kind} kind={kind} />
                   ))}
-                  <span className="font-mono">
-                    {artifact.frameCount} {artifact.frameCount === 1 ? 'frame' : 'frames'}
-                  </span>
+                  <span className="font-mono">{plural(artifact.frameCount, 'frame')}</span>
                   {hideProject ? null : (
                     <span>
                       {project === null ? (

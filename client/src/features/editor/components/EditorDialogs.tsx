@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, ReactNode } from 'react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
@@ -17,7 +18,7 @@ import {
   useWorktreeChanges,
 } from '../api/queries';
 import type { WorktreeRow } from '../logic/worktrees';
-import { plural, worktreeOf } from '../logic/worktrees';
+import { worktreeOf } from '../logic/worktrees';
 import { ChangedFiles } from './ChangedFiles';
 
 /*

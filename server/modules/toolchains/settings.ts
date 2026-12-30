@@ -31,6 +31,7 @@ import { ToolchainsError } from './errors';
 import { imageTools } from './imageTools';
 import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Settings › Toolchains and a project's picks (docs/toolchains.md, "Settings, picks and install
@@ -461,9 +462,7 @@ export const installEnded = async (
     }
   } else {
     const { error } = end;
-    console.warn(
-      `Installing ${definition.label} ${version} failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.warn(`Installing ${definition.label} ${version} failed: ${errorText(error)}`);
   }
   await publishToolchain(definition.name, ctx);
 };

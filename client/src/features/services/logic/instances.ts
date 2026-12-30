@@ -1,8 +1,9 @@
+import { plural } from '@/lib/words';
 import type { ServiceInstanceView, ServiceState } from '@shared/validation/Services';
 
 import type { BadgeTone } from '@/components/ui/Badge';
 
-import { listNames, plural } from '../../secrets/logic/format';
+import { listNames } from '../../secrets/logic/format';
 import type { StartLog } from '../api/startLogs';
 import { isRecovered } from '../api/startLogs';
 import { failedLine, recoveredLine, recoveryClock, startingLine } from './recovery';

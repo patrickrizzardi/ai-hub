@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
@@ -125,9 +126,7 @@ export const MarkToolbar = ({
       {unsent === 0 ? (
         <span className="text-ok">all sent</span>
       ) : (
-        <span className="text-mark">
-          {unsent} {unsent === 1 ? 'change' : 'changes'} not sent
-        </span>
+        <span className="text-mark">{plural(unsent, 'change')} not sent</span>
       )}
     </span>
   </div>

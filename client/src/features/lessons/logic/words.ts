@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ChangeTargetKind, LessonView } from '@shared/validation/Lesson';
 
 interface Named {
@@ -21,11 +22,11 @@ export const lessonWriter = (
     ? 'a deleted agent'
     : (agents?.find((agent) => agent.id === lesson.writtenByAgentId)?.name ?? 'a deleted agent');
 
-export const lessonsWord = (count: number): string => `${count} lesson${count === 1 ? '' : 's'}`;
+export const lessonsWord = (count: number): string => plural(count, 'lesson');
 
-export const cardsWord = (count: number): string => `${count} card${count === 1 ? '' : 's'}`;
+export const cardsWord = (count: number): string => plural(count, 'card');
 
-export const daysWord = (days: number): string => `${days} day${days === 1 ? '' : 's'}`;
+export const daysWord = (days: number): string => plural(days, 'day');
 
 export const archivedReason = (reason: string): string => `Archived: ${reason}`;
 

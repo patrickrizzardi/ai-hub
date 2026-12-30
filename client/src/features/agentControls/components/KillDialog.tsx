@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useRef } from 'react';
 
@@ -11,13 +12,7 @@ import { useAgentControl, useAllControl } from '../api/agentControls';
 import { useControlNames } from '../api/useControlNames';
 import { killDropsText, killTotals, letFinishIds } from '../logic/dialogModel';
 import type { KillTotals } from '../logic/dialogModel';
-import {
-  killDescription,
-  killSummary,
-  killTitle,
-  plural,
-  targetLabelOf,
-} from '../logic/dialogText';
+import { killDescription, killSummary, killTitle, targetLabelOf } from '../logic/dialogText';
 import { killedText, showKillNotice } from '../logic/killNotice';
 import { useControlsDialog } from '../logic/useControlsDialog';
 import { KillGlyph, WarnGlyph } from '../../pauseAll/components/glyphs';

@@ -1,3 +1,5 @@
+import { cutCodePoints } from '../cutCodePoints';
+
 // What one stored value is scrubbed as: the name it is shown as, and the value itself.
 export interface RedactionEntry {
   label: string;
@@ -89,8 +91,7 @@ export interface Redactor {
 // The first `max` code points.
 const firstPoints = (text: string, max: number): string => {
   if (text.length <= max) return text;
-  const points = Array.from(text);
-  return points.length <= max ? text : points.slice(0, max).join('');
+  return cutCodePoints(text, max).text;
 };
 
 // A line of a key file that only says what the file is; it holds no secret and would only wreck

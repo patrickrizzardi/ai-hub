@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
@@ -82,9 +83,7 @@ const LinkCard = ({ id }: { readonly id: string }): ReactElement => {
             {artifact.kinds.map((kind) => (kind === 'html' ? 'HTML' : 'Markdown')).join(' + ')}
           </span>
           <span>·</span>
-          <span className="font-mono">
-            {artifact.frameCount} {artifact.frameCount === 1 ? 'version' : 'versions'}
-          </span>
+          <span className="font-mono">{plural(artifact.frameCount, 'version')}</span>
           <span>·</span>
           <span className="font-mono">v{artifact.latestVersion}</span>
           <span>·</span>

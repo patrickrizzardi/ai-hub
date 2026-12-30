@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, RefObject } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
@@ -443,8 +444,6 @@ const ProjectWorkspace = ({
   );
 };
 
-const counted = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
-
 /**
  * What the delete takes with it from the Library, as a sentence: "Its 2 rules and 1 runbook are
  * deleted with it." Nothing when it has none; while the count is on its way, or could not be read,
@@ -455,8 +454,8 @@ const goesWith = (counts: { rules: number; runbooks: number } | undefined): stri
     return ' Any rules and runbooks that belong to it are deleted with it.';
   }
   const parts = [
-    ...(counts.rules > 0 ? [counted(counts.rules, 'rule')] : []),
-    ...(counts.runbooks > 0 ? [counted(counts.runbooks, 'runbook')] : []),
+    ...(counts.rules > 0 ? [plural(counts.rules, 'rule')] : []),
+    ...(counts.runbooks > 0 ? [plural(counts.runbooks, 'runbook')] : []),
   ];
   if (parts.length === 0) {
     return '';

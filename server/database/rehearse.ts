@@ -28,6 +28,7 @@ import {
 import type { Capture, Query } from './rehearsal-snapshot';
 import { judge, passedSummary } from './rehearsal-verdict';
 import type { RowsDiff, Structure, Verdict } from './rehearsal-verdict';
+import { errorText } from '../../shared/utils/errorText';
 
 /*
  * The migration rehearsal's database side, run in the compose server service by
@@ -184,9 +185,7 @@ const sweep = async (admin: pg.Client, real: string): Promise<void> => {
         await dropScratch(admin, datname, real, { force: false });
         console.log(`Dropped ${datname}, left by an earlier run`);
       } catch (error) {
-        console.log(
-          `Could not drop ${datname}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        console.log(`Could not drop ${datname}: ${errorText(error)}`);
       }
     }
   }

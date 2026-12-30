@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -74,11 +75,11 @@ export const BulkItemEditor = ({
         status={
           <SaveState
             status={count > 0 ? 'staged' : 'saved'}
-            {...(count > 0 ? { detail: `${count} change${count === 1 ? '' : 's'}` } : {})}
+            {...(count > 0 ? { detail: plural(count, 'change') } : {})}
             tip={`Bulk changes are staged, not saved as you tick, so a stray click never edits several ${kind}s at once.`}
           />
         }
-        footNote={`${count} change${count === 1 ? '' : 's'} staged across ${items.length} ${noun}`}
+        footNote={`${plural(count, 'change')} staged across ${items.length} ${noun}`}
         footActions={
           <>
             <Button

@@ -8,6 +8,7 @@
 import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
 import { ADMIN_LOCK_WAIT_SECONDS, ADMIN_WORK_MS } from './definition';
 import type { ServiceDefinition } from './definition';
+import { errorText } from '../../../shared/utils/errorText';
 
 export type ServicesErrorKind = 'notFound' | 'invalid' | 'conflict';
 
@@ -62,7 +63,7 @@ export const isAdminRefusedCause = (cause: string): boolean =>
   cause.startsWith(ADMIN_REFUSED_CAUSE);
 
 export const plainCause = (error: unknown): string => {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = errorText(error);
   if (
     /access denied|WRONGPASS|invalid username-password|password authentication failed/i.test(text)
   ) {
@@ -93,7 +94,7 @@ export const plainCause = (error: unknown): string => {
 
 // An error's text for a message or a log line, never empty: `empty` when it gave none.
 export const reasonOf = (error: unknown, empty = 'it gave no reason'): string => {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = errorText(error);
   return text.trim() === '' ? empty : text;
 };
 

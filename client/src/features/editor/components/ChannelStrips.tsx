@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -21,7 +22,6 @@ import {
 import type { Restart } from '../logic/restart';
 import { busyKind } from '../logic/restart';
 import type { WorktreeRow } from '../logic/worktrees';
-import { plural } from '../logic/worktrees';
 import { AttachCard } from './AttachCard';
 import { LaneBadge, laneClasses } from './LaneBadge';
 import { PresenceChip } from './PresenceChip';

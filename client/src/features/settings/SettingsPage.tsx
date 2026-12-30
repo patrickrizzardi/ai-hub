@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
@@ -117,7 +118,7 @@ export const SettingsPage = (): ReactElement => {
           {unsaved === 0 ? null : (
             <span className="flex items-center gap-2 text-warn">
               <span aria-hidden="true" className="size-[7px] rounded-round bg-warn" />
-              {unsaved} {unsaved === 1 ? 'edit' : 'edits'} not saved
+              {plural(unsaved, 'edit')} not saved
             </span>
           )}
           <span>

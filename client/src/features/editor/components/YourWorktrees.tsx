@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import * as RadixPopover from '@radix-ui/react-popover';
 import type { UseMutationResult } from '@tanstack/react-query';
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
@@ -12,7 +13,6 @@ import type { ApiError } from '../../library/api/http';
 import { usePublishStatus, useWorktreeChanges } from '../api/queries';
 import { createFailureText } from '../logic/createFailure';
 import type { WorktreeRow } from '../logic/worktrees';
-import { plural } from '../logic/worktrees';
 import { PopoverCaret } from './PopoverCaret';
 
 /** Making a worktree of the owner's: the base it starts from (null: the default branch). */

@@ -1,5 +1,6 @@
 import { BaseError } from 'sequelize';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
+import { noTokens } from './usage';
 import type { RecordedUsage, UsageTracker } from './usage';
 
 const DATABASE_RETRY_DELAYS_MS = [200, 400, 800];
@@ -37,7 +38,7 @@ export const recordUsageWithRetry = async (
       spent: {
         turnMicros: 0,
         totalMicros: totalMicrosBefore,
-        turnTokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        turnTokens: noTokens,
       },
       recorded: false,
     };

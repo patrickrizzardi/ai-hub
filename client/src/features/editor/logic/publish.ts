@@ -1,6 +1,5 @@
+import { plural } from '@/lib/words';
 import type { WorktreePublishView } from '@shared/validation/Worktree';
-
-import { plural } from './worktrees';
 
 /*
  * What the hub bar's git group says about an owner worktree's branch and which button it offers,
