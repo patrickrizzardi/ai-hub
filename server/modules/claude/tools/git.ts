@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { runTool } from './contract';
+import { branchField, reasonField, runTool, readOnly } from './contract';
 import type { HubOps } from './contract';
 
 /*
@@ -18,13 +18,12 @@ import type { HubOps } from './contract';
  * answer arrives.
  */
 
-const reasonField = z
-  .string()
-  .max(2000)
-  .optional()
-  .describe('Left out, the hub writes a one-line reason');
-
-const branchField = (what: string): z.ZodString => z.string().min(1).max(200).describe(what);
+const hubWrittenReasonField = reasonField({
+  max: 2000,
+  allowEmpty: true,
+  optional: true,
+  describe: 'Left out, the hub writes a one-line reason',
+});
 
 export const WORKTREE_CREATE_DESCRIPTION = `Create this session's git worktree: a branch of the project checked out into a folder of its own, where you work from then on. A branch of that name that already exists on GitHub (or, in a project with no GitHub repository, in the hub's repository) is checked out as it is, to pick up earlier work; a new branch starts at the base branch's latest commit. In a project on GitHub it fetches first. Refused: while this session has a worktree (worktree_remove it first); for the default branch, the base branch or a branch protected on GitHub; for a branch another session's worktree or one of the owner's own worktrees is on; for a name that clashes with an existing branch as a folder of it (git cannot hold both fix and fix/login); on GitHub, for a leftover local branch of that name holding commits not on GitHub; with no GitHub repository, for a base other than its default branch, and for a project the owner has not yet converted to the hub's repository. A project whose GitHub repository is empty starts worktrees from its own default branch in the hub's repository, so no other base is accepted, until the first git_push publishes that branch; a project made from an empty repository has no commit yet, so the hub first makes one empty commit on main. When it succeeds the hub stops your current step and starts your next one inside the worktree with a message saying so: nothing you do in the current step reaches the worktree. The worktree has no installed dependencies. With pull instead of branch, it checks out the head commit of an open pull request of this project, whether its head is in this repository or in a fork, on a local branch review/pr-<number> against the pull request's own base: a worktree to review it, where you may commit fixes locally. Nothing in that worktree can be pushed, opened as a pull request or merged (git_push, pr_create, pr_merge and git_merge refuse it); its commits are not counted as unsaved work when it is removed, uncommitted changes still are; refused for a pull request that is closed or merged, and in a project with no GitHub repository. It makes your worktree only: a dispatched agent gets its own, from dispatch_agent's worktree field.`;
 
@@ -60,11 +59,14 @@ const attach = {
     .describe(
       'The repository: https://github.com/<owner>/<repo>, optionally ending in .git, with no user name, token, port, query, other path or other host',
     ),
-  reason: reasonField,
+  reason: hubWrittenReasonField,
 };
 
 const create = {
-  branch: branchField('The branch to work on; left out only with pull').optional(),
+  branch: branchField({
+    describe: 'The branch to work on; left out only with pull',
+    optional: true,
+  }),
   pull: z
     .number()
     .int()
@@ -73,12 +75,14 @@ const create = {
     .describe(
       'The number of the pull request to review, in place of branch; leave branch and base out',
     ),
-  base: branchField(
-    "The branch a new branch starts from and your work is compared against, as it is on GitHub; left out, the repository's default branch",
-  ).optional(),
+  base: branchField({
+    describe:
+      "The branch a new branch starts from and your work is compared against, as it is on GitHub; left out, the repository's default branch",
+    optional: true,
+  }),
 };
 
-const remove = { reason: reasonField };
+const remove = { reason: hubWrittenReasonField };
 
 const diff = {
   mode: z
@@ -109,12 +113,12 @@ const log = {
 };
 
 const show = {
-  ref: branchField('The commit to show'),
+  ref: branchField({ describe: 'The commit to show' }),
   paths: z.array(z.string().min(1).max(1000)).max(200).optional(),
 };
 
 const read = {
-  ref: branchField('The commit to read at'),
+  ref: branchField({ describe: 'The commit to read at' }),
   path: z
     .string()
     .min(1)
@@ -165,9 +169,10 @@ const commit = {
 };
 
 const sync = {
-  base: branchField(
-    'The branch to bring in; left out, your current base branch, which stays your base',
-  ).optional(),
+  base: branchField({
+    describe: 'The branch to bring in; left out, your current base branch, which stays your base',
+    optional: true,
+  }),
   abort: z
     .boolean()
     .optional()
@@ -187,7 +192,7 @@ export const worktreeStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<s
     WORKTREE_STATUS_DESCRIPTION,
     {},
     async () => runTool('Worktree status refused', async () => ops.git.worktreeStatus()),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const worktreeRemoveTool = (ops: HubOps): ReturnType<typeof tool<typeof remove>> =>
@@ -201,7 +206,7 @@ export const gitStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<string
     GIT_STATUS_DESCRIPTION,
     {},
     async () => runTool('git status refused', async () => ops.git.status()),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const gitDiffTool = (ops: HubOps): ReturnType<typeof tool<typeof diff>> =>
@@ -211,7 +216,7 @@ export const gitDiffTool = (ops: HubOps): ReturnType<typeof tool<typeof diff>> =
     diff,
     async ({ mode = 'unstaged', paths }) =>
       runTool('git diff refused', async () => ops.git.diff({ mode, paths })),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const gitLogTool = (ops: HubOps): ReturnType<typeof tool<typeof log>> =>
@@ -220,7 +225,7 @@ export const gitLogTool = (ops: HubOps): ReturnType<typeof tool<typeof log>> =>
     GIT_LOG_DESCRIPTION,
     log,
     async (input) => runTool('git log refused', async () => ops.git.log(input)),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const gitShowTool = (ops: HubOps): ReturnType<typeof tool<typeof show>> =>
@@ -229,7 +234,7 @@ export const gitShowTool = (ops: HubOps): ReturnType<typeof tool<typeof show>> =
     GIT_SHOW_DESCRIPTION,
     show,
     async (input) => runTool('git show refused', async () => ops.git.show(input)),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const gitReadTool = (ops: HubOps): ReturnType<typeof tool<typeof read>> =>
@@ -238,7 +243,7 @@ export const gitReadTool = (ops: HubOps): ReturnType<typeof tool<typeof read>> =
     GIT_READ_DESCRIPTION,
     read,
     async (input) => runTool('git read refused', async () => ops.git.read(input)),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
 
 export const gitCommitTool = (ops: HubOps): ReturnType<typeof tool<typeof commit>> =>
@@ -266,4 +271,4 @@ export const gitAttachGithubTool = (ops: HubOps): ReturnType<typeof tool<typeof 
     runTool('Attach refused', async () => ops.git.attachGithub(input)),
   );
 
-export { reasonField };
+export { hubWrittenReasonField };

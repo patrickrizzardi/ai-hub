@@ -4,7 +4,7 @@ import { blockedByValues, taskStatuses, verdicts } from '../../../../shared/vali
 import { CLAIM_EVIDENCE_MAX } from '../../../../shared/validation/ClaimEvidence';
 import type { TaskView } from '../../../../shared/validation/Board';
 import { escapePromptText } from '../../notes/promptText';
-import { failure, toolText } from './contract';
+import { failure, reasonField, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_READS } from '../../../../shared/ownerText';
 
@@ -78,7 +78,7 @@ const moveInput = {
     .array(
       z.object({
         stepId: z.number().int().positive().describe('From read_task, or from the refusal'),
-        reason: z.string().min(1).max(2000).describe('Why this step will not be done'),
+        reason: reasonField({ max: 2000, describe: 'Why this step will not be done' }),
       }),
     )
     .max(200)

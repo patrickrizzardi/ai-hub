@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { escapePromptText } from '../../notes/promptText';
 import { durationText, questionText } from './agentReportText';
-import { failure, toolText } from './contract';
+import { failure, toolText, readOnly } from './contract';
 import type { HubOps, StatusEntry } from './contract';
 
 /*
@@ -65,5 +65,5 @@ export const agentStatusTool = (ops: HubOps): ReturnType<typeof tool<typeof inpu
         return failure('Status refused', error);
       }
     },
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );
