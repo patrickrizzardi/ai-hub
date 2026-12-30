@@ -703,3 +703,31 @@ export const sendHubMessage = async (
   fromSessionId: string | null,
 ): Promise<void> =>
   deliverHubMessage(userId, sessionId, { text, fromSessionId, attachments: NO_ATTACHMENTS });
+
+const logTellFailure =
+  (logContext: string) =>
+  (error: unknown): void => {
+    console.error(logContext, error);
+  };
+
+interface HubText {
+  text: string;
+  fromSessionId?: string | null;
+}
+
+export const tellOrLog = async (
+  userId: number,
+  sessionId: string,
+  { text, fromSessionId }: HubText,
+  logContext: string,
+): Promise<void> =>
+  sendHubMessage(userId, sessionId, text, fromSessionId ?? null).catch(logTellFailure(logContext));
+
+export const tellInBackground = (
+  userId: number,
+  sessionId: string,
+  { text, fromSessionId }: HubText,
+  logContext: string,
+): void => {
+  sendHubMessage(userId, sessionId, text, fromSessionId ?? null).catch(logTellFailure(logContext));
+};

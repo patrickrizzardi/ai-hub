@@ -21,7 +21,7 @@ import { usableTarget } from '../hostAccess/servers';
 import { SSH_STREAM_MAX_BYTES } from '../hostAccess/sshLimits';
 import type { RunOutput, ServerTarget } from '../hostAccess/transport';
 import { loadRedactor } from '../secrets/userRedactor';
-import { sendHubMessage } from './dispatch';
+import { tellOrLog } from './dispatch';
 import { sshJobEndMessage } from './hubMessage';
 import type { SshJobEnd } from './hubMessage';
 import { combined, transportText } from './hubSsh';
@@ -137,14 +137,12 @@ const tellSession = async (row: PendingDetachedCommand, end: SshJobEnd): Promise
     console.warn(`Detached ssh job ${row.jobId} ended, but its session is gone: nobody was told`);
     return;
   }
-  try {
-    await sendHubMessage(row.userId, row.sessionId, sshJobEndMessage(end), null);
-  } catch (error) {
-    console.error(
-      `Telling session ${row.sessionId} of detached ssh job ${row.jobId} failed`,
-      error,
-    );
-  }
+  await tellOrLog(
+    row.userId,
+    row.sessionId,
+    { text: sshJobEndMessage(end) },
+    `Telling session ${row.sessionId} of detached ssh job ${row.jobId} failed`,
+  );
 };
 
 // Closes the row as failed with `reason` and tells the session; true when the row was closed.
