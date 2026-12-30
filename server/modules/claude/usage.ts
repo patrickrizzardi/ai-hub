@@ -248,6 +248,20 @@ export interface TurnTokens {
   cacheWrite: number;
 }
 
+export const noTokens: TurnTokens = Object.freeze({
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+});
+
+export const addTokens = (a: TurnTokens, b: TurnTokens): TurnTokens => ({
+  input: a.input + b.input,
+  output: a.output + b.output,
+  cacheRead: a.cacheRead + b.cacheRead,
+  cacheWrite: a.cacheWrite + b.cacheWrite,
+});
+
 /*
  * Writes one usage row per model family for a finished turn and returns this turn's cost and the
  * session's running total, both in micros, and the tokens the turn spent.
@@ -273,15 +287,17 @@ export const recordUsage = async (
   const reported = reportedTotals(result);
   const rows: Array<UsageCreationAttributes> = [];
   let turnMicros = 0;
-  const turnTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let turnTokens = noTokens;
   for (const [model, now] of reported) {
     const before = baseline.get(model) ?? zero();
     const turn = rowShare(before, now);
     turnMicros += turn.costMicros;
-    turnTokens.input += turn.inputTokens;
-    turnTokens.output += turn.outputTokens;
-    turnTokens.cacheRead += turn.cacheReadTokens;
-    turnTokens.cacheWrite += turn.cacheCreationTokens;
+    turnTokens = addTokens(turnTokens, {
+      input: turn.inputTokens,
+      output: turn.outputTokens,
+      cacheRead: turn.cacheReadTokens,
+      cacheWrite: turn.cacheCreationTokens,
+    });
     rows.push({
       accountId: session.accountId,
       sessionId: session.id,
