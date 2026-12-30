@@ -1,5 +1,6 @@
 import type { PullRow } from '@shared/validation/PullList';
 
+import { clamp } from '@/lib/clamp';
 import { pad } from '@/lib/duration';
 
 import { matchesSearch } from '../../library/logic/libraryLists';
@@ -120,7 +121,7 @@ export interface PullPage {
 
 export const pageOf = (rows: ReadonlyArray<ListedPull>, requestedPage: number): PullPage => {
   const pageCount = Math.max(1, Math.ceil(rows.length / PULLS_PER_PAGE));
-  const page = Math.min(Math.max(requestedPage, 1), pageCount);
+  const page = clamp(requestedPage, 1, pageCount);
   const start = (page - 1) * PULLS_PER_PAGE;
   const shown = rows.slice(start, start + PULLS_PER_PAGE);
   return {
