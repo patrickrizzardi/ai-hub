@@ -9,6 +9,7 @@ import { handlePullRequest } from './pullDelivery';
 import { handled, ignored } from './answer';
 import type { DeliveryAnswer } from './answer';
 import { refreshAfterPushSoon } from './pushDelivery';
+import { parseJsonOr } from '../../../shared/utils/parseJsonOr';
 
 export type { DeliveryAnswer } from './answer';
 
@@ -21,14 +22,6 @@ export interface Delivery {
 const UNSIGNED: DeliveryAnswer = { status: 401, error: 'Not signed by GitHub for this repository' };
 
 const RepositoryOnlySchema = v.object({ repository: v.object({ full_name: v.string() }) });
-
-const parseJson = (rawBody: Buffer | string): unknown => {
-  try {
-    return JSON.parse(rawBody.toString('utf8'));
-  } catch {
-    return null;
-  }
-};
 
 const projectsOfRepository = async (slug: string): Promise<Array<Project>> =>
   Project.findAll({
@@ -62,7 +55,7 @@ const projectsSignedFor = async (
 };
 
 export const receiveDelivery = async (delivery: Delivery): Promise<DeliveryAnswer> => {
-  const body = parseJson(delivery.rawBody);
+  const body = parseJsonOr(delivery.rawBody, null);
   const named = v.safeParse(RepositoryOnlySchema, body);
   if (!named.success) return UNSIGNED;
   const projects = await projectsSignedFor(

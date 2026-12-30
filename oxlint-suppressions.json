@@ -8039,7 +8039,7 @@
   },
   "server/modules/github/client.ts": {
     "local/no-prose-comments": {
-      "count": 26
+      "count": 25
     }
   },
   "server/modules/github/usageLog.ts": {
@@ -8454,7 +8454,7 @@
   },
   "server/modules/mcp/imageBlocks.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 8
     }
   },
   "server/modules/mcp/oauthConnect.ts": {

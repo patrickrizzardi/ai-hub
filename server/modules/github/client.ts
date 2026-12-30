@@ -21,6 +21,7 @@ import type { UsageSnapshot } from './budget';
 import { currentCall } from './callContext';
 import type { CallContext } from './callContext';
 import { EtagCache } from './etagCache';
+import { parseJsonOr } from '../../../shared/utils/parseJsonOr';
 import { messageQuoting } from '../quotedText';
 import type { MessageWithQuote, QuotedText } from '../quotedText';
 
@@ -274,19 +275,9 @@ const reach = async (path: string, url: string, init: RequestInit): Promise<Resp
   }
 };
 
-// A body's text as JSON, or null when it is empty or not JSON.
-const parseJson = (text: string): unknown => {
-  if (text === '') return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
-};
-
 // A body as JSON, or null when it is empty or not JSON.
 const jsonOf = async (response: Response): Promise<unknown> =>
-  parseJson(await response.text().catch(() => ''));
+  parseJsonOr(await response.text().catch(() => ''), null);
 
 interface ListRead<T> {
   items: Array<T>;
@@ -346,7 +337,7 @@ export const createGithubApi = (
     if (response.status === 304 && cached !== undefined) {
       return {
         response,
-        parsed: parseJson(cached.text),
+        parsed: parseJsonOr(cached.text, null),
         link: response.headers.get('link') ?? cached.link,
         fromCache: true,
       };
@@ -357,7 +348,7 @@ export const createGithubApi = (
     if (cacheable && response.ok && etag !== null && text !== '') {
       etags.set(token, url, { etag, text, link });
     }
-    return { response, parsed: parseJson(text), link, fromCache: false };
+    return { response, parsed: parseJsonOr(text, null), link, fromCache: false };
   };
 
   const request: GithubApi['request'] = async <T>(
