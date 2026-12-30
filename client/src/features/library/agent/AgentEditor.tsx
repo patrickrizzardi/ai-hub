@@ -95,9 +95,7 @@ const projectItemGroups = (
   readonly runbooks: ReadonlyArray<ProjectItemGroup>;
 } => {
   const shared = { attached: true, byHand: false, excluded: false, alsoRoleIds: [] };
-  const attached = projects
-    .filter((project) => reachableProjectIds.includes(project.id))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const attached = byName(projects.filter((project) => reachableProjectIds.includes(project.id)));
   const groups = (
     items: (project: Project) => ReadonlyArray<ProjectItemGroup['items'][number]>,
   ): Array<ProjectItemGroup> =>
