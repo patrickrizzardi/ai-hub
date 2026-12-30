@@ -1,6 +1,7 @@
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { orWhenMissing } from '../fsMissing';
+import { listPids } from '../procPids';
 import { failed, succeeded } from './transport';
 import type { Result } from './transport';
 import { isHubOwnedFolder } from './workFolder';
@@ -19,7 +20,7 @@ import { isHubOwnedFolder } from './workFolder';
 
 const PROGRAMS = new Set(['ssh', 'ssh-agent']);
 
-const commandLineOf = async (pid: string): Promise<string> => {
+const commandLineOf = async (pid: number): Promise<string> => {
   try {
     const raw = await Bun.file(`/proc/${pid}/cmdline`).text();
     return raw.replaceAll('\0', ' ');
@@ -36,11 +37,11 @@ const belongsTo = (commandLine: string, folder: string): boolean =>
 export const sweepOrphans = async (folder: string): Promise<Result<{ ended: number }>> => {
   let ended = 0;
   try {
-    for (const entry of await readdir('/proc')) {
-      if (!/^[0-9]+$/.test(entry) || Number(entry) === process.pid) continue;
-      if (!belongsTo(await commandLineOf(entry), folder)) continue;
+    for (const pid of await listPids()) {
+      if (pid === process.pid) continue;
+      if (!belongsTo(await commandLineOf(pid), folder)) continue;
       try {
-        process.kill(Number(entry), 'SIGKILL');
+        process.kill(pid, 'SIGKILL');
         ended += 1;
       } catch {
         // gone already, or not ours to end: either way not holding a key of this hub's
