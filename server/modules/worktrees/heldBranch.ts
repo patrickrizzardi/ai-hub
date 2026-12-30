@@ -55,13 +55,13 @@ export const holderRefusal = async (
   const [holder] = await holdersOf(taken);
   if (holder === undefined) {
     return new WorktreeError(
-      `The branch ${taken.branch} was taken by another worktree of this project while this one was made, or this session got a worktree meanwhile. Try again.`,
+      `The branch ${taken.branch} was taken by another worktree of this project while this one was made, or this session got one meanwhile. Try again.`,
     );
   }
   const who =
     holder.sessionId === null
       ? "a worktree of the owner's own"
-      : `the worktree of session ${holder.sessionId}`;
+      : `another session's worktree, session ${holder.sessionId}`;
   const state = (await tools.exists(holder.path))
     ? 'its folder is still there'
     : `its folder is gone, but it was kept: ${keptBecause.get(holder.id) ?? (await tools.assessLoss(holder)).lost ?? 'it is held by a removal under way'}`;
