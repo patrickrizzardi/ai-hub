@@ -8,6 +8,7 @@ import { PROGRESS_INTERVAL_MS, throttledProgress } from './progress';
 import { claimRun, finishRun, loadRunConfig, recordProgress } from './settings';
 import type { RunConfig } from './settings';
 import type { S3Target } from './s3';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * One scheduled run: claim it (one at a time; a run already going is skipped), run the backup
@@ -97,9 +98,7 @@ export const runBackup = async (overrides: Partial<RunDeps> = {}): Promise<RunRe
     send: (bytesSent) => {
       progressWrites = progressWrites.then(async () =>
         recordProgress(bytesSent).catch((error: unknown) => {
-          console.warn(
-            `Database backup progress could not be recorded: ${error instanceof Error ? error.message : String(error)}`,
-          );
+          console.warn(`Database backup progress could not be recorded: ${errorText(error)}`);
         }),
       );
     },

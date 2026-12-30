@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { listPidsSync } from '../procPids';
+import { errorText } from '../../../shared/utils/errorText';
 
 const LISTEN_STATE = '0A';
 const MAX_PROCESSES_SHOWN = 20;
@@ -72,7 +73,7 @@ export const describeInside = (bubblewrapPid: number, devtoolsPort: number): Ins
     try {
       return descendantsOf(bubblewrapPid);
     } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+      return errorText(error);
     }
   })();
   if (typeof listed === 'string') {

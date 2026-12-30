@@ -4,6 +4,7 @@ import { runReport } from './runReport';
 import { bindWatchToRun, deleteWatch, pendingWatches, purgeStaleWatches } from './store';
 import type { RunWatch } from './store';
 import type { RunWatchDeps } from './types';
+import { errorText } from '../../../shared/utils/errorText';
 
 const COLLECT_INTERVAL_MS = 30_000;
 const VERIFIED_COLLECT_INTERVAL_MS = 10 * 60_000;
@@ -107,7 +108,7 @@ const collectMatching = async (deps: RunWatchDeps, filter: WatchFilter): Promise
     try {
       if (await collectWatch(deps, watch)) delivered += 1;
     } catch (error) {
-      warnOnce(watch.id, error instanceof Error ? error.message : String(error));
+      warnOnce(watch.id, errorText(error));
     }
   }
   return delivered;

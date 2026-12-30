@@ -1,4 +1,5 @@
 import { ToolchainsError } from './errors';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * How the hub talks to a toolchain's vendor: a plain fetch from the hub's own container, never
@@ -32,9 +33,6 @@ export const discard = async (answer: Response): Promise<void> => {
   await answer.body?.cancel().catch(() => undefined);
 };
 
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 // One request, no redirect followed; no answer at all is ToolchainsError vendorFailed.
 const send = async (
   label: string,
@@ -46,7 +44,7 @@ const send = async (
     return await fetch(at, { method, redirect: 'manual', signal });
   } catch (error) {
     throw new ToolchainsError(
-      `${label}'s vendor at ${at.origin} did not answer: ${reasonOf(error)}`,
+      `${label}'s vendor at ${at.origin} did not answer: ${errorText(error)}`,
       'conflict',
       'vendorFailed',
     );
@@ -149,7 +147,7 @@ export const vendorGet = (
     }
     const body = await cappedText(answer).catch((error: unknown) => {
       throw new ToolchainsError(
-        `${label}'s vendor stopped answering for ${url}: ${reasonOf(error)}`,
+        `${label}'s vendor stopped answering for ${url}: ${errorText(error)}`,
         'conflict',
         'vendorFailed',
       );

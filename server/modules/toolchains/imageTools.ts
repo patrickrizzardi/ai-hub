@@ -1,4 +1,5 @@
 import type { ImageToolView } from '../../../shared/validation/Toolchains';
+import { errorText } from '../../../shared/utils/errorText';
 
 // cspell:words magick
 
@@ -81,7 +82,7 @@ const readOne = async (tool: ImageTool, run: RunCommand): Promise<ImageToolView>
       tool: name,
       label,
       version: null,
-      error: `\`${tool.command} ${tool.args.join(' ')}\` failed: ${error instanceof Error ? error.message : String(error)}`,
+      error: `\`${tool.command} ${tool.args.join(' ')}\` failed: ${errorText(error)}`,
     };
   }
 };

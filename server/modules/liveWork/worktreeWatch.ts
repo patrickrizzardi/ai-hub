@@ -4,6 +4,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WatchHandlers } from '../eventWork';
 import { folderIsIgnored, foldersGitSees } from '../git';
+import { errorText } from '../../../shared/utils/errorText';
 
 const MAX_WATCHED_FOLDERS = 5_000;
 
@@ -46,9 +47,7 @@ export const watchWorktreeFolders = async (
       });
       watchers.set(folder, watcher);
     } catch (error) {
-      trouble(
-        `the watch of ${join(worktreePath, folder)} could not be armed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      trouble(`the watch of ${join(worktreePath, folder)} could not be armed: ${errorText(error)}`);
     }
   };
 
@@ -77,9 +76,7 @@ export const watchWorktreeFolders = async (
     }
     if (!stats.isDirectory() || watchers.has(entry)) return;
     armNewTree(entry).catch((error: unknown) => {
-      trouble(
-        `the new folder ${entry} could not be watched: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      trouble(`the new folder ${entry} could not be watched: ${errorText(error)}`);
     });
   };
 

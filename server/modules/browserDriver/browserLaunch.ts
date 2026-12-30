@@ -21,6 +21,7 @@ import { dialReach } from './reach';
 import type { DialApp } from './reach';
 import type { HostEntry } from './hostEntry';
 import { hubOutsideAccess } from './outsideConnect';
+import { errorText } from '../../../shared/utils/errorText';
 
 // cspell:words bwrap webrtc
 
@@ -216,7 +217,7 @@ export const launchConfinedBrowser =
             dials.answered += 1;
             return socket;
           } catch (error) {
-            dials.lastError = error instanceof Error ? error.message : String(error);
+            dials.lastError = errorText(error);
             throw error;
           }
         },
@@ -235,7 +236,7 @@ export const launchConfinedBrowser =
               output: [stderr(), stdout()].filter((part) => part !== '').join('\n'),
             });
           } catch (error) {
-            return `The browser could not be examined: ${error instanceof Error ? error.message : String(error)}`;
+            return `The browser could not be examined: ${errorText(error)}`;
           }
         },
         close: async () => {

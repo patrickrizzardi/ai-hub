@@ -25,6 +25,7 @@ import { watchWorktreeFolders } from './worktreeWatch';
 import type { UntrackedCounts } from './worktreeChanges';
 import { bucketsAt, newWriteMeter, rolledTo, withWrites } from './writeMeter';
 import type { WriteMeter } from './writeMeter';
+import { errorText } from '../../../shared/utils/errorText';
 
 // The presence entries still within their hold for the worktrees named (presenceStore.ts)
 export { heldPresence };
@@ -190,7 +191,7 @@ const check = async (project: ProjectState, state: WorktreeState): Promise<void>
     state.lastError = null;
   } catch (error) {
     // logged once per distinct failure, not on every poll
-    const why = error instanceof Error ? error.message : String(error);
+    const why = errorText(error);
     if (state.lastError !== why) {
       console.error(`Reading the live changes of worktree ${state.worktreeId} failed`, error);
       state.lastError = why;
