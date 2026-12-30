@@ -3,6 +3,7 @@ import type {
   HandoverReceiver,
   ObserverView,
   HandoverReceivers,
+  SessionBulkRetireResult,
   SessionTreeEntry,
   SessionView,
 } from '@shared/validation/Session';
@@ -25,6 +26,7 @@ export type {
   HandoverReceiver,
   ObserverView,
   HandoverReceivers,
+  SessionBulkRetireResult,
   SessionEvent,
   SessionTreeEntry,
   SessionView,

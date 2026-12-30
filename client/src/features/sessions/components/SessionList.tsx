@@ -23,10 +23,15 @@ import { SortBar } from '../../library/components/ListParts';
 import { useAccounts } from '../../secrets/api/queries';
 import { sourceWords } from '../../secrets/logic/accounts';
 import type { SessionView } from '../api/types';
+import { blockedReasonOf, canRetire, selectionOf } from '../logic/bulkRetire';
 import type { LiveContext } from '../logic/live';
 import { agentStatus } from '../logic/present';
 import type { SessionChip, SessionRow } from '../logic/sessionList';
 import { arrangeRows, chipCount, defaultSessionSort, sessionColumns } from '../logic/sessionList';
+import type { BulkRetireFlow } from '../useBulkRetireFlow';
+import { useBulkRetireFlow } from '../useBulkRetireFlow';
+import { SessionBulkBar } from './SessionBulkBar';
+import { SessionBulkNotice } from './SessionBulkNotice';
 
 const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> = [
   { value: 'all', label: 'All' },
@@ -138,12 +143,14 @@ const Rows = ({
   onSelect,
   liveContext,
   drafting,
+  bulk,
 }: {
   readonly shown: ReadonlyArray<SessionRow>;
   readonly selectedId: string | null;
   readonly onSelect: (id: string) => void;
   readonly liveContext: SessionListProps['liveContext'];
   readonly drafting: boolean;
+  readonly bulk: BulkRetireFlow;
 }): ReactElement => {
   const now = useNow();
   const accounts = useAccounts();
@@ -170,10 +177,13 @@ const Rows = ({
       </Badge>
     );
   return (
-    <ListBox aria-label="Sessions">
-      {drafting ? <DraftRow /> : null}
-      {shown.map(({ session, agent, project, context, handedTo, dispatchedBy }) => {
+    <ListBox aria-label="Sessions" multiselectable={bulk.selecting} scrolls={false}>
+      {drafting && !bulk.selecting ? <DraftRow /> : null}
+      {shown.map((row) => {
+        const { session, agent, project, context, handedTo, dispatchedBy } = row;
         const relation = relationTag(handedTo, dispatchedBy);
+        const reason = blockedReasonOf(row);
+        const ticked = bulk.ticked.has(session.id) && canRetire(row);
         const fill = liveContext?.id === session.id ? liveContext.context : context;
         const dot = dotFor(session);
         return (
@@ -214,8 +224,16 @@ const Rows = ({
               )
             }
             {...(fill === null ? {} : { progress: fill.percent })}
-            selected={session.id === selectedId}
-            onSelect={() => onSelect(session.id)}
+            {...(bulk.selecting
+              ? {
+                  checked: ticked,
+                  leadingAfterBox: true,
+                  selected: ticked,
+                  dimmed: bulk.slow && ticked,
+                  onSelect: () => bulk.toggle(session.id),
+                  ...(reason === null ? {} : { disabledReason: reason }),
+                }
+              : { selected: session.id === selectedId, onSelect: () => onSelect(session.id) })}
           />
         );
       })}
@@ -264,6 +282,51 @@ const listStatus = (props: SessionListProps, shown: number): ReactElement | null
   ) : null;
 };
 
+const selectOff = (props: SessionListProps, chip: SessionChip, eligible: number): string | null => {
+  if (props.status === 'pending') {
+    return 'The sessions are still loading.';
+  }
+  if (props.status === 'error') {
+    return 'The sessions could not be loaded.';
+  }
+  if (props.rows.length === 0) {
+    return 'No sessions to select yet.';
+  }
+  if (chip === 'retired') {
+    return 'Retired sessions are already set aside. Open one to bring it back.';
+  }
+  return eligible === 0
+    ? 'Nothing shown here can retire: clear the search or pick another filter.'
+    : null;
+};
+
+const SelectButton = ({
+  bulk,
+  off,
+}: {
+  readonly bulk: BulkRetireFlow;
+  readonly off: string | null;
+}): ReactElement => (
+  <Tooltip
+    content={
+      off ??
+      (bulk.selecting
+        ? 'Leave selecting. Your ticks are dropped.'
+        : 'Tick several sessions and retire them together. Nothing changes until you press Retire.')
+    }
+  >
+    <Button
+      variant="secondary"
+      className="px-2.5 py-2 max-sm:min-h-10"
+      aria-pressed={bulk.selecting}
+      disabled={bulk.selecting ? bulk.slow : off !== null}
+      onClick={bulk.selecting ? bulk.stop : bulk.start}
+    >
+      {bulk.selecting ? 'Done' : 'Select'}
+    </Button>
+  </Tooltip>
+);
+
 /**
  * The left list: sessions you started, with search, filter chips and a sort row. Each row reads
  * title, agent and project, how long ago, and the context line "62% · 124k / 200k" above a bottom
@@ -274,9 +337,13 @@ export const SessionList = (props: SessionListProps): ReactElement => {
   const [search, setSearch] = useState('');
   const [chip, setChip] = useState<SessionChip>('all');
   const [sort, setSort] = useState<SortState>(defaultSessionSort);
+  const bulk = useBulkRetireFlow();
   const shown = arrangeRows(rows, search, chip, sort);
   const liveCount = chipCount(rows, 'live');
   const status = listStatus(props, shown.length);
+  const selection = selectionOf(rows, shown, bulk.ticked);
+  const titleOf = (sessionId: string): string =>
+    rows.find((row) => row.session.id === sessionId)?.session.title ?? 'Untitled session';
 
   return (
     <>
@@ -300,18 +367,27 @@ export const SessionList = (props: SessionListProps): ReactElement => {
         }
       />
       <div className="grid flex-none grid-cols-[minmax(0,1fr)] gap-2 px-3 pb-3">
-        <SearchBox
-          value={search}
-          onValueChange={setSearch}
-          placeholder="Search"
-          aria-label="Search sessions"
-        />
+        <div className="flex gap-2">
+          <SearchBox
+            value={search}
+            onValueChange={setSearch}
+            placeholder="Search"
+            aria-label="Search sessions"
+            className="flex-1"
+          />
+          <SelectButton bulk={bulk} off={selectOff(props, chip, selection.eligibleShown.length)} />
+        </div>
         <div role="group" aria-label="Filter sessions" className="flex flex-wrap gap-0.5">
           {chips.map((option) => (
             <FilterChip
               key={option.value}
               pressed={chip === option.value}
-              onPressedChange={() => setChip(option.value)}
+              onPressedChange={() => {
+                setChip(option.value);
+                if (option.value === 'retired' && bulk.selecting) {
+                  bulk.stop();
+                }
+              }}
               count={chipCount(rows, option.value)}
               className="px-[7px]"
               {...(option.tip === undefined ? {} : { tip: option.tip })}
@@ -322,15 +398,38 @@ export const SessionList = (props: SessionListProps): ReactElement => {
         </div>
         <SortBar noun="sessions" columns={sessionColumns} sort={sort} onSortChange={setSort} />
       </div>
-      {status ?? (
-        <Rows
-          shown={shown}
-          selectedId={selectedId}
-          onSelect={onSelect}
-          liveContext={liveContext}
-          drafting={props.drafting}
+      {bulk.selecting ? (
+        <SessionBulkBar
+          selection={selection}
+          phase={bulk.phase}
+          slow={bulk.slow}
+          onSelectAll={() => bulk.tick(selection.eligibleShown.map((row) => row.session.id))}
+          onClear={bulk.clear}
+          onRetire={() => bulk.retire(selection.tickedIds)}
         />
-      )}
+      ) : null}
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+        {bulk.notice === null ? null : (
+          <SessionBulkNotice
+            notice={bulk.notice}
+            phase={bulk.phase}
+            selecting={bulk.selecting}
+            titleOf={titleOf}
+            onUndo={bulk.undo}
+            onDismiss={bulk.dismiss}
+          />
+        )}
+        {status ?? (
+          <Rows
+            shown={shown}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            liveContext={liveContext}
+            drafting={props.drafting}
+            bulk={bulk}
+          />
+        )}
+      </div>
     </>
   );
 };

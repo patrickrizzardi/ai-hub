@@ -30,6 +30,7 @@ import type { ReactionHub } from './reactionRoutes';
 import { reactionHub, reactionRoute } from './reactionRoutes';
 import { imageRoutes, rootId, stamp } from './testRoutes';
 import { recordedRoute } from './walkthroughRoutes';
+import { bulkRetireFake } from './bulkRetireFake';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
 
@@ -299,6 +300,7 @@ export interface SessionsServer {
   readonly holdPin: () => () => void;
   /** The next pin is refused with 409 and this message. */
   readonly refuseNextPin: (message: string) => void;
+  readonly dropNextBulkRetire: () => void;
 }
 
 /** The most entries one page of the fake transcript holds, so a long one is read in several pages. */
@@ -335,6 +337,21 @@ const suggestionTextsOf = (
   return texts;
 };
 
+/**
+ * The planner works in two projects, listed with the one the root session runs in second, so a
+ * start that defaults to the first project of the agent shows up as the wrong one.
+ */
+const plannerInTwoProjects = (library: ReturnType<typeof fakeServer>): void => {
+  const [firstProject] = library.library.projects;
+  if (firstProject !== undefined) {
+    library.library.projects.push({ ...firstProject, id: 2, name: 'claude-v3' });
+  }
+  const planner = library.library.agents.find((agent) => agent.id === 3);
+  if (planner !== undefined) {
+    planner.projectIds = [2, 1];
+  }
+};
+
 /** The hub with one top-level session that has dispatched one agent, both running. */
 export const fakeSessionsServer = (
   /** Entries a session's transcript holds instead of its default words. */
@@ -350,11 +367,13 @@ export const fakeSessionsServer = (
     questions = {},
     walkthroughs = {},
     others = [],
+    refuseBulkRetire = {},
     topLevelAnswersEvery = false,
     reactions = reactionHub(),
   }: {
     /** More top-level sessions, such as another project's, which GET /sessions lists beside the root. */
     readonly others?: ReadonlyArray<SessionTreeEntry>;
+    readonly refuseBulkRetire?: Readonly<Record<string, string>>;
     /** Set to make GET /sessions?topLevel=true answer every session, dispatched ones too, as a stale or wrong answer would. */
     readonly topLevelAnswersEvery?: boolean;
     readonly reactions?: ReactionHub;
@@ -384,16 +403,9 @@ export const fakeSessionsServer = (
   const tree = [sessionEntry(rootId, rootOver), childEntry()];
   // another top-level session, the executor's, which GET /sessions lists beside the root's tree
   const receiver = receiverEntry();
-  // the planner works in two projects, listed with the one the root session runs in second, so a
-  // start that defaults to the first project of the agent shows up as the wrong one
-  const [firstProject] = library.library.projects;
-  if (firstProject !== undefined) {
-    library.library.projects.push({ ...firstProject, id: 2, name: 'claude-v3' });
-  }
-  const planner = library.library.agents.find((agent) => agent.id === 3);
-  if (planner !== undefined) {
-    planner.projectIds = [2, 1];
-  }
+  const otherRows = [...others];
+  const bulkRetire = bulkRetireFake([tree, otherRows], refuseBulkRetire, requests);
+  plannerInTwoProjects(library);
   const json = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), {
       status,
@@ -560,6 +572,9 @@ export const fakeSessionsServer = (
       requests.push({ method, path });
       return json(checklists[checklist[1]] ?? { items: [] });
     }
+    if (method === 'PATCH' && path === '/sessions') {
+      return bulkRetire.route(init?.body);
+    }
     const control = /^\/agent-controls\/([^/]+)\/(pause|stop|kill|resume)$/.exec(path);
     if (control !== null && method === 'POST') {
       requests.push({ method, path });
@@ -577,7 +592,7 @@ export const fakeSessionsServer = (
 
   /** One of `others`: its row, or its tree, which is only itself. */
   const otherRoute = (path: string): Response | undefined => {
-    const held = others.find((entry) => path.startsWith(`/sessions/${entry.id}`));
+    const held = otherRows.find((entry) => path.startsWith(`/sessions/${entry.id}`));
     if (held === undefined) {
       return undefined;
     }
@@ -589,12 +604,12 @@ export const fakeSessionsServer = (
 
   /** GET /sessions: with topLevel no dispatched session but a handed-over one, as the hub lists them; else the read asked for. */
   const listRoute = (params: URLSearchParams): Response => {
-    const every = [...tree, receiver, ...others];
+    const every = [...tree, receiver, ...otherRows];
     if (params.get('topLevel') === 'true') {
       return json(
         topLevelAnswersEvery
           ? every
-          : [...tree.slice(0, 1), ...others].filter(
+          : [...tree.slice(0, 1), ...otherRows].filter(
               (entry) => entry.parentSessionId === null || entry.handedTo !== null,
             ),
       );
@@ -666,6 +681,7 @@ export const fakeSessionsServer = (
     refuseNextPin: (message) => {
       pinRefusal = message;
     },
+    dropNextBulkRetire: bulkRetire.dropNext,
   };
 };
 
