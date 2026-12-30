@@ -1,5 +1,8 @@
-import { chmodSync, existsSync, rmSync, symlinkSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { chmodSync, closeSync, existsSync, openSync, rmSync, symlinkSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { sshBinDir } from '../modules/hostAccess/sshBinaries';
@@ -9,12 +12,15 @@ import { fetchedOpenssh } from './fetchedOpenssh';
  * A throwaway, unprivileged sshd for the host-access tests when there is no compose `sshd-test`
  * service (a run with bun directly, on a machine with OpenSSH installed): generated host and user
  * keys in a temp folder, the observe key tied by a forced command to the probe wrapper
- * (sshd-test/probe-wrapper.sh, the same one the compose service uses), a free port on 127.0.0.1.
+ * (sshd-test/probe-wrapper.sh, the same one the compose service uses), a port on 127.0.0.1 that this
+ * process binds itself (port 0) and that sshd, which rejects port 0, serves one connection at a time
+ * through `sshd -i`, one process per connection.
  * sshd runs as the user running the tests, the only account an unprivileged sshd can log in, so the
  * observe and admin accounts are that user told apart by their keys, and the denied account is a
- * name AllowUsers does not list. It starts once per test process and is stopped, and its folder
- * removed, by a watchdog shell when the test process is gone, however it went (a crash included).
- * O(1) process starts: four ssh-keygen in parallel, one sshd, a poll of its port.
+ * name AllowUsers does not list. It starts once per test process; its folder is removed by a
+ * watchdog shell when the test process is gone, however it went (a crash included), and each sshd
+ * ends with its connection. O(1) process starts at setup: four ssh-keygen in parallel, one
+ * `sshd -t`.
  *
  * The programs come from HUB_SSH_BIN_DIR, else PATH. The connector reads only HUB_SSH_BIN_DIR, so
  * when it does not hold ssh, ssh-agent and ssh-add, this points it at a folder of links to the ones
@@ -23,19 +29,12 @@ import { fetchedOpenssh } from './fetchedOpenssh';
 
 const SERVER_PROGRAMS = ['ssh', 'ssh-agent', 'ssh-add', 'ssh-keyscan', 'scp'] as const;
 const PROGRAMS_THE_TESTS_RUN = [...SERVER_PROGRAMS, 'ssh-keygen', 'sshd'] as const;
-const START_ATTEMPTS = 3;
-// sshd in the background of a shell that outlives nothing: once the test process is gone (the
-// shell's parent), sshd is stopped and the test folder removed, so a crashed or killed run leaves
-// neither behind. A failed start (sshd gone while the parent lives) leaves the folder to a retry.
+// A shell that outlives nothing: once the test process is gone (the shell's parent), the test
+// folder is removed, so a crashed or killed run leaves none behind.
 const WATCHDOG = [
-  '"$@" & sshd_pid=$!',
-  'trap \'kill "$sshd_pid"; exit\' TERM',
-  'while kill -0 "$PPID" 2>/dev/null && kill -0 "$sshd_pid" 2>/dev/null; do sleep 0.2; done',
-  'kill "$sshd_pid" 2>/dev/null',
-  'kill -0 "$PPID" 2>/dev/null || rm -rf "$HUB_SSHD_FOLDER"',
+  'while kill -0 "$PPID" 2>/dev/null; do sleep 0.2; done',
+  'rm -rf "$HUB_SSHD_FOLDER"',
 ].join('\n');
-const READY_WAIT_MS = 600;
-const READY_POLL_MS = 5;
 const SSHD_TEST_FOLDER = join(import.meta.dir, '..', '..', 'sshd-test');
 const INSTALL_HINT =
   '(Debian/Ubuntu: `apt-get install openssh-server openssh-client`; Alpine: `apk add openssh`), or put sshd, ssh, ssh-agent, ssh-add and ssh-keygen in a folder named by HUB_SSH_BIN_DIR';
@@ -94,31 +93,6 @@ const accountName = async (): Promise<string> => {
     throw new Error('`id -un` could not name the account running the tests');
   }
   return name.trim();
-};
-
-const freePort = (): number => {
-  const listener = Bun.listen({
-    hostname: '127.0.0.1',
-    port: 0,
-    socket: { data: () => undefined },
-  });
-  const { port } = listener;
-  listener.stop(true);
-  return port;
-};
-
-const accepts = async (port: number): Promise<boolean> => {
-  try {
-    const socket = await Bun.connect({
-      hostname: '127.0.0.1',
-      port,
-      socket: { data: () => undefined },
-    });
-    socket.end();
-    return true;
-  } catch {
-    return false;
-  }
 };
 
 // sshd's own helper programs, which an sshd kept outside the default folders needs named
@@ -209,89 +183,107 @@ const startIn = async (
   );
 
   const username = await accountName();
-  for (let attempt = 1; ; attempt += 1) {
-    const port = freePort();
-    const config = join(folder, 'sshd_config');
-    await writeFile(
-      config,
-      [
-        `Port ${port}`,
-        'ListenAddress 127.0.0.1',
-        `HostKey ${join(folder, 'host_key')}`,
-        `AuthorizedKeysFile ${authorizedKeys}`,
-        `AllowUsers ${username}`,
-        'PubkeyAuthentication yes',
-        'PasswordAuthentication no',
-        'KbdInteractiveAuthentication no',
-        'UsePAM no',
-        'StrictModes no',
-        // scp copies over this (ssh_fetch)
-        'Subsystem sftp internal-sftp',
-        'PidFile none',
-        // the tests fail logins on purpose and from one address
-        'PerSourcePenalties no',
-        'LogLevel ERROR',
-        '',
-      ].join('\n'),
-    );
-    // to a file: a pipe nobody reads fills up and stops sshd
-    const log = join(folder, 'sshd.log');
-    const child = Bun.spawn(
-      [
-        'sh',
-        '-c',
-        WATCHDOG,
-        'sshd-watchdog',
-        sshd,
-        '-D',
-        '-e',
-        '-f',
-        config,
-        ...helperOptions(sshd),
-      ],
-      {
-        env: {
-          ...Bun.env,
-          HUB_SSHD_FOLDER: folder,
-          ...(libraryFolder === null
-            ? {}
-            : {
-                LD_LIBRARY_PATH: [libraryFolder, Bun.env['LD_LIBRARY_PATH']]
-                  .filter((entry) => entry !== undefined && entry !== '')
-                  .join(':'),
-              }),
-        },
-        stdout: 'ignore',
-        stderr: Bun.file(log),
-        stdin: 'ignore',
-      },
-    );
-    const deadline = Date.now() + READY_WAIT_MS;
-    while (child.exitCode === null && Date.now() < deadline && !(await accepts(port))) {
-      await Bun.sleep(READY_POLL_MS);
-    }
-    if (child.exitCode === null && (await accepts(port))) {
-      const hostKey = (await publicKey('host_key')).split(' ').slice(0, 2).join(' ');
-      return {
-        host: '127.0.0.1',
-        port,
-        user: username,
-        deniedUser: `${username}-denied`,
-        keys: {
-          observe: await readFile(join(folder, 'observe_key'), 'utf8'),
-          admin: await readFile(join(folder, 'admin_key'), 'utf8'),
-          stranger: await readFile(join(folder, 'stranger_key'), 'utf8'),
-        },
-        hostKey,
-      };
-    }
-    child.kill('SIGTERM');
-    const err = (await Bun.file(log).text()).trim();
-    // the port may have been taken between choosing and binding it: try another
-    if (attempt >= START_ATTEMPTS) {
-      throw new Error(`sshd (${sshd}) did not start on 127.0.0.1:${port}: ${err}`);
-    }
+  const config = join(folder, 'sshd_config');
+  await writeFile(
+    config,
+    [
+      `HostKey ${join(folder, 'host_key')}`,
+      `AuthorizedKeysFile ${authorizedKeys}`,
+      `AllowUsers ${username}`,
+      'PubkeyAuthentication yes',
+      'PasswordAuthentication no',
+      'KbdInteractiveAuthentication no',
+      'UsePAM no',
+      'StrictModes no',
+      // scp copies over this (ssh_fetch)
+      'Subsystem sftp internal-sftp',
+      'PidFile none',
+      // the tests fail logins on purpose and from one address
+      'PerSourcePenalties no',
+      'LogLevel ERROR',
+      '',
+    ].join('\n'),
+  );
+  const sshdArguments = ['-e', '-f', config, ...helperOptions(sshd)];
+  const sshdEnvironment = {
+    ...Bun.env,
+    ...(libraryFolder === null
+      ? {}
+      : {
+          LD_LIBRARY_PATH: [libraryFolder, Bun.env['LD_LIBRARY_PATH']]
+            .filter((entry) => entry !== undefined && entry !== '')
+            .join(':'),
+        }),
+  };
+  await run([sshd, '-t', ...sshdArguments]);
+
+  const watchdog = Bun.spawn(['sh', '-c', WATCHDOG, 'sshd-watchdog'], {
+    env: { ...Bun.env, HUB_SSHD_FOLDER: folder },
+    stdout: 'ignore',
+    stderr: 'ignore',
+    stdin: 'ignore',
+  });
+  watchdog.unref();
+  const listener = await listenForSshd(
+    sshd,
+    sshdArguments,
+    sshdEnvironment,
+    join(folder, 'sshd.log'),
+  );
+  const address = listener.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('The sshd front listener reports no TCP port');
   }
+  return {
+    host: '127.0.0.1',
+    port: address.port,
+    user: username,
+    deniedUser: `${username}-denied`,
+    keys: {
+      observe: await readFile(join(folder, 'observe_key'), 'utf8'),
+      admin: await readFile(join(folder, 'admin_key'), 'utf8'),
+      stranger: await readFile(join(folder, 'stranger_key'), 'utf8'),
+    },
+    hostKey: (await publicKey('host_key')).split(' ').slice(0, 2).join(' '),
+  };
+};
+
+// Listens on 127.0.0.1 port 0 and serves each connection with its own `sshd -i`, whose standard
+// input and output are the connection and which ends with it.
+const listenForSshd = async (
+  sshd: string,
+  sshdArguments: Array<string>,
+  env: Record<string, string | undefined>,
+  log: string,
+): Promise<Server> => {
+  const server = createServer((client) => {
+    // to a file: a pipe nobody reads fills up and stops sshd
+    const logDescriptor = openSync(log, 'a');
+    const child = spawn(sshd, ['-i', ...sshdArguments], {
+      env,
+      stdio: ['pipe', 'pipe', logDescriptor],
+    });
+    closeSync(logDescriptor);
+    const { stdin, stdout } = child;
+    if (stdin === null || stdout === null) {
+      child.kill('SIGKILL');
+      client.destroy();
+      return;
+    }
+    client.pipe(stdin);
+    stdout.pipe(client);
+    client.on('error', () => child.kill('SIGKILL'));
+    client.once('close', () => child.kill('SIGKILL'));
+    stdin.on('error', () => client.destroy());
+    child.once('error', () => client.destroy());
+    child.once('close', () => client.destroy());
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen({ host: '127.0.0.1', port: 0 }, resolve);
+  });
+  server.unref();
+  return server;
 };
 
 let started: Promise<NativeSshd> | null = null;

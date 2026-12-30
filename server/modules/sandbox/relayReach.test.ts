@@ -23,12 +23,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-const freePort = (): number => {
-  const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
-  const port = probe.port ?? 0;
-  void probe.stop(true);
-  return port;
-};
+const NOTHING_LISTENS_PORT = 1;
 
 const startRelay = async (withReach: boolean): Promise<{ directory: string; reach: string }> => {
   const directory = mkdtempSync(join(tmpdir(), 'relay-reach-'));
@@ -42,7 +37,7 @@ const startRelay = async (withReach: boolean): Promise<{ directory: string; reac
       RELAY_SCRIPT,
       directory,
       ...(withReach ? [`--reach=${reach}`] : []),
-      `${freePort()}=${join(directory, 'proxy.sock')}`,
+      `0=${join(directory, 'proxy.sock')}`,
       '--',
       process.execPath,
       '-e',
@@ -94,8 +89,7 @@ describe('the relay with --reach', () => {
 
   test('Medium: answers refused for a closed port and for a line that is no port, and keeps serving', async () => {
     const { reach } = await startRelay(true);
-    const closedPort = freePort();
-    for (const line of [`${closedPort}\n`, 'abc\n', '0\n', '70000\n', '123456789012\n']) {
+    for (const line of [`${NOTHING_LISTENS_PORT}\n`, 'abc\n', '0\n', '70000\n', '123456789012\n']) {
       expect((await converse(reach, line)).answer).toBe('refused\n');
     }
     expect((await converse(reach, `${app.port}\n`)).answer).toBe('ok\n');
