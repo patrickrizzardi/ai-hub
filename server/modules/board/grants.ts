@@ -1,4 +1,3 @@
-import { Op } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import BoardGrant from '../../database/models/BoardGrant';
@@ -28,11 +27,15 @@ export const replaceGrants = async (
 ): Promise<Array<BoardGrantView>> => {
   await sequelize.transaction(async (transaction) => {
     const agentIds = [...new Set(grants.map((grant) => grant.agentId))];
-    const owned = await Agent.count({
-      where: { userId, id: { [Op.in]: agentIds } },
+    const ownedAgents = await Agent.findAll({
+      attributes: ['id'],
+      where: { userId },
+      order: [['id', 'ASC']],
+      lock: transaction.LOCK.UPDATE,
       transaction,
     });
-    if (owned !== agentIds.length) {
+    const ownedIds = new Set(ownedAgents.map(({ id }) => id));
+    if (!agentIds.every((agentId) => ownedIds.has(agentId))) {
       throw new BoardError('A grant names an agent that does not exist', 'invalid');
     }
     await BoardGrant.destroy({ where: { userId }, transaction });

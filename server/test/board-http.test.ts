@@ -1053,6 +1053,30 @@ describe('PUT /agents/:id boardGrants', () => {
     ]);
     await socket.close();
   });
+
+  // High tier (data integrity: concurrent writes to one table). Bug caught: two grant writes for
+  // one agent landing together deleting and inserting in separate transactions, so the second
+  // ends in a unique violation answered 500 instead of last write wins.
+  test('High: 500 on concurrent grant writes (PUT /board/grants twice, and against PUT /agents/:id)', async () => {
+    const user = await h.newUser();
+    const mine = await h.newAgent(user, { name: 'Raced' });
+    const before = (await h.api(user, 'GET', `${api}/agents/${mine}`)).json;
+    const boardWrites = Array.from({ length: 6 }, () =>
+      h.api(user, 'PUT', `${api}/board/grants`, [
+        { agentId: mine, status: 'backlog' },
+        { agentId: mine, status: 'parked' },
+      ]),
+    );
+    const agentWrites = Array.from({ length: 6 }, () =>
+      h.api(user, 'PUT', `${api}/agents/${mine}`, bodyOf(before, ['parked', 'backlog'])),
+    );
+    const answers = await Promise.all([...boardWrites, ...agentWrites]);
+    expect(answers.map((answer) => answer.status)).toEqual(answers.map(() => 200));
+    expect((await h.api(user, 'GET', `${api}/board/grants`)).json).toEqual([
+      { agentId: mine, status: 'backlog' },
+      { agentId: mine, status: 'parked' },
+    ]);
+  });
 });
 
 describe('PUT /agents/:id boardAdmin', () => {
