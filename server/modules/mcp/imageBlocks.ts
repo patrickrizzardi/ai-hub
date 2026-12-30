@@ -1,4 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { isRecord } from '../../../shared/utils/isRecord';
 
 /*
  * Turns an image a tool put in its JSON text into an MCP image block the agent can see. Unreal's
@@ -38,9 +39,6 @@ interface FoundImage {
   mimeType: string;
   data: string;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const decodedBytes = (base64: string): number => {
   const padding = base64.length - base64.replace(/=+$/, '').length;

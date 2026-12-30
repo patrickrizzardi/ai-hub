@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve } from 'node:path';
+import { isRecord } from '../../../shared/utils/isRecord';
 import type { PresenceKind } from '../../../shared/validation/LiveWork';
 import { hubPathOf } from '../sandbox/worktreeMount';
 
@@ -26,9 +27,6 @@ export interface PresenceTarget {
   // true when the call is a Grep or a Glob, whose target counts only if it is one regular file
   mustBeSingleFile: boolean;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const textField = (input: Record<string, unknown>, key: string): string | null => {
   const value = input[key];

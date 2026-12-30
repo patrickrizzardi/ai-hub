@@ -1,11 +1,10 @@
+import { isRecord } from '../../../shared/utils/isRecord';
+
 /*
  * The first line a write call changes, 1-based, from the file as it was when the call was made
  * (LiveWork.ts PresenceEntry.line). Pure: the file's text is the caller's read. Null whenever it
  * cannot be told, which the contract allows.
  */
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // The 1-based line `index` falls on.
 const lineAt = (text: string, index: number): number => {
