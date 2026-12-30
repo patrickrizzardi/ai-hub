@@ -6,6 +6,7 @@ import {
   measurementsSettled,
 } from '../claude/context/promptTotalsCache';
 import { unwrapNote } from '../notes/errors';
+import { oneView } from '../oneView';
 import { isAgentLive, onLiveChange } from '../sessions/liveAgents';
 import { findAgent, viewsOf } from './agents';
 import { hasListener, publishRowUpdated } from './rowUpdated';
@@ -51,11 +52,12 @@ const pushWhenMeasured = (userId: number, agentIds: Array<number>): void => {
     });
 };
 
-export const findAgentListView = async (userId: number, id: number): Promise<AgentListView> => {
-  const [view] = await withStatus(userId, [await findAgent(userId, id)]);
-  if (view === undefined) throw new Error(`Agent ${id} has no list view`);
-  return view;
-};
+export const findAgentListView = async (userId: number, id: number): Promise<AgentListView> =>
+  oneView(
+    async (agents) => withStatus(userId, agents),
+    await findAgent(userId, id),
+    () => new Error(`Agent ${id} has no list view`),
+  );
 
 export const pushAgents = async (userId: number, agentIds: Array<number>): Promise<void> => {
   if (agentIds.length === 0 || !hasListener(userId)) return;
