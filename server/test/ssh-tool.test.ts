@@ -12,6 +12,7 @@ import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { forgetRunScratch, noteRunScratch } from '../modules/claude/runScratch';
 import type { RunScratch } from '../modules/claude/runScratch';
 import { fingerprintOf } from '../modules/hostAccess/keyFingerprint';
+import { listPids } from '../modules/procPids';
 import { setEnv } from './envVars';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
@@ -247,9 +248,8 @@ const existsOnServer = async (path: string): Promise<boolean> => {
 const masters = async (user: number, serverId: number): Promise<number> => {
   const alias = `HostKeyAlias=hub-server-${user}-${serverId}`;
   let count = 0;
-  for (const entry of await readdir('/proc')) {
-    if (!/^\d+$/.test(entry)) continue;
-    const argv = await readFile(`/proc/${entry}/cmdline`, 'utf8').catch(() => '');
+  for (const pid of await listPids()) {
+    const argv = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '');
     if (argv.includes(alias) && argv.includes('\0-M\0')) count += 1;
   }
   return count;
