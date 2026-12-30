@@ -8,8 +8,9 @@ import * as v from 'valibot';
  * wakes, observer wakes and dispatches are held, in order, per session. An idle session is listed only
  * once something waits for it. Resume all ends the hold and hands every held queue over in order, so the agents carry on;
  * a session paused on its own (a session's `pause`, shared/validation/Session.ts, or pause_agent)
- * is released too. Held messages are process memory, so a hub restart keeps the hold (stored, migration
- * 125) as a Stop all covering every session and loses what was held.
+ * is released too. Held messages are process memory, so a hub restart keeps the hold (stored: migration
+ * 125 the time, users.allPausedKind the verb) as the same verb, covering every session; a hold stored
+ * before the verb was kept comes back as a Stop all. What was held is lost.
  *
  * Pause all, and Resume all, answer the fresh state and also push it to the user's clients as a
  * `pauseAll` rowUpdated (shared/validation/RowUpdated.ts); GET returns it on page load and after a
