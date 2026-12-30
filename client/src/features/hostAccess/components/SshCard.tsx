@@ -7,6 +7,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
+import { byName } from '@/lib/sort';
 
 import { useServers, useSshSettings } from '../api/queries';
 import type { ServerRow } from '../api/types';
@@ -87,9 +88,7 @@ export const SshCard = (): ReactElement => {
     );
   }
   const enabled = settings.data.sshEnabled;
-  const rows = [...servers.data].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
-  );
+  const rows = byName(servers.data);
   const noKeyAnywhere = rows.length > 0 && rows.every((server) => !server.hasKey);
   return (
     <section id="ssh" aria-label="SSH to your servers" className={`${cardLook} scroll-mt-4`}>

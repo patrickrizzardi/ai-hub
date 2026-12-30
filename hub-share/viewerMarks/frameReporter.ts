@@ -33,7 +33,16 @@ export const describeElement = (element: Element): ElementDescription => {
     if (unique || node.tagName === 'BODY' || node.tagName === 'HTML') break;
     node = node.parentElement;
   }
-  const snippet = element.textContent.replace(/\s+/g, ' ').trim().slice(0, snippetMax);
+  const notPageText = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT']);
+  const textNodes = ownerDocument.createTreeWalker(element, 4);
+  let words = '';
+  while (words.length <= snippetMax && textNodes.nextNode() !== null) {
+    const owner = textNodes.currentNode.parentElement;
+    if (owner === null || !notPageText.has(owner.tagName)) {
+      words = (words + (textNodes.currentNode.textContent ?? '')).replace(/\s+/g, ' ').trimStart();
+    }
+  }
+  const snippet = words.trim().slice(0, snippetMax);
   return { selector: parts.join(' > ').slice(0, selectorMax) || ':root', snippet };
 };
 
@@ -43,18 +52,18 @@ interface WatchedMark {
   snippet: string;
 }
 
-export const locateElement = (selector: string, snippet: string): Element | null => {
+export const locateElement = (
+  selector: string,
+  snippet: string,
+  describe: (element: Element) => ElementDescription,
+): Element | null => {
   let candidates: Array<Element> = [];
   try {
     candidates = [...document.querySelectorAll(selector)];
   } catch {
     return null;
   }
-  return (
-    candidates.find(
-      (candidate) => candidate.textContent.replace(/\s+/g, ' ').trim().slice(0, 200) === snippet,
-    ) ?? null
-  );
+  return candidates.find((candidate) => describe(candidate).snippet === snippet) ?? null;
 };
 
 const isWatchedList = (value: unknown): value is Array<WatchedMark> =>
@@ -75,7 +84,11 @@ const topLeftOf = (element: Element): { x: number; y: number } => {
 
 export const installFrameReporter = (
   describe: (element: Element) => ElementDescription,
-  locate: (selector: string, snippet: string) => Element | null,
+  locate: (
+    selector: string,
+    snippet: string,
+    describe: (element: Element) => ElementDescription,
+  ) => Element | null,
 ): void => {
   const viewer = window.parent;
   let watched: Array<WatchedMark> = [];
@@ -83,7 +96,7 @@ export const installFrameReporter = (
   const reportAnchors = (): void => {
     if (document.documentElement.clientWidth === 0) return;
     const found = watched.flatMap((mark) => {
-      const element = locate(mark.selector, mark.snippet);
+      const element = locate(mark.selector, mark.snippet, describe);
       return element === null ? [] : [{ id: mark.id, ...topLeftOf(element) }];
     });
     const text = JSON.stringify(found);

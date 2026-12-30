@@ -24,6 +24,7 @@ const connect = async (): Promise<RemoteConnection> => {
     name: 'unreal',
     url: `http://127.0.0.1:${service.port}/mcp`,
     bearerToken: null,
+    fetch: async (input, init) => fetch(input, init),
   });
   if (!connected.ok) throw new Error(connected.error);
   return connected.connection;

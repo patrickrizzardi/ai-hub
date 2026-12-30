@@ -124,3 +124,36 @@ test('a frame that is not laid out (display: none) reports no anchors, so no mar
   tell({ type: 'watch', marks: [{ id: 7, selector: 'h2.ph', snippet: 'Insights' }] });
   expect(posts().some((data) => (data as { type?: string }).type === 'anchors')).toBe(false);
 });
+
+// Bug: a mark on an empty area of an html frame lands on the html element, whose text includes the
+// injected reporter script, so the "Points at" snippet (sent to agents) was script source.
+// Tier: Medium (what the owner's feedback says it points at).
+test('a point on the empty page reports the page text, never the reporter script', () => {
+  const { page, posts, tell } = runReporter();
+  const injected = page.document.createElement('script');
+  injected.setAttribute('type', 'text/plain');
+  injected.textContent = 'const hub = window.parent; hub.postMessage({ type: "scroll" }, "*");';
+  page.document.head.append(injected);
+  page.document.body.innerHTML = '<style>p { color: red }</style><p>Pricing plans</p>';
+  Object.defineProperty(page.document, 'elementFromPoint', {
+    value: () => page.document.documentElement,
+  });
+  tell({ type: 'elementAt', x: 5, y: 5, id: 1 });
+  const answer = posts().find((data) => (data as { type?: string }).type === 'element') as {
+    snippet: string;
+  };
+  expect(answer.snippet).toBe('Pricing plans');
+});
+
+test('a mark on the empty page is found again by its own snippet', () => {
+  const { page, posts, tell } = runReporter();
+  const injected = page.document.createElement('script');
+  injected.setAttribute('type', 'text/plain');
+  injected.textContent = 'const hub = window.parent;';
+  page.document.head.append(injected);
+  page.document.body.innerHTML = '<p>Pricing plans</p>';
+  Object.defineProperty(page.document.documentElement, 'clientWidth', { value: 1280 });
+  tell({ type: 'watch', marks: [{ id: 3, selector: 'html', snippet: 'Pricing plans' }] });
+  const answers = posts().filter((data) => (data as { type?: string }).type === 'anchors');
+  expect(answers).toEqual([{ type: 'anchors', found: [{ id: 3, x: 0, y: 0 }] }]);
+});

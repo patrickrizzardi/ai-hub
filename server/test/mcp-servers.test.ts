@@ -172,6 +172,30 @@ describe('an MCP server', () => {
   });
 
   // High tier (data integrity). Bug caught: two servers of one name, which would share a tool prefix.
+  // Bug caught: a hosted MCP server saved at the hub host's own loopback or the cloud metadata
+  // address (SSRF the first Test or run then fires), by create or by edit.
+  test('High: is refused at an address on the hub host itself, on create and on edit', async () => {
+    const user = await harness.newUser();
+    for (const url of [
+      'https://127.0.0.1:8443/mcp',
+      'https://localhost/mcp',
+      'https://169.254.169.254/x',
+    ]) {
+      const refused = await harness.api(user, 'POST', `${api}/mcp-servers`, { name: 'inner', url });
+      expect(refused.status).toBe(400);
+      expect(refused.json).toMatchObject({ error: expect.stringContaining('refused') });
+    }
+    const created = await addServer(user, { name: 'lan' });
+    const edited = await harness.api(user, 'PATCH', `${api}/mcp-servers/${created.id}`, {
+      url: 'https://[::1]/mcp',
+    });
+    expect(edited.status).toBe(400);
+    const lan = await harness.api(user, 'PATCH', `${api}/mcp-servers/${created.id}`, {
+      url: 'https://192.168.1.20:8443/mcp',
+    });
+    expect(lan.status).toBe(200);
+  });
+
   test('has a name no other server of its owner has, and another owner may reuse it', async () => {
     const [user, other] = [await harness.newUser(), await harness.newUser()];
     await addServer(user, { name: 'meshy' });

@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, toolText } from './contract';
+import { runTool } from './contract';
 import type { HubOps } from './contract';
 
 /*
@@ -24,16 +24,6 @@ const reasonField = z
   .optional()
   .describe('Left out, the hub writes a one-line reason');
 
-const run =
-  (prefix: string) =>
-  async (work: () => Promise<string>): Promise<ReturnType<typeof toolText>> => {
-    try {
-      return toolText(await work());
-    } catch (error) {
-      return failure(prefix, error);
-    }
-  };
-
 const branchField = (what: string): z.ZodString => z.string().min(1).max(200).describe(what);
 
 export const WORKTREE_CREATE_DESCRIPTION = `Create this session's git worktree: a branch of the project checked out into a folder of its own, where you work from then on. A branch of that name that already exists on GitHub (or, in a project with no GitHub repository, in the hub's repository) is checked out as it is, to pick up earlier work; a new branch starts at the base branch's latest commit. In a project on GitHub it fetches first. Refused: while this session has a worktree (worktree_remove it first); for the default branch, the base branch or a branch protected on GitHub; for a branch another session's worktree or one of the owner's own worktrees is on; for a name that clashes with an existing branch as a folder of it (git cannot hold both fix and fix/login); on GitHub, for a leftover local branch of that name holding commits not on GitHub; with no GitHub repository, for a base other than its default branch, and for a project the owner has not yet converted to the hub's repository. A project whose GitHub repository is empty starts worktrees from its own default branch in the hub's repository, so no other base is accepted, until the first git_push publishes that branch; a project made from an empty repository has no commit yet, so the hub first makes one empty commit on main. When it succeeds the hub stops your current step and starts your next one inside the worktree with a message saying so: nothing you do in the current step reaches the worktree. The worktree has no installed dependencies. With pull instead of branch, it checks out the head commit of an open pull request of this project, whether its head is in this repository or in a fork, on a local branch review/pr-<number> against the pull request's own base: a worktree to review it, where you may commit fixes locally. Nothing in that worktree can be pushed, opened as a pull request or merged (git_push, pr_create, pr_merge and git_merge refuse it); its commits are not counted as unsaved work when it is removed, uncommitted changes still are; refused for a pull request that is closed or merged, and in a project with no GitHub repository. It makes your worktree only: a dispatched agent gets its own, from dispatch_agent's worktree field.`;
@@ -52,7 +42,7 @@ export const GIT_SHOW_DESCRIPTION = `Show one commit of this session's project r
 
 export const GIT_READ_DESCRIPTION = `Read a file, or list a folder, of this session's project repository as it is at a branch, tag or commit, so you can see code on another branch (a teammate's, the default branch, a release) without a worktree on it. Read-only. A file answers numbered lines with the file's total line count and the fromLine to send for the next part; a folder lists its entries, subfolders with a trailing /. It reads as recon does, with the same path rules and caps, but at the commit you name; it does not search or return citations. Refused with the reason, as recon refuses, and for the repository root itself.`;
 
-export const GIT_COMMIT_DESCRIPTION = `Commit changes in this session's worktree, locally. It stages the paths you name (new files included) or, with none, every change to files git already tracks (new files are left out unless named), each staged by name, and commits what is staged. It commits under your agent's name with the address agent-<your agent id>@noreply.ai-hub.invalid; no repository hook runs. A nested git repository (a submodule, or any folder holding its own .git) or a .gitmodules change is never committed: naming one, or a commit that would stage one, is refused. Every line of the message is kept as written, a line that starts with # included; only spaces at line ends and extra blank lines are tidied. The owner's secret values are taken out of the message and trailers. During a merge git_sync left with conflicts, committing the conflicted files finishes the merge; one that still holds <<<<<<< or >>>>>>> markers is refused. Refused when nothing you named has a change.`;
+export const GIT_COMMIT_DESCRIPTION = `Commit changes in this session's worktree, locally. It stages the paths you name (new files included) or, with none, every change to files git already tracks (new files are left out unless named), each staged by name, and commits what is staged. Refused, listing them, while the worktree holds untracked files that .gitignore does not ignore and the call does not name (a folder named covers its files): name them in paths, or set leaveUntrackedOut to true to leave them out on purpose; the answer to a commit that left some out lists them. It commits under your agent's name with the address agent-<your agent id>@noreply.ai-hub.invalid; no repository hook runs. A nested git repository (a submodule, or any folder holding its own .git) or a .gitmodules change is never committed: naming one, or a commit that would stage one, is refused. Every line of the message is kept as written, a line that starts with # included; only spaces at line ends and extra blank lines are tidied. The owner's secret values are taken out of the message and trailers. During a merge git_sync left with conflicts, committing the conflicted files finishes the merge; one that still holds <<<<<<< or >>>>>>> markers is refused. Refused when nothing you named has a change.`;
 
 export const GIT_PUSH_DESCRIPTION = `Push this session's worktree branch to the branch of the same name in the project's GitHub repository. It pushes the commit the branch is on when the push runs, which must still be the commit it was on when you asked, and only that branch. Never forced: when the branch on GitHub has commits yours lacks, GitHub refuses the push; run git_sync, then push again. Refused: the repository's default branch or a protected branch (work reaches those through a pull request, pr_create), checked again when the push runs, and a branch with no commit. It cannot delete a branch on GitHub. A branch already at your commit on GitHub is reported with nothing to push. In a project whose GitHub repository is empty (made from it, or given it with git_attach_github), the first push first publishes the project's default branch from the hub's repository as the repository's first branch, so it becomes GitHub's default branch, and then pushes yours; the request says so, and if GitHub's repository has gained any other commit by then, nothing is pushed. That first push always waits for the owner's approval, whatever the project's switches.`;
 
@@ -153,6 +143,12 @@ const commit = {
     .describe(
       'Paths to stage and commit, new files included; left out or empty, every change to tracked files and no new file',
     ),
+  leaveUntrackedOut: z
+    .boolean()
+    .optional()
+    .describe(
+      'true: commit even though untracked, unignored files the call does not name stay out of it; left out or false, such files refuse the commit',
+    ),
   trailers: z
     .array(
       z
@@ -182,7 +178,7 @@ const sync = {
 
 export const worktreeCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof create>> =>
   tool('worktree_create', WORKTREE_CREATE_DESCRIPTION, create, async (input) =>
-    run('Worktree not created')(async () => ops.git.worktreeCreate(input)),
+    runTool('Worktree not created', async () => ops.git.worktreeCreate(input)),
   );
 
 export const worktreeStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
@@ -190,13 +186,13 @@ export const worktreeStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<s
     'worktree_status',
     WORKTREE_STATUS_DESCRIPTION,
     {},
-    async () => run('Worktree status refused')(async () => ops.git.worktreeStatus()),
+    async () => runTool('Worktree status refused', async () => ops.git.worktreeStatus()),
     { annotations: { readOnlyHint: true } },
   );
 
 export const worktreeRemoveTool = (ops: HubOps): ReturnType<typeof tool<typeof remove>> =>
   tool('worktree_remove', WORKTREE_REMOVE_DESCRIPTION, remove, async (input) =>
-    run('Worktree not removed')(async () => ops.git.worktreeRemove(input)),
+    runTool('Worktree not removed', async () => ops.git.worktreeRemove(input)),
   );
 
 export const gitStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
@@ -204,7 +200,7 @@ export const gitStatusTool = (ops: HubOps): ReturnType<typeof tool<Record<string
     'git_status',
     GIT_STATUS_DESCRIPTION,
     {},
-    async () => run('git status refused')(async () => ops.git.status()),
+    async () => runTool('git status refused', async () => ops.git.status()),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -214,7 +210,7 @@ export const gitDiffTool = (ops: HubOps): ReturnType<typeof tool<typeof diff>> =
     GIT_DIFF_DESCRIPTION,
     diff,
     async ({ mode = 'unstaged', paths }) =>
-      run('git diff refused')(async () => ops.git.diff({ mode, paths })),
+      runTool('git diff refused', async () => ops.git.diff({ mode, paths })),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -223,7 +219,7 @@ export const gitLogTool = (ops: HubOps): ReturnType<typeof tool<typeof log>> =>
     'git_log',
     GIT_LOG_DESCRIPTION,
     log,
-    async (input) => run('git log refused')(async () => ops.git.log(input)),
+    async (input) => runTool('git log refused', async () => ops.git.log(input)),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -232,7 +228,7 @@ export const gitShowTool = (ops: HubOps): ReturnType<typeof tool<typeof show>> =
     'git_show',
     GIT_SHOW_DESCRIPTION,
     show,
-    async (input) => run('git show refused')(async () => ops.git.show(input)),
+    async (input) => runTool('git show refused', async () => ops.git.show(input)),
     { annotations: { readOnlyHint: true } },
   );
 
@@ -241,33 +237,33 @@ export const gitReadTool = (ops: HubOps): ReturnType<typeof tool<typeof read>> =
     'git_read',
     GIT_READ_DESCRIPTION,
     read,
-    async (input) => run('git read refused')(async () => ops.git.read(input)),
+    async (input) => runTool('git read refused', async () => ops.git.read(input)),
     { annotations: { readOnlyHint: true } },
   );
 
 export const gitCommitTool = (ops: HubOps): ReturnType<typeof tool<typeof commit>> =>
   tool('git_commit', GIT_COMMIT_DESCRIPTION, commit, async (input) =>
-    run('Commit refused')(async () => ops.git.commit(input)),
+    runTool('Commit refused', async () => ops.git.commit(input)),
   );
 
 export const gitPushTool = (ops: HubOps): ReturnType<typeof tool<typeof remove>> =>
   tool('git_push', GIT_PUSH_DESCRIPTION, remove, async (input) =>
-    run('Push refused')(async () => ops.git.push(input)),
+    runTool('Push refused', async () => ops.git.push(input)),
   );
 
 export const gitSyncTool = (ops: HubOps): ReturnType<typeof tool<typeof sync>> =>
   tool('git_sync', GIT_SYNC_DESCRIPTION, sync, async (input) =>
-    run('Sync refused')(async () => ops.git.sync(input)),
+    runTool('Sync refused', async () => ops.git.sync(input)),
   );
 
 export const gitMergeTool = (ops: HubOps): ReturnType<typeof tool<typeof remove>> =>
   tool('git_merge', GIT_MERGE_DESCRIPTION, remove, async (input) =>
-    run('Merge refused')(async () => ops.git.merge(input)),
+    runTool('Merge refused', async () => ops.git.merge(input)),
   );
 
 export const gitAttachGithubTool = (ops: HubOps): ReturnType<typeof tool<typeof attach>> =>
   tool('git_attach_github', GIT_ATTACH_GITHUB_DESCRIPTION, attach, async (input) =>
-    run('Attach refused')(async () => ops.git.attachGithub(input)),
+    runTool('Attach refused', async () => ops.git.attachGithub(input)),
   );
 
-export { reasonField, run as runGitTool };
+export { reasonField };

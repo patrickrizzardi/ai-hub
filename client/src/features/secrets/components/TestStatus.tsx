@@ -5,7 +5,7 @@ import type { DotStatus } from '@/components/ui/StatusDot';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
-import { formatAgo } from '@/lib/duration';
+import { agoFrom } from '@/lib/duration';
 import type { SecretView } from '@shared/validation/Secret';
 
 /** Who a token's Test asks: Claude for an account's token, GitHub for the git token. */
@@ -49,7 +49,7 @@ export const TestStatus = ({ token, by, testing, failure }: TestStatusProps): Re
       </span>
     );
   }
-  const ago = formatAgo(now - Date.parse(token.testedAt));
+  const ago = agoFrom(token.testedAt, now);
   const results: Record<
     NonNullable<SecretView['testResult']>,
     { dot: DotStatus; tone: string; text: string }

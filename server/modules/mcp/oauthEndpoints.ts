@@ -1,6 +1,7 @@
 import { discoverOAuthServerInfo } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthMetadata } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { AddressRefusedError, literalAddressRefusal } from './guardedFetch';
 import { describeFailure } from './remoteClient';
 
 /*
@@ -40,7 +41,8 @@ export interface OAuthEndpoints {
  * Why no endpoints were found, for a caller that tells them apart: 'none' the server answered and
  * publishes no OAuth metadata; 'failed' the server could not be asked or answered with something
  * unreadable (network failure, timeout, 5xx, invalid metadata), so nothing can be said of its
- * metadata; 'unusable' the metadata names an address the hub will not use (not https).
+ * metadata; 'unusable' an address the hub will not use: one the metadata names that is not https,
+ * or any address that is the hub host's own loopback or link-local (guardedFetch.ts).
  */
 export type EndpointsFailure = 'none' | 'failed' | 'unusable';
 
@@ -49,6 +51,12 @@ export type EndpointsOutcome =
 
 const NO_METADATA =
   'the server publishes no OAuth metadata. Enter its authorize and token addresses (and a registration address if it has dynamic client registration).';
+
+const refused = (refusal: string): EndpointsOutcome => ({
+  ok: false,
+  error: `refused: ${refusal}`,
+  reason: 'unusable',
+});
 
 const isHttps = (address: string): boolean =>
   URL.canParse(address) && address.startsWith('https://');
@@ -85,6 +93,11 @@ export const findEndpoints = async (
   typed: TypedEndpoints,
   fetchFn: FetchLike,
 ): Promise<EndpointsOutcome> => {
+  const fetched = [serverUrl, typed.tokenUrl, typed.registrationUrl];
+  for (const address of fetched) {
+    const refusal = address === null ? null : literalAddressRefusal(address);
+    if (refusal !== null) return refused(refusal);
+  }
   if (typed.authorizeUrl !== null && typed.tokenUrl !== null) {
     return {
       ok: true,
@@ -97,17 +110,22 @@ export const findEndpoints = async (
   }
   // the SDK reads a request that failed at the network as "nothing there" and moves on, so what it
   // finds is only known to be absent when no request failed
-  const watch = { requestFailed: false };
+  const watch: { requestFailed: boolean; refusal: string | null } = {
+    requestFailed: false,
+    refusal: null,
+  };
   const watchedFetch: FetchLike = async (input, init) => {
     try {
       return await fetchFn(input, init);
     } catch (error) {
       watch.requestFailed = true;
+      if (error instanceof AddressRefusedError) watch.refusal = error.message;
       throw error;
     }
   };
   try {
     const found = await discoverOAuthServerInfo(serverUrl, { fetchFn: watchedFetch });
+    if (watch.refusal !== null) return refused(watch.refusal);
     const metadata = found.authorizationServerMetadata;
     if (metadata === undefined) {
       return watch.requestFailed
@@ -147,6 +165,7 @@ export const findEndpoints = async (
       },
     };
   } catch (error) {
+    if (watch.refusal !== null) return refused(watch.refusal);
     return {
       ok: false,
       error: `could not read the server's OAuth metadata: ${describeFailure(error, [])}`,

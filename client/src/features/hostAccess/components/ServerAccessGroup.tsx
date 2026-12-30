@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
+import { byName } from '@/lib/sort';
 
 import { dayMonth } from '../../secrets/logic/format';
 import { useServers } from '../api/queries';
@@ -102,9 +103,7 @@ export const ServerAccessGroup = (): ReactElement => {
   const servers = useServers();
   const [open, setOpen] = useState<ServerRow | null>(null);
   const [replacedAt, setReplacedAt] = useState<ReadonlyMap<number, number>>(new Map());
-  const rows = [...(servers.data ?? [])].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
-  );
+  const rows = byName(servers.data ?? []);
   const renderContent = (): ReactElement => {
     if (servers.isPending) {
       return <Spinner label="Loading your servers" />;

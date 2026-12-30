@@ -67,7 +67,7 @@
       "client/src/features/sessions/components/MediaViewer/Provider.tsx",
       "client/src/features/sessions/components/{DispatchLine.tsx,FileList.tsx,GoneRow.tsx,ImageSet.tsx,JumpToEnd.tsx,MediaBox.tsx,MessageAttachments.tsx,PdfCard.tsx,SessionStream.tsx,ShareRefusal.tsx,StreamRow.tsx,SuggestionBlock.tsx,TurnRow.tsx,TypeTile.tsx,VideoPlayer.tsx,openRowsContext.ts,useGifPlayback.ts}",
       "client/src/features/sessions/contents/{points.ts,useContentsModel.ts}",
-      "client/src/features/sessions/logic/{atom.ts,cardPlacement.ts,fileTypes.ts,hubBlocks.ts,imageLayout.ts,joinedSet.ts,live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,media.ts,messageKey.ts,observers.ts,openRows.ts,ownerStarted.ts,pdfFirstPage.ts,present.ts,reactionBubbles.ts,reactionRows.ts,reactions.ts,rowIdentity.ts,rows.ts,sharedMedia.ts,storedCopies.ts,suggestions.ts,tools.ts,transcript.ts,turns.ts,upload.ts,viewer.ts,walkthroughModel.ts,walkthroughPlacement.ts,window.ts}",
+      "client/src/features/sessions/logic/{atom.ts,cardPlacement.ts,fileTypes.ts,hubBlocks.ts,imageLayout.ts,joinedSet.ts,live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,media.ts,messageKey.ts,observers.ts,openRows.ts,ownerStarted.ts,pdfFirstPage.ts,present.ts,reactionBubbles.ts,reactionRows.ts,reactions.ts,rowIdentity.ts,rows.ts,sessionList.ts,sharedMedia.ts,storedCopies.ts,suggestions.ts,tools.ts,transcript.ts,turns.ts,upload.ts,viewer.ts,walkthroughModel.ts,walkthroughPlacement.ts,window.ts}",
       "client/src/features/sessions/reactions/{EmojiPicker.tsx,ReactMenu.tsx,ReactableText.tsx,ReactionBubble.tsx,ReactionFooter.tsx,ReactionsContext.tsx,emojiData.ts,emojiSearch.ts,recentEmoji.ts}",
       "client/src/features/sessions/walkthroughs/**",
       "client/src/features/sessions/{useAnchorHold.ts,useEndTracking.ts,useOpenSession.ts,useRowWindow.ts,useSessionActions.ts}",
@@ -487,7 +487,7 @@
       "client/src/features/settings/SettingsLayout.tsx",
       "client/src/features/toolchains/api/{cache.ts,queries.ts}",
       "client/src/features/toolchains/logic/summary.ts",
-      "client/src/lib/{background.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,focus.ts,socketGate.ts,useCopy.ts,useHashScroll.ts,useViewportFit.ts}",
+      "client/src/lib/{background.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,focus.ts,socketGate.ts,sort.ts,useCopy.ts,useHashScroll.ts,useViewportFit.ts}",
       "shared/validation/{Aar.ts,Account.ts,AgentControls.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Project.ts,Reaction.ts,RuleSync.ts,Run.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,Toolchains.ts,Verification.ts,Walkthrough.ts}"
     ],
     "own": ["client/src/features/secrets/**"]
@@ -613,7 +613,7 @@
       "client/src/features/toolchains/api/{cache.ts,queries.ts,useTickPicks.ts,useToolchainsSocket.ts}",
       "client/src/features/toolchains/components/**",
       "client/src/features/toolchains/logic/{catalogText.tsx,format.ts,missing.ts,picks.ts,refusals.ts,summary.ts,versions.ts}",
-      "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,focus.ts,socketGate.ts,useCopy.ts,useDebounced.ts,useHashScroll.ts}",
+      "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,failure.ts,focus.ts,socketGate.ts,sort.ts,useCopy.ts,useDebounced.ts,useHashScroll.ts}",
       "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentLibrary.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,Project.ts,Reaction.ts,Role.ts,RoleImpact.ts,Rule.ts,RuleSync.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,Toolchains.ts,Verification.ts,Walkthrough.ts}"
     ],
     "own": ["client/src/features/toolchains/**"]

@@ -1,5 +1,5 @@
 import type { SortCell, SortState } from '@/lib/sort';
-import { sortByCell } from '@/lib/sort';
+import { byName, sortByCell } from '@/lib/sort';
 
 import type { Agent, Role, Rule, Runbook } from '../api/types';
 
@@ -81,8 +81,7 @@ export const roleUsage = (
 };
 
 /** Roles in the order the library groups use: by name, ignoring case. */
-export const sortRoles = (roles: ReadonlyArray<Role>): Array<Role> =>
-  [...roles].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+export const sortRoles = (roles: ReadonlyArray<Role>): Array<Role> => byName(roles);
 
 /** Tells a rule from a runbook: only a rule has a trigger. */
 export const isRule = (item: Rule | Runbook): item is Rule => 'trigger' in item;

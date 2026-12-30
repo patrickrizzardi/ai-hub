@@ -3,7 +3,7 @@ import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { findEndpoints, metadataOf, tokenOnlyEndpoints } from './oauthEndpoints';
 import type { EndpointsOutcome } from './oauthEndpoints';
 import { describeFailure } from './remoteClient';
-import { remoteFetchOverride } from './remoteFetch';
+import { remoteFetch } from './remoteFetch';
 
 /*
  * One OAuth refresh-token exchange against a remote MCP server's authorization server: the network
@@ -141,7 +141,7 @@ export const requestFreshTokens = async (request: RefreshRequest): Promise<Refre
     ...(request.clientSecret === null ? [] : [request.clientSecret]),
   ];
   const noted: { refusal: Refusal | null } = { refusal: null };
-  const fetchFn = watchingRefusals(remoteFetchOverride() ?? fetch, (seen) => {
+  const fetchFn = watchingRefusals(remoteFetch(), (seen) => {
     noted.refusal = seen;
   });
   try {

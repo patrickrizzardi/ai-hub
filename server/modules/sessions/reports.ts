@@ -118,7 +118,11 @@ const add = (a: TurnTokens, b: TurnTokens): TurnTokens => ({
 
 const noTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
-const cutShort = (run: TurnEnded): boolean => run.interrupted && run.result?.cancelled === true;
+const stoppedByOwner = (run: TurnEnded): boolean =>
+  run.interrupted && run.result?.cancelled === true;
+
+const cutShort = (run: TurnEnded): boolean =>
+  stoppedByOwner(run) && run.result?.unopened === undefined;
 
 // The hub's note on the session's context after its last run (contract.ts ReportContext): null when
 // the context nudge setting was off for that run, the run left no reading, or the context is under
@@ -353,7 +357,7 @@ onSettled((sessionId, busyMs) => {
   // the hold: the session is not done, its next run is the rest of this work. Nothing is reported
   // or cleared; the report of the run that follows on resume counts the cut run as an interruption.
   const last = done?.runs.at(-1);
-  if (last !== undefined && cutShort(last) && heldCount(sessionId) > 0) return;
+  if (last !== undefined && stoppedByOwner(last) && heldCount(sessionId) > 0) return;
   work.delete(sessionId);
   lastActive.delete(sessionId);
   const report = done === undefined ? null : reportOf(sessionId, done, busyMs);

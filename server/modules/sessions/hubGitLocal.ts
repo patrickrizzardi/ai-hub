@@ -21,6 +21,7 @@ import type { RepoProject } from '../worktrees/project';
 import { reconcilePullOf } from '../worktrees/reconcilePulls';
 import type Worktree from '../../database/models/Worktree';
 import { checkPath, OUTPUT_CAP, pullLine, short, statusLine, TRAILER } from './hubGitContext';
+import { untrackedText } from './hubGitUntracked';
 import type { Fence, GitContext } from './hubGitContext';
 import { syncOps } from './hubGitSync';
 import { sandboxCwdOf } from '../sandbox/worktreeMount';
@@ -414,7 +415,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         ].join('\n');
       }),
 
-    commit: async ({ message, paths = [], trailers = [] }) =>
+    commit: async ({ message, paths = [], trailers = [], leaveUntrackedOut = false }) =>
       guarded('mcp__hub__git_commit', async (fence) => {
         const { project, row, repoDir } = await anyWorktreeOf();
         const checked = paths.map(checkPath);
@@ -441,6 +442,14 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
           const named = (path: string): boolean =>
             checked.some((one) => path === one || path.startsWith(`${one.replace(/\/+$/, '')}/`));
           const staging = checked.length === 0 ? conflicted : conflicted.filter(named);
+          const leftOut = state.entries
+            .filter((entry) => entry.index === '?' && !named(entry.path))
+            .map((entry) => entry.path);
+          if (leftOut.length > 0 && !leaveUntrackedOut) {
+            throw new HubToolError(
+              `Nothing was committed: ${untrackedText(leftOut, fence)}. Name the files that belong in this commit in paths, or set leaveUntrackedOut to true to commit without them.`,
+            );
+          }
           const [marked] = await repoGit.markersIn(row.path, staging);
           if (marked !== undefined) {
             throw new HubToolError(
@@ -459,7 +468,9 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
             project.github === null
               ? `It is on your branch only until git_merge lands it on ${row.baseBranch}.`
               : 'It is local until you push it (git_push).';
-          return `Committed ${short(sha)} on ${row.branch} as ${by.name} <${by.email}>${state.merging ? ', finishing the merge' : ''}. ${left === 0 ? 'The working tree is clean.' : `${left} changes are still uncommitted.`} ${next}`;
+          const leftOutText =
+            leftOut.length === 0 ? '' : ` Left out: ${untrackedText(leftOut, fence)}.`;
+          return `Committed ${short(sha)} on ${row.branch} as ${by.name} <${by.email}>${state.merging ? ', finishing the merge' : ''}. ${left === 0 ? 'The working tree is clean.' : `${left} changes are still uncommitted.`}${leftOutText} ${next}`;
         });
       }),
 
