@@ -8977,11 +8977,6 @@
       "count": 3
     }
   },
-  "server/modules/library/itemEdits.ts": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
   "server/modules/library/itemText.ts": {
     "local/no-prose-comments": {
       "count": 5
@@ -11836,11 +11831,6 @@
   "server/test/preload.ts": {
     "local/no-prose-comments": {
       "count": 3
-    }
-  },
-  "server/test/run-suite.ts": {
-    "local/no-prose-comments": {
-      "count": 4
     }
   },
   "server/test/seeds.ts": {

@@ -9,25 +9,11 @@ import { conflict } from './changeKinds';
 import { ITEM_TEXT_FIELD, isEditableKind, textVersion } from './itemText';
 import type { EditableKind } from './itemText';
 
-/*
- * Exact-text edits on a Library write (write_agent, write_rule, write_runbook): the item's long
- * text changed in part instead of given whole. The edits are resolved into the whole resulting text
- * when the change is proposed, so the request stores, folds, rebases and shows the full item as it
- * does for a write of the whole text. They apply to the item's stored text, with onPending to the
- * pending request's proposed text, and, when the caller's own job has a pending change to the item
- * (`own`), to that change's text, so its edit is never lost; and only when the caller's `version`
- * (a hash of that text, shown by read_agent, read_rule, read_runbook and read_library_change) is
- * still the text's, or, on one's own pending change, the item's (what the caller read).
- */
-
 export interface EditsGiven {
   kind: EditableKind;
-  // the text the edits start from, and whose it is for the words ("the runbook", "change 7")
   text: string;
   whose: string;
-  // where to read the version again
   readWith: string;
-  // the whole text, when the call also gave it
   wholeText: string | undefined;
   version: string;
   alsoVersion?: string;
@@ -38,11 +24,6 @@ export type EditsResolved = { ok: true; text: string } | { ok: false; message: s
 
 const refuse = (message: string): EditsResolved => ({ ok: false, message });
 
-/*
- * The text the edits make, or the refusal's words: both the whole text and edits, a version that is
- * not the text's now, an edit list the schema refuses, and the first edit that matches nowhere or
- * more than once without replaceAll (named by position and count). Pure. O(edits * text).
- */
 export const resolveItemEdits = ({
   kind,
   text,
@@ -81,12 +62,6 @@ interface Pending {
   proposed: LibraryChangeFields;
 }
 
-/*
- * The proposal with its edits resolved into the whole text, or the proposal as it is when it has
- * none. `base` is the item now (null for a create, which has nothing to edit), `card` the item's
- * pending request and `own` the caller's own job's contribution to it, which a revision replaces
- * (the card itself when onPending names it). Throws the refusal as a conflict.
- */
 export const withEditsApplied = (
   proposal: LibraryChangeProposal,
   base: LibraryChangeFields | null,
