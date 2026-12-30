@@ -46,7 +46,7 @@ export const redCiMessage = (
     .join('\n');
 };
 
-export const passedCiMessage = (
+const passedCiMessage = (
   pull: { number: number; headSha: string },
   checks: ReadonlyArray<FailedCheck>,
   note: () => string | null,
