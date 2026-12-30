@@ -49,15 +49,14 @@ const inert = (text: string): string => {
  */
 export const hubBlock = (...lines: ReadonlyArray<string>): string =>
   [OPEN, ...lines.map(inert), CLOSE].join('\n');
+export const HUB_SENDER_LINE = 'This message is from the hub, not from the user.';
 
-export const WAKE_UP_INTRO =
-  'An agent you dispatched has finished its work. This message is from the hub, not from the user.';
+export const WAKE_UP_INTRO = `An agent you dispatched has finished its work. ${HUB_SENDER_LINE}`;
 
 export const WAKE_UP_GUIDANCE =
   'To follow up on the same job, send to this sessionId with dispatch_agent: the agent keeps its memory of what it did. For a new job, or when the report says its context is large, dispatch a fresh agent instead: it starts lean.';
 
-export const BACK_BRIEF_WAKE_UP_INTRO =
-  'An agent you dispatched has sent its back brief. This message is from the hub, not from the user.';
+export const BACK_BRIEF_WAKE_UP_INTRO = `An agent you dispatched has sent its back brief. ${HUB_SENDER_LINE}`;
 
 export const wakeUpMessage = (report: AgentReport): string =>
   report.backBrief
@@ -74,7 +73,7 @@ export const wakeUpMessage = (report: AgentReport): string =>
 export const backBriefMessage = (task: string): string =>
   [
     hubBlock(
-      'This is a back brief. The agent that dispatched you sent the task below. This message is from the hub, not from the user.',
+      `This is a back brief. The agent that dispatched you sent the task below. ${HUB_SENDER_LINE}`,
       'Do NOT start the work. Restate the task in your own words, say how you will carry it out and what you will check, and list your assumptions and any questions. Until your dispatcher approves, only Read, Grep and Glob run. Then stop: your dispatcher will approve your plan or send an addendum.',
     ),
     task,
@@ -83,14 +82,13 @@ export const backBriefMessage = (task: string): string =>
 export const addendumMessage = (text: string): string =>
   [
     hubBlock(
-      'The agent that dispatched you sent an addendum to your task, below, instead of approving your back brief. This message is from the hub, not from the user.',
+      `The agent that dispatched you sent an addendum to your task, below, instead of approving your back brief. ${HUB_SENDER_LINE}`,
       'Do NOT start the work yet. Brief again: restate the task with the addendum folded in, say how you will carry it out and what you will check, and list your assumptions and any questions. Then stop and wait for approval.',
     ),
     text,
   ].join('\n\n');
 
-export const APPROVAL_TEXT =
-  'Approved. Start the work. Your dispatcher approved your back brief, so every tool you have now runs. This message is from the hub, not from the user.';
+export const APPROVAL_TEXT = `Approved. Start the work. Your dispatcher approved your back brief, so every tool you have now runs. ${HUB_SENDER_LINE}`;
 
 export const approvalMessage = (text: string): string => {
   const block = hubBlock(APPROVAL_TEXT);
@@ -109,7 +107,7 @@ export const consultMessage = (
 ): string =>
   [
     hubBlock(
-      `You are a read-only consultant. The agent ${escapePromptText(asker.name)} (session ${asker.sessionId}) asks you the question below. This message is from the hub, not from the user.`,
+      `You are a read-only consultant. The agent ${escapePromptText(asker.name)} (session ${asker.sessionId}) asks you the question below. ${HUB_SENDER_LINE}`,
       asker.hasProject
         ? 'You can read the project with Read, Grep and Glob. Nothing else runs: you cannot change files, run commands or start other agents. Answer the question, then stop.'
         : 'You have no project files: you work in an empty folder, so the question below holds everything you are given. Nothing runs but Read, Grep and Glob, and you cannot change files, run commands or start other agents. Answer from what the question says and what you know. If something you need is missing, say exactly what in your answer: the agent can ask you again in this same session with more. Then stop.',
@@ -123,8 +121,7 @@ const ATTACHED_TO_QUESTION =
 const ATTACHMENTS_LOST_IN_HAND_OFF =
   'The agent sent images or files with this question, but they could not be carried over to you in the hand-off. Say so in your answer, or ask the agent to send them again.';
 
-const QUESTION_INTRO =
-  'An agent you dispatched asks you a question. This message is from the hub, not from the user.';
+const QUESTION_INTRO = `An agent you dispatched asks you a question. ${HUB_SENDER_LINE}`;
 
 export const QUESTION_FIXED_TEXT = hubBlock(QUESTION_INTRO);
 
@@ -150,7 +147,7 @@ export const questionMessage = (
  */
 export const answerAttachmentsMessage = (sender: { name: string; sessionId: string }): string =>
   hubBlock(
-    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) sent images or files with its answer to your question; they are attached to this message, each with its id in the <attachments> block. This message is from the hub, not from the user.`,
+    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) sent images or files with its answer to your question; they are attached to this message, each with its id in the <attachments> block. ${HUB_SENDER_LINE}`,
     "To pass one on, give its id in dispatch_agent's attachmentIds, or call forward_file or forward_image with it to send it to the agent that dispatched you or to the owner's main chat.",
   );
 
@@ -166,7 +163,7 @@ export const forwardedImageMessage = (
   imageId: string,
 ): string =>
   hubBlock(
-    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) forwarded you an image (image ${imageId}), attached to this message. This message is from the hub, not from the user.`,
+    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) forwarded you an image (image ${imageId}), attached to this message. ${HUB_SENDER_LINE}`,
     'To pass an image you hold, one you shared or one forwarded to you, on to the agent that dispatched you or to the owner\'s main chat, call forward_image with its imageId and to ("dispatcher" or "owner").',
   );
 
@@ -176,7 +173,7 @@ export const forwardedFileMessage = (
   fileId: string,
 ): string =>
   hubBlock(
-    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) forwarded you a file (file ${fileId}), attached to this message. This message is from the hub, not from the user.`,
+    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) forwarded you a file (file ${fileId}), attached to this message. ${HUB_SENDER_LINE}`,
     'To pass a file you hold on to the agent that dispatched you or to the owner\'s main chat, call forward_file with its fileId and to ("dispatcher" or "owner"); to send it to an agent you dispatch, give its id in dispatch_agent\'s attachmentIds.',
   );
 
@@ -221,13 +218,11 @@ export const libraryDecisionMessage = (decision: {
     let now =
       decision.itemId === null || chart ? '' : `; it is now ${decision.kind} ${decision.itemId}`;
     if (decision.deleted) now = `; the ${decision.kind} is deleted and no longer exists`;
-    return hubBlock(
-      `${what} was approved and applied${now}. This message is from the hub, not from the user.`,
-    );
+    return hubBlock(`${what} was approved and applied${now}. ${HUB_SENDER_LINE}`);
   }
   return hubBlock(
     decision.note === null
-      ? `${what} was rejected. This message is from the hub, not from the user.`
+      ? `${what} was rejected. ${HUB_SENDER_LINE}`
       : `${what} was rejected. This message is from the hub; the note below is the user's.`,
     ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
   );
@@ -249,7 +244,7 @@ export const libraryReturnedMessage = (returned: {
   const chart = returned.kind === 'org';
   const item = chart ? 'the org chart' : `${returned.kind} ${returned.name}`;
   return hubBlock(
-    `Your change ${returned.changeId} to ${item} could not be applied: the ${chart ? 'chart' : returned.kind} changed since it was written. The owner has not decided on it; it is waiting for you. This message is from the hub, not from the user.`,
+    `Your change ${returned.changeId} to ${item} could not be applied: the ${chart ? 'chart' : returned.kind} changed since it was written. The owner has not decided on it; it is waiting for you. ${HUB_SENDER_LINE}`,
     `What clashed:\n${returned.clash}`,
     `Read the ${chart ? 'chart' : returned.kind} as it is now, then write it again with ${returned.redoTool}, giving the fields you want it to have. Your write lands on change ${returned.changeId}, which the owner then sees as one card.`,
   );
@@ -267,7 +262,7 @@ export const libraryReplacedMessage = (replaced: {
   kept: boolean;
 }): string =>
   hubBlock(
-    `Your change ${replaced.replacedId} to the library was replaced by change ${replaced.byId}, a revision of it from the same job. The owner has not decided on either; change ${replaced.byId} is now the one waiting. This message is from the hub, not from the user.`,
+    `Your change ${replaced.replacedId} to the library was replaced by change ${replaced.byId}, a revision of it from the same job. The owner has not decided on either; change ${replaced.byId} is now the one waiting. ${HUB_SENDER_LINE}`,
     replaced.kept
       ? `What you wrote is still on change ${replaced.byId}, merged with the revision.`
       : `What you wrote on change ${replaced.replacedId} is not on change ${replaced.byId}: the revision takes its place. If it should be there, read the item as the change leaves it and write it again.`,
@@ -291,7 +286,7 @@ export const gitDecisionMessage = (decision: {
   const what = `Your git request ${decision.changeId} (${decision.name})`;
   if (decision.approved) {
     return hubBlock(
-      `${what} was approved by the owner and done. ${decision.done} This message is from the hub, not from the user.`,
+      `${what} was approved by the owner and done. ${decision.done} ${HUB_SENDER_LINE}`,
       ...(decision.moved
         ? [
             "Your worktree is gone, so this session now works in the project's shared folder, which is read-only. Create a new worktree (worktree_create) before you change any file.",
@@ -301,7 +296,7 @@ export const gitDecisionMessage = (decision: {
   }
   return hubBlock(
     decision.note === null
-      ? `${what} was rejected by the owner; nothing was done. This message is from the hub, not from the user.`
+      ? `${what} was rejected by the owner; nothing was done. ${HUB_SENDER_LINE}`
       : `${what} was rejected by the owner; nothing was done. This message is from the hub; the note below is the user's.`,
     ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
   );
@@ -311,8 +306,7 @@ export const gitDecisionMessage = (decision: {
  * What a session that just got a worktree, or just lost one, is told as the hub restarts its step
  * in the folder it now works in (worktrees/, sessions/dispatch.ts moveSession).
  */
-export const worktreeMoveMessage = (text: string): string =>
-  hubBlock(`${text} This message is from the hub, not from the user.`);
+export const worktreeMoveMessage = (text: string): string => hubBlock(`${text} ${HUB_SENDER_LINE}`);
 
 /*
  * The board's two messages (boardWake.ts). A watcher's wake-up: one line per change of a card it
@@ -369,7 +363,7 @@ export const boardAnswerMessage = (answer: {
   handedBack: boolean;
 }): string =>
   hubBlock(
-    `${answerText(answer)} The card is now ${answer.to}.${answer.handedBack ? ' You hold it again.' : ''} This message is from the hub, not from the user.`,
+    `${answerText(answer)} The card is now ${answer.to}.${answer.handedBack ? ' You hold it again.' : ''} ${HUB_SENDER_LINE}`,
   );
 
 // The session that held a card whose assignee changed (boardWake.ts): it no longer holds it.
@@ -380,11 +374,10 @@ export const cardReassignedMessage = (card: {
   by: string;
 }): string =>
   hubBlock(
-    `Card #${card.id} "${escapePromptText(card.title)}" was reassigned to ${card.assignee ?? 'nobody'} by ${card.by} and is back in queued. You no longer hold it: stop work on it and do not move it. This message is from the hub, not from the user.`,
+    `Card #${card.id} "${escapePromptText(card.title)}" was reassigned to ${card.assignee ?? 'nobody'} by ${card.by} and is back in queued. You no longer hold it: stop work on it and do not move it. ${HUB_SENDER_LINE}`,
   );
 
-export const BOARD_WAKE_INTRO =
-  'A task board card you watch changed. This message is from the hub, not from the user.';
+export const BOARD_WAKE_INTRO = `A task board card you watch changed. ${HUB_SENDER_LINE}`;
 
 export const BOARD_WAKE_GUIDANCE =
   'read_task shows a card whole. unwatch stops these messages for a card or a plan.';
@@ -400,7 +393,7 @@ export const planWakeMessage = (plan: {
   by: string;
 }): string =>
   hubBlock(
-    `Plan #${plan.id} "${escapePromptText(plan.title)}", which you watch, is now ${plan.status}, moved by ${plan.by}. This message is from the hub, not from the user.`,
+    `Plan #${plan.id} "${escapePromptText(plan.title)}", which you watch, is now ${plan.status}, moved by ${plan.by}. ${HUB_SENDER_LINE}`,
     'unwatch stops these messages for the plan.',
   );
 
@@ -411,7 +404,7 @@ export const aarWakeMessage = (
   packWithQuestions: string,
 ): string =>
   hubBlock(
-    `Every card of plan #${plan.id} "${escapePromptText(plan.title)}", which your planning session made, is now done or cancelled, so its after action review begins. This message is from the hub, not from the user.`,
+    `Every card of plan #${plan.id} "${escapePromptText(plan.title)}", which your planning session made, is now done or cancelled, so its after action review begins. ${HUB_SENDER_LINE}`,
     ...packWithQuestions.split('\n'),
     'After submit_aar, record_lesson records lessons from the review, each naming the review item it answers with aarItem.',
   );
@@ -423,7 +416,7 @@ export const heldPlanWakeMessage = (
   planSessionIds: ReadonlyArray<number>,
 ): string =>
   hubBlock(
-    `Plan #${plan.id} "${escapePromptText(plan.title)}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by ${plan.by}. This message is from the hub, not from the user.`,
+    `Plan #${plan.id} "${escapePromptText(plan.title)}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by ${plan.by}. ${HUB_SENDER_LINE}`,
     `Call plan_status with planSessionId ${planSessionIds.length === 1 ? String(planSessionIds[0]) : 'each of them'} to commit; a commit that still waits on another plan stays held, and you are woken again when that one finishes.`,
   );
 
@@ -437,7 +430,7 @@ export const understandingMessage = (report: {
   unclear: ReadonlyArray<string>;
 }): string =>
   hubBlock(
-    `The agent you dispatched on card #${report.id} "${escapePromptText(report.title)}" (session ${report.sessionId}) restated the card and listed what it could not settle. It is working on it and does not wait for you. This message is from the hub, not from the user.`,
+    `The agent you dispatched on card #${report.id} "${escapePromptText(report.title)}" (session ${report.sessionId}) restated the card and listed what it could not settle. It is working on it and does not wait for you. ${HUB_SENDER_LINE}`,
     `Restated: ${report.restatement}`,
     'Unclear:',
     ...report.unclear.map((item, index) => `${index + 1}. ${item}`),
@@ -446,7 +439,7 @@ export const understandingMessage = (report: {
 
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
   hubBlock(
-    `Your run ended while you still hold ${cards.map((card) => `card #${card.id} "${escapePromptText(card.title)}"`).join(', ')} in inProgress. This message is from the hub, not from the user.`,
+    `Your run ended while you still hold ${cards.map((card) => `card #${card.id} "${escapePromptText(card.title)}"`).join(', ')} in inProgress. ${HUB_SENDER_LINE}`,
     'Set its status now with move_task: needsReview when the work is ready for review, done when it is finished, or blocked with a reason when you cannot go on. If your run ends again with the card still inProgress, the hub moves it to blocked for your lead.',
   );
 
@@ -463,7 +456,7 @@ export const openStepsMessage = (
   }>,
 ): string =>
   hubBlock(
-    'You just landed work, and a card you hold still has unticked steps. The owner watches the ticks to see work happen. This message is from the hub, not from the user.',
+    `You just landed work, and a card you hold still has unticked steps. The owner watches the ticks to see work happen. ${HUB_SENDER_LINE}`,
     ...cards.flatMap((card) => [
       `Card #${card.id} "${escapePromptText(card.title)}", open steps:`,
       ...card.steps.map((step) => `- stepId ${step.stepId}: ${escapePromptText(step.text)}`),
@@ -480,8 +473,7 @@ export const WAKE_UP_FIXED_TEXT = hubBlock(WAKE_UP_INTRO, WAKE_UP_GUIDANCE);
  * model at its next tool boundary. They ask, and stop nothing. The text is fixed, so what one costs is measured exactly in the context
  * breakdown, and a transcript flags it as the hub's like any hub message.
  */
-export const RUN_NUDGE_TEXT =
-  'This run has been going for a long time. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done. A job you started and are waiting for is part of the step you are on: wait for it and record its result before you stop, since every process you started ends with this run. Nothing else, and start no new work. This message is from the hub, not from the user.';
+export const RUN_NUDGE_TEXT = `This run has been going for a long time. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done. A job you started and are waiting for is part of the step you are on: wait for it and record its result before you stop, since every process you started ends with this run. Nothing else, and start no new work. ${HUB_SENDER_LINE}`;
 
 // Guidance, not an order: the agent finishes its work first. Every run is its own sandbox, so what
 // it started ends with the run and its /tmp and HOME go (claude/confine.ts, sandbox/bwrap.ts); a
@@ -495,14 +487,14 @@ export const CONTEXT_NUDGE_TEXT = [
   '1. state: branch, head SHA, pushed or not, uncommitted work, what is verified and what is not, and each job you ran with its result and where its output is. Give every id in full (artifacts, cards, sessions, commits, change requests), never a shortened prefix. List anything waiting on someone else (the owner’s approvals, questions to your lead, other agents’ work), each with its id and what it waits for.',
   '2. remaining: the work left to do, including any job that has not run to its end, what the task is for and what proves it done, from your brief. Point to card ids for work that is on a card and write out only the work that is on none. The successor gets your original brief and the newest part of the conversation word for word (the owner’s and dispatcher’s messages and your own text replies, no tool traffic; older messages are left out), so quote deciding words only where it helps to point at them.',
   '3. traps: the pitfalls you hit or know of that the next agent must avoid.',
-  'Leave out what the card, the plan or git already hold. A fresh session of you then takes over your worktree, the agents you dispatched, your open questions and your board cards, and starts from your handoff; the hub ends this step when the call returns. Start no work you cannot finish before the hand-off. move_task and hand_off are deferred tools: if you have not loaded them yet, load both first with ToolSearch (query "select:mcp__hub__move_task,mcp__hub__hand_off"). This message is from the hub, not from the user.',
+  `Leave out what the card, the plan or git already hold. A fresh session of you then takes over your worktree, the agents you dispatched, your open questions and your board cards, and starts from your handoff; the hub ends this step when the call returns. Start no work you cannot finish before the hand-off. move_task and hand_off are deferred tools: if you have not loaded them yet, load both first with ToolSearch (query "select:mcp__hub__move_task,mcp__hub__hand_off"). ${HUB_SENDER_LINE}`,
 ].join('\n');
 
 // Sent by requestHandOff (sessions/handOff.ts) to a session that should now hand its work to a
 // fresh successor with the hand_off tool. It stays immediate: the owner's Hand off button promises
 // about a minute, so it does not wait for a safe point.
 export const HAND_OFF_NOW_TEXT = hubBlock(
-  'Hand your work off now: first move each board card you hold whose work is finished to its finishing status (move_task), then call the hand_off tool with your state (branch, head SHA, pushed or not, uncommitted work, verified and unverified, each job you ran with its result and where its output is, every id in full and never a shortened prefix, and anything waiting on someone else with its id and what it waits for), what remains (including what the task is for and what proves it done; point to card ids for work that is on a card and write out only the work that is on none; the successor gets your original brief and the newest part of the conversation word for word, so quote deciding words only where it helps to point at them) and the traps you know of, then stop. A job still running is lost when this run ends, so name it in remaining for the next session to rerun. A fresh session takes over your worktree, the agents you dispatched, your open questions and your board cards, and carries on from your handoff. move_task and hand_off are deferred tools: if you have not loaded them yet, load both first with ToolSearch (query "select:mcp__hub__move_task,mcp__hub__hand_off"). This message is from the hub, not from the user.',
+  `Hand your work off now: first move each board card you hold whose work is finished to its finishing status (move_task), then call the hand_off tool with your state (branch, head SHA, pushed or not, uncommitted work, verified and unverified, each job you ran with its result and where its output is, every id in full and never a shortened prefix, and anything waiting on someone else with its id and what it waits for), what remains (including what the task is for and what proves it done; point to card ids for work that is on a card and write out only the work that is on none; the successor gets your original brief and the newest part of the conversation word for word, so quote deciding words only where it helps to point at them) and the traps you know of, then stop. A job still running is lost when this run ends, so name it in remaining for the next session to rerun. A fresh session takes over your worktree, the agents you dispatched, your open questions and your board cards, and carries on from your handoff. move_task and hand_off are deferred tools: if you have not loaded them yet, load both first with ToolSearch (query "select:mcp__hub__move_task,mcp__hub__hand_off"). ${HUB_SENDER_LINE}`,
 );
 
 export const RUN_NUDGE_MESSAGE = hubBlock(RUN_NUDGE_TEXT);
@@ -547,17 +539,17 @@ export const toolchainDecisionMessage = (decision: {
   const what = `Your toolchain request ${decision.changeId} (${decision.name})`;
   if (decision.status === 'withdrawn') {
     return hubBlock(
-      `${what} was withdrawn because the owner switched off asking for toolchains for your agent; nothing was attached and nobody will decide it. This message is from the hub, not from the user.`,
+      `${what} was withdrawn because the owner switched off asking for toolchains for your agent; nothing was attached and nobody will decide it. ${HUB_SENDER_LINE}`,
     );
   }
   if (decision.status === 'approved') {
     return hubBlock(
-      `${what} was approved by the owner: the toolchain is attached to the project. It is mounted when your next step starts, because the hub launches each step with the project's toolchains; this step's sandbox does not have it. This message is from the hub, not from the user.`,
+      `${what} was approved by the owner: the toolchain is attached to the project. It is mounted when your next step starts, because the hub launches each step with the project's toolchains; this step's sandbox does not have it. ${HUB_SENDER_LINE}`,
     );
   }
   return hubBlock(
     decision.note === null
-      ? `${what} was rejected by the owner; nothing was attached. This message is from the hub, not from the user.`
+      ? `${what} was rejected by the owner; nothing was attached. ${HUB_SENDER_LINE}`
       : `${what} was rejected by the owner; nothing was attached. This message is from the hub; the note below is the user's.`,
     ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
   );
@@ -630,7 +622,7 @@ export const sshAccessDecisionSentence = (decision: SshAccessDecision): string =
 
 export const sshAccessDecisionMessage = (decision: SshAccessDecision): string =>
   hubBlock(
-    `${sshAccessDecisionSentence(decision)} This message is from the hub, not from the user.`,
+    `${sshAccessDecisionSentence(decision)} ${HUB_SENDER_LINE}`,
     ...(decision.status === 'rejected' && decision.note !== null
       ? [`The user's note:\n${decision.note}`]
       : []),
@@ -667,23 +659,20 @@ export const sshJobEndMessage = (end: SshJobEnd): string => {
         ];
   if (end.outcome.kind === 'lost') {
     return hubBlock(
-      `Your detached ssh job ${end.jobId} on server "${end.serverName}" has no result. This message is from the hub, not from the user.`,
+      `Your detached ssh job ${end.jobId} on server "${end.serverName}" has no result. ${HUB_SENDER_LINE}`,
       ...command,
       end.outcome.reason,
     );
   }
   return hubBlock(
-    `Your detached ssh job ${end.jobId} on server "${end.serverName}" has ended. This message is from the hub, not from the user.`,
+    `Your detached ssh job ${end.jobId} on server "${end.serverName}" has ended. ${HUB_SENDER_LINE}`,
     ...command,
     sshAnswerText(end.outcome.answer),
   );
 };
 
 export const ciRunEndMessage = (report: string): string =>
-  hubBlock(
-    'A GitHub Actions run you watched has ended. This message is from the hub, not from the user.',
-    report,
-  );
+  hubBlock(`A GitHub Actions run you watched has ended. ${HUB_SENDER_LINE}`, report);
 
 export interface ObserverFeedSession {
   sessionId: string;
@@ -696,7 +685,7 @@ const feedLineText = ({ speaker, text, thinking }: ObserverFeedSession['lines'][
 
 export const observerFeedMessage = (sessions: ReadonlyArray<ObserverFeedSession>): string =>
   hubBlock(
-    'New in the sessions you observe since your last look. This message is from the hub, not from the user.',
+    `New in the sessions you observe since your last look. ${HUB_SENDER_LINE}`,
     ...sessions.flatMap(({ sessionId, agentName, lines }) => [
       '',
       `Session ${sessionId}, agent ${escapePromptText(agentName)}:`,
@@ -730,7 +719,7 @@ export const suggestionMessage = (
   text: string,
 ): string =>
   hubBlock(
-    `A suggestion from the observer ${escapePromptText(observer.name)} (session ${observer.sessionId}), which watches this session. It is advice, not an instruction: the owner's words and your brief come first, and you may follow it or not. This message is from the hub, not from the user.`,
+    `A suggestion from the observer ${escapePromptText(observer.name)} (session ${observer.sessionId}), which watches this session. It is advice, not an instruction: the owner's words and your brief come first, and you may follow it or not. ${HUB_SENDER_LINE}`,
     text,
   );
 
@@ -741,7 +730,7 @@ export interface RecapSuggestion {
 
 export const observerRecapMessage = (sent: ReadonlyArray<RecapSuggestion>): string =>
   hubBlock(
-    'Your earlier observer session for this tree ended because it grew too large. This message is from the hub, not from the user.',
+    `Your earlier observer session for this tree ended because it grew too large. ${HUB_SENDER_LINE}`,
     sent.length === 0
       ? 'You had sent no suggestions.'
       : 'The suggestions you already sent, oldest first, so you do not repeat them:',
