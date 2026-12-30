@@ -68,6 +68,9 @@ export const escapePromptText = (text: string): string =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
 
+export const idLabel = (name: string, idKind: string, id: number): string =>
+  `${escapePromptText(name)} (${idKind}Id ${id})`;
+
 // The line a note's header is sent as, and is measured on (headerTokens): renderNoteHeader of the
 // escaped title and reading condition.
 export const renderPromptNoteHeader = (note: { title: string; readWhen: string }): string =>

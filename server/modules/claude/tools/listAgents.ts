@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { failure, toolText } from './contract';
 import type { DispatchTargetEntry, HubOps } from './contract';
-import { escapePromptText } from '../../notes/promptText';
+import { escapePromptText, idLabel } from '../../notes/promptText';
 
 /*
  * list_agents: the agents the caller's seat may dispatch, each with a one-line description of what
@@ -31,7 +31,7 @@ const entryText = (entry: DispatchTargetEntry): string => {
     ...(entry.maxRunning === null ? [] : [`at most ${entry.maxRunning} of it run at once`]),
   ];
   const described = entry.description === null ? '' : `${escapePromptText(entry.description)}; `;
-  return `- ${escapePromptText(entry.name)} (agentId ${entry.agentId}): ${described}${parts.join('; ')}`;
+  return `- ${idLabel(entry.name, 'agent', entry.agentId)}: ${described}${parts.join('; ')}`;
 };
 
 export const listAgentsTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
