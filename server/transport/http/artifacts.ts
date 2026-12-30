@@ -16,7 +16,7 @@ import {
 import { ownedSession } from '../../modules/sessions/sessions';
 import { sessionsInTreeAndHandOffChain } from '../../modules/sessions/handOffChain';
 import type { AuthedContext } from '../hooks/auth';
-import { idParam } from './params';
+import { idParam, stringParam } from './params';
 
 /*
  * /artifacts: a thin layer for the owner's Artifacts page and viewer (shared/validation/
@@ -39,7 +39,7 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
   // shape and order of GET /artifacts. A session that is not the caller's is a 404.
   api.get('/sessions/:id/artifacts', async (ctx: AuthedContext) => {
     const { userId } = ctx.state;
-    const session = await ownedSession(userId, ctx.request.params?.['id'] ?? '');
+    const session = await ownedSession(userId, stringParam(ctx));
     return unwrapArtifact(
       await listArtifactsMadeBy(userId, await sessionsInTreeAndHandOffChain(userId, session.id)),
     );
@@ -47,14 +47,14 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
 
   // ?version=N, the latest when left out; an archived artifact is readable
   api.get('/artifacts/:id', async (ctx: AuthedContext) => {
-    const artifactId = ctx.request.params?.['id'] ?? '';
+    const artifactId = stringParam(ctx);
     await takeInOutsideMarks({ artifactId, userId: ctx.state.userId });
     return unwrapArtifact(await getArtifact(ctx.state.userId, artifactId, ctx.request.query));
   });
 
   api.post('/artifacts/:id/marks', async (ctx: AuthedContext) => {
     const mark = unwrapArtifact(
-      await createMark(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+      await createMark(ctx.state.userId, stringParam(ctx), ctx.request.body),
     );
     ctx.response.setStatusCode(httpStatusCode.created);
     return mark;
@@ -62,40 +62,27 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
 
   api.patch('/artifacts/:id/marks/:markId', async (ctx: AuthedContext) =>
     unwrapArtifact(
-      await editMark(
-        ctx.state.userId,
-        ctx.request.params?.['id'] ?? '',
-        idParam(ctx, 'markId'),
-        ctx.request.body,
-      ),
+      await editMark(ctx.state.userId, stringParam(ctx), idParam(ctx, 'markId'), ctx.request.body),
     ),
   );
 
   api.post('/artifacts/:id/marks/:markId/undelete', async (ctx: AuthedContext) =>
-    unwrapArtifact(
-      await undeleteMark(
-        ctx.state.userId,
-        ctx.request.params?.['id'] ?? '',
-        idParam(ctx, 'markId'),
-      ),
-    ),
+    unwrapArtifact(await undeleteMark(ctx.state.userId, stringParam(ctx), idParam(ctx, 'markId'))),
   );
 
   api.delete('/artifacts/:id/marks/:markId', async (ctx: AuthedContext) =>
-    unwrapArtifact(
-      await deleteMark(ctx.state.userId, ctx.request.params?.['id'] ?? '', idParam(ctx, 'markId')),
-    ),
+    unwrapArtifact(await deleteMark(ctx.state.userId, stringParam(ctx), idParam(ctx, 'markId'))),
   );
 
   api.get('/artifacts/:id/shares', async (ctx: AuthedContext) => {
-    const artifactId = ctx.request.params?.['id'] ?? '';
+    const artifactId = stringParam(ctx);
     await takeInOutsideMarks({ artifactId, userId: ctx.state.userId });
     return unwrapArtifact(await listShares(ctx.state.userId, artifactId));
   });
 
   api.post('/artifacts/:id/shares', async (ctx: AuthedContext) => {
     const share = unwrapArtifact(
-      await createShare(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+      await createShare(ctx.state.userId, stringParam(ctx), ctx.request.body),
     );
     ctx.response.setStatusCode(httpStatusCode.created);
     return share;
@@ -105,8 +92,8 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
     unwrapArtifact(
       await updateShare(
         ctx.state.userId,
-        ctx.request.params?.['id'] ?? '',
-        ctx.request.params?.['shareId'] ?? '',
+        stringParam(ctx),
+        stringParam(ctx, 'shareId'),
         ctx.request.body,
       ),
     ),
@@ -114,21 +101,13 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
 
   api.delete('/artifacts/:id/shares/:shareId', async (ctx: AuthedContext) =>
     unwrapArtifact(
-      await revokeShare(
-        ctx.state.userId,
-        ctx.request.params?.['id'] ?? '',
-        ctx.request.params?.['shareId'] ?? '',
-      ),
+      await revokeShare(ctx.state.userId, stringParam(ctx), stringParam(ctx, 'shareId')),
     ),
   );
 
   api.post('/artifacts/:id/shares/:shareId/republish', async (ctx: AuthedContext) =>
     unwrapArtifact(
-      await republishShare(
-        ctx.state.userId,
-        ctx.request.params?.['id'] ?? '',
-        ctx.request.params?.['shareId'] ?? '',
-      ),
+      await republishShare(ctx.state.userId, stringParam(ctx), stringParam(ctx, 'shareId')),
     ),
   );
 };

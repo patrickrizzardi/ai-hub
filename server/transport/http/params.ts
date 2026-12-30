@@ -15,3 +15,10 @@ export const idParam = (
   },
   name = 'id',
 ): number => v.parse(IdSchema, ctx.request.params?.[name]);
+
+export const stringParam = (
+  ctx: {
+    request: { params?: Record<string, string | undefined> | undefined };
+  },
+  name = 'id',
+): string => ctx.request.params?.[name] ?? '';

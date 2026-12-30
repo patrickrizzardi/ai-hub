@@ -15,6 +15,7 @@ import {
 } from '../../modules/images/store';
 import type { AuthedContext } from '../hooks/auth';
 import { registerFileRoutes } from './files';
+import { stringParam } from './params';
 
 /*
  * A session's images, the JSON half (and the upload routes a file goes up through too, answering
@@ -29,11 +30,7 @@ export const registerImageRoutes = (api: RouteGroup): void => {
   registerFileRoutes(api);
 
   api.post('/sessions/:id/uploads', async (ctx: AuthedContext): Promise<{ upload: Upload }> => {
-    const upload = await createUpload(
-      ctx.state.userId,
-      ctx.request.params?.['id'] ?? '',
-      ctx.request.body,
-    );
+    const upload = await createUpload(ctx.state.userId, stringParam(ctx), ctx.request.body);
     ctx.response.setStatusCode(httpStatusCode.created);
     return { upload };
   });
@@ -43,20 +40,20 @@ export const registerImageRoutes = (api: RouteGroup): void => {
     async (
       ctx: AuthedContext,
     ): Promise<{ upload: Upload } | { image: SessionImage } | { file: SessionFile }> =>
-      findUpload(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+      findUpload(ctx.state.userId, stringParam(ctx)),
   );
 
   api.delete('/uploads/:id', async (ctx: AuthedContext): Promise<void> => {
-    await deleteUpload(ctx.state.userId, ctx.request.params?.['id'] ?? '');
+    await deleteUpload(ctx.state.userId, stringParam(ctx));
     ctx.response.setStatusCode(httpStatusCode.noContent);
   });
 
   api.delete('/images/:id', async (ctx: AuthedContext): Promise<void> => {
-    await deleteImage(ctx.state.userId, ctx.request.params?.['id'] ?? '');
+    await deleteImage(ctx.state.userId, stringParam(ctx));
     ctx.response.setStatusCode(httpStatusCode.noContent);
   });
 
   api.get('/sessions/:id/images', async (ctx: AuthedContext): Promise<SessionImageList> => ({
-    images: await listImages(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+    images: await listImages(ctx.state.userId, stringParam(ctx)),
   }));
 };
