@@ -1,9 +1,8 @@
 import { parseArgs } from 'node:util';
 import { sequelize } from '../server/database/models';
-import { signUp } from '../server/modules/auth/users';
-import User from '../server/database/models/User';
 import { createArtifact } from '../server/modules/artifacts/artifacts';
 import { artifactLink } from '../server/modules/artifacts/format';
+import { userIdOf } from './seedKit';
 
 /*
  * Puts a 3-frame artifact on a dev hub through createArtifact, the module artifact_create calls
@@ -41,25 +40,8 @@ const page = (heading: string, color: string, sections: number): string => `<!do
 ${Array.from({ length: sections }, (_, index) => `<section><h2>Section ${index + 1}</h2><p>Sample content for ${heading}.</p></section>`).join('\n')}
 </body></html>`;
 
-const userIdOf = async (): Promise<number> => {
-  if (values.user !== undefined) return Number(values.user);
-  const users = await User.findAll({ attributes: ['id', 'email'], order: [['id', 'ASC']] });
-  if (users.length === 0 && values.email !== undefined && values.password !== undefined) {
-    const signedUp = await signUp({ name: 'Dev', email: values.email, password: values.password });
-    console.log(`Signed up ${values.email} as user ${signedUp.user.id}`);
-    return signedUp.user.id;
-  }
-  const [only] = users;
-  if (only === undefined || users.length > 1) {
-    throw new Error(
-      `Give --user <id>; users: ${users.map((user) => `${user.id} ${user.email}`).join(', ') || 'none'}`,
-    );
-  }
-  return only.id;
-};
-
 console.log(`Database: ${sequelize.getDatabaseName()}`);
-const userId = await userIdOf();
+const userId = await userIdOf(values, { signUpIfEmpty: true });
 const made = await createArtifact(
   { userId, sessionId: null, agentId: null },
   {

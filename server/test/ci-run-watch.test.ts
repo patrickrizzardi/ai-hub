@@ -11,6 +11,7 @@ import { everyGitApproval, startHarness } from './harness';
 import type { Harness } from './harness';
 import { GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
 import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
+import { withoutFences } from './withoutFences';
 
 const TOOLS = [
   'mcp__hub__watch_run',
@@ -26,9 +27,6 @@ let h: Harness;
 let api: FakeGithub;
 const world = { user: 0, account: 0, project: 0, agent: 0 };
 const inboxes = new Map<string, Array<string>>();
-
-const plain = (text: string): string =>
-  text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');
 
 beforeAll(async () => {
   api = startFakeGithub();
@@ -102,7 +100,7 @@ const caller = async (limits: HubToolLimits = WAIT_TEN_MINUTES): Promise<Caller>
       if (definition === undefined) throw new Error(`no ${tool}`);
       const result = (await definition.handler(input, {})) as ToolText;
       return {
-        text: plain(result.content.map(({ text }) => text).join('\n')),
+        text: withoutFences(result.content.map(({ text }) => text).join('\n')),
         error: result.isError === true,
       };
     },
@@ -166,7 +164,7 @@ const routeFailingLog = (jobId: number): void => {
   api.route('GET', `/blob/${jobId}`, { body: [...checkout, ...deploy].join('\n') });
 };
 
-const hubMessage = (messages: Array<string>): string => plain(messages.join('\n'));
+const hubMessage = (messages: Array<string>): string => withoutFences(messages.join('\n'));
 
 const watchRows = async (sessionId: string): Promise<Array<{ runId: number | null }>> =>
   sequelize.query(`SELECT "runId" FROM "ciRunWatches" WHERE "sessionId" = $1`, {

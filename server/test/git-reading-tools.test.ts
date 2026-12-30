@@ -8,6 +8,7 @@ import { commitToBranch } from './harness';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
+import { withoutFences } from './withoutFences';
 
 /*
  * The tools that read git for an agent (git_log with bodies, git_show, git_read), called through the
@@ -93,9 +94,6 @@ beforeEach(async () => {
   });
 });
 
-const plain = (text: string): string =>
-  text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');
-
 interface Caller {
   sessionId: string;
   call: (
@@ -146,7 +144,7 @@ const caller = async (): Promise<Caller> => {
       if (definition === undefined) throw new Error(`no ${tool}`);
       const result = (await definition.handler(input, {})) as ToolText;
       const raw = result.content.map(({ text }) => text).join('\n');
-      return { text: plain(raw), raw, error: result.isError === true };
+      return { text: withoutFences(raw), raw, error: result.isError === true };
     },
   };
 };
