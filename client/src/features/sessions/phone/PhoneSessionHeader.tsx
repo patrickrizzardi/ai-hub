@@ -136,7 +136,7 @@ export const PhoneSessionHeader = ({
                 aria-label={`Agents: ${agentCount}, ${agentsRunning} running`}
                 className="inline-flex h-11 flex-none cursor-pointer items-center gap-1.5 rounded-control border-0 bg-transparent px-2 text-ui text-dim hover:bg-hover hover:text-fg"
               >
-                <Icon name="agent" size={20} />
+                <Icon name="org" size={20} />
                 <span className="font-mono text-fg">{agentCount}</span>
                 {agentsRunning > 0 ? (
                   <span aria-hidden="true" className="size-1.5 rounded-round bg-acc" />
