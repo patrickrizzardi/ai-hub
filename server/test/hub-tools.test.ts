@@ -3366,7 +3366,7 @@ describe('how many sessions one user may run at once', () => {
       text: 'GATE cap-2',
     });
     expect(refused.isError).toBe(true);
-    expect(textOf(refused)).toContain('2 of your agents are already running');
+    expect(textOf(refused)).toContain('2 agents are already running across the hub');
     // a message into a running session starts nothing, so the limit does not apply
     expect(textOf(await call('dispatch_agent', { sessionId: first, text: 'more' }))).toBe(
       `sessionId: ${first}`,

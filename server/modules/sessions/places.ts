@@ -21,7 +21,7 @@ const reserveRun = (userId: number, maxRunningSessions: number): (() => void) =>
   const running = runningCount(userId) + inFlight;
   if (running >= maxRunningSessions) {
     throw new HubToolError(
-      `${running} of your agents are already running, the most allowed at once (${maxRunningSessions}). Wait for some to finish, then dispatch the rest.`,
+      `${running} agents are already running across the hub, the most allowed at once (${maxRunningSessions}). Wait for some to finish, then dispatch the rest.`,
     );
   }
   starting.set(userId, inFlight + 1);

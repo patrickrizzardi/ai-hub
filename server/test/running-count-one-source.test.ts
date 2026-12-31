@@ -131,7 +131,9 @@ test('High: the bar, each project, the width limit and a session\'s agents runni
 
   const seat = { agentId: 1, name: 'seat', maxRunning: null };
   const refusedAtTheBarsCount = placesModule.reservePlaces(userId, seat, state.running);
-  await expect(refusedAtTheBarsCount).rejects.toThrow(`${state.running} of your agents`);
+  await expect(refusedAtTheBarsCount).rejects.toThrow(
+    `${state.running} agents are already running across the hub`,
+  );
   const releaseUnderCap = await placesModule.reservePlaces(userId, seat, state.running + 1);
   releaseUnderCap();
 
