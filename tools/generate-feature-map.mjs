@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import * as prettier from 'prettier';
 
 import { isRouteFile, readRoutes } from './feature-map-routes.mjs';
 import { createSymbolReach } from './feature-map-symbols.mjs';
@@ -104,16 +103,10 @@ const collapse = (covered) => {
   const loose = [...covered].filter(
     (file) => !topmost.some((directory) => file.startsWith(`${directory}/`)),
   );
-  const looseDirectories = [...new Set(loose.map((file) => path.posix.dirname(file)))];
-  const looseGlobs = looseDirectories.map((directory) => {
-    const names = loose
-      .filter((file) => path.posix.dirname(file) === directory)
-      .map((file) => plain(path.posix.basename(file)))
-      .sort();
-    const prefix = directory === '.' ? '' : `${plain(directory)}/`;
-    return names.length === 1 ? `${prefix}${names[0]}` : `${prefix}{${names.join(',')}}`;
-  });
-  return [...topmost.map((directory) => `${plain(directory)}/**`), ...looseGlobs].sort();
+  return [
+    ...topmost.map((directory) => `${plain(directory)}/**`),
+    ...loose.map((file) => plain(file)),
+  ].sort();
 };
 
 const humanize = (id) => {
@@ -235,11 +228,7 @@ const run = async () => {
     joinRoutePath,
   });
   const entries = buildEntries(groupByFeature(leaves), sharedFiles);
-  const mapPath = path.resolve(MAP_FILE);
-  const text = await prettier.format(`${JSON.stringify(entries, null, 2)}\n`, {
-    ...(await prettier.resolveConfig(mapPath)),
-    filepath: mapPath,
-  });
+  const text = `${JSON.stringify(entries, null, 2)}\n`;
   if (!process.argv.includes('--check')) {
     writeFileSync(MAP_FILE, text);
     console.log(`wrote ${MAP_FILE}: ${entries.length} entries`);
