@@ -3,6 +3,7 @@ import type { ScheduledJobView, ScheduledRunDetail } from '@shared/validation/Sc
 
 import { inBackground } from '@/lib/background';
 import { compareNames, newestBy } from '@/lib/sort';
+import { upsertRow } from '@/lib/upsertRow';
 
 import { schedulerKeys } from './keys';
 
@@ -14,26 +15,13 @@ import { schedulerKeys } from './keys';
  * hub's to work out. The hub's latest answer always replaces what is held.
  */
 
-/** A list with `row` in place of the row with its id, or added when it is new. */
-const upsert = <Row extends { id: number }>(
-  list: ReadonlyArray<Row> | undefined,
-  row: Row,
-): Array<Row> | undefined => {
-  if (list === undefined) {
-    return undefined;
-  }
-  return list.some((one) => one.id === row.id)
-    ? list.map((one) => (one.id === row.id ? row : one))
-    : [...list, row];
-};
-
 const byNameThenId = (a: ScheduledJobView, b: ScheduledJobView): number =>
   compareNames(a.name, b.name) || a.id - b.id;
 
 /** A job the hub wrote (a save's answer, a push): into the jobs list. */
 export const applyJob = (client: QueryClient, job: ScheduledJobView): void => {
   client.setQueryData<Array<ScheduledJobView>>(schedulerKeys.jobs, (list) =>
-    upsert(list, job)?.sort(byNameThenId),
+    upsertRow(list, job)?.sort(byNameThenId),
   );
 };
 

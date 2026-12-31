@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageFailed } from '@/components/ui/PageFailed';
+import { PageLoading } from '@/components/ui/PageLoading';
 
 import { isNotAdmin, useBackup } from './api/queries';
 import { BackupForm } from './components/BackupForm';
@@ -18,7 +19,7 @@ export const BackupPage = (): ReactElement => {
   if (backup.isPending) {
     return (
       <div className="flex h-full">
-        <Spinner className="m-auto" label="Loading" />
+        <PageLoading label="Loading" />
       </div>
     );
   }
@@ -26,11 +27,7 @@ export const BackupPage = (): ReactElement => {
     return isNotAdmin(backup.error) ? (
       <EmptyState title="Page not found" description="Nothing lives at this address." />
     ) : (
-      <EmptyState
-        className="h-full"
-        title="The backup settings could not be loaded"
-        description={backup.error.message}
-      />
+      <PageFailed what="backup settings" message={backup.error.message} />
     );
   }
   return (

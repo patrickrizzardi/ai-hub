@@ -16,6 +16,7 @@ import { refuseHandedOff } from './handedOff';
 import { stillGranted } from './hubGrant';
 import { forwardedFileMessage, forwardedImageMessage } from './hubMessage';
 import { messageFlow } from './reports';
+import { findOwned } from '../findOwned';
 
 /*
  * The hub operation behind forward_image (claude/tools/forwardImage.ts), bound to the calling
@@ -96,8 +97,9 @@ interface Target {
 type Noun = 'image' | 'file';
 
 const liveTarget = async (userId: number, sessionId: string, noun: Noun): Promise<Target> => {
-  const target = await Session.findOne({ where: { id: sessionId, userId } });
-  if (target === null) throw refuse(`Session ${sessionId} no longer exists.`);
+  const target = await findOwned(Session, { id: sessionId, userId }, () =>
+    refuse(`Session ${sessionId} no longer exists.`),
+  );
   await refuseHandedOff(sessionId);
   if (target.agentId === null) {
     throw refuse(
@@ -146,8 +148,9 @@ const routeOf = async (
   noun: Noun,
 ): Promise<Route> => {
   const { userId, sessionId, agentId } = caller;
-  const own = await Session.findOne({ where: { id: sessionId, userId } });
-  if (own === null) throw refuse('Your session no longer exists.');
+  const own = await findOwned(Session, { id: sessionId, userId }, () =>
+    refuse('Your session no longer exists.'),
+  );
   const { session: target, agentId: targetAgentId } = await targetOf(caller, own, to, noun);
   // a session is not its own parent and the top of its own chain is refused above, so this guards
   // a chain that loops back to the caller

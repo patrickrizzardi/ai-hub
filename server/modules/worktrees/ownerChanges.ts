@@ -25,6 +25,7 @@ import { LibraryError } from '../library/errors';
 import { withProjectLock } from './lock';
 import { isRepoPath, isWorktreePath, repoPath } from './paths';
 import { isBeingRemoved } from './store';
+import { findOwned } from '../findOwned';
 
 /*
  * The owner's own git in one of their live worktrees, from the Editor's hub bar
@@ -60,8 +61,11 @@ const isDirectory = async (path: string): Promise<boolean> =>
 // The user's worktree `id`, live with its folder there and no removal under way; 404 for one that
 // is not the user's, 409 for one that cannot be worked in now.
 export const workable = async (userId: number, id: number): Promise<Worktree> => {
-  const row = await Worktree.findOne({ where: { id, userId } });
-  if (row === null) throw new LibraryError('No such worktree', 'notFound');
+  const row = await findOwned(
+    Worktree,
+    { id, userId },
+    () => new LibraryError('No such worktree', 'notFound'),
+  );
   if (!LIVE.includes(row.status) || row.removalReason !== null || isBeingRemoved(row.id)) {
     throw new LibraryError('That worktree has been removed, or is being removed.', 'conflict');
   }

@@ -6,14 +6,6 @@ import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness, SocketClient } from './harness';
 
-/*
- * The owner's worktree standing pushed to their connections (worktrees/publishFeed.ts), through the
- * real HTTP and websocket layers, on a real hub repository fetched from a real git smart HTTP
- * server, GitHub's REST API a fake on a local port (fakeGithub.ts). Medium tier: the Editor's hub
- * bar builds on it instead of polling. Each step makes the change a producer makes and waits for the
- * message it must cause, so nothing here waits on a timer of the hub's.
- */
-
 const OWNER = 'octo';
 
 let h: Harness;
@@ -76,7 +68,6 @@ interface PublishRow {
   pullRequest: { number: number } | null;
 }
 
-// The first worktreePublish for the worktree that arrives after `since` messages and matches.
 const publishAfter = async (
   socket: SocketClient,
   worktreeId: number,
@@ -99,11 +90,7 @@ const publishedFor = (socket: SocketClient, worktreeId: number): Array<PublishRo
     .map((message) => message.row as PublishRow)
     .filter((row) => row.worktreeId === worktreeId);
 
-// Catches: a producer of the standing that sends nothing, so the Editor's bar stays stale until its
-// next poll: a commit (HEAD), a push (GitHub's copy of the branch), a pull request recorded
-// (prNumber), the base branch moving, and a checkout that moves HEAD with no ref written. Also: a
-// repeat of an unchanged standing, one sent to another user, and one sent for an agent's worktree.
-test('Medium: a commit, push, recorded PR, moved base or checkout leaves the owner’s publish standing unsent, repeated, or sent to another user or an agent worktree', async () => {
+test("Medium: a commit, push, recorded PR, moved base or checkout leaves the owner’s publish standing unsent, repeated, or sent to another user or an agent worktree (catches: a producer of the standing that sends nothing, so the Editor's bar stays stale until its next poll: a commit (HEAD), a push (GitHub's copy of the branch), a pull request recorded (prNumber), the base branch moving, and a checkout that moves HEAD with no ref written. Also: a repeat of an unchanged standing, one sent to another user, and one sent for an agent's worktree)", async () => {
   const owner = h.connect(userId);
   const stranger = h.connect(strangerId);
   await Promise.all([owner.opened, stranger.opened]);
@@ -196,9 +183,7 @@ test('Medium: a commit, push, recorded PR, moved base or checkout leaves the own
   await Promise.all([owner.close(), stranger.close()]);
 });
 
-// Catches: the project's GitHub repository being attached (which flips `github` in the view, and so
-// the Editor's push group) going unannounced, because no ref or worktree row changed.
-test('Medium: attaching a GitHub repository to the project goes unannounced in the publish standing', async () => {
+test("Medium: attaching a GitHub repository to the project goes unannounced in the publish standing (catches: the project's GitHub repository being attached (which flips `github` in the view, and so the Editor's push group) going unannounced, because no ref or worktree row changed)", async () => {
   const hubOnly = (await h.newHubProject(userId, 'hub-only')).id;
   const { commitToBranch } = await import('./harness');
   const { repoPath } = await import('../modules/worktrees/paths');

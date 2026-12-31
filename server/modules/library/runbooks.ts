@@ -12,6 +12,7 @@ import { assertProjectItem } from './projectItems';
 import { assertRolesOwned } from './roles';
 import { within } from './transaction';
 import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 export const viewsOfRunbooks = async (
   rows: Array<Runbook>,
@@ -68,8 +69,11 @@ export const findRunbookList = async (
   ).map(({ id, name, description, projectId }) => ({ id, name, description, projectId }));
 
 const findRunbookRow = async (userId: number, id: number): Promise<Runbook> => {
-  const row = await Runbook.findOne({ where: { id, userId } });
-  if (row === null) throw new LibraryError('No such runbook', 'notFound');
+  const row = await findOwned(
+    Runbook,
+    { id, userId },
+    () => new LibraryError('No such runbook', 'notFound'),
+  );
   return row;
 };
 

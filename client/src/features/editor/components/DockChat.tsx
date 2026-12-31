@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 
 import { useAgents } from '../../library/api/queries';
 import { Conversation } from '../../sessions/components/Conversation';
@@ -32,7 +32,7 @@ export const DockChat = ({
   const names = useNames(session === undefined ? [] : [session]);
   if (session === undefined) {
     return failure === null ? (
-      <Spinner className="m-auto" label="Loading the chat" />
+      <PageLoading label="Loading the chat" />
     ) : (
       <p
         role="alert"

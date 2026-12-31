@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import { libraryKeys, removeRow, upsertRow } from '../../library/api/cache';
+import { upsertRow } from '@/lib/upsertRow';
+import { libraryKeys, removeRow } from '../../library/api/cache';
 import type { Agent, AgentDetailView } from '../../library/api/types';
 import type { McpServerView } from '@shared/validation/McpServer';
 

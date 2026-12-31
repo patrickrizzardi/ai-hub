@@ -7,6 +7,7 @@ import type {
 } from '@shared/validation/Board';
 
 import { applyVersioned } from '@/lib/liveCache';
+import { upsertRow } from '@/lib/upsertRow';
 
 /*
  * The board cache's rules, with no React and no network in them: which cards a board holds, how a
@@ -68,11 +69,6 @@ const boardKinds: ReadonlySet<string> = new Set([
 export const isBoardPush = (message: { readonly kind: string }): message is BoardPush =>
   boardKinds.has(message.kind);
 
-const upsert = <Row extends { id: number }>(list: ReadonlyArray<Row>, row: Row): Array<Row> =>
-  list.some((held) => held.id === row.id)
-    ? list.map((held) => (held.id === row.id ? row : held))
-    : [...list, row];
-
 const applyTask = (state: BoardState, scope: BoardScope, row: TaskView): BoardState => {
   const tasks = applyVersioned(state.tasks, row, scopeHolds(scope, row.projectId));
   if (tasks === null) {
@@ -93,7 +89,7 @@ const applyTodo = (state: BoardState, row: TaskTodoView): BoardState => {
   if (held !== undefined && Date.parse(held.updatedAt) > Date.parse(row.updatedAt)) {
     return state;
   }
-  return { ...state, todos: upsert(state.todos, row) };
+  return { ...state, todos: upsertRow(state.todos, row) };
 };
 
 const applyPlan = (state: BoardState, scope: BoardScope, row: BoardPlanView): BoardState => {

@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import { removeRow, upsertRow } from '@/features/library/api/cache';
+import { removeRow } from '@/features/library/api/cache';
+import { upsertRow } from '@/lib/upsertRow';
 
 import type { OrgChart, OrgGroup, OrgLine, OrgOwnerLine, OrgSeat } from './types';
 
@@ -21,21 +22,19 @@ export const orgKeys = {
 
 export const swapSeat = (client: QueryClient, seat: OrgSeat): void => {
   client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
-    chart === undefined ? undefined : { ...chart, seats: upsertRow(chart.seats, seat) ?? [] },
+    chart === undefined ? undefined : { ...chart, seats: upsertRow(chart.seats, seat) },
   );
 };
 
 export const swapLine = (client: QueryClient, line: OrgLine): void => {
   client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
-    chart === undefined ? undefined : { ...chart, lines: upsertRow(chart.lines, line) ?? [] },
+    chart === undefined ? undefined : { ...chart, lines: upsertRow(chart.lines, line) },
   );
 };
 
 export const swapOwnerLine = (client: QueryClient, line: OrgOwnerLine): void => {
   client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
-    chart === undefined
-      ? undefined
-      : { ...chart, ownerLines: upsertRow(chart.ownerLines, line) ?? [] },
+    chart === undefined ? undefined : { ...chart, ownerLines: upsertRow(chart.ownerLines, line) },
   );
 };
 
@@ -72,7 +71,7 @@ export const dropOwnerLine = (client: QueryClient, id: number): void => {
 
 export const swapGroup = (client: QueryClient, group: OrgGroup): void => {
   client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
-    chart === undefined ? undefined : { ...chart, groups: upsertRow(chart.groups, group) ?? [] },
+    chart === undefined ? undefined : { ...chart, groups: upsertRow(chart.groups, group) },
   );
 };
 

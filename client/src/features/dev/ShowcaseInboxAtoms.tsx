@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import type { DiffLayout } from '@/components/ui/DiffRows';
@@ -9,22 +9,7 @@ import { LineNote } from '@/components/ui/LineNote';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ToolChip } from '@/components/ui/ToolChip';
 
-const Section = ({
-  title,
-  children,
-}: {
-  readonly title: string;
-  readonly children: ReactNode;
-}): ReactElement => (
-  <section className="grid gap-3 border-b border-line-solid pb-6">
-    <h2 className="m-0 text-label font-medium text-dim">{title}</h2>
-    {children}
-  </section>
-);
-
-const Row = ({ children }: { readonly children: ReactNode }): ReactElement => (
-  <div className="flex flex-wrap items-center gap-3">{children}</div>
-);
+import { ShowcaseRow, ShowcaseSection } from './showcaseParts';
 
 /** A line edited word by word: the words it gained marked (wordDiff's reading of the pair). */
 const editedBefore = [{ text: 'Report findings only.', changed: false }];
@@ -99,7 +84,7 @@ const inlineRows = (
 const DiffSection = (): ReactElement => {
   const [layout, setLayout] = useState<DiffLayout>('side');
   return (
-    <Section title="Diff rows (side by side and inline), an edited line's changed words, and a line note">
+    <ShowcaseSection title="Diff rows (side by side and inline), an edited line's changed words, and a line note">
       <SegmentedControl
         aria-label="Diff layout"
         framed
@@ -116,28 +101,28 @@ const DiffSection = (): ReactElement => {
           Could this reuse <code>appendDelta</code> instead of a second copy?
         </LineNote>
       </DiffFrame>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
 /** The inbox's atoms: the kind tag, the tool chips with their markers, the changed-fields table, the diff. */
 export const InboxAtomsSections = (): ReactElement => (
   <>
-    <Section title="Inbox kind tag">
-      <Row>
+    <ShowcaseSection title="Inbox kind tag">
+      <ShowcaseRow>
         <KindTag kind="change" />
         <KindTag kind="review" />
-      </Row>
-    </Section>
-    <Section title="Tool chips: plain, added (+), removed (−), mono">
-      <Row>
+      </ShowcaseRow>
+    </ShowcaseSection>
+    <ShowcaseSection title="Tool chips: plain, added (+), removed (−), mono">
+      <ShowcaseRow>
         <ToolChip>Read</ToolChip>
         <ToolChip mark="add">Bash</ToolChip>
         <ToolChip mark="del">WebSearch</ToolChip>
         <ToolChip mono>server/**/*.test.ts</ToolChip>
-      </Row>
-    </Section>
-    <Section title="Changed fields table (before, after) and the two-column table for a new item">
+      </ShowcaseRow>
+    </ShowcaseSection>
+    <ShowcaseSection title="Changed fields table (before, after) and the two-column table for a new item">
       <FieldTable aria-label="Changed fields">
         <FieldHeadRow />
         <FieldRow
@@ -181,7 +166,7 @@ export const InboxAtomsSections = (): ReactElement => (
       <FieldTable aria-label="New role">
         <FieldRow label="Name" after="Code reviewers" />
       </FieldTable>
-    </Section>
+    </ShowcaseSection>
     <DiffSection />
   </>
 );

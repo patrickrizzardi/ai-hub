@@ -12,7 +12,7 @@ import type { ReactionView } from '@shared/validation/Reaction';
 
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { QueuedMessage } from '@/components/ui/QueuedMessage';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { formatElapsed } from '@/lib/duration';
@@ -318,9 +318,7 @@ export const SessionStream = ({
               compact ? 'px-3 pt-2 pb-4' : 'px-6 pt-5 pb-7 max-sm:px-3',
             )}
           >
-            {transcript.isPending ? (
-              <Spinner className="m-auto" label="Loading the conversation" />
-            ) : null}
+            {transcript.isPending ? <PageLoading label="Loading the conversation" /> : null}
             {transcript.isError ? (
               <InlineNotice tone="warn" boxed>
                 The conversation could not be loaded: {transcript.error.message}

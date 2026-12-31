@@ -9,6 +9,7 @@ import { relateToGithub } from './relation';
 import { SecretsError } from '../secrets/errors';
 import { readSecret } from '../secrets/store';
 import { WorktreeError } from './errors';
+import { findOwned } from '../findOwned';
 
 /*
  * The project a git tool acts on, and the token it acts with. Two kinds: a project on GitHub, whose
@@ -72,8 +73,11 @@ export const repoProjectOf = async (
   projectId: number | null,
 ): Promise<RepoProject> => {
   if (projectId === null) throw new WorktreeError(NO_PROJECT);
-  const project = await Project.findOne({ where: { id: projectId, userId } });
-  if (project === null) throw new WorktreeError("This session's project no longer exists.");
+  const project = await findOwned(
+    Project,
+    { id: projectId, userId },
+    () => new WorktreeError("This session's project no longer exists."),
+  );
   return repoProjectFrom(project);
 };
 

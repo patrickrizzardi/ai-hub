@@ -14,6 +14,7 @@ import { pushLayer, standingOf, writeLayerIn } from './sshAccess';
 import { requestRefusalText, requestStanding } from './sshRequestAvailability';
 import { findUntilTarget } from './sshUntilTarget';
 import type { UntilTarget } from './sshUntilTarget';
+import { findOwned } from '../findOwned';
 
 /*
  * What the library change pipeline (library/changeKinds.ts, kind sshAccess) needs of an agent's
@@ -83,8 +84,11 @@ export const sshRequestSpec = {
     const until = v.parse(SshUntilSchema, given['until']);
     const level = v.parse(LevelSchema, given['level']);
     const agentId = v.parse(v.pipe(v.number(), v.integer(), v.minValue(1)), given['agentId']);
-    const agent = await Agent.findOne({ where: { id: agentId, userId }, transaction });
-    if (agent === null) throw new LibraryError('Your agent no longer exists', 'notFound');
+    const agent = await findOwned(
+      Agent,
+      { id: agentId, userId, transaction },
+      () => new LibraryError('Your agent no longer exists', 'notFound'),
+    );
     return {
       name: requestLabel(until, level, await targetOf(userId, until, transaction)),
       agentId,

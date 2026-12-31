@@ -13,6 +13,7 @@ import { LibraryError } from '../library/errors';
 import { ToolchainsError } from './errors';
 import { addProjectPickIn, publishProjectPicks } from './settings';
 import { toolchains } from './toolchains';
+import { findOwned } from '../findOwned';
 
 /*
  * What the library change pipeline (library/changeKinds.ts, kind toolchain) needs of an agent's
@@ -141,8 +142,11 @@ export const toolchainRequestSpec = {
     const projectId = v.parse(id, given['projectId']);
     const toolchain = v.parse(v.string(), given['toolchain']);
     const version = v.parse(v.string(), given['version']);
-    const agent = await Agent.findOne({ where: { id: agentId, userId }, transaction });
-    if (agent === null) throw new LibraryError('Your agent no longer exists', 'notFound');
+    const agent = await findOwned(
+      Agent,
+      { id: agentId, userId, transaction },
+      () => new LibraryError('Your agent no longer exists', 'notFound'),
+    );
     const refusal = await unavailableReason(userId, { projectId, toolchain, version }, transaction);
     if (refusal !== null) throw new LibraryError(refusal.message, refusal.kind);
     const project = await Project.findOne({ where: { id: projectId, userId }, transaction });
