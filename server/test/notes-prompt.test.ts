@@ -7,6 +7,7 @@ import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown'
 import type { RulePicker } from '../modules/relevance/picker';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
+import { agentBody } from './seeds';
 
 /*
  * Agent notes in a session (card #235): the always-on notes in the system prompt, the addendum a
@@ -124,20 +125,6 @@ const systemTextOf = (call: Call | undefined): string => {
   return composeSystemPrompt(call.options.systemPrompt, call.options.context).text;
 };
 
-const agentBody = (name: string, projectIds: Array<number>, roleIds: Array<number> = []) => ({
-  name,
-  definition: `You are ${name}.`,
-  defaultModel: 'haiku',
-  defaultEffort: 'low',
-  tools: ['Read'],
-  ruleIds: [],
-  runbookIds: [],
-  roleIds,
-  excludedRuleIds: [],
-  excludedRunbookIds: [],
-  projectIds,
-});
-
 // One user with an account, two projects (the session's and another), a role the agent holds and
 // one it does not, the agent itself and a peer agent holding neither role, and a stranger's agent.
 const world = async () => {
@@ -149,7 +136,12 @@ const world = async () => {
     h.newRole(user, 'Held'),
     h.newRole(user, 'Unheld'),
   ]);
-  const created = await h.api(user, 'POST', '/api/v1/agents', agentBody('Helper', [home], [held]));
+  const created = await h.api(
+    user,
+    'POST',
+    '/api/v1/agents',
+    agentBody({ name: 'Helper', projectIds: [home], roleIds: [held] }),
+  );
   expect(created.status).toBe(201);
   const [peer, strangerAgent] = await Promise.all([
     h.newAgent(user, { name: 'Peer', projectIds: [home] }),
@@ -221,7 +213,7 @@ describe('always-on notes in a started session', () => {
       trigger: { by: 'ALWAYS' },
     });
     await h.api(w.user, 'PUT', `/api/v1/agents/${w.agent}`, {
-      ...agentBody('Helper', [w.home], [w.held]),
+      ...agentBody({ name: 'Helper', projectIds: [w.home], roleIds: [w.held] }),
       ruleIds: [rule.json.id],
     });
 
