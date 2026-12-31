@@ -8,31 +8,19 @@ import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
 
 interface DispatchCardProps {
-  /** The agent that was dispatched: "executor". */
   readonly agent: string;
-  /** What it was asked to do. */
   readonly task: string;
   readonly status: AgentStatus;
-  /** Its current step, such as "▸ Running bun test client/state". */
   readonly step: string;
-  /** How long it has run: "3:41". */
   readonly elapsed: string;
   readonly steps?: number;
   readonly subAgents?: number;
-  /** What it has cost so far, as shown: "$1.42". */
   readonly cost: string;
-  /** Its context fill, as shown: "62% · 124k / 200k". Left out until its first response. */
   readonly context?: string;
-  /** This agent's stream is the one open in the pane. */
   readonly selected?: boolean;
   readonly onSelect: () => void;
 }
 
-/**
- * A dispatch, live in the chat where it happened: agent, task, current step, counts, context and
- * cost. It
- * stays where it was placed and updates in place; clicking it opens that agent's stream.
- */
 export const DispatchCard = ({
   agent,
   task,

@@ -149,11 +149,6 @@
       "count": 18
     }
   },
-  "client/src/components/ui/DispatchCard.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
   "client/src/components/ui/EditorFrame.tsx": {
     "local/no-prose-comments": {
       "count": 11
