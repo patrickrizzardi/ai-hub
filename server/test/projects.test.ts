@@ -584,11 +584,7 @@ describe('verification round limit', () => {
 });
 
 describe('pinned projects', () => {
-  // High tier (data integrity, authorization). Bug caught: a save that appends instead of
-  // replacing, so an unpinned project stays pinned or positions repeat or leave gaps; a request
-  // naming another user's project pinning it, or half-applying before it is refused; a deleted
-  // project still holding a position; a pin list of one user changing another's.
-  test('PUT /projects/pins replaces the owner list, answers every row, and refuses what is not the owner or not valid', async () => {
+  test("High: PUT /projects/pins replaces the owner list instead of appending, never pins or half-applies another user's project, and a deleted project holds no position", async () => {
     const user = await h.newUser();
     const stranger = await h.newUser();
     const [alpha, bravo, charlie] = [
