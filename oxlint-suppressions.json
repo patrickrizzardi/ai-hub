@@ -29,11 +29,6 @@
       "count": 13
     }
   },
-  "client/src/components/canvas/paths.ts": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
   "client/src/components/canvas/routeKit.ts": {
     "local/no-prose-comments": {
       "count": 6
