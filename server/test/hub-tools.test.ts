@@ -1,4 +1,5 @@
 import { TEST_BRIEF_TEXT, withDispatchCard } from './dispatchCard';
+import { agentBody } from './seeds';
 import { storeConversationMarker } from './storingTranscript';
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { textVersion } from '../modules/library/itemText';
@@ -253,20 +254,6 @@ const HUB_TOOLS = [
   'mcp__hub__stop_agent',
   'mcp__hub__wait_for_agents',
 ];
-
-const agentBody = (name: string, tools: Array<string>, projectIds: Array<number>) => ({
-  name,
-  definition: `You are ${name}.`,
-  defaultModel: 'haiku',
-  defaultEffort: 'low',
-  tools,
-  ruleIds: [],
-  runbookIds: [],
-  roleIds: [],
-  excludedRuleIds: [],
-  excludedRunbookIds: [],
-  projectIds,
-});
 
 // Polls the stub's own state, never a timer standing in for it.
 const until = async <T>(find: () => T | undefined): Promise<T> =>
@@ -979,7 +966,7 @@ describe('which hub tools an agent is served', () => {
       w.user,
       'PUT',
       `/api/v1/agents/${viewer}`,
-      agentBody('Viewer', ['Read'], [w.alpha, w.beta]),
+      agentBody({ name: 'Viewer', projectIds: [w.alpha, w.beta] }),
     );
     expect(updated.status).toBe(200);
     const refused = [await call('view_org', {}), await call('view_org', { agentId: viewer })];
@@ -1406,7 +1393,11 @@ describe('which hub tools an agent is served', () => {
     const w = await setUp();
     const other = await setUp();
     const created = await h.api(w.user, 'POST', '/api/v1/agents', {
-      ...agentBody('Analyst', ['Read', 'mcp__hub__view_org'], [w.alpha]),
+      ...agentBody({
+        name: 'Analyst',
+        tools: ['Read', 'mcp__hub__view_org'],
+        projectIds: [w.alpha],
+      }),
       description: 'Reads the chart',
     });
     expect(created.status).toBe(201);
@@ -1752,7 +1743,7 @@ describe('which hub tools an agent is served', () => {
       description: string | null = null,
     ): Promise<void> => {
       const created = await h.api(w.user, 'POST', '/api/v1/agents', {
-        ...agentBody(name, ['Read'], projectIds),
+        ...agentBody({ name, projectIds }),
         description,
       });
       expect(created.status).toBe(201);
@@ -1794,7 +1785,7 @@ describe('find_holders', () => {
     });
     const make = async (name: string, tools: Array<string>, mcpServerIds: Array<number> = []) => {
       const created = await h.api(w.user, 'POST', '/api/v1/agents', {
-        ...agentBody(name, tools, []),
+        ...agentBody({ name, tools }),
         mcpServerIds,
       });
       expect(created.status).toBe(201);
@@ -2864,7 +2855,7 @@ describe('library changes wait for the owner', () => {
         kind: 'rule',
         stage: async (w) => {
           const rule = await created(w.user, 'rule', ruleBody('Tone'));
-          await created(w.user, 'agent', { ...agentBody('Reader', ['Read'], []), ruleIds: [rule] });
+          await created(w.user, 'agent', { ...agentBody({ name: 'Reader' }), ruleIds: [rule] });
           return { id: rule, name: 'Tone', impact: { kind: 'rule', agentCount: 1 } };
         },
       },
@@ -2888,7 +2879,7 @@ describe('library changes wait for the owner', () => {
           const role = await created(w.user, 'role', { name: 'writers' });
           const rule = await created(w.user, 'rule', ruleBody('Plain', [role]));
           const agent = await created(w.user, 'agent', {
-            ...agentBody('Scribe', ['Read'], []),
+            ...agentBody({ name: 'Scribe' }),
             roleIds: [role],
           });
           return {
@@ -5586,7 +5577,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     });
     expect(runbook.status).toBe(201);
     const updated = await h.api(w.user, 'PUT', `/api/v1/agents/${w.manager}`, {
-      ...agentBody('Manager', ['Read', ...HUB_TOOLS], [w.alpha]),
+      ...agentBody({ name: 'Manager', tools: ['Read', ...HUB_TOOLS], projectIds: [w.alpha] }),
       ruleIds: [rule.json.id],
       runbookIds: [runbook.json.id],
     });
@@ -5818,7 +5809,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     const w = await setUp();
     const described = async (name: string, description: string): Promise<number> => {
       const created = await h.api(w.user, 'POST', '/api/v1/agents', {
-        ...agentBody(name, ['Read', ...HUB_TOOLS], [w.alpha]),
+        ...agentBody({ name, tools: ['Read', ...HUB_TOOLS], projectIds: [w.alpha] }),
         description,
       });
       expect(created.status).toBe(201);
@@ -6351,7 +6342,7 @@ describe('a session with no project', () => {
     await socket.close();
 
     const specialist = (
-      await h.api(w.user, 'POST', '/api/v1/agents', agentBody('Specialist', ['Read'], []))
+      await h.api(w.user, 'POST', '/api/v1/agents', agentBody({ name: 'Specialist' }))
     ).json.id as number;
     await line(w.user, w.managerSeat, await seat(w.user, specialist), 'consult');
     const lead = await startOwn(w.user, w.manager, w.alpha, 'GATE np-s lead');
