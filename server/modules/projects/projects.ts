@@ -22,7 +22,7 @@ import type { GitApprovals } from '../../../shared/validation/Project';
 import { findAgentSummaries } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { projectAgentIds } from './agentAccess';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { GitError } from '../git/errors';
 import { repoGit } from '../git/repoGit';
 import { SecretsError } from '../secrets/errors';
@@ -158,11 +158,7 @@ const finishClone = async (project: Project, error: unknown): Promise<void> => {
     if (!failed && workspacePath !== null) await removeWorkspace(workspacePath);
     return;
   }
-  publishRowUpdated(userId, {
-    type: 'rowUpdated',
-    kind: 'project',
-    row: updated.get({ plain: true }),
-  });
+  publishRow(userId, 'project', updated.get({ plain: true }));
 };
 
 const NO_GIT_TOKEN =

@@ -16,7 +16,7 @@ import { LibraryError } from '../library/errors';
 import { oneView } from '../oneView';
 import { carrierOfRoot, rootsOfObserverSessions, treeExtrasOf } from '../observers/panel';
 import type { TreeExtras } from '../observers/panel';
-import { hasListener, publishRowUpdated } from '../library/rowUpdated';
+import { hasListener, publishRow } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
 import { effectiveAccounts } from './account';
 import type { EffectiveAccount } from './account';
@@ -518,11 +518,7 @@ const pushView = async (userId: number, sessionId: string): Promise<void> => {
       const [costs, views] = await Promise.all([treeCosts(userId, sessionId), viewsOf([session])]);
       const extras = await treeExtrasOf(userId, views);
       for (const view of views) {
-        publishRowUpdated(userId, {
-          type: 'rowUpdated',
-          kind: 'session',
-          row: toTreeEntry(view, costs, extras),
-        });
+        publishRow(userId, 'session', toTreeEntry(view, costs, extras));
       }
     } while (pushing.get(sessionId) === true);
   } finally {
@@ -600,11 +596,7 @@ const pushBatch = async (userId: number, ids: Array<string>): Promise<void> => {
     const views = await viewsOf(sessions);
     const extras = await treeExtrasOf(userId, views);
     for (const view of views) {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'session',
-        row: toTreeEntry(view, costs, extras),
-      });
+      publishRow(userId, 'session', toTreeEntry(view, costs, extras));
     }
   } finally {
     const again = free.filter((id) => pushing.get(id) === true);

@@ -16,7 +16,7 @@ import {
   SecretPatchSchema,
 } from '../../../shared/validation/Secret';
 import type { SecretKind, SecretTestResult, SecretView } from '../../../shared/validation/Secret';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { activeKeyring, open, seal, SecretOpenError } from './crypto';
 import { SecretsError, unreadableSecretMessage } from './errors';
 import { guarded } from './guarded';
@@ -401,11 +401,7 @@ const whereOf = (userId: number, lookup: SecretLookup): Record<string, unknown> 
 
 const stampedPush = async (userId: number, secret: Secret): Promise<void> => {
   try {
-    publishRowUpdated(userId, {
-      type: 'rowUpdated',
-      kind: 'secret',
-      row: await oneSecretView(userId, secret),
-    });
+    publishRow(userId, 'secret', await oneSecretView(userId, secret));
   } catch (error) {
     console.error(`Pushing secret ${secret.id} after a read failed`, error);
   }
@@ -542,7 +538,7 @@ export const projectEnvironment = async (
       used.map((row) => ({ ...plainRow(row), lastUsedAt: now })),
     );
     for (const view of views) {
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'secret', row: view });
+      publishRow(userId, 'secret', view);
     }
   } catch (error) {
     console.error(`Pushing the secrets of project ${projectId} after a read failed`, error);

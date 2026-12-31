@@ -12,7 +12,7 @@ import {
 } from '../../../shared/validation/Account';
 import type { AccountView } from '../../../shared/validation/Account';
 import type { ProjectAttributes } from '../../../shared/validation/Project';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import {
   movedByDefault,
   movedByProjects,
@@ -140,7 +140,7 @@ const viewOfAccount = async (userId: number, account: Account): Promise<AccountV
 // write to it but a delete, so a second tab or the top bar never keeps the old name, default, token
 // or projects. `publishRowUpdated` never throws.
 const pushAccount = (userId: number, view: AccountView): AccountView => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'account', row: view });
+  publishRow(userId, 'account', view);
   return view;
 };
 
@@ -325,11 +325,7 @@ const pushProjects = async (userId: number, projectIds: ReadonlyArray<number>): 
   try {
     const projects = await Project.findAll({ where: { userId, id: [...projectIds] } });
     for (const project of projects) {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'project',
-        row: project.get({ plain: true }),
-      });
+      publishRow(userId, 'project', project.get({ plain: true }));
     }
   } catch (error) {
     console.error('Pushing the projects an account change moved failed', error);
