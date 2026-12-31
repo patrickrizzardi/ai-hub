@@ -143,7 +143,7 @@ export const BulkEditor = ({
   return (
     <Tabs defaultValue="identity" className="h-full">
       <EditorFrame
-        title={`Editing ${agents.length} agents`}
+        title={`Editing ${plural(agents.length, 'agent')}`}
         subtitle={
           <span className="flex flex-wrap gap-1.5">
             {agents.map((agent) => (
@@ -169,7 +169,7 @@ export const BulkEditor = ({
             {tab('projects', 'Projects', counts.projects)}
           </TabsList>
         }
-        footNote={stagedSummary(counts.total, `${agents.length} agents`)}
+        footNote={stagedSummary(counts.total, plural(agents.length, 'agent'))}
         footActions={
           <>
             <Button
