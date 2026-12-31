@@ -14,7 +14,7 @@ import type { Project } from '../../library/api/types';
 import { useAllPulls } from '../api/useAllPulls';
 import { AllPullsPage } from './AllPullsPage';
 import { ProjectPullList } from './ProjectPullList';
-import { testQueryClient } from '@/test/kit';
+import { fakeHub, json, testQueryClient } from '@/test/kit';
 
 const pullRow = (overrides: Partial<PullRow> & { number: number }): PullRow => ({
   title: `Pull ${overrides.number}`,
@@ -108,34 +108,21 @@ const failedKettle: ProjectPulls = {
 
 type Answers = Record<number, Array<ProjectPulls | 'network down'>>;
 
-const fakeHub = (answers: Answers): Transport => {
+const pullsHub = (answers: Answers): Transport => {
   const served: Record<number, number> = {};
-  return {
-    openSocket: null,
-    fetch: async (input) => {
-      await Promise.resolve();
-      const projectId = Number(/^\/api\/v1\/projects\/(\d+)\/pulls$/.exec(input)?.[1]);
-      const queue = answers[projectId];
-      if (queue === undefined) {
-        return new Response(JSON.stringify({ error: `No fake route for ${input}` }), {
-          status: 404,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      const index = Math.min(served[projectId] ?? 0, queue.length - 1);
-      served[projectId] = index + 1;
-      const answer = queue[index];
-      return answer === 'network down'
-        ? new Response(JSON.stringify({ error: 'GitHub is not reachable' }), {
-            status: 502,
-            headers: { 'content-type': 'application/json' },
-          })
-        : new Response(JSON.stringify(answer), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
-    },
-  };
+  return fakeHub(({ path }) => {
+    const projectId = Number(/^\/projects\/(\d+)\/pulls$/.exec(path)?.[1]);
+    const queue = answers[projectId];
+    if (queue === undefined) {
+      return null;
+    }
+    const index = Math.min(served[projectId] ?? 0, queue.length - 1);
+    served[projectId] = index + 1;
+    const answer = queue[index];
+    return answer === 'network down'
+      ? json({ error: 'GitHub is not reachable' }, 502)
+      : json(answer);
+  }).transport;
 };
 
 afterEach(cleanup);
@@ -176,7 +163,7 @@ const Harness = ({
 
 test('Medium: the all-projects page drops a failed project silently, loses its rows when others answer, ignores the tab, project or search, or keeps a stale address: fan-out, a failed project that retries, tab, project and search', async () => {
   const user = userEvent.setup({ delay: null });
-  const transport = fakeHub({ 7: [orchardPulls], 8: [failedKettle, kettlePulls] });
+  const transport = pullsHub({ 7: [orchardPulls], 8: [failedKettle, kettlePulls] });
   render(
     <Harness transport={transport} address="/projects/pulls">
       <AllPullsHarness projects={[orchard, kettle]} />
@@ -216,7 +203,7 @@ test('Medium: the all-projects page drops a failed project silently, loses its r
 
 test("Medium: a project's Git tab opens a rules sync as a pull request proof, lists a draft as open, or ignores the address's tab: its rows link to the proof or to GitHub, and the address picks the tab", async () => {
   const user = userEvent.setup({ delay: null });
-  const transport = fakeHub({ 7: [orchardPulls] });
+  const transport = pullsHub({ 7: [orchardPulls] });
   render(
     <Harness transport={transport} address="/projects/7?prs=merged">
       <ProjectPullList project={orchard} />
@@ -264,7 +251,7 @@ const greenPull = pullRow({
 
 test('Medium: a hub chip reading Needs you under never ask, where the hub merges the door itself: reads Merging there and Needs you under gated and always ask', async () => {
   const chipUnder = async (merge: MergeApproval): Promise<string> => {
-    const pulls = fakeHub({ 7: [{ ...orchardPulls, pulls: [greenPull] }] });
+    const pulls = pullsHub({ 7: [{ ...orchardPulls, pulls: [greenPull] }] });
     const transport: Transport = {
       openSocket: null,
       fetch: async (input, init) =>
@@ -294,7 +281,7 @@ test('Medium: a hub chip reading Needs you under never ask, where the hub merges
 
 test('Medium: a failed read of one project shows as an empty list instead of a failure with a way to retry', async () => {
   const user = userEvent.setup({ delay: null });
-  const transport = fakeHub({ 7: ['network down', orchardPulls] });
+  const transport = pullsHub({ 7: ['network down', orchardPulls] });
   render(
     <Harness transport={transport} address="/projects/7">
       <ProjectPullList project={orchard} />
@@ -311,7 +298,7 @@ const CUT_WORDS = /more merged and closed pull requests than GitHub lists at onc
 
 test('Blocker: a cut merged and closed list shown without a word, or the notice on Open: says so on Merged and Closed, never on Open', async () => {
   const user = userEvent.setup({ delay: null });
-  const transport = fakeHub({ 7: [{ ...orchardPulls, closedTruncated: true }] });
+  const transport = pullsHub({ 7: [{ ...orchardPulls, closedTruncated: true }] });
   render(
     <Harness transport={transport} address="/projects/7">
       <ProjectPullList project={orchard} />
@@ -330,7 +317,7 @@ test('Blocker: a cut merged and closed list shown without a word, or the notice 
 
 test('Blocker: the all-projects page not naming the cut projects: names only the cut ones, only on Merged and Closed', async () => {
   const user = userEvent.setup({ delay: null });
-  const transport = fakeHub({ 7: [{ ...orchardPulls, closedTruncated: true }], 8: [kettlePulls] });
+  const transport = pullsHub({ 7: [{ ...orchardPulls, closedTruncated: true }], 8: [kettlePulls] });
   render(
     <Harness transport={transport} address="/projects/pulls">
       <AllPullsHarness projects={[orchard, kettle]} />
@@ -355,7 +342,7 @@ test('Blocker: the project list showing only the first 10 open pull requests wit
     ],
   };
   render(
-    <Harness transport={fakeHub({ 7: [manyOpen] })} address="/projects/7">
+    <Harness transport={pullsHub({ 7: [manyOpen] })} address="/projects/7">
       <ProjectPullList project={orchard} />
     </Harness>,
   );
@@ -374,7 +361,7 @@ test('Medium: the Git tab listing a held pull request as ready, or opening on a 
     title: 'Weekly digest',
     ci: { ...greenPull.ci, status: 'fail', passed: 5, failed: 2, failedChecks: ['typecheck'] },
   });
-  const transport = fakeHub({
+  const transport = pullsHub({
     7: [
       {
         ...orchardPulls,

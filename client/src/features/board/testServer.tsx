@@ -16,13 +16,14 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { AppShell } from '@/app/AppShell';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
-import type { SocketLike, Transport } from '../library/api/http';
+import type { Transport } from '../library/api/http';
 import { SignedInAs } from '../auth/AuthGate';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { BoardPage } from './BoardPage';
 import { makeTask } from './fixtures';
-import { json, owner, settle, testQueryClient } from '@/test/kit';
+import { fakeSocket, json, owner, settle, testQueryClient } from '@/test/kit';
+import type { BareSocket } from '@/test/kit';
 
 // the signed-in user the shell's avatar names
 
@@ -56,19 +57,6 @@ export interface BoardServer {
   readonly push: (frame: unknown) => Promise<void>;
 }
 
-interface FakeSocket extends SocketLike {
-  readyState: number;
-}
-
-const fakeSocket = (): FakeSocket => ({
-  onopen: null,
-  onmessage: null,
-  onclose: null,
-  readyState: 1,
-  send: () => undefined,
-  close: () => undefined,
-});
-
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
 
 interface MoveBody {
@@ -90,7 +78,7 @@ export const fakeBoardServer = (initial: {
   const todos = new Map((initial.todos ?? []).map((todo) => [todo.id, todo]));
   const plans = [...(initial.plans ?? [])];
   const history = new Map<number, Array<TaskEventView>>();
-  const sockets: Array<FakeSocket> = [];
+  const sockets: Array<BareSocket> = [];
   const broken: Array<string> = [];
   let nextId = Math.max(0, ...tasks.keys()) + 1;
   let nextEvent = 1;
