@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 import { PageLoading } from '@/components/ui/PageLoading';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
@@ -100,10 +101,7 @@ export const SshCard = (): ReactElement => {
             <span className="min-w-[240px] flex-1">
               <b className="font-medium text-fg">None of your servers has a key yet,</b> so agents
               can’t connect. Set one on each server below, or in{' '}
-              <Link
-                to="/settings/secrets#server-access"
-                className="text-acc underline decoration-acc-dash underline-offset-2"
-              >
+              <Link to="/settings/secrets#server-access" className={LINK_CLASS_TIGHT}>
                 Settings › Secrets › Server access
               </Link>
               .
