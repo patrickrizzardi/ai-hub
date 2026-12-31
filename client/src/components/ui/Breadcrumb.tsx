@@ -3,16 +3,10 @@ import { Fragment } from 'react';
 
 interface Crumb {
   readonly label: string;
-  /** Goes to that level; the last crumb is where you are and has none. */
   readonly onSelect?: () => void;
-  /** A tag after the label, such as the "observer" badge. */
   readonly badge?: ReactNode;
 }
 
-/**
- * Where you are in a nesting, such as conductor › executor › recon: the earlier levels dim and
- * clickable, the current one bold. `action` sits at the far right ("Open full").
- */
 export const Breadcrumb = ({
   items,
   action,
