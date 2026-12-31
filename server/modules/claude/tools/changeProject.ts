@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { runTool } from './contract';
 import type { HubOps, ProjectMove, ProjectRef } from './contract';
-import { escapePromptText } from '../../notes/promptText';
+import { idLabel } from '../../notes/promptText';
 
 /*
  * change_project: moves the calling session, and only it, to another project attached to its agent,
@@ -37,8 +37,7 @@ const inputSchema = {
 
 const SCRATCH = 'no project (an empty scratch folder that is emptied after every run)';
 
-const nameOf = ({ projectId, name }: ProjectRef): string =>
-  `${escapePromptText(name)} (projectId ${projectId})`;
+const nameOf = ({ projectId, name }: ProjectRef): string => idLabel(name, 'project', projectId);
 
 const whereText = (project: ProjectRef | null): string =>
   project === null ? SCRATCH : `the project ${nameOf(project)}`;
