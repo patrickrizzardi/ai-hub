@@ -1,3 +1,4 @@
+import { failureText } from '@/lib/failure';
 import { plural } from '@/lib/words';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -118,9 +119,9 @@ export const BulkItemEditor = ({
         kind={kind}
         count={items.length}
         preview={preview.data}
-        previewError={preview.isError ? preview.error.message : null}
+        previewError={failureText(preview)}
         saving={save.isPending}
-        saveError={save.isError ? save.error.message : null}
+        saveError={failureText(save)}
         onSave={onSave}
       />
     </>
