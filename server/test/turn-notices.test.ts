@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from '
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
+import type { TurnResult } from '../modules/claude/turnTypes';
 import type { StartTurn } from '../modules/sessions/turns';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import type { ServiceInstanceView } from '../../shared/validation/Services';
@@ -80,6 +81,35 @@ const fakeStartup = async (args: { options: Record<string, unknown> }): Promise<
           },
         },
       ),
+  };
+};
+
+const turnEndingWhenCancelled = (): Turn => {
+  const { promise, resolve } = Promise.withResolvers<TurnResult>();
+  return {
+    send: () => null,
+    cancel: () => {
+      resolve({
+        blocks: [],
+        resultUuid: crypto.randomUUID(),
+        isError: false,
+        failure: null,
+        cancelled: true,
+        terminalReason: null,
+        turnUsd: 0,
+        totalUsd: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        durationMs: 0,
+        contextUsed: null,
+        contextMax: 200_000,
+        undelivered: [],
+        systemPrompt: [],
+        stalled: false,
+        contextNudgeTokens: 0,
+        contextNudged: false,
+      });
+    },
+    done: promise,
   };
 };
 
@@ -1531,7 +1561,7 @@ describe("a turn's services", () => {
       openings.push(ids.openingId);
       if (openings.length > 2) {
         next.push({ prompt, carried });
-        return { send: () => null, cancel: () => undefined, done: new Promise(() => undefined) };
+        return turnEndingWhenCancelled();
       }
       return run(prompt, { userId, id, resume }, options, {
         emit: (event) => events.push(event),
