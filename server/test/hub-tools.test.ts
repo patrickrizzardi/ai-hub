@@ -402,17 +402,7 @@ const dispatched = (result: ToolText): string => {
 };
 
 describe('what the org chart lets a dispatcher reach', () => {
-  // High tier (authorization). Bug caught, one row each: a dispatch of a definition its seat has no
-  // delegate line to (another user's agent included), with no list of the ones it may dispatch; a
-  // grandchild addressed (sent to, killed, stopped, paused) past its own dispatcher; a session the user started (a sibling) reached
-  // because its definition is on the line; another user's, a missing or a malformed session told
-  // apart from each other; a send or wait into itself or its dispatcher not refused with the
-  // deadlock reason; a removed line still reaching what was dispatched along it; a session whose
-  // seat lost its lines, or the seat itself, after it started still dispatching with the tools it
-  // was granted at the start; pause_agent or resume_agent reaching a session stop_agent cannot, or
-  // refused for the child it can; a session the owner handed to the caller reached any differently
-  // from one it dispatched.
-  test('reaches only what its own delegate lines point at, and what it dispatched along them', async () => {
+  test("High: reaches only what its own delegate lines point at, and what it dispatched along them (bug: a dispatch of a definition its seat has no delegate line to (another user's agent included), with no list of the ones it may dispatch; a grandchild addressed (sent to, killed, stopped, paused) past its own dispatcher; a session the user started (a sibling) reached because its definition is on the line; another user's, a missing or a malformed session told apart from each other; a send or wait into itself or its dispatcher not refused with the deadlock reason; a removed line still reaching what was dispatched along it; a session whose seat lost its lines, or the seat itself, after it started still dispatching with the tools it was granted at the start; pause_agent or resume_agent reaching a session stop_agent cannot, or refused for the child it can; a session the owner handed to the caller reached any differently from one it dispatched)", async () => {
     const [w, other] = await Promise.all([setUp(), setUp()]);
     const lead = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
     const tester = await extraAgent(w, 'Tester', ['Read']);
@@ -564,11 +554,7 @@ describe('what the org chart lets a dispatcher reach', () => {
     }
   });
 
-  // High tier (the owner's own list is a rule the owner set). Bug caught: a session an agent
-  // dispatched listed as top-level once its dispatcher's row was deleted (the parent FK nulls the
-  // parent), or an owner's session, one handed over to an agent, or a hand-off successor of a
-  // dispatched session wrongly dropped by the dispatched mark.
-  test('the top-level list leaves out a dispatched session whose dispatcher was deleted, and keeps the owner’s own', async () => {
+  test("High: the top-level list leaves out a dispatched session whose dispatcher was deleted, and keeps the owner’s own (bug: a session an agent dispatched listed as top-level once its dispatcher's row was deleted (the parent FK nulls the parent), or an owner's session, one handed over to an agent, or a hand-off successor of a dispatched session wrongly dropped by the dispatched mark)", async () => {
     const w = await setUp();
     const { default: Session } = await import('../database/models/Session');
     const { handOverSession } = await import('../modules/sessions/handover');
@@ -609,11 +595,7 @@ describe('what the org chart lets a dispatcher reach', () => {
     for (const gate of ['tl-m', 'tl-r', 'tl-o', 'tl-root', 'tl-c']) release(gate);
   });
 
-  // High tier (authorization: the owner's own path must not be narrowed by the chart). Bug caught:
-  // the owner refused a definition that sits under another seat or has no seat at all, a session
-  // the owner started recorded with a parent (so the sessions page would hide it), or a dispatched
-  // one listed as top-level.
-  test('leaves the owner free to start any definition, as a top-level session', async () => {
+  test('High: leaves the owner free to start any definition, as a top-level session (bug: the owner refused a definition that sits under another seat or has no seat at all, a session the owner started recorded with a parent (so the sessions page would hide it), or a dispatched one listed as top-level)', async () => {
     const w = await setUp();
     const loner = await extraAgent(w, 'Loner', ['Read']);
     const underManager = await startOwn(w.user, w.worker, w.alpha, 'GATE root-w');
@@ -638,13 +620,7 @@ describe('what the org chart lets a dispatcher reach', () => {
 });
 
 describe('which hub tools an agent is served', () => {
-  // High tier (authorization: which tools an agent may use). Bug caught: share_image or a note tool
-  // still needing the owner's tick, so an agent with an empty tool list and no seat cannot show a
-  // screenshot or keep a note; or the always-on grant opening more than those tools (the dispatch
-  // and attach-granted tools stay with the lines and the tool list, read_archived_notes included).
-  // A third bug: an agent saved while share_image was ticked, whose list still names it, refused by
-  // validation or served the tool twice.
-  test('an agent with an empty tool list and no seat is served the always-on tools and nothing else', async () => {
+  test("High: an agent with an empty tool list and no seat is served the always-on tools and nothing else (bug: share_image or a note tool still needing the owner's tick, so an agent with an empty tool list and no seat cannot show a screenshot or keep a note; or the always-on grant opening more than those tools (the dispatch and attach-granted tools stay with the lines and the tool list, read_archived_notes included). A third bug: an agent saved while share_image was ticked, whose list still names it, refused by validation or served the tool twice)", async () => {
     const w = await setUp();
     const [empty, legacy] = await Promise.all([
       extraAgent(w, 'Empty', []),
@@ -662,12 +638,8 @@ describe('which hub tools an agent is served', () => {
     }
   });
 
-  // High tier (authorization: which tools an agent may use). Bug caught: the git kit (worktree, git,
-  // pull request read and CI read tools plus commit, sync and push) missing for an agent that can
-  // change files, so it reports up that it has no git access; or given to an agent with no Edit,
-  // Write or Bash, or opening a tool outside the kit (git_merge, pr_create) for a coding agent.
   test.each([['Edit'], ['Write'], ['Bash']])(
-    'an agent holding %s is served the git kit by default, and one without any of them is not',
+    'High: an agent holding %s is served the git kit by default, and one without any of them is not (bug: the git kit (worktree, git, pull request read and CI read tools plus commit, sync and push) missing for an agent that can change files, so it reports up that it has no git access; or given to an agent with no Edit, Write or Bash, or opening a tool outside the kit (git_merge, pr_create) for a coding agent)',
     async (codingTool) => {
       const w = await setUp();
       const [coder, reader, coderWithMerge] = await Promise.all([
@@ -695,11 +667,8 @@ describe('which hub tools an agent is served', () => {
     },
   );
 
-  // High tier (authorization: which tools an agent may use). Bug caught: an agent that reads CI
-  // (names ci_runs or pr_checks, with no Edit, Write or Bash) served no ci_logs, so it sees a failed
-  // deploy job and cannot read why; or ci_logs given to an agent that reads no CI.
   test.each([['mcp__hub__ci_runs'], ['mcp__hub__pr_checks']])(
-    'an agent naming %s without a coding tool is also served ci_logs, and one naming neither is not',
+    'High: an agent naming %s without a coding tool is also served ci_logs, and one naming neither is not (bug: an agent that reads CI (names ci_runs or pr_checks, with no Edit, Write or Bash) served no ci_logs, so it sees a failed deploy job and cannot read why; or ci_logs given to an agent that reads no CI)',
     async (ciTool) => {
       const w = await setUp();
       const [reader, other] = await Promise.all([
@@ -720,11 +689,8 @@ describe('which hub tools an agent is served', () => {
     },
   );
 
-  // High tier (authorization: which tools an agent may use). Bug caught: an agent that reads pull
-  // requests (names pr_read or pr_checks, with no Edit, Write or Bash) served no pr_proof, so it
-  // scrapes the capped proof comment; or pr_proof given to an agent that reads no pull request.
   test.each([['mcp__hub__pr_read'], ['mcp__hub__pr_checks']])(
-    'an agent naming %s without a coding tool is also served pr_proof, and one naming neither is not',
+    'High: an agent naming %s without a coding tool is also served pr_proof, and one naming neither is not (bug: an agent that reads pull requests (names pr_read or pr_checks, with no Edit, Write or Bash) served no pr_proof, so it scrapes the capped proof comment; or pr_proof given to an agent that reads no pull request)',
     async (readTool) => {
       const w = await setUp();
       const [reader, other] = await Promise.all([
@@ -743,15 +709,7 @@ describe('which hub tools an agent is served', () => {
     },
   );
 
-  // High tier (authorization: which tools an agent may use). Bug caught, one row each: hub tools
-  // served from the agent's definition instead of its seat's lines, so a definition with no line
-  // behind it still dispatches or asks and a seat whose lines grant a tool the definition does not
-  // name goes without it; one line shape granting another's tools, or a seat with several shapes not
-  // getting their union; an attach-granted tool (view_org, the library read tools, and the library
-  // write tools, whose proposals a holder could fill the owner's Inbox with) granted without its name on the agent,
-  // missing with it, held only by a seated agent, or changing the line-granted tools beside it; the
-  // CLI's tool list disagreeing with the tools served; the agent read showing another list.
-  test('a seat gets exactly the hub tools its own lines grant, plus the attach-granted ones its agent names', async () => {
+  test("High: a seat gets exactly the hub tools its own lines grant, plus the attach-granted ones its agent names (bug: hub tools served from the agent's definition instead of its seat's lines, so a definition with no line behind it still dispatches or asks and a seat whose lines grant a tool the definition does not name goes without it; one line shape granting another's tools, or a seat with several shapes not getting their union; an attach-granted tool (view_org, the library read tools, and the library write tools, whose proposals a holder could fill the owner's Inbox with) granted without its name on the agent, missing with it, held only by a seated agent, or changing the line-granted tools beside it; the CLI's tool list disagreeing with the tools served; the agent read showing another list)", async () => {
     const w = await setUp();
     // every hub tool named, the attach-granted ones included; and every one but those
     // (the ssh tools are not nameable: the user's SSH access and request switch give them)
@@ -928,12 +886,7 @@ describe('which hub tools an agent is served', () => {
     );
   });
 
-  // High tier (authorization). Bug caught: an attach-granted tool (view_org, read_rule as one of the
-  // library read tools, list_projects, services_status and services_start, and write_rule as one of
-  // the write tools, which share the check) still
-  // answering once its name is taken off the agent, because the grant was fixed when the session
-  // started, so a proposal still reaches the Inbox; or the agent read still listing it.
-  test('taking an attached tool off the agent refuses its next call in a running session', async () => {
+  test('High: taking an attached tool off the agent refuses its next call in a running session (bug: an attach-granted tool (view_org, read_rule as one of the library read tools, list_projects, services_status and services_start, and write_rule as one of the write tools, which share the check) still answering once its name is taken off the agent, because the grant was fixed when the session started, so a proposal still reaches the Inbox; or the agent read still listing it)', async () => {
     const w = await setUp();
     const viewer = await extraAgent(w, 'Viewer', [
       'Read',
@@ -1029,12 +982,6 @@ describe('which hub tools an agent is served', () => {
       return [row?.projectId ?? null, row?.noProject ?? false];
     };
 
-    // High tier (authorization). Bug caught: a session moved into a project its agent is not
-    // attached to, another user's, a missing one, or one still cloning, so an agent reads or writes
-    // a folder the owner never gave it; a refusal that does not list the agent's own projects (it
-    // cannot act on it) or that tells a missing project from another user's; moving to the project
-    // it is in, or to no project twice, reported as a move; a move to no project that leaves the
-    // row's flag unset, so the next run has no folder.
     interface MoveCase {
       name: string;
       to: 'alpha' | 'gamma' | 'foreign' | 'missing' | 'cloning' | 'none' | 'omitted';
@@ -1074,60 +1021,62 @@ describe('which hub tools an agent is served', () => {
         says: 'already in no project',
       },
     ];
-    test.each(moveCases)('answers $name', async ({ to, first: before, refused, says }) => {
-      const w = await setUp();
-      const mover = await h.newAgent(w.user, {
-        name: 'Mover',
-        tools: ['Read', 'mcp__hub__change_project'],
-        projectIds: [w.alpha],
-      });
-      const gamma = await h.newProject(w.user, 'gamma');
-      const foreign = await h.newProject(await h.newUser(), 'foreign');
-      const { default: Project } = await import('../database/models/Project');
-      const { default: AgentProject } = await import('../database/models/AgentProject');
-      const cloning = await Project.create({
-        userId: w.user,
-        name: 'clone',
-        githubUrl: 'https://github.com/owner/repo',
-        workspacePath: null,
-        status: 'cloning',
-      });
-      if (to === 'cloning') {
-        await AgentProject.create({ agentId: mover, projectId: cloning.id, userId: w.user });
-      }
-      const ids: Record<MoveCase['to'], number | null | undefined> = {
-        alpha: w.alpha,
-        gamma,
-        foreign,
-        missing: 2_000_000_000,
-        cloning: cloning.id,
-        none: null,
-        omitted: undefined,
-      };
-      const run = await startOwn(w.user, mover, w.alpha, `move to ${to}`);
-      const call = toolsOf(run);
-      if (before !== undefined) await call('change_project', { projectId: ids[before] });
-      const answer = await call('change_project', { projectId: ids[to] });
-      expect(answer.isError === true).toBe(refused);
-      const text = textOf(answer);
-      if (refused) {
-        expect(text).toContain(
-          `Project ${ids[to]} is not one of your projects that can be worked in.`,
-        );
-        expect(text).toContain(`alpha (projectId ${w.alpha})`);
-        expect(text).not.toContain('foreign');
-        expect(text.includes('Attached but not ready to work in: clone')).toBe(to === 'cloning');
-        expect(await rowOf(run.sessionId)).toEqual([w.alpha, false]);
-      } else {
-        expect(text).toContain(says ?? '');
-        expect(await rowOf(run.sessionId)).toEqual(to === 'none' ? [null, true] : [w.alpha, false]);
-      }
-    });
+    test.each(moveCases)(
+      "High: answers $name (bug: a session moved into a project its agent is not attached to, another user's, a missing one, or one still cloning, so an agent reads or writes a folder the owner never gave it; a refusal that does not list the agent's own projects (it cannot act on it) or that tells a missing project from another user's; moving to the project it is in, or to no project twice, reported as a move; a move to no project that leaves the row's flag unset, so the next run has no folder)",
+      async ({ to, first: before, refused, says }) => {
+        const w = await setUp();
+        const mover = await h.newAgent(w.user, {
+          name: 'Mover',
+          tools: ['Read', 'mcp__hub__change_project'],
+          projectIds: [w.alpha],
+        });
+        const gamma = await h.newProject(w.user, 'gamma');
+        const foreign = await h.newProject(await h.newUser(), 'foreign');
+        const { default: Project } = await import('../database/models/Project');
+        const { default: AgentProject } = await import('../database/models/AgentProject');
+        const cloning = await Project.create({
+          userId: w.user,
+          name: 'clone',
+          githubUrl: 'https://github.com/owner/repo',
+          workspacePath: null,
+          status: 'cloning',
+        });
+        if (to === 'cloning') {
+          await AgentProject.create({ agentId: mover, projectId: cloning.id, userId: w.user });
+        }
+        const ids: Record<MoveCase['to'], number | null | undefined> = {
+          alpha: w.alpha,
+          gamma,
+          foreign,
+          missing: 2_000_000_000,
+          cloning: cloning.id,
+          none: null,
+          omitted: undefined,
+        };
+        const run = await startOwn(w.user, mover, w.alpha, `move to ${to}`);
+        const call = toolsOf(run);
+        if (before !== undefined) await call('change_project', { projectId: ids[before] });
+        const answer = await call('change_project', { projectId: ids[to] });
+        expect(answer.isError === true).toBe(refused);
+        const text = textOf(answer);
+        if (refused) {
+          expect(text).toContain(
+            `Project ${ids[to]} is not one of your projects that can be worked in.`,
+          );
+          expect(text).toContain(`alpha (projectId ${w.alpha})`);
+          expect(text).not.toContain('foreign');
+          expect(text.includes('Attached but not ready to work in: clone')).toBe(to === 'cloning');
+          expect(await rowOf(run.sessionId)).toEqual([w.alpha, false]);
+        } else {
+          expect(text).toContain(says ?? '');
+          expect(await rowOf(run.sessionId)).toEqual(
+            to === 'none' ? [null, true] : [w.alpha, false],
+          );
+        }
+      },
+    );
 
-    // High tier (authorization). Bug caught: a project linked to the agent's org group left out of
-    // the list change_project prints or refused as a destination (the link would grant nothing a
-    // session can use), or still accepted after the seat left the group.
-    test('moves to a project its org group is linked to, until its seat leaves the group', async () => {
+    test("High: moves to a project its org group is linked to, until its seat leaves the group (bug: a project linked to the agent's org group left out of the list change_project prints or refused as a destination (the link would grant nothing a session can use), or still accepted after the seat left the group)", async () => {
       const w = await setUp();
       const mover = await h.newAgent(w.user, {
         name: 'Mover',
@@ -1165,12 +1114,7 @@ describe('which hub tools an agent is served', () => {
       expect((await call('change_project', { projectId: w.beta })).isError).toBe(true);
     });
 
-    // Medium tier (the move through the real app). Bug caught: the row not written or not pushed to
-    // the owner's open client (the header keeps the old project until a reload); the next run still
-    // working in the old folder; a move into no project that leaves a scratch folder behind or
-    // loses it for the next run; moving out of scratch again failing; the run that made the move
-    // given another folder than the one it started in.
-    test('a session moves between projects and no project, and its next run starts in the new folder', async () => {
+    test("Medium: a session moves between projects and no project, and its next run starts in the new folder (bug: the row not written or not pushed to the owner's open client (the header keeps the old project until a reload); the next run still working in the old folder; a move into no project that leaves a scratch folder behind or loses it for the next run; moving out of scratch again failing; the run that made the move given another folder than the one it started in)", async () => {
       const w = await setUp();
       const mover = await extraAgent(w, 'Mover', ['Read', 'mcp__hub__change_project']);
       const { default: Project } = await import('../database/models/Project');
@@ -1263,10 +1207,7 @@ describe('which hub tools an agent is served', () => {
       }
     };
 
-    // Medium tier. Bug caught: a session that moved itself sitting idle until someone sends another
-    // message (card #1162); the restarted run lost to its dispatcher or reported to it twice; a call
-    // that moved nothing (a list, the project it is in, a refusal) still restarting the session.
-    test('Medium: a session that moved itself sits idle, or restarts twice or loses its dispatcher, instead of carrying on once in the new folder', async () => {
+    test('Medium: a session that moved itself sits idle, or restarts twice or loses its dispatcher, instead of carrying on once in the new folder (bug: a session that moved itself sitting idle until someone sends another message (card #1162); the restarted run lost to its dispatcher or reported to it twice; a call that moved nothing (a list, the project it is in, a refusal) still restarting the session)', async () => {
       const { w, manager, child, moverRun, betaDir } = await dispatchedMover('mv1');
       const call = toolsOf(moverRun);
       await call('change_project', {});
@@ -1294,11 +1235,8 @@ describe('which hub tools an agent is served', () => {
       release('mv1-m');
     });
 
-    // High tier (a stop or pause is the owner's or a lead's word). Bug caught: a session whose step
-    // was ended (by the owner's stop or pause, whose hold must stand, or by a cancel that holds
-    // nothing, such as a hand-off) woken by its own move, running again where it was told to stop.
     test.each(['stop', 'pause', 'cancel'] as const)(
-      'High: a session whose step ended by a %s is not woken by its own move',
+      "High: a session whose step ended by a %s is not woken by its own move (bug: a session whose step was ended (by the owner's stop or pause, whose hold must stand, or by a cancel that holds nothing, such as a hand-off) woken by its own move, running again where it was told to stop)",
       async (verb) => {
         const { w, child, moverRun } = await dispatchedMover(`mv2${verb}`);
         const before = runs.filter((run) => run.sessionId === child).length;
@@ -1322,10 +1260,7 @@ describe('which hub tools an agent is served', () => {
       },
     );
 
-    // Medium tier. Bug caught: the run a mid-run move restarts built its hub tools (and so its inbox)
-    // with the hub's own attach instead of the session's, so a later wake of the moved session (a
-    // report from its own child) started a run owed to nobody and its dispatcher never heard of it.
-    test('Medium: a session moved mid-run loses its dispatcher on a later wake', async () => {
+    test("Medium: a session moved mid-run loses its dispatcher on a later wake (bug: the run a mid-run move restarts built its hub tools (and so its inbox) with the hub's own attach instead of the session's, so a later wake of the moved session (a report from its own child) started a run owed to nobody and its dispatcher never heard of it)", async () => {
       const { w, manager, child, moverRun } = await dispatchedMover('mv4');
       await toolsOf(moverRun)('change_project', { projectId: w.beta });
       const carriedOn = await until(() =>
@@ -1361,10 +1296,7 @@ describe('which hub tools an agent is served', () => {
       release('mv5-m');
     });
 
-    // Medium tier. Bug caught: a run that ended on its own after calling change_project settled and
-    // handed its report up, so the run the move then started settled with nobody to report to and
-    // the dispatcher never heard the real result.
-    test('Medium: a move after the run ended on its own starts a run owed to nobody', async () => {
+    test('Medium: a move after the run ended on its own starts a run owed to nobody (bug: a run that ended on its own after calling change_project settled and handed its report up, so the run the move then started settled with nobody to report to and the dispatcher never heard the real result)', async () => {
       const { w, manager, child, moverRun } = await dispatchedMover('mv3');
       // the move's own zero-delay timer is held until the test lets it go, after the run has ended
       const { moves: held } = await callHoldingMove(moverRun, w.beta);
@@ -1385,11 +1317,7 @@ describe('which hub tools an agent is served', () => {
     });
   });
 
-  // Medium tier (view_org's read of the chart), with its cross-user negative. Bug caught: the whole
-  // chart leaving out a seat, a line, a set switch or an owner line, or showing another user's; an
-  // agent's place showing reach or hub tools other than the chart grants, or line text that is not
-  // what buildLineContext gives a session of it; another user's agent told apart from a missing one.
-  test("view_org shows the chart, and one agent's place as a session of it gets it", async () => {
+  test("Medium: view_org shows the chart, and one agent's place as a session of it gets it (bug: the whole chart leaving out a seat, a line, a set switch or an owner line, or showing another user's; an agent's place showing reach or hub tools other than the chart grants, or line text that is not what buildLineContext gives a session of it; another user's agent told apart from a missing one)", async () => {
     const w = await setUp();
     const other = await setUp();
     const created = await h.api(w.user, 'POST', '/api/v1/agents', {
@@ -1451,17 +1379,7 @@ describe('which hub tools an agent is served', () => {
     expect(missing.isError).toBe(true);
   });
 
-  // Medium tier (read_agent, read_role, read_rule, read_runbook), with their cross-user negative.
-  // Bug caught: a list that leaves out an item, shows another user's, or is not by name; a whole
-  // item that cuts its text, or names the agents that get a rule (or the rules an agent gets)
-  // differently from the role and exclusion rules the Library pages use; an agent, rule or runbook
-  // shown without its roles, or a role without who holds it and what it carries, so an agent
-  // proposing roles cannot see what they reach; an agent shown without a list write_agent replaces
-  // (its tools as stored, the rules and runbooks attached by hand, its exclusions, its projects'
-  // ids, defaultWatch, boardScope), so an agent replaces exclusions it could not see; list_projects without a project's description
-  // (or making one up for a project with none), its status or where it lives, or listing another
-  // user's project; another user's item told apart from a missing one.
-  test("the library read tools list the owner's items and show one whole, as the Library resolves it", async () => {
+  test("Medium: the library read tools list the owner's items and show one whole, as the Library resolves it (bug: a list that leaves out an item, shows another user's, or is not by name; a whole item that cuts its text, or names the agents that get a rule (or the rules an agent gets) differently from the role and exclusion rules the Library pages use; an agent, rule or runbook shown without its roles, or a role without who holds it and what it carries, so an agent proposing roles cannot see what they reach; an agent shown without a list write_agent replaces (its tools as stored, the rules and runbooks attached by hand, its exclusions, its projects' ids, defaultWatch, boardScope), so an agent replaces exclusions it could not see; list_projects without a project's description (or making one up for a project with none), its status or where it lives, or listing another user's project; another user's item told apart from a missing one)", async () => {
     const w = await setUp();
     // the other user needs only an agent to be told apart from a missing one
     const otherUser = await h.newUser();
@@ -1667,10 +1585,7 @@ describe('which hub tools an agent is served', () => {
     }
   });
 
-  // Medium tier (read_tools). Bug caught: a list that labels a line-granted tool "attach" (or the
-  // reverse), or the cleanup-session tool as "org lines", so an agent advising the owner tells him to
-  // tick a tool that grants nothing or to draw a line that does not grant it.
-  test('read_tools lists every tool with how it is granted', async () => {
+  test('Medium: read_tools lists every tool with how it is granted (bug: a list that labels a line-granted tool "attach" (or the reverse), or the cleanup-session tool as "org lines", so an agent advising the owner tells him to tick a tool that grants nothing or to draw a line that does not grant it)', async () => {
     const w = await setUp();
     const agent = await h.newAgent(w.user, {
       name: 'Advisor',
@@ -1700,11 +1615,7 @@ describe('which hub tools an agent is served', () => {
     }
   });
 
-  // High tier (authorization: which tools an agent may use). Bug caught: read_library_change named
-  // in an agent's stored tool list, by an approved write_agent change, granting nothing because only
-  // holding a write or delete tool granted it, so an agent that reads the owner's pending changes
-  // without filing any never got the tool.
-  test('an agent that names read_library_change and holds no write tool is served it alone', async () => {
+  test("High: an agent that names read_library_change and holds no write tool is served it alone (bug: read_library_change named in an agent's stored tool list, by an approved write_agent change, granting nothing because only holding a write or delete tool granted it, so an agent that reads the owner's pending changes without filing any never got the tool)", async () => {
     const w = await setUp();
     const reader = await h.newAgent(w.user, {
       name: 'Change Reader',
@@ -1723,11 +1634,7 @@ describe('which hub tools an agent is served', () => {
     );
   });
 
-  // Medium tier (list_agents). Bug caught: a list that names an agent dispatch_agent refuses (or
-  // leaves one out), or offers a project still cloning as one to dispatch into, so a no-project
-  // agent picks a projectId that dispatch then refuses; an agent's description left out of its line,
-  // or printed as "null" when it has none.
-  test('list_agents lists the agents dispatch accepts, with the projects it launches in', async () => {
+  test(`Medium: list_agents lists the agents dispatch accepts, with the projects it launches in (bug: a list that names an agent dispatch_agent refuses (or leaves one out), or offers a project still cloning as one to dispatch into, so a no-project agent picks a projectId that dispatch then refuses; an agent's description left out of its line, or printed as "null" when it has none)`, async () => {
     const w = await setUp();
     const { default: Project } = await import('../database/models/Project');
     const { delegateReach } = await import('../modules/org/reach');
@@ -2143,8 +2050,6 @@ describe('library changes wait for the owner', () => {
           boardScope: 'all',
           defaultWatch: 'plan',
         }),
-        // Bug caught: a proposal's boardScope or defaultWatch dropped on approval, which would
-        // leave the owner approving a widening that never applies.
         expected: (before) => ({
           ...before,
           definition: 'You are a careful worker.',
@@ -2156,19 +2061,8 @@ describe('library changes wait for the owner', () => {
     ],
   ];
 
-  // High tier (data integrity: what an approval writes into the library). Bug caught, one row per
-  // kind and operation: a proposal applied when the tool is called (before the owner decides);
-  // an approval writing other fields than the request's `proposed`, or losing a field the tool left
-  // out (a rule's roles, an agent's projects); a rule's or runbook's roleIds not applied, or added
-  // to instead of replacing the list; a role created without the name rules its REST create
-  // applies, or a rename (in another case) refused as its own name taken; a project's description
-  // not trimmed as its REST update trims it, an empty one not clearing it, or its name changed with
-  // it; the proposer not told the
-  // id the item has once applied, so a new role cannot be used in roleIds; a create not given the
-  // defaults the REST create gives; the request not marked approved with what it made, or approved twice, or rejected after
-  // its approval applied.
   test.each(applyCases)(
-    'approving %s applies exactly the proposed fields, once',
+    "High: approving %s applies exactly the proposed fields, once (bug: a proposal's boardScope or defaultWatch dropped on approval, which would leave the owner approving a widening that never applies; and a proposal applied when the tool is called (before the owner decides); an approval writing other fields than the request's 'proposed', or losing a field the tool left out (a rule's roles, an agent's projects); a rule's or runbook's roleIds not applied, or added to instead of replacing the list; a role created without the name rules its REST create applies, or a rename (in another case) refused as its own name taken; a project's description not trimmed as its REST update trims it, an empty one not clearing it, or its name changed with it; the proposer not told the id the item has once applied, so a new role cannot be used in roleIds; a create not given the defaults the REST create gives; the request not marked approved with what it made, or approved twice, or rejected after its approval applied)",
     async (_what, c) => {
       const w = await setUp();
       const { run, call } = await writer(w);
@@ -2207,34 +2101,37 @@ describe('library changes wait for the owner', () => {
     },
   );
 
-  // High tier (permissions: boardAdmin lets an agent assign and edit any card, so no agent may set
-  // it, its own included). Bug caught: a proposal that names boardAdmin, on a change to an existing
-  // agent or a new one, writing it on approval, which would let an agent grant itself the board admin
-  // power through the owner's approve button.
   test.each([
     ['an existing agent', true],
     ['a new agent', false],
-  ] as const)('a write_agent proposal for %s never sets boardAdmin', async (_what, existing) => {
-    const w = await setUp();
-    const { call } = await writer(w);
-    const input = existing
-      ? { agentId: w.worker, reason: 'more reach', definition: 'You work.', boardAdmin: true }
-      : {
-          reason: 'we need a helper',
-          name: 'Helper',
-          definition: 'You help.',
-          defaultModel: 'haiku',
-          defaultEffort: 'low',
-          tools: ['Read'],
-          boardAdmin: true,
-        };
-    const id = changeId(await call('write_agent', input));
-    const approved = await decide(w.user, id, 'approve');
-    expect(approved.status).toBe(200);
-    expect(approved.json.proposed).not.toHaveProperty('boardAdmin');
-    const stored = await h.api(w.user, 'GET', `/api/v1/agents/${approved.json.targetId as number}`);
-    expect(stored.json.boardAdmin).toBe(false);
-  });
+  ] as const)(
+    "High: a write_agent proposal for %s never sets boardAdmin (bug: a proposal that names boardAdmin, on a change to an existing agent or a new one, writing it on approval, which would let an agent grant itself the board admin power through the owner's approve button)",
+    async (_what, existing) => {
+      const w = await setUp();
+      const { call } = await writer(w);
+      const input = existing
+        ? { agentId: w.worker, reason: 'more reach', definition: 'You work.', boardAdmin: true }
+        : {
+            reason: 'we need a helper',
+            name: 'Helper',
+            definition: 'You help.',
+            defaultModel: 'haiku',
+            defaultEffort: 'low',
+            tools: ['Read'],
+            boardAdmin: true,
+          };
+      const id = changeId(await call('write_agent', input));
+      const approved = await decide(w.user, id, 'approve');
+      expect(approved.status).toBe(200);
+      expect(approved.json.proposed).not.toHaveProperty('boardAdmin');
+      const stored = await h.api(
+        w.user,
+        'GET',
+        `/api/v1/agents/${approved.json.targetId as number}`,
+      );
+      expect(stored.json.boardAdmin).toBe(false);
+    },
+  );
 
   interface RefusalCase {
     // proposes the change and then changes what it stands on; answers the change and how to read
@@ -2441,57 +2338,54 @@ describe('library changes wait for the owner', () => {
     ],
   ];
 
-  // High tier (data integrity). Bug caught, one row each: an approval applied over an edit the owner
-  // made after the proposal that clashes with it (the item would become something other than the
-  // diff the owner read), or one reapplied onto an edit that does not clash dropping either side; a
-  // delete applied to the wrong state; an update of a deleted item, or a create over a name the owner
-  // now uses, applied or failing the owner's click instead of going back to its authors; a card
-  // nobody can redo not offered for dismissing; an apply error that still marks the request approved,
-  // leaves half the change behind, or is not recorded for the Inbox.
-  test.each(refusalCases)('approving after %s', async (_what, c) => {
-    const w = await setUp();
-    const { call } = await writer(w);
-    const { id, item } = await c.stage(w, call);
-    const before = await item();
+  test.each(refusalCases)(
+    "High: approving after %s (bug: an approval applied over an edit the owner made after the proposal that clashes with it (the item would become something other than the diff the owner read), or one reapplied onto an edit that does not clash dropping either side; a delete applied to the wrong state; an update of a deleted item, or a create over a name the owner now uses, applied or failing the owner's click instead of going back to its authors; a card nobody can redo not offered for dismissing; an apply error that still marks the request approved, leaves half the change behind, or is not recorded for the Inbox)",
+    async (_what, c) => {
+      const w = await setUp();
+      const { call } = await writer(w);
+      const { id, item } = await c.stage(w, call);
+      const before = await item();
 
-    const answered = await decide(w.user, id, 'approve');
-    const detail = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
-    if (c.outcome === 'applies') {
-      expect([answered.status, answered.json.status, detail.status]).toEqual([
+      const answered = await decide(w.user, id, 'approve');
+      const detail = (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+      if (c.outcome === 'applies') {
+        expect([answered.status, answered.json.status, detail.status]).toEqual([
+          200,
+          'approved',
+          'approved',
+        ]);
+        expect(await item()).not.toEqual(before);
+        expect((await decide(w.user, id, 'reject')).status).toBe(409);
+        return;
+      }
+      if (c.outcome === 'error') {
+        expect(answered.status).toBe(409);
+        expect(await item()).toEqual(before);
+        expect([detail.status, detail.decidedAt, detail.clash, detail.applyError]).toEqual([
+          'pending',
+          null,
+          null,
+          c.applyError,
+        ]);
+        expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
+        return;
+      }
+      // the card goes back to its authors on the same card: the owner's click is answered, not refused
+      expect([answered.status, answered.json.status, answered.json.id]).toEqual([
         200,
-        'approved',
-        'approved',
-      ]);
-      expect(await item()).not.toEqual(before);
-      expect((await decide(w.user, id, 'reject')).status).toBe(409);
-      return;
-    }
-    if (c.outcome === 'error') {
-      expect(answered.status).toBe(409);
-      expect(await item()).toEqual(before);
-      expect([detail.status, detail.decidedAt, detail.clash, detail.applyError]).toEqual([
         'pending',
-        null,
-        null,
-        c.applyError,
+        id,
       ]);
+      expect(await item()).toEqual(before);
+      expect([detail.status, detail.decidedAt, detail.applyError]).toEqual(['pending', null, null]);
+      expect(detail.clash.redoable).toBe(c.outcome === 'redo');
+      expect(detail.clash.beingUpdatedBy).toEqual(c.outcome === 'redo' ? ['Writer'] : []);
+      expect((await decide(w.user, id, 'approve')).status).toBe(409);
       expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
-      return;
-    }
-    // the card goes back to its authors on the same card: the owner's click is answered, not refused
-    expect([answered.status, answered.json.status, answered.json.id]).toEqual([200, 'pending', id]);
-    expect(await item()).toEqual(before);
-    expect([detail.status, detail.decidedAt, detail.applyError]).toEqual(['pending', null, null]);
-    expect(detail.clash.redoable).toBe(c.outcome === 'redo');
-    expect(detail.clash.beingUpdatedBy).toEqual(c.outcome === 'redo' ? ['Writer'] : []);
-    expect((await decide(w.user, id, 'approve')).status).toBe(409);
-    expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
-  });
+    },
+  );
 
-  // High tier (data integrity). Bug caught: pending requests made before a library field was added
-  // (defaultWatch and boardScope) all turn stale, because the item now has fields their stored base
-  // lacks, so the owner can neither approve them nor trust the stale flag.
-  test('a pending request whose base predates a library field is not stale, and approves', async () => {
+  test('High: a pending request whose base predates a library field is not stale, and approves (bug: pending requests made before a library field was added (defaultWatch and boardScope) all turn stale, because the item now has fields their stored base lacks, so the owner can neither approve them nor trust the stale flag)', async () => {
     const { sequelize } = await import('../database/models');
     const w = await setUp();
     const { call } = await writer(w);
@@ -2529,10 +2423,7 @@ describe('library changes wait for the owner', () => {
     return { id: earlier, proposer: proposer.run.sessionId, author: author.run.sessionId };
   };
 
-  // High tier (data integrity of the owner's decision, card #3799). Bug caught: an applied change
-  // that leaves an idle session that wrote to the card unaware, so the lead waiting on its report
-  // never hears the owner approved it.
-  test('an applied create starts every session that wrote to the card', async () => {
+  test('High: an applied create starts every session that wrote to the card (bug: an applied change that leaves an idle session that wrote to the card unaware, so the lead waiting on its report never hears the owner approved it)', async () => {
     const w = await setUp();
     const { id, proposer, author } = await foldedCreate(w);
     expect((await decide(w.user, id, 'approve')).status).toBe(200);
@@ -2557,11 +2448,7 @@ describe('library changes wait for the owner', () => {
   const startsOf = (sessionId: string, words: string): number =>
     runs.filter((run) => run.sessionId === sessionId && run.prompt.includes(words)).length;
 
-  // High tier (data integrity of the owner's decision and the owner's Pause all, card #3799). Bug
-  // caught: an applied update never sent to its idle author, so the lead waiting on its report never
-  // heard it; and a decision that starts a run while the owner has paused everything, or that is
-  // lost or runs twice when Resume all hands the held message over.
-  test('High: an applied update wakes its idle author; under Pause all it is held with no run, then runs once on Resume all', async () => {
+  test('High: an applied update wakes its idle author; under Pause all it is held with no run, then runs once on Resume all (bug: an applied update never sent to its idle author, so the lead waiting on its report never heard it; and a decision that starts a run while the owner has paused everything, or that is lost or runs twice when Resume all hands the held message over)', async () => {
     const w = await setUp();
     const awake = await writer(w, 'Awake');
     const paused = await writer(w, 'Paused');
@@ -2609,10 +2496,7 @@ describe('library changes wait for the owner', () => {
     release(gate);
   });
 
-  // High tier (data integrity). Bug caught: a rejection that applies the change, loses the owner's
-  // note or does not tell the proposer with it; a rejected request still listed as pending, or
-  // decided a second time.
-  test("rejecting applies nothing, keeps the owner's note, tells the proposer, and is final", async () => {
+  test("High: rejecting applies nothing, keeps the owner's note, tells the proposer, and is final (bug: a rejection that applies the change, loses the owner's note or does not tell the proposer with it; a rejected request still listed as pending, or decided a second time)", async () => {
     const w = await setUp();
     const { run, call } = await writer(w);
     const rule = await created(w.user, 'rule', ruleBody('Tone'));
@@ -2643,9 +2527,7 @@ describe('library changes wait for the owner', () => {
     ]).toEqual([409, 409]);
   });
 
-  // High tier (authorization, one cross-user negative for the resource). Bug caught: another user's
-  // request listed, read, approved or rejected, or told apart from a missing one.
-  test("another user's request is not found in the list, the detail, an approval or a rejection", async () => {
+  test("High: another user's request is not found in the list, the detail, an approval or a rejection (bug: another user's request listed, read, approved or rejected, or told apart from a missing one)", async () => {
     const w = await setUp();
     const other = await setUp();
     const { call } = await writer(w);
@@ -2667,17 +2549,7 @@ describe('library changes wait for the owner', () => {
     );
   });
 
-  // High tier (untrusted input: what an agent submits). Bug caught, one row each: a proposal the
-  // item's own save would refuse (a missing or invalid field, an unknown tool, globs on a rule that
-  // is not GLOB, a reason left empty, another user's id among an agent's links or as the item to
-  // change, a name the owner already uses (for a role, in any case), another user's role on a
-  // rule or runbook, or as the role to rename, or as the project to describe, or as a rule's
-  // project, roles on a project rule, a project rule among an agent's exclusions, or a project
-  // description on two lines, or an org chart edit the Design page would refuse, another user's
-  // agent among its seats, or edits that undo each other) reaching the
-  // Inbox, where approving it can only fail; a change that changes nothing (a rule's own roles in
-  // another order included) filed for a decision; the refusal not naming what it refused.
-  test('a proposal the library would refuse is refused at once and files nothing', async () => {
+  test("High: a proposal the library would refuse is refused at once and files nothing (bug: a proposal the item's own save would refuse (a missing or invalid field, an unknown tool, globs on a rule that is not GLOB, a reason left empty, another user's id among an agent's links or as the item to change, a name the owner already uses (for a role, in any case), another user's role on a rule or runbook, or as the role to rename, or as the project to describe, or as a rule's project, roles on a project rule, a project rule among an agent's exclusions, or a project description on two lines, or an org chart edit the Design page would refuse, another user's agent among its seats, or edits that undo each other) reaching the Inbox, where approving it can only fail; a change that changes nothing (a rule's own roles in another order included) filed for a decision; the refusal not naming what it refused)", async () => {
     const w = await setUp();
     const other = await setUp();
     const { call } = await writer(w);
@@ -2800,10 +2672,7 @@ describe('library changes wait for the owner', () => {
     expect((await ownerApi(w.user, 'GET', '/api/v1/library-changes?status=all')).json).toEqual([]);
   });
 
-  // High tier (a limit on what one agent can file). Bug caught: the cap off by one, counting decided
-  // requests or another agent's, refusing at the cap a proposal that folds into a card the agent
-  // already wrote to (it adds nothing to wait on), or not lifting once the owner decides one.
-  test('one agent may have 25 changes pending, and files more once the owner decides', async () => {
+  test("High: one agent may have 25 changes pending, and files more once the owner decides (bug: the cap off by one, counting decided requests or another agent's, refusing at the cap a proposal that folds into a card the agent already wrote to (it adds nothing to wait on), or not lifting once the owner decides one)", async () => {
     const w = await setUp();
     const { call } = await writer(w);
     const book = (n: number) => ({
@@ -2903,13 +2772,8 @@ describe('library changes wait for the owner', () => {
     ],
   ];
 
-  // High tier (destroys data). Bug caught, one row per kind: a delete carried out when the tool is
-  // called, or by a rejection; the Inbox not shown what it takes away (a live agent, the agents that
-  // lose a rule or a runbook, each agent's losses with a role); an approval that leaves the item,
-  // or deletes it outside the decision so the request still reads pending; the proposer not told,
-  // or told an id for an item that no longer exists.
   test.each(deleteCases)(
-    'a delete of %s waits for the owner, and only an approval deletes it',
+    "High: a delete of %s waits for the owner, and only an approval deletes it (bug: a delete carried out when the tool is called, or by a rejection; the Inbox not shown what it takes away (a live agent, the agents that lose a rule or a runbook, each agent's losses with a role); an approval that leaves the item, or deletes it outside the decision so the request still reads pending; the proposer not told, or told an id for an item that no longer exists)",
     async (_what, c) => {
       const w = await setUp();
       const { run, call } = await writer(w);
@@ -3095,76 +2959,65 @@ describe('library changes wait for the owner', () => {
     ],
   ];
 
-  // High tier (data integrity: what waits for the owner). Bug caught, one row each: a second
-  // proposal for the same item (a rule by id, a create by name, a delete, the org chart), from the
-  // same agent or another, leaving two items in the Inbox or replacing the first one's fields instead of
-  // adding to them; one for another item, of another kind or another operation swallowing the first;
-  // a card not naming everyone who wrote to it; the card not pushed to the owner's clients again;
-  // the card diffed against the earlier proposal instead of the item as it is.
-  test.each(foldCases)('proposing again: %s', async (_what, c) => {
-    const w = await setUp();
-    const [first, second] = [await writer(w, 'First'), await writer(w, 'Second')];
-    const r: FoldWorld = {
-      first: first.call,
-      second: second.call,
-      rule: await created(w.user, 'rule', ruleBody('Tone')),
-      otherRule: await created(w.user, 'rule', ruleBody('Mood')),
-      spare: await extraAgent(w, 'Spare', ['Read']),
-    };
-    const socket = h.connect(w.user);
-    await socket.opened;
-    const [earlierCall, earlierTool, earlierInput] = c.earlier(r);
-    const earlier = changeId(await earlierCall(earlierTool, earlierInput));
-    const [laterCall, laterTool, laterInput] = c.later(r);
-    const reply = await laterCall(laterTool, laterInput);
-    const read = async (id: number) =>
-      (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
-    const ids = async (status: string) =>
-      (await ownerApi(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
-        (change: { id: number }) => change.id,
+  test.each(foldCases)(
+    "High: proposing again: %s (bug: a second proposal for the same item (a rule by id, a create by name, a delete, the org chart), from the same agent or another, leaving two items in the Inbox or replacing the first one's fields instead of adding to them; one for another item, of another kind or another operation swallowing the first; a card not naming everyone who wrote to it; the card not pushed to the owner's clients again; the card diffed against the earlier proposal instead of the item as it is)",
+    async (_what, c) => {
+      const w = await setUp();
+      const [first, second] = [await writer(w, 'First'), await writer(w, 'Second')];
+      const r: FoldWorld = {
+        first: first.call,
+        second: second.call,
+        rule: await created(w.user, 'rule', ruleBody('Tone')),
+        otherRule: await created(w.user, 'rule', ruleBody('Mood')),
+        spare: await extraAgent(w, 'Spare', ['Read']),
+      };
+      const socket = h.connect(w.user);
+      await socket.opened;
+      const [earlierCall, earlierTool, earlierInput] = c.earlier(r);
+      const earlier = changeId(await earlierCall(earlierTool, earlierInput));
+      const [laterCall, laterTool, laterInput] = c.later(r);
+      const reply = await laterCall(laterTool, laterInput);
+      const read = async (id: number) =>
+        (await ownerApi(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+      const ids = async (status: string) =>
+        (await ownerApi(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
+          (change: { id: number }) => change.id,
+        );
+      if (c.foldsWith === null) {
+        const newer = changeId(reply);
+        const [old, fresh] = [await read(earlier), await read(newer)];
+        expect([old.status, old.replacedById, fresh.status, fresh.changedFields]).toEqual([
+          'pending',
+          null,
+          'pending',
+          c.changed,
+        ]);
+        if (fresh.operation === 'update') expect(fresh.base).toEqual(fresh.current);
+        expect([await ids('pending'), await ids('decided')]).toEqual([[newer, earlier], []]);
+        await socket.close();
+        return;
+      }
+      const [card, names] = folded(reply);
+      expect([card, names]).toEqual([earlier, c.foldsWith]);
+      const detail = await read(earlier);
+      expect([detail.status, detail.changedFields]).toEqual(['pending', c.changed]);
+      expect(detail.authors.map((author: { agentName: string }) => author.agentName)).toHaveLength(
+        2,
       );
-    if (c.foldsWith === null) {
-      const newer = changeId(reply);
-      const [old, fresh] = [await read(earlier), await read(newer)];
-      expect([old.status, old.replacedById, fresh.status, fresh.changedFields]).toEqual([
-        'pending',
-        null,
-        'pending',
-        c.changed,
-      ]);
-      if (fresh.operation === 'update') expect(fresh.base).toEqual(fresh.current);
-      expect([await ids('pending'), await ids('decided')]).toEqual([[newer, earlier], []]);
+      if (detail.operation === 'update') expect(detail.base).toEqual(detail.current);
+      expect([await ids('pending'), await ids('decided')]).toEqual([[earlier], []]);
+      const pushed = await until(() => {
+        const rows = socket.received
+          .filter((m: { kind?: string }) => m.kind === 'libraryChange')
+          .map((m: { row: { id: number; status: string } }) => `${m.row.id} ${m.row.status}`);
+        return rows.length >= 2 ? rows : undefined;
+      });
+      expect(pushed).toEqual([`${earlier} pending`, `${earlier} pending`]);
       await socket.close();
-      return;
-    }
-    const [card, names] = folded(reply);
-    expect([card, names]).toEqual([earlier, c.foldsWith]);
-    const detail = await read(earlier);
-    expect([detail.status, detail.changedFields]).toEqual(['pending', c.changed]);
-    expect(detail.authors.map((author: { agentName: string }) => author.agentName)).toHaveLength(2);
-    if (detail.operation === 'update') expect(detail.base).toEqual(detail.current);
-    expect([await ids('pending'), await ids('decided')]).toEqual([[earlier], []]);
-    const pushed = await until(() => {
-      const rows = socket.received
-        .filter((m: { kind?: string }) => m.kind === 'libraryChange')
-        .map((m: { row: { id: number; status: string } }) => `${m.row.id} ${m.row.status}`);
-      return rows.length >= 2 ? rows : undefined;
-    });
-    expect(pushed).toEqual([`${earlier} pending`, `${earlier} pending`]);
-    await socket.close();
-  });
+    },
+  );
 
-  // Medium tier (the write tools' flow, through the hub tool path and the REST layer). Bug caught: a
-  // write_rule call that changes the rule before the owner approves; the request not reaching the
-  // owner's open clients as a rowUpdated, or its decision not pushed with the rule's new row; the
-  // proposer not told the outcome.
-  // High tier (the approval-gated path into who may dispatch whom). Bug caught: a write_org call
-  // that changes the chart before the owner approves; the request not one Org chart item counting
-  // its edits; an approval that applies part of the batch or applies it out of order (the line to a
-  // seat before the seat); the new chart not pushed to the owner's open clients, so an open Org page
-  // keeps the old one; the hub tools a new line grants not the ones its agent now has; the proposer
-  // not told.
-  test('write_org files one request; approving it applies every edit, pushes the chart and tells the proposer', async () => {
+  test("High: write_org files one request; approving it applies every edit, pushes the chart and tells the proposer (bug: a write_org call that changes the chart before the owner approves; the request not one Org chart item counting its edits; an approval that applies part of the batch or applies it out of order (the line to a seat before the seat); the new chart not pushed to the owner's open clients, so an open Org page keeps the old one; the hub tools a new line grants not the ones its agent now has; the proposer not told)", async () => {
     const w = await setUp();
     const { run, call } = await writer(w);
     const reviewer = await extraAgent(w, 'Reviewer', ['Read']);
@@ -3222,10 +3075,7 @@ describe('library changes wait for the owner', () => {
     await socket.close();
   });
 
-  // Medium tier (group edits through the same approval path). Bug caught: a group edit that is not
-  // applied with the rest of the request or out of order (assigning to a group added in the same
-  // request), an unknown group name accepted at proposal, or the pushed chart without the groups.
-  test('write_org group edits are applied on approval, in order, and pushed with the chart', async () => {
+  test('Medium: write_org group edits are applied on approval, in order, and pushed with the chart (bug: a group edit that is not applied with the rest of the request or out of order (assigning to a group added in the same request), an unknown group name accepted at proposal, or the pushed chart without the groups)', async () => {
     const w = await setUp();
     const { call } = await writer(w);
     const chartNow = async () => (await h.api(w.user, 'GET', '/api/v1/org')).json;
@@ -3272,10 +3122,7 @@ describe('library changes wait for the owner', () => {
     await socket.close();
   });
 
-  // High tier (authorization: an approved edit changes what agents may use). Bug caught: an approved
-  // group delete or seat removal that takes the projects of a group from agents and leaves an open
-  // client showing them, because no agent row was pushed after the commit.
-  test("write_org edits that take a group's projects away push the changed agents' rows", async () => {
+  test("High: write_org edits that take a group's projects away push the changed agents' rows (bug: an approved group delete or seat removal that takes the projects of a group from agents and leaves an open client showing them, because no agent row was pushed after the commit)", async () => {
     const w = await setUp();
     const { call } = await writer(w);
     const gamma = (await h.newHubProject(w.user, 'gamma org push')).id;
@@ -3315,7 +3162,7 @@ describe('library changes wait for the owner', () => {
     await socket.close();
   });
 
-  test('write_rule files a pending change, and the approval applies it and tells the proposer', async () => {
+  test("Medium: write_rule files a pending change, and the approval applies it and tells the proposer (bug: a write_rule call that changes the rule before the owner approves; the request not reaching the owner's open clients as a rowUpdated, or its decision not pushed with the rule's new row; the proposer not told the outcome)", async () => {
     const w = await setUp();
     const { run, call } = await writer(w);
     const rule = await created(w.user, 'rule', ruleBody('Tone'));
@@ -3373,11 +3220,7 @@ describe('library changes wait for the owner', () => {
     await socket.close();
   });
 
-  // High tier (authorization and data integrity). Bug caught: an agent seeing or withdrawing a
-  // request another agent filed, a withdrawal leaving the request approvable in the owner's Inbox,
-  // a decided request being withdrawn after the fact, and the owner's Undo reviving a withdrawn
-  // Library change.
-  test('an agent lists, reads and withdraws its own change, which the owner can then no longer approve, and no other agent can withdraw it', async () => {
+  test("High: an agent lists, reads and withdraws its own change, which the owner can then no longer approve, and no other agent can withdraw it (bug: an agent seeing or withdrawing a request another agent filed, a withdrawal leaving the request approvable in the owner's Inbox, a decided request being withdrawn after the fact, and the owner's Undo reviving a withdrawn Library change)", async () => {
     const w = await setUp();
     const mine = await writer(w, 'Mine');
     const other = await writer(w, 'Other');
@@ -3468,11 +3311,7 @@ describe('library changes wait for the owner', () => {
 });
 
 describe('how many sessions of one seat may run at once', () => {
-  // High tier (a limit on spend). Bug caught: the seat's cap ignored, off by one (refusing at one
-  // below the cap or allowing one over), not counting the sessions the owner started of it, two
-  // dispatches at once both taking the last place, a message into a running session counted as a
-  // new run, or the cap kept after the owner cleared it.
-  test('refuses a dispatch at the cap, counts every running session of the seat, and races fairly', async () => {
+  test("High: refuses a dispatch at the cap, counts every running session of the seat, and races fairly (bug: the seat's cap ignored, off by one (refusing at one below the cap or allowing one over), not counting the sessions the owner started of it, two dispatches at once both taking the last place, a message into a running session counted as a new run, or the cap kept after the owner cleared it)", async () => {
     const w = await setUp();
     await h.api(w.user, 'PATCH', `/api/v1/org/seats/${w.workerSeat}`, { maxRunning: 3 });
     await startOwn(w.user, w.worker, w.alpha, 'GATE seat-o owner’s own');
@@ -3511,10 +3350,7 @@ describe('how many sessions of one seat may run at once', () => {
 });
 
 describe('how many sessions one user may run at once', () => {
-  // High tier (a limit on one user's spend). Bug caught: the limit ignored, counted across all
-  // users instead of per user, fixed in code rather than read from the setting, or counting a
-  // message into a session that is already running as a new run.
-  test('refuses a dispatch at the stored limit, per user', async () => {
+  test('High: refuses a dispatch at the stored limit, per user (bug: the limit ignored, counted across all users instead of per user, fixed in code rather than read from the setting, or counting a message into a session that is already running as a new run)', async () => {
     const w = await setUp();
     const other = await setUp();
     await startOwn(other.user, other.worker, other.alpha, 'GATE cap-o busy elsewhere');
@@ -3568,10 +3404,7 @@ describe('a dispatched agent started in a worktree of its own', () => {
     }));
   };
 
-  // High tier (what a child may write). Bug caught: the child's first turn run in the read-only
-  // shared folder (no worktree yet, or one made after the turn's options were built), the worktree
-  // made for the dispatcher's session instead of the child's, or the child not told where it is.
-  test('the hub makes the worktree before the first turn, and the turn runs in it, writable', async () => {
+  test("High: the hub makes the worktree before the first turn, and the turn runs in it, writable (bug: the child's first turn run in the read-only shared folder (no worktree yet, or one made after the turn's options were built), the worktree made for the dispatcher's session instead of the child's, or the child not told where it is)", async () => {
     const { coder, gamma, call } = await worktreeWorld('wt-ok');
     const child = dispatched(
       await call('dispatch_agent', {
@@ -3596,42 +3429,41 @@ describe('a dispatched agent started in a worktree of its own', () => {
     for (const gate of ['wt-child', 'wt-ok']) release(gate);
   });
 
-  // High tier. Bug caught: a refused worktree leaving the child's session row behind (a session
-  // with no worktree that the dispatcher never got an id for), the worktree limits and name
-  // refusals skipped for a child, or a dispatch at the running cap making a worktree before it is
-  // refused.
   test.each<[string, string, string]>([
     ['the default branch', 'main', 'that is the default branch'],
     ['a branch another session’s worktree is on', 'feat/taken', 'already checked out'],
     ['a dispatch at the running cap', 'feat/capped', 'already running'],
-  ])('%s is refused with the reason and leaves no child behind', async (name, branch, why) => {
-    const gate = `wt-no-${branch.replace('/', '-')}`;
-    const { w, coder, gamma, call } = await worktreeWorld(gate);
-    if (branch === 'feat/taken') {
-      dispatched(
-        await call('dispatch_agent', {
-          agentId: coder,
-          projectId: gamma,
-          text: 'GATE wt-holder',
-          worktree: { branch },
-        }),
-      );
-    }
-    if (branch === 'feat/capped') await updateHubSettings({ maxRunningSessions: 1 });
-    const { default: Session } = await import('../database/models/Session');
-    const before = await Session.count({ where: { userId: w.user, agentId: coder } });
-    const rows = await worktreeRows(gamma);
-    const refused = await call('dispatch_agent', {
-      agentId: coder,
-      projectId: gamma,
-      text: `GATE wt-refused ${name}`,
-      worktree: { branch },
-    });
-    expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(why)]);
-    expect(await Session.count({ where: { userId: w.user, agentId: coder } })).toBe(before);
-    expect(await worktreeRows(gamma)).toEqual(rows);
-    for (const open of [gate, 'wt-holder']) release(open);
-  });
+  ])(
+    "High: %s is refused with the reason and leaves no child behind (bug: a refused worktree leaving the child's session row behind (a session with no worktree that the dispatcher never got an id for), the worktree limits and name refusals skipped for a child, or a dispatch at the running cap making a worktree before it is refused)",
+    async (name, branch, why) => {
+      const gate = `wt-no-${branch.replace('/', '-')}`;
+      const { w, coder, gamma, call } = await worktreeWorld(gate);
+      if (branch === 'feat/taken') {
+        dispatched(
+          await call('dispatch_agent', {
+            agentId: coder,
+            projectId: gamma,
+            text: 'GATE wt-holder',
+            worktree: { branch },
+          }),
+        );
+      }
+      if (branch === 'feat/capped') await updateHubSettings({ maxRunningSessions: 1 });
+      const { default: Session } = await import('../database/models/Session');
+      const before = await Session.count({ where: { userId: w.user, agentId: coder } });
+      const rows = await worktreeRows(gamma);
+      const refused = await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: `GATE wt-refused ${name}`,
+        worktree: { branch },
+      });
+      expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(why)]);
+      expect(await Session.count({ where: { userId: w.user, agentId: coder } })).toBe(before);
+      expect(await worktreeRows(gamma)).toEqual(rows);
+      for (const open of [gate, 'wt-holder']) release(open);
+    },
+  );
 });
 
 describe('a replacement dispatch taking over the worktree of the session it replaces', () => {
@@ -3690,10 +3522,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     ).map(({ id, sessionId, path, branch }) => ({ id, sessionId, path, branch }));
   };
 
-  // High tier (data a session would lose: its build cache). Bug caught: the handoff checking the
-  // branch out again into a new folder (or refused as "already checked out"), so target/ and every
-  // other ignored file is gone for the new session; the old session still holding the worktree.
-  test('the new session runs in the same folder and branch with an ignored file kept, and the old one loses it', async () => {
+  test('High: the new session runs in the same folder and branch with an ignored file kept, and the old one loses it (bug: the handoff checking the branch out again into a new folder (or refused as "already checked out"), so target/ and every other ignored file is gone for the new session; the old session still holding the worktree; and the old session, sent work after the takeover, running in the folder it handed over (a cwd kept from its first run) with it writable, beside the session that now holds it)', async () => {
     const world = await handoffWorld('ho-ok');
     const { coder, gamma, call } = world;
     const old = await idleCoderWithWorktree(world, 'ho-old');
@@ -3739,8 +3568,6 @@ describe('a replacement dispatch taking over the worktree of the session it repl
       run.prompt.indexOf(sections[0] ?? ''),
     );
     expect(await Bun.file(`${before.path}/target/x`).text()).toBe('cached build');
-    // Bug caught: the old session, sent work after the takeover, running in the folder it handed
-    // over (a cwd kept from its first run) with it writable, beside the session that now holds it.
     const oldRunsBefore = runs.filter((candidate) => candidate.sessionId === old).length;
     dispatched(await call('dispatch_agent', { sessionId: old, text: 'old again' }));
     const again = await until(
@@ -3751,12 +3578,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     for (const gate of ['ho-new', 'ho-ok']) release(gate);
   });
 
-  // High tier (data a session would lose: what its predecessor was told). Bugs caught: a replacement
-  // whose first message lacks the replaced session's conversation (only the brief and the three
-  // handoff fields reach it); a replacement later handed off with hand_off whose first message is
-  // carried again as a Dispatcher message (or dropped with the replaced session's conversation in
-  // it), so the successor sees the handoff text twice or never sees the older conversation.
-  test('a replacement starts with the old session’s conversation, and a later hand-off carries each message once', async () => {
+  test("High: a replacement starts with the old session’s conversation, and a later hand-off carries each message once (bug: a replacement whose first message lacks the replaced session's conversation (only the brief and the three handoff fields reach it); a replacement later handed off with hand_off whose first message is carried again as a Dispatcher message (or dropped with the replaced session's conversation in it), so the successor sees the handoff text twice or never sees the older conversation)", async () => {
     const world = await handoffWorld('ho-conv');
     const { coder, gamma, call, w } = world;
     const old = await idleCoderWithWorktree(world, 'ho-conv-old');
@@ -3843,11 +3665,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     for (const gate of ['ho-conv-old', 'ho-conv-new', 'ho-conv']) release(gate);
   });
 
-  // Medium tier. Bug caught (Chief, 2026-12-15): a successor handed the whole chain's conversation
-  // started at 312k tokens, over the context nudge. Over the budget, a replacement dispatch and a
-  // later hand-off each carry the newest messages that fit, whole, the brief and the handoff in
-  // full, and one line counting what was left out.
-  test('a conversation over the carry budget is cut to its newest messages, with the left-out count, for a replacement and a hand-off', async () => {
+  test("Medium: a conversation over the carry budget is cut to its newest messages, with the left-out count, for a replacement and a hand-off (bug: a successor handed the whole chain's conversation started at 312k tokens, over the context nudge. Over the budget, a replacement dispatch and a later hand-off each carry the newest messages that fit, whole, the brief and the handoff in full, and one line counting what was left out (chief, 2026-12-15))", async () => {
     const world = await handoffWorld('ho-cap');
     const { coder, gamma, call, w } = world;
     const old = await idleCoderWithWorktree(world, 'ho-cap-old');
@@ -3940,9 +3758,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     for (const gate of ['ho-cap-old', 'ho-cap-new', 'ho-cap']) release(gate);
   });
 
-  // Medium tier. Bug caught: a failed count falling back to a guess, or leaving a half-made
-  // successor; the hand-off must refuse, naming the failure, and change nothing.
-  test('a failed token count refuses the hand-off, naming the failure, and changes nothing', async () => {
+  test('Medium: a failed token count refuses the hand-off, naming the failure, and changes nothing (bug: a failed count falling back to a guess, or leaving a half-made successor; the hand-off must refuse, naming the failure, and change nothing)', async () => {
     const world = await handoffWorld('ho-capfail');
     const old = await idleCoderWithWorktree(world, 'ho-capfail-old');
     const { default: Session } = await import('../database/models/Session');
@@ -3970,11 +3786,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     release('ho-capfail');
   });
 
-  // High tier (a race that gives one folder to two writers). Bug caught: a message to the old
-  // session landing between the takeover's idle check and its write, so a run starts in the folder
-  // the new session now holds. Either order is right: the takeover refused with a run going, or the
-  // old session's run in the shared folder; never an old run in the handed-over folder.
-  test('a message to the old session racing the takeover never runs it in the handed-over folder', async () => {
+  test("High: a message to the old session racing the takeover never runs it in the handed-over folder (bug: a message to the old session landing between the takeover's idle check and its write, so a run starts in the folder the new session now holds. Either order is right: the takeover refused with a run going, or the old session's run in the shared folder; never an old run in the handed-over folder)", async () => {
     const world = await handoffWorld('ho-race');
     const { coder, gamma, call } = world;
     const old = await idleCoderWithWorktree(world, 'ho-race-old');
@@ -4007,11 +3819,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     for (const gate of ['ho-race-again', 'ho-race-new', 'ho-race']) release(gate);
   });
 
-  // High tier (one folder, two writers). Bug caught: placeOf for the old session started while the
-  // handoff holds the worktree, its read still showing the old sessionId (the write not yet
-  // committed), and its folder checks finishing after the hold is released, so it hands the old
-  // session the folder back. The row is left on the old session here to stand for that stale read.
-  test('a place lookup for the old session begun during the handoff never returns the folder', async () => {
+  test('High: a place lookup for the old session begun during the handoff never returns the folder (bug: placeOf for the old session started while the handoff holds the worktree, its read still showing the old sessionId (the write not yet committed), and its folder checks finishing after the hold is released, so it hands the old session the folder back. The row is left on the old session here to stand for that stale read)', async () => {
     const world = await handoffWorld('ho-stale');
     const old = await idleCoderWithWorktree(world, 'ho-stale-old');
     const [row] = await liveRows(world.gamma);
@@ -4024,9 +3832,6 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     release('ho-stale');
   });
 
-  // High tier. Bug caught: a refusal that leaves a new session or moves the worktree, or a
-  // handoff of a session that is not the caller's, in another project, still running, with no
-  // worktree, or asked for together with worktree or sessionId.
   test.each<[string, string]>([
     ['a session that is not yours', 'No such session'],
     ['a session in another project', 'is not in the project the new agent works in'],
@@ -4034,61 +3839,60 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     ['a session with no worktree', 'has no worktree'],
     ['together with worktree', 'not both'],
     ['together with sessionId', 'only for a new agent'],
-  ])('%s is refused with the reason and changes nothing', async (name, why) => {
-    const gate = `ho-no-${name.replaceAll(' ', '-')}`;
-    const world = await handoffWorld(gate);
-    const { w, coder, gamma, delta, call } = world;
-    const request: Record<string, unknown> = { agentId: coder, projectId: gamma };
-    let old: string;
-    if (name === 'a session that is not yours') {
-      // started by the owner, not by the manager
-      old = (await startOwn(w.user, coder, gamma, `GATE ${gate}-owner`)).sessionId;
-    } else if (name === 'a session with a run going') {
-      old = dispatched(
-        await call('dispatch_agent', {
-          agentId: coder,
-          projectId: gamma,
-          text: `GATE ${gate}-busy`,
-          worktree: { branch: 'feat/old' },
-        }),
-      );
-      await until(() => runs.find((run) => run.sessionId === old));
-    } else if (name === 'a session with no worktree') {
-      old = dispatched(
-        await call('dispatch_agent', { agentId: coder, projectId: gamma, text: `${gate} plain` }),
-      );
-      const { isBusy } = await import('../modules/sessions/turns');
-      await until(() => runs.find((run) => run.sessionId === old));
-      await until(() => (isBusy(old) ? undefined : true));
-    } else {
-      old = await idleCoderWithWorktree(world, `${gate}-old`);
-    }
-    if (name === 'a session in another project') request['projectId'] = delta;
-    if (name === 'together with worktree') request['worktree'] = { branch: 'feat/other' };
-    if (name === 'together with sessionId') {
-      delete request['agentId'];
-      delete request['projectId'];
-      request['sessionId'] = old;
-    }
-    const { default: Session } = await import('../database/models/Session');
-    const before = await Session.count({ where: { userId: w.user, agentId: coder } });
-    const rows = await liveRows(gamma);
-    const refused = await call('dispatch_agent', {
-      ...request,
-      text: `GATE ${gate}-new`,
-      replacesSessionId: old,
-      handoff,
-    });
-    expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(why)]);
-    expect(await Session.count({ where: { userId: w.user, agentId: coder } })).toBe(before);
-    expect(await liveRows(gamma)).toEqual(rows);
-    for (const open of [gate, `${gate}-owner`, `${gate}-busy`, `${gate}-new`]) release(open);
-  });
+  ])(
+    "High: %s is refused with the reason and changes nothing (bug: a refusal that leaves a new session or moves the worktree, or a handoff of a session that is not the caller's, in another project, still running, with no worktree, or asked for together with worktree or sessionId)",
+    async (name, why) => {
+      const gate = `ho-no-${name.replaceAll(' ', '-')}`;
+      const world = await handoffWorld(gate);
+      const { w, coder, gamma, delta, call } = world;
+      const request: Record<string, unknown> = { agentId: coder, projectId: gamma };
+      let old: string;
+      if (name === 'a session that is not yours') {
+        // started by the owner, not by the manager
+        old = (await startOwn(w.user, coder, gamma, `GATE ${gate}-owner`)).sessionId;
+      } else if (name === 'a session with a run going') {
+        old = dispatched(
+          await call('dispatch_agent', {
+            agentId: coder,
+            projectId: gamma,
+            text: `GATE ${gate}-busy`,
+            worktree: { branch: 'feat/old' },
+          }),
+        );
+        await until(() => runs.find((run) => run.sessionId === old));
+      } else if (name === 'a session with no worktree') {
+        old = dispatched(
+          await call('dispatch_agent', { agentId: coder, projectId: gamma, text: `${gate} plain` }),
+        );
+        const { isBusy } = await import('../modules/sessions/turns');
+        await until(() => runs.find((run) => run.sessionId === old));
+        await until(() => (isBusy(old) ? undefined : true));
+      } else {
+        old = await idleCoderWithWorktree(world, `${gate}-old`);
+      }
+      if (name === 'a session in another project') request['projectId'] = delta;
+      if (name === 'together with worktree') request['worktree'] = { branch: 'feat/other' };
+      if (name === 'together with sessionId') {
+        delete request['agentId'];
+        delete request['projectId'];
+        request['sessionId'] = old;
+      }
+      const { default: Session } = await import('../database/models/Session');
+      const before = await Session.count({ where: { userId: w.user, agentId: coder } });
+      const rows = await liveRows(gamma);
+      const refused = await call('dispatch_agent', {
+        ...request,
+        text: `GATE ${gate}-new`,
+        replacesSessionId: old,
+        handoff,
+      });
+      expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(why)]);
+      expect(await Session.count({ where: { userId: w.user, agentId: coder } })).toBe(before);
+      expect(await liveRows(gamma)).toEqual(rows);
+      for (const open of [gate, `${gate}-owner`, `${gate}-busy`, `${gate}-new`]) release(open);
+    },
+  );
 
-  // High tier (input crossing the tool boundary). Bug caught: a replacement started with no handoff
-  // or one with an empty or over-long field, so the new agent lacks what the old one knew; or the
-  // refusal not naming the field to fix. The cap is plan_answer's Text cap (4000). Refused before
-  // anything is looked up, so the session named in replacesSessionId need not exist.
   const tooLong = 'x'.repeat(4001);
   const full = { state: 'branch b at abc, pushed', remaining: 'finish it', traps: 'none yet' };
   test.each<[string, Record<string, unknown> | undefined, string]>([
@@ -4101,25 +3905,25 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     ['traps empty', { ...full, traps: '' }, 'handoff.traps'],
     ['traps over the cap', { ...full, traps: tooLong }, 'handoff.traps'],
     ['an unknown field', { ...full, extra: 'x' }, 'extra'],
-  ])('a replacement with %s is refused naming %s', async (_name, given, field) => {
-    const gate = `hf-${_name.replaceAll(' ', '-')}`;
-    const { coder, gamma, call } = await handoffWorld(gate);
-    const refused = await call('dispatch_agent', {
-      agentId: coder,
-      projectId: gamma,
-      text: `GATE ${gate}-new`,
-      replacesSessionId: 'no-such-session',
-      ...(given === undefined ? {} : { handoff: given }),
-    });
-    expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(field)]);
-    expect(runs.some((run) => run.prompt.includes(`GATE ${gate}-new`))).toBe(false);
-    release(gate);
-  });
+  ])(
+    "High: a replacement with %s is refused naming %s (bug: a replacement started with no handoff or one with an empty or over-long field, so the new agent lacks what the old one knew; or the refusal not naming the field to fix. The cap is plan_answer's Text cap (4000). Refused before anything is looked up, so the session named in replacesSessionId need not exist)",
+    async (_name, given, field) => {
+      const gate = `hf-${_name.replaceAll(' ', '-')}`;
+      const { coder, gamma, call } = await handoffWorld(gate);
+      const refused = await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: `GATE ${gate}-new`,
+        replacesSessionId: 'no-such-session',
+        ...(given === undefined ? {} : { handoff: given }),
+      });
+      expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(field)]);
+      expect(runs.some((run) => run.prompt.includes(`GATE ${gate}-new`))).toBe(false);
+      release(gate);
+    },
+  );
 
-  // Medium tier (the dispatch contract). Bug caught: a handoff accepted where nothing is replaced
-  // (it would be dropped silently), or a normal dispatch changed: its first message must be its
-  // text and nothing more.
-  test('a handoff without replacesSessionId is refused, and a normal dispatch is unchanged', async () => {
+  test('Medium: a handoff without replacesSessionId is refused, and a normal dispatch is unchanged (bug: a handoff accepted where nothing is replaced (it would be dropped silently), or a normal dispatch changed: its first message must be its text and nothing more)', async () => {
     const { coder, gamma, call } = await handoffWorld('hf-normal');
     for (const extra of [{}, { worktree: { branch: 'feat/hf-normal' } }]) {
       const refused = await call('dispatch_agent', {
@@ -4176,11 +3980,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     return reportsOf(lead, sessionId) - 1;
   };
 
-  // High tier (state machine: who is owed a report). Bug caught (Card #1688, cases 1, 2 and 4): a
-  // dispatched worker the owner had typed to, then started by the hub (a carry-on after a pause, a
-  // gate's ask, a wake-up), finished with no dispatcher bound, so its report went nowhere and the
-  // lead's wait said it had already reached it.
-  test('a dispatched worker run the hub started after the owner chatted reports to its lead', async () => {
+  test("High: a dispatched worker run the hub started after the owner chatted reports to its lead (bug: a dispatched worker the owner had typed to, then started by the hub (a carry-on after a pause, a gate's ask, a wake-up), finished with no dispatcher bound, so its report went nowhere and the lead's wait said it had already reached it (card #1688, cases 1, 2 and 4))", async () => {
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE rl-m');
     const child = dispatched(
@@ -4196,9 +3996,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     release('rl-m');
   });
 
-  // High tier (state machine: who is owed a report). Bug caught (Card #1688, case 2): the same loss
-  // for a session dispatched with replacesSessionId, whose lead is the session that dispatched it.
-  test('a replacement run the hub started after the owner chatted reports to its lead', async () => {
+  test('High: a replacement run the hub started after the owner chatted reports to its lead (bug: the same loss for a session dispatched with replacesSessionId, whose lead is the session that dispatched it (card #1688, case 2))', async () => {
     const world = await handoffWorld('rl-rep');
     const { coder, gamma, call } = world;
     const old = await idleCoderWithWorktree(world, 'rl-rep-old');
@@ -4219,10 +4017,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     release('rl-rep');
   });
 
-  // High tier (state machine: who is owed a report). Bug caught (Card #1688, cases 1 and 5): a
-  // hand-off successor of a session whose own report was given already was bound to no dispatcher
-  // (only a binding the old session still held is copied), so its closing report went nowhere.
-  test('the successor of a session that had reported still reports to the lead that dispatched it', async () => {
+  test('High: the successor of a session that had reported still reports to the lead that dispatched it (bug: a hand-off successor of a session whose own report was given already was bound to no dispatcher (only a binding the old session still held is copied), so its closing report went nowhere (card #1688, cases 1 and 5))', async () => {
     const world = await handoffWorld('rl-ho');
     const old = await idleCoderWithWorktree(world, 'rl-ho-old');
     const lead = runs.find((run) => run.prompt === 'GATE rl-ho');
@@ -4236,9 +4031,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     release('rl-ho');
   });
 
-  // Medium tier. Bug caught (Card #1688 design): the owner chatting directly with a worker its lead
-  // dispatched, the fallback to the parent waking the lead for a run that is the owner's own.
-  test('the owner chatting with a dispatched worker wakes no lead', async () => {
+  test("Medium: the owner chatting with a dispatched worker wakes no lead (bug: the owner chatting directly with a worker its lead dispatched, the fallback to the parent waking the lead for a run that is the owner's own (card #1688 design))", async () => {
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE rc-m');
     const child = dispatched(
@@ -4266,12 +4059,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
 });
 
 describe('getting the results back', () => {
-  // Medium tier (the dispatch flow). Bug caught: dispatch blocking until the child finishes, two
-  // children in two projects not running side by side or not both reported, a report missing the
-  // closing reply or the hub's figures, or a result a wait took also sent as a hub message, or
-  // given to a second wait; or the dispatcher's session view not saying it is waiting while its
-  // wait blocks, or still saying so after the wait has answered.
-  test('dispatch answers at once, and one wait takes both projects’ results, once', async () => {
+  test("Medium: dispatch answers at once, and one wait takes both projects’ results, once (bug: dispatch blocking until the child finishes, two children in two projects not running side by side or not both reported, a report missing the closing reply or the hub's figures, or a result a wait took also sent as a hub message, or given to a second wait; or the dispatcher's session view not saying it is waiting while its wait blocks, or still saying so after the wait has answered)", async () => {
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE flow-m manage');
     const call = toolsOf(manager);
@@ -4323,10 +4111,7 @@ describe('getting the results back', () => {
     expect(runs.filter((run) => run.sessionId === manager.sessionId)).toHaveLength(1);
   });
 
-  // Medium tier (the wait flow). Bug caught: a wait with no ids refused, or taking only some of
-  // the dispatched sessions, or listing a session that is not running, or blocking when none runs
-  // instead of answering at once with what it found (card #442).
-  test('a wait with no ids takes every running child, and answers at once when none runs', async () => {
+  test('Medium: a wait with no ids takes every running child, and answers at once when none runs (bug: a wait with no ids refused, or taking only some of the dispatched sessions, or listing a session that is not running, or blocking when none runs instead of answering at once with what it found (card #442))', async () => {
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE all-m manage');
     const call = toolsOf(manager);
@@ -4350,10 +4135,7 @@ describe('getting the results back', () => {
     await until(() => (manager.finished ? true : undefined));
   });
 
-  // Medium tier. Bug caught: a wait that ran out of time stopping the child, answering with the
-  // CLI's timeout instead of "still running", or the child's later result lost, or sent twice,
-  // instead of reaching the busy dispatcher once as a hub message.
-  test('a wait that runs out leaves the child working, and its result reaches the busy dispatcher once', async () => {
+  test(`Medium: a wait that runs out leaves the child working, and its result reaches the busy dispatcher once (bug: a wait that ran out of time stopping the child, answering with the CLI's timeout instead of "still running", or the child's later result lost, or sent twice, instead of reaching the busy dispatcher once as a hub message)`, async () => {
     await updateHubSettings({ waitTimeoutSeconds: 5 });
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE late-m manage');
@@ -4388,11 +4170,7 @@ describe('getting the results back', () => {
     expect(manager.sent).toHaveLength(1);
   });
 
-  // Medium tier. Bug caught: an idle dispatcher never told (no run started for the result), told
-  // twice, or a stopped child's result sent as a hub message on top of the stop's own answer, or a
-  // stop that leaves the child running; over the socket, a dispatch or a report not sent as exactly
-  // one flow from sender to receiver, a finished report not a debrief or a stopped one not a failure.
-  test('an idle dispatcher is woken by a run of its own, and a stop takes its own result', async () => {
+  test("Medium: an idle dispatcher is woken by a run of its own, and a stop takes its own result (bug: an idle dispatcher never told (no run started for the result), told twice, or a stopped child's result sent as a hub message on top of the stop's own answer, or a stop that leaves the child running; over the socket, a dispatch or a report not sent as exactly one flow from sender to receiver, a finished report not a debrief or a stopped one not a failure)", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
     await socket.opened;
@@ -4439,10 +4217,7 @@ describe('getting the results back', () => {
     await socket.close();
   });
 
-  // Medium tier. Bug caught: a worker's report going to the manager above its lead, because the
-  // outermost dispatcher's registration won, so the lead never heard from its own worker and the
-  // manager heard from the worker instead of the lead.
-  test('a worker’s report reaches the lead that dispatched it, and the manager hears only from the lead', async () => {
+  test("Medium: a worker’s report reaches the lead that dispatched it, and the manager hears only from the lead (bug: a worker's report going to the manager above its lead, because the outermost dispatcher's registration won, so the lead never heard from its own worker and the manager heard from the worker instead of the lead)", async () => {
     const w = await setUp();
     const leadAgent = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
     const leadSeat = await seat(w.user, leadAgent);
@@ -4509,10 +4284,7 @@ describe('getting the results back', () => {
     return { w, manager, lead, leadId, worker, workerId };
   };
 
-  // Medium tier. Bug caught: a stop aimed at a lead that has finished its own run while its worker
-  // still works: it answered "not running" and left the worker, whose result then woke the stopped
-  // lead, which started over from nothing.
-  test('stopping an idle lead stops the worker still running below it, and wakes no one', async () => {
+  test('Medium: stopping an idle lead stops the worker still running below it, and wakes no one (bug: a stop aimed at a lead that has finished its own run while its worker still works: it answered "not running" and left the worker, whose result then woke the stopped lead, which started over from nothing)', async () => {
     const { w, manager, lead, leadId, worker, workerId } = await threeLevels('scA');
     release('scA-l');
     await until(() => (lead.finished ? true : undefined));
@@ -4527,10 +4299,7 @@ describe('getting the results back', () => {
     release('scA-m');
   });
 
-  // Medium tier. Bug caught: a stop aimed at a lead that is running leaving its worker running, or
-  // the worker's stopped result reaching the lead it was stopped under, or the lead's own result
-  // sent to the manager on top of the stop's answer.
-  test('stopping a running lead stops the worker below it too, and only the stop hears of either', async () => {
+  test("Medium: stopping a running lead stops the worker below it too, and only the stop hears of either (bug: a stop aimed at a lead that is running leaving its worker running, or the worker's stopped result reaching the lead it was stopped under, or the lead's own result sent to the manager on top of the stop's answer)", async () => {
     const { w, manager, lead, leadId, worker, workerId } = await threeLevels('scB');
     const answer = textOf(await toolsOf(manager)('kill_agent', { sessionId: leadId }));
     expect(answer).toContain(`Session ${leadId}: stopped before it finished.`);
@@ -4541,12 +4310,7 @@ describe('getting the results back', () => {
     expect([lead.sent, manager.sent]).toEqual([[], []]);
     release('scB-m');
   });
-  // High tier (authorization). Bug caught, one row each: agent_status or wait_for_agents refusing a
-  // session two levels down ("No such session", card #444); a wait there taking the report its own
-  // dispatcher is owed, so the worker-lead is never told its worker finished; the wait or the
-  // status reaching a session outside the caller's own dispatch tree (a session the owner started,
-  // or another user's); sight being read as the right to send to, kill or pause it.
-  test('a session below the delegates is seen and observed by the lead, which takes nothing and reaches no further', async () => {
+  test(`High: a session below the delegates is seen and observed by the lead, which takes nothing and reaches no further (bug: agent_status or wait_for_agents refusing a session two levels down ("No such session", card #444); a wait there taking the report its own dispatcher is owed, so the worker-lead is never told its worker finished; the wait or the status reaching a session outside the caller's own dispatch tree (a session the owner started, or another user's); sight being read as the right to send to, kill or pause it)`, async () => {
     const { w, manager, lead, workerId } = await threeLevels('scC');
     const outsider = await startOwn(w.user, w.worker, w.alpha, 'GATE scC-o alone');
     const other = await setUp();
@@ -4604,12 +4368,7 @@ describe('getting the results back', () => {
 const CONSULTING = ['Read', 'mcp__hub__consult_agent', ...HUB_TOOLS];
 
 describe('consulting along consult lines', () => {
-  // High tier (authorization). Bug caught, one row each: a consult line honoured in one direction
-  // only; a definition with no line, or only a delegate line, consulted (a delegate line read as a
-  // consult line); another user's agent consulted; a refusal without the list of those the caller
-  // may consult; a follow-up sent through consult_agent to a session that is not a consultant the
-  // caller asked (one it dispatched to work, or another user's consultant).
-  test('reaches the seats a consult line joins it to, in either direction, and nothing else', async () => {
+  test("High: reaches the seats a consult line joins it to, in either direction, and nothing else (bug: a consult line honoured in one direction only; a definition with no line, or only a delegate line, consulted (a delegate line read as a consult line); another user's agent consulted; a refusal without the list of those the caller may consult; a follow-up sent through consult_agent to a session that is not a consultant the caller asked (one it dispatched to work, or another user's consultant))", async () => {
     const w = await setUp();
     const other = await setUp();
     const asker = await extraAgent(w, 'Asker', CONSULTING);
@@ -4667,14 +4426,7 @@ describe('consulting along consult lines', () => {
     for (const gate of ['creach-a', 'creach-l', 'creach-o']) release(gate);
   });
 
-  // Medium tier (the consult flow). Bug caught: a consultant started with hub tools, a writable
-  // project or no read-only hook, not recorded as the asker's child, not told what it is and who
-  // asked, or not listed by agent_status; its answer not reaching the asker the way a dispatched
-  // agent's does; a follow-up starting a fresh conversation instead of resuming, or losing the
-  // read-only mode; the asker not told in its prompt whom it may consult; or the consultant titled
-  // with the hub's note instead of its agent and the question; over the socket, a question or an
-  // answer not sent as a flow along a consult line, or the answer sent as a debrief.
-  test('a consultant runs read-only as the asker’s child, its answer comes back, and a follow-up resumes it', async () => {
+  test("Medium: a consultant runs read-only as the asker’s child, its answer comes back, and a follow-up resumes it (bug: a consultant started with hub tools, a writable project or no read-only hook, not recorded as the asker's child, not told what it is and who asked, or not listed by agent_status; its answer not reaching the asker the way a dispatched agent's does; a follow-up starting a fresh conversation instead of resuming, or losing the read-only mode; the asker not told in its prompt whom it may consult; or the consultant titled with the hub's note instead of its agent and the question; over the socket, a question or an answer not sent as a flow along a consult line, or the answer sent as a debrief; and a consultant carrying no brief, so the top-level list cannot tell it was dispatched once its asker's row is gone (sessions.ts findAllSessions))", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
     await socket.opened;
@@ -4711,8 +4463,6 @@ describe('consulting along consult lines', () => {
     const view = await h.api(w.user, 'GET', `/api/v1/sessions/${consultant}`);
     expect(view.json.parentSessionId).toBe(askerRun.sessionId);
     expect(view.json.title).toBe('Expert: Which file holds the config?');
-    // Bug caught: a consultant carrying no brief, so the top-level list cannot tell it was dispatched
-    // once its asker's row is gone (sessions.ts findAllSessions)
     const { default: SessionRow } = await import('../database/models/Session');
     expect((await SessionRow.findByPk(consultant))?.originalBrief).toBe(
       'Which file holds the config?',
@@ -4746,13 +4496,7 @@ describe('consulting along consult lines', () => {
 });
 
 describe('asking the agent that dispatched you', () => {
-  // Medium tier (the ask flow; the question rules are their own table, sessions/questions.test.ts).
-  // Bug caught: a dispatcher blocked in wait_for_agents not told of the question until its wait
-  // runs out; the question also sent as a hub message on top of the wait's answer; an answer not
-  // reaching the blocked asker, or the asker not carrying on after it; the asker's session view not
-  // saying it is waiting while it is blocked, or asking while its question is open and not after
-  // it is answered; a session nobody dispatched left blocked instead of refused.
-  test('a waiting dispatcher gets the question early, and its answer unblocks the asker', async () => {
+  test("Medium: a waiting dispatcher gets the question early, and its answer unblocks the asker (bug: a dispatcher blocked in wait_for_agents not told of the question until its wait runs out; the question also sent as a hub message on top of the wait's answer; an answer not reaching the blocked asker, or the asker not carrying on after it; the asker's session view not saying it is waiting while it is blocked, or asking while its question is open and not after it is answered; a session nobody dispatched left blocked instead of refused)", async () => {
     const w = await setUp();
     const asker = await extraAgent(w, 'Asker', ['Read', 'mcp__hub__ask_agent']);
     const lead = await extraAgent(w, 'Lead', [
@@ -4814,58 +4558,55 @@ describe('asking the agent that dispatched you', () => {
 });
 
 describe('an ask_agent whose wait throws', () => {
-  // Medium tier (the ask flow). Bug caught (Card #1100): a throw from messageFlow,
-  // markSessionWaiting or timeOrAbort left the asker's question open, so its session showed
-  // asking for good and its dispatcher's wait_for_agents kept returning at once with it.
   const throwsFrom: Array<[string, string, () => Promise<object>]> = [
     ['messageFlow', 'flow', async () => import('../modules/sessions/reports')],
     ['markSessionWaiting', 'mark', async () => import('../modules/sessions/sessions')],
     ['timeOrAbort', 'wait', async () => import('../modules/sessions/timeOrAbort')],
   ];
-  test.each(throwsFrom)('a throw from %s still withdraws the question', async (name, tag, load) => {
-    const w = await setUp();
-    const asker = await extraAgent(w, `Asker ${tag}`, ['Read', 'mcp__hub__ask_agent']);
-    const lead = await extraAgent(w, `Lead ${tag}`, ['Read', 'mcp__hub__ask_agent', ...HUB_TOOLS]);
-    const leadSeat = await seat(w.user, lead);
-    await line(w.user, leadSeat, await seat(w.user, asker));
-    await line(w.user, w.managerSeat, leadSeat);
-    const leadRun = await startOwn(w.user, lead, w.alpha, `GATE ask-throw-${tag}-l`);
-    const child = dispatched(
-      await toolsOf(leadRun)('dispatch_agent', {
-        agentId: asker,
-        projectId: w.alpha,
-        text: `GATE ask-throw-${tag}-c`,
-      }),
-    );
-    const childRun = await until(() => runs.find((run) => run.sessionId === child));
-    const failing = spyOn(await load(), name as never).mockImplementation((() => {
-      throw new Error(`${name} broke`);
-    }) as never);
-    let refused: string;
-    try {
-      refused = textOf(await toolsOf(childRun)('ask_agent', { text: 'Which branch?' }));
-    } finally {
-      failing.mockRestore();
-    }
-    expect(refused).toBe('Ask refused: the hub could not do this. Try again later.');
-    const { questionsFor } = await import('../modules/sessions/questions');
-    expect(questionsFor(leadRun.sessionId)).toEqual([]);
-    const view = await h.api(w.user, 'GET', `/api/v1/sessions/${child}`);
-    expect(view.json.asking).toBe(false);
-    release(`ask-throw-${tag}-c`);
-    release(`ask-throw-${tag}-l`);
-  });
+  test.each(throwsFrom)(
+    "Medium: a throw from %s still withdraws the question (bug: a throw from messageFlow, markSessionWaiting or timeOrAbort left the asker's question open, so its session showed asking for good and its dispatcher's wait_for_agents kept returning at once with it (card #1100))",
+    async (name, tag, load) => {
+      const w = await setUp();
+      const asker = await extraAgent(w, `Asker ${tag}`, ['Read', 'mcp__hub__ask_agent']);
+      const lead = await extraAgent(w, `Lead ${tag}`, [
+        'Read',
+        'mcp__hub__ask_agent',
+        ...HUB_TOOLS,
+      ]);
+      const leadSeat = await seat(w.user, lead);
+      await line(w.user, leadSeat, await seat(w.user, asker));
+      await line(w.user, w.managerSeat, leadSeat);
+      const leadRun = await startOwn(w.user, lead, w.alpha, `GATE ask-throw-${tag}-l`);
+      const child = dispatched(
+        await toolsOf(leadRun)('dispatch_agent', {
+          agentId: asker,
+          projectId: w.alpha,
+          text: `GATE ask-throw-${tag}-c`,
+        }),
+      );
+      const childRun = await until(() => runs.find((run) => run.sessionId === child));
+      const failing = spyOn(await load(), name as never).mockImplementation((() => {
+        throw new Error(`${name} broke`);
+      }) as never);
+      let refused: string;
+      try {
+        refused = textOf(await toolsOf(childRun)('ask_agent', { text: 'Which branch?' }));
+      } finally {
+        failing.mockRestore();
+      }
+      expect(refused).toBe('Ask refused: the hub could not do this. Try again later.');
+      const { questionsFor } = await import('../modules/sessions/questions');
+      expect(questionsFor(leadRun.sessionId)).toEqual([]);
+      const view = await h.api(w.user, 'GET', `/api/v1/sessions/${child}`);
+      expect(view.json.asking).toBe(false);
+      release(`ask-throw-${tag}-c`);
+      release(`ask-throw-${tag}-l`);
+    },
+  );
 });
 
 describe('the back brief', () => {
-  // Medium tier (the back brief flow; the brief mode's tool rule is its own row pair,
-  // claude/modeHook.test.ts). Bug caught: a delegate on a back brief line started without the read
-  // hook or the hub's block, or one on a line with the switch off started briefing; the dispatcher
-  // not told the report is a back brief and how to answer it; an addendum starting the work; an
-  // approval not stored (the next message still briefing) or approve accepted for a session not
-  // in brief mode; agent_status not showing the wait; a back brief's report not sent as a backBrief
-  // flow.
-  test('a delegate briefs first, an addendum re-briefs, and an approval starts the work', async () => {
+  test("Medium: a delegate briefs first, an addendum re-briefs, and an approval starts the work (bug: a delegate on a back brief line started without the read hook or the hub's block, or one on a line with the switch off started briefing; the dispatcher not told the report is a back brief and how to answer it; an addendum starting the work; an approval not stored (the next message still briefing) or approve accepted for a session not in brief mode; agent_status not showing the wait; a back brief's report not sent as a backBrief flow)", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
     await socket.opened;
@@ -4946,12 +4687,7 @@ describe('the back brief', () => {
 });
 
 describe('pausing a dispatcher', () => {
-  // High tier (the delivery path of a paused session). Bug caught: the pause stopping the run it
-  // lands in; a message for a paused session fed into its running run or starting a run, whether
-  // the owner's, a report of an agent it dispatched or a nudge; the owner's send left without its
-  // `sent`, or carried on resume under another id than that `sent` gave it; held messages dropped,
-  // reordered, or starting more than one run when it is resumed.
-  test('holds every message once its run ends, acks the owner at once, and resumes them as one run', async () => {
+  test("High: holds every message once its run ends, acks the owner at once, and resumes them as one run (bug: the pause stopping the run it lands in; a message for a paused session fed into its running run or starting a run, whether the owner's, a report of an agent it dispatched or a nudge; the owner's send left without its 'sent', or carried on resume under another id than that 'sent' gave it; held messages dropped, reordered, or starting more than one run when it is resumed)", async () => {
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE pause-m');
     const child = dispatched(
@@ -5058,12 +4794,7 @@ describe('pausing down the tree', () => {
   const runsOf = (sessionId: string): Array<Run> =>
     runs.filter((run) => run.sessionId === sessionId);
 
-  // High tier (state machine over stored markers; which sessions a resume wakes). Bug caught: a
-  // pause that stops at the first level, or lists a session it did not pause; a session paused on
-  // its own woken by the root's resume (or left paused with its marker); a held message below lost
-  // or not starting its run on the root's resume; a session below resumed while still held by
-  // another root.
-  test('pauses every session below at any depth and lists it; the resume wakes only what the pause held', async () => {
+  test("High: pauses every session below at any depth and lists it; the resume wakes only what the pause held (bug: a pause that stops at the first level, or lists a session it did not pause; a session paused on its own woken by the root's resume (or left paused with its marker); a held message below lost or not starting its run on the root's resume; a session below resumed while still held by another root)", async () => {
     const t = await tree('cas');
     const testerId = dispatched(
       await t.leadCall('dispatch_agent', {
@@ -5116,10 +4847,7 @@ describe('pausing down the tree', () => {
     release('cas-m');
   });
 
-  // High tier (state machine; the redeploy case). Bug caught: a session dispatched while its
-  // dispatcher is paused starting a run; its first message dropped; the root's resume not starting
-  // it; the dispatch answer silent about it.
-  test('a session dispatched under a paused agent is created paused and starts when the root resumes', async () => {
+  test("High: a session dispatched under a paused agent is created paused and starts when the root resumes (bug: a session dispatched while its dispatcher is paused starting a run; its first message dropped; the root's resume not starting it; the dispatch answer silent about it)", async () => {
     const t = await tree('cdp');
     expect(textOf(await t.managerCall('pause_agent', { sessionId: t.leadId }))).toStartWith(
       `Session ${t.leadId}: pausing.`,
@@ -5149,12 +4877,7 @@ describe('pausing down the tree', () => {
     release('cdp-m');
   });
 
-  // High tier (state machine; a race between a pause and a creation). Bug caught: a child created
-  // while its parent's pause write is in flight read the parent as not paused and was stored
-  // unpaused, after the cascade's last pass, so it ran and was killed mid-step by a restart drain.
-  // The parent's row is locked by a transaction of the test, the pause write waits behind it, and the
-  // dispatch is started after that: the child is created only once the pause has written.
-  test('a child created while its parent is being paused is born paused and resumes with the root', async () => {
+  test("High: a child created while its parent is being paused is born paused and resumes with the root (bug: a child created while its parent's pause write is in flight read the parent as not paused and was stored unpaused, after the cascade's last pass, so it ran and was killed mid-step by a restart drain. The parent's row is locked by a transaction of the test, the pause write waits behind it, and the dispatch is started after that: the child is created only once the pause has written)", async () => {
     const t = await tree('rac');
     const { sequelize } = await import('../database/models');
     const { default: Session } = await import('../database/models/Session');
@@ -5219,11 +4942,7 @@ describe('pausing down the tree', () => {
     release('rac-m');
   });
 
-  // High tier (state machine; a race between a resume and the owner's pause). Bug caught: the
-  // root's resume released a session below after the owner had paused it on its own, since the release
-  // was unconditional and wrote the session unpaused over the owner's pause, starting its held
-  // message. The owner's pause lands between the resume's read of its list and its release.
-  test("the owner's pause landing after the resume read its list keeps the session paused", async () => {
+  test("High: the owner's pause landing after the resume read its list keeps the session paused (bug: the root's resume released a session below after the owner had paused it on its own, since the release was unconditional and wrote the session unpaused over the owner's pause, starting its held message. The owner's pause lands between the resume's read of its list and its release)", async () => {
     const t = await tree('rop');
     const testerId = dispatched(
       await t.leadCall('dispatch_agent', {
@@ -5256,11 +4975,7 @@ describe('pausing down the tree', () => {
     release('rop-m');
   });
 
-  // High tier (data integrity: ownership of a pause). Bug caught: the cascade marking a session
-  // after its hand-off (the old row paused under the root's marker), so the old row, which the
-  // owner's message can still bring back, is held by a root that cannot reach it, and the successor
-  // is the only session below the root the pause lists.
-  test('the pause skips a session that was handed off and holds its successor', async () => {
+  test("High: the pause skips a session that was handed off and holds its successor (bug: the cascade marking a session after its hand-off (the old row paused under the root's marker), so the old row, which the owner's message can still bring back, is held by a root that cannot reach it, and the successor is the only session below the root the pause lists)", async () => {
     const t = await tree('cha');
     const testerId = dispatched(
       await t.leadCall('dispatch_agent', {
@@ -5286,10 +5001,7 @@ describe('pausing down the tree', () => {
     release('cha-m');
   });
 
-  // High tier (data integrity: ownership of a pause). Bug caught: the successor of a paused session
-  // running, or not paused under the same root; the sessions the old session's pause held left
-  // marked with the retired id, so a resume aimed at the successor wakes nothing.
-  test('a hand-off moves the marker to the successor, which is paused too', async () => {
+  test("High: a hand-off moves the marker to the successor, which is paused too (bug: the successor of a paused session running, or not paused under the same root; the sessions the old session's pause held left marked with the retired id, so a resume aimed at the successor wakes nothing)", async () => {
     const t = await tree('cho');
     const testerId = dispatched(
       await t.leadCall('dispatch_agent', {
@@ -5339,11 +5051,7 @@ describe('who sent a message, after a reload', () => {
       );
   };
 
-  // Medium tier (the dispatch flow into the stored transcript). Bug caught: a dispatched session's
-  // first message, or a report its dispatcher was sent mid-run, read back as typed by the owner
-  // (the page then labels it "You" or guesses the sender), the sender's id lost or swapped for the
-  // receiver's, the owner's own message or a hub nudge taken for a session's.
-  test('the owner, the hub and each sending session are told apart', async () => {
+  test(`Medium: the owner, the hub and each sending session are told apart (bug: a dispatched session's first message, or a report its dispatcher was sent mid-run, read back as typed by the owner (the page then labels it "You" or guesses the sender), the sender's id lost or swapped for the receiver's, the owner's own message or a hub nudge taken for a session's)`, async () => {
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE from-m manage');
     const child = dispatched(
@@ -5404,13 +5112,7 @@ describe('who sent a message, after a reload', () => {
 });
 
 describe('what a follower of a dispatcher sees live', () => {
-  // Medium tier (the live feed of a dispatch), and High tier for who receives it (a channel joined
-  // on a connection's behalf). Bug caught: a page following the dispatcher missing the dispatched
-  // session's first events, because it can only subscribe once the session's row has reached it
-  // and the hub does not replay what went out before (seen as a pane that fills in only at the
-  // end); the message the dispatcher sent shown only once the turn is over, since no event carried
-  // its words or its sender (seen live); and a connection of another user receiving any of it.
-  test('gets the dispatched session from its first event, the message it was sent included', async () => {
+  test("High: gets the dispatched session from its first event, the message it was sent included (bug: a page following the dispatcher missing the dispatched session's first events, because it can only subscribe once the session's row has reached it and the hub does not replay what went out before (seen as a pane that fills in only at the end); the message the dispatcher sent shown only once the turn is over, since no event carried its words or its sender (seen live); and a connection of another user receiving any of it)", async () => {
     const w = await setUp();
     const other = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE live-m manage');
@@ -5452,12 +5154,7 @@ describe('what a follower of a dispatcher sees live', () => {
 });
 
 describe("the hub tools in an agent's context breakdown", () => {
-  // Low tier, named by the brief: the owner reads the breakdown to see what fills an agent's
-  // context outside his control. Bug caught: the hub tools' descriptions and schemas missing from
-  // it (or shown for an agent without them), measured from another tool set than the one a run
-  // serves, or the per-use hub texts (the interrupt note, the wake-up, the question message, the two
-  // nudges while they are on) not listed or not counted.
-  test('lists the hub tools as served, and the hub texts each use adds', async () => {
+  test("Low: lists the hub tools as served, and the hub texts each use adds (bug: the hub tools' descriptions and schemas missing from it (or shown for an agent without them), measured from another tool set than the one a run serves, or the per-use hub texts (the interrupt note, the wake-up, the question message, the two nudges while they are on) not listed or not counted)", async () => {
     const w = await setUp();
     const manager = await h.api(w.user, 'GET', `/api/v1/agents/${w.manager}`);
     const { items, perUse } = manager.json.contextBreakdown as {
@@ -5516,10 +5213,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     ]);
   });
 
-  // Medium tier. Bug caught: a tool group's shared text (the git block) back in the system prompt,
-  // where every run pays for it whether or not the agent loads a tool of the group, and where the
-  // breakdown would count it up front.
-  test('counts no tool group block up front, for an agent that holds a git tool or not', async () => {
+  test("Medium: counts no tool group block up front, for an agent that holds a git tool or not (bug: a tool group's shared text (the git block) back in the system prompt, where every run pays for it whether or not the agent loads a tool of the group, and where the breakdown would count it up front)", async () => {
     const w = await setUp();
     const gitter = await extraAgent(w, 'Gitter', ['Read', 'mcp__hub__git_status']);
     const hubLabels = async (agentId: number) =>
@@ -5536,10 +5230,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     expect(labels.filter((label) => label.endsWith('Tools'))).toEqual([]);
   });
 
-  // Medium tier. Bug caught: the tool map sent in a run's system prompt but missing from the
-  // agent's prompt read (the owner's figure falls short of what the model is sent), or listing a
-  // tool the agent does not hold, or leaving out its built-in tools.
-  test("the prompt read holds the tool map with a line for each of the agent's tools", async () => {
+  test("Medium: the prompt read holds the tool map with a line for each of the agent's tools (bug: the tool map sent in a run's system prompt but missing from the agent's prompt read (the owner's figure falls short of what the model is sent), or listing a tool the agent does not hold, or leaving out its built-in tools)", async () => {
     const w = await setUp();
     const gitter = await extraAgent(w, 'Mapper', ['Read', 'mcp__hub__git_status']);
     const items = (await h.api(w.user, 'GET', `/api/v1/agents/${gitter}/prompt`)).json
@@ -5554,13 +5245,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     expect(text).not.toContain('\n- git_commit: ');
   });
 
-  // Medium tier (the owner reads the text behind each budget bullet). Bug caught: the prompt read
-  // composing its text separately from a real turn (so the owner reads text the model was not
-  // sent, in another order or with a piece missing), items that differ from the breakdown's in
-  // order, label or count, a hub tool shown as a summary instead of its served definition, text
-  // invented for what the CLI owns, or a part's wrapper sent but not counted (the system items
-  // adding up to less than the text a run is sent).
-  test("the prompt read returns the breakdown's items in order with the text a run is sent", async () => {
+  test("Medium: the prompt read returns the breakdown's items in order with the text a run is sent (bug: the prompt read composing its text separately from a real turn (so the owner reads text the model was not sent, in another order or with a piece missing), items that differ from the breakdown's in order, label or count, a hub tool shown as a summary instead of its served definition, text invented for what the CLI owns, or a part's wrapper sent but not counted (the system items adding up to less than the text a run is sent))", async () => {
     const w = await setUp();
     const rule = await h.api(w.user, 'POST', '/api/v1/rules', {
       name: 'Be brief',
@@ -5671,16 +5356,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     }
   });
 
-  // Medium tier (session start and its breakdown). Bug caught: the hub's text about a seat's
-  // delegate lines missing from a started session's prompt, or from its breakdown or its token
-  // count; a seat told to end with the closing checklist when its delegator's line has the switch
-  // off, or not told which dispatching agent wants it; or a later chart edit not reaching a session
-  // already started with its next message (the text as a note, the tools as the ones it is served),
-  // the two disagreeing, or its breakdown not following. Owner line: a seat with one not told who it
-  // reports to, by the owner's name, or told it before the line is drawn. Wrapper: a block sent
-  // outside its tag, or one stored with its `## title` line (a session started before the tags) read
-  // with the heading beside the tag, or no longer read.
-  test('a started session is sent the text about its own delegate lines and is told the chart changed with its next message', async () => {
+  test("Medium: a started session is sent the text about its own delegate lines and is told the chart changed with its next message (bug: the hub's text about a seat's delegate lines missing from a started session's prompt, or from its breakdown or its token count; a seat told to end with the closing checklist when its delegator's line has the switch off, or not told which dispatching agent wants it; or a later chart edit not reaching a session already started with its next message (the text as a note, the tools as the ones it is served), the two disagreeing, or its breakdown not following. Owner line: a seat with one not told who it reports to, by the owner's name, or told it before the line is drawn. Wrapper: a block sent outside its tag, or one stored with its '## title' line (a session started before the tags) read with the heading beside the tag, or no longer read)", async () => {
     const w = await setUp();
     const breakdownOf = async (sessionId: string): Promise<ContextBreakdown> =>
       (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}/context-breakdown`))
@@ -5797,15 +5473,7 @@ describe("the hub tools in an agent's context breakdown", () => {
     release('line-again');
   });
 
-  // Medium tier (the chain of command text). Bug caught: a seat not told its chain above it nearest
-  // first, with what each seat is for; an ancestor's consult partner (the PM) left out, so the seat
-  // cannot name who a question should be escalated to; a sibling leaked into the chain, or the
-  // seat told it can reach more than its dispatcher; a top seat given a chain; a leader's delegate
-  // list without what its delegates are for; under two leaders, either one written as out of
-  // reach (it may be the one that dispatched the session), the dispatcher named as one of them, a
-  // seat above only one branch counted as reachable, or the owner missed because the branch with the
-  // owner's line is not the highest one.
-  test('a seat is told its chain of command above it with descriptions, and the top seat is not', async () => {
+  test("Medium: a seat is told its chain of command above it with descriptions, and the top seat is not (bug: a seat not told its chain above it nearest first, with what each seat is for; an ancestor's consult partner (the PM) left out, so the seat cannot name who a question should be escalated to; a sibling leaked into the chain, or the seat told it can reach more than its dispatcher; a top seat given a chain; a leader's delegate list without what its delegates are for; under two leaders, either one written as out of reach (it may be the one that dispatched the session), the dispatcher named as one of them, a seat above only one branch counted as reachable, or the owner missed because the branch with the owner's line is not the highest one)", async () => {
     const w = await setUp();
     const described = async (name: string, description: string): Promise<number> => {
       const created = await h.api(w.user, 'POST', '/api/v1/agents', {
@@ -5953,10 +5621,6 @@ describe('handing a session over', () => {
   const LOOP = 'That would make a loop: the receiving session is this session or one below it.';
   const NO_SESSION = 'No such session';
 
-  // High tier (who may reach whom, and a write to a session's parent). Bug caught, one row each: a
-  // session handed over that an agent dispatched, or that is not a work session; a receiver that is
-  // not a work session, sits below the session (a loop, itself included) or has no delegate line to
-  // it; another user's session or receiver told apart from a missing one.
   const refusals: ReadonlyArray<
     readonly [string, () => readonly [number, string, string], string]
   > = [
@@ -5987,16 +5651,16 @@ describe('handing a session over', () => {
       "The receiving session's agent has no delegate line to this session's agent in the org chart.",
     ],
   ];
-  test.each(refusals)('refuses %s with its reason', async (_why, pick, error) => {
-    const [user, sessionId, to] = pick();
-    const answer = await handOver(user, sessionId, to);
-    expect([answer.status, answer.json.error]).toEqual([409, error]);
-  });
+  test.each(refusals)(
+    "High: refuses %s with its reason (bug: a session handed over that an agent dispatched, or that is not a work session; a receiver that is not a work session, sits below the session (a loop, itself included) or has no delegate line to it; another user's session or receiver told apart from a missing one)",
+    async (_why, pick, error) => {
+      const [user, sessionId, to] = pick();
+      const answer = await handOver(user, sessionId, to);
+      expect([answer.status, answer.json.error]).toEqual([409, error]);
+    },
+  );
 
-  // High tier. Bug caught: another user's session or receiver answered like a session that exists
-  // (409 or 200), so ids could be probed across users; an empty note accepted; a take-back of a
-  // session not handed over accepted.
-  test("answers 404 for another user's session or receiver, 400 for an empty note, 409 for a take-back not handed over", async () => {
+  test("High: answers 404 for another user's session or receiver, 400 for an empty note, 409 for a take-back not handed over (bug: another user's session or receiver answered like a session that exists (409 or 200), so ids could be probed across users; an empty note accepted; a take-back of a session not handed over accepted)", async () => {
     const foreignSession = await handOver(s.other.user, s.own.sessionId, s.manager.sessionId);
     expect([foreignSession.status, foreignSession.json.error]).toEqual([404, NO_SESSION]);
     const foreignReceiver = await handOver(s.w.user, s.own.sessionId, s.foreign.sessionId);
@@ -6011,9 +5675,7 @@ describe('handing a session over', () => {
     ]);
   });
 
-  // High tier. Bug caught: a session that passes every rule refused, or handed over twice (a second
-  // hand-over replacing the first receiver). Owns the 'handee' session, which no other case reads.
-  test('hands an eligible session over once and refuses a second hand-over', async () => {
+  test("High: hands an eligible session over once and refuses a second hand-over (bug: a session that passes every rule refused, or handed over twice (a second hand-over replacing the first receiver). Owns the 'handee' session, which no other case reads)", async () => {
     const first = await handOver(s.w.user, s.handee.sessionId, s.manager.sessionId);
     expect(first.status).toBe(200);
     const second = await handOver(s.w.user, s.handee.sessionId, s.manager.sessionId);
@@ -6023,9 +5685,7 @@ describe('handing a session over', () => {
     ]);
   });
 
-  // High tier. Bug caught: the receivers list disagreeing with the gate, by listing a session the
-  // gate refuses, hiding one it accepts, or showing another user's sessions.
-  test('lists exactly the sessions that pass', async () => {
+  test("High: lists exactly the sessions that pass (bug: the receivers list disagreeing with the gate, by listing a session the gate refuses, hiding one it accepts, or showing another user's sessions)", async () => {
     const listed = async (user: number, sessionId: string) =>
       h.api(user, 'GET', `/api/v1/sessions/${sessionId}/handover-receivers`);
     expect((await listed(s.w.user, s.own.sessionId)).json).toEqual({
@@ -6047,12 +5707,7 @@ describe('handing a session over', () => {
     expect((await listed(s.other.user, s.own.sessionId)).status).toBe(404);
   });
 
-  // High tier (a write to who reaches a session). Bug caught: the receiver not told, or told
-  // without the session, its agent, its project or the note; the receiver's own tools not reaching
-  // what it was handed; a handed session dropped from the owner's top-level list or missing under
-  // the receiver; the handed session's row not pushed; only the first of its reports reaching the
-  // receiver (the owner's own messages set no dispatcher).
-  test('the receiver is told once, reaches the session and gets its reports', async () => {
+  test("High: the receiver is told once, reaches the session and gets its reports (bug: the receiver not told, or told without the session, its agent, its project or the note; the receiver's own tools not reaching what it was handed; a handed session dropped from the owner's top-level list or missing under the receiver; the handed session's row not pushed; only the first of its reports reaching the receiver (the owner's own messages set no dispatcher))", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
     await socket.opened;
@@ -6099,11 +5754,7 @@ describe('handing a session over', () => {
     release('ho-flow');
   });
 
-  // High tier (the receiver must be told). Bug caught: a receiver that has not run since the hub
-  // started, so the hub holds nothing of it, losing the note to a console warning instead of being
-  // woken by it; or that run's events not published to the session's channel, which no connection
-  // was subscribed to by the hub.
-  test('a receiver idle since the hub started is woken by the note on its channel', async () => {
+  test("High: a receiver idle since the hub started is woken by the note on its channel (bug: a receiver that has not run since the hub started, so the hub holds nothing of it, losing the note to a console warning instead of being woken by it; or that run's events not published to the session's channel, which no connection was subscribed to by the hub)", async () => {
     const w = await setUp();
     const own = await startOwn(w.user, w.worker, w.alpha, 'Mend the wall.');
     // the receiver as a restart leaves it: its row stored, nothing of it in the hub's memory
@@ -6136,13 +5787,7 @@ describe('handing a session over', () => {
     await socket.close();
   });
 
-  // High tier (a write to who reaches a session). Bug caught: a take-back that leaves the session
-  // reachable by the receiver or listed under it; one that stops the session's own run; the
-  // receiver's wait on it left hanging or ended without the take-back's report; no failure flow
-  // to the receiver, or a flow sent for the hand-over's note; a question the session asked the
-  // receiver left open, so its ask_agent blocks until the hub tool cap, or one whose withdrawal is
-  // told as the generic "did not answer" / "had not reached", so the asker retries a dead line.
-  test("taking it back ends the receiver's wait and its reach", async () => {
+  test(`High: taking it back ends the receiver's wait and its reach (bug: a take-back that leaves the session reachable by the receiver or listed under it; one that stops the session's own run; the receiver's wait on it left hanging or ended without the take-back's report; no failure flow to the receiver, or a flow sent for the hand-over's note; a question the session asked the receiver left open, so its ask_agent blocks until the hub tool cap, or one whose withdrawal is told as the generic "did not answer" / "had not reached", so the asker retries a dead line)`, async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
     await socket.opened;
@@ -6195,12 +5840,7 @@ describe('a session with no project', () => {
   const gone = async (path: string): Promise<true> =>
     until(() => (existsSync(path) ? undefined : true));
 
-  // Medium tier (the no-project flow). Bug caught: a send with an agent and no project refused, or
-  // stored with a project or without the flag; a run started in anything but the session's own
-  // scratch folder, or before that folder exists; a folder left behind when the run closes, or one
-  // the next run finds what the last run left in; a second message that starts a fresh conversation
-  // or works in another folder instead of resuming in the same one.
-  test('runs each turn in an empty scratch folder of its own, removed after it, and resumes there', async () => {
+  test("Medium: runs each turn in an empty scratch folder of its own, removed after it, and resumes there (bug: a send with an agent and no project refused, or stored with a project or without the flag; a run started in anything but the session's own scratch folder, or before that folder exists; a folder left behind when the run closes, or one the next run finds what the last run left in; a second message that starts a fresh conversation or works in another folder instead of resuming in the same one)", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
     await socket.opened;
@@ -6227,13 +5867,7 @@ describe('a session with no project', () => {
     await socket.close();
   });
 
-  // High tier (confinement, and the orphan a no-project session must never be taken for). Bug
-  // caught, one row each: a session whose project was deleted (an orphan) that consults, which
-  // would put a consultant in a scratch folder meant only for a no-project session; a lead a
-  // no-project session dispatches run anywhere but the project it was dispatched into; a projectId
-  // with no agentId accepted; an orphan resumed in a scratch folder instead of refused. No refusal
-  // starts a run.
-  test('refuses what needs a project, and still refuses a session whose project is gone', async () => {
+  test('High: refuses what needs a project, and still refuses a session whose project is gone (bug: a session whose project was deleted (an orphan) that consults, which would put a consultant in a scratch folder meant only for a no-project session; a lead a no-project session dispatches run anywhere but the project it was dispatched into; a projectId with no agentId accepted; an orphan resumed in a scratch folder instead of refused. No refusal starts a run)', async () => {
     const w = await setUp();
     const adviser = await extraAgent(w, 'Adviser', ['Read']);
     await line(w.user, w.managerSeat, await seat(w.user, adviser), 'consult');
@@ -6279,10 +5913,7 @@ describe('a session with no project', () => {
     await socket.close();
   });
 
-  // Medium tier (a hub dispatch). Bug caught: dispatch_agent with no projectId refused, or the
-  // agent stored with a project or without the noProject flag, not the dispatcher's child, run
-  // anywhere but its own scratch folder, or that folder left behind when the run closes.
-  test('a dispatch with no projectId starts the agent with no project, in a scratch folder', async () => {
+  test("Medium: a dispatch with no projectId starts the agent with no project, in a scratch folder (bug: dispatch_agent with no projectId refused, or the agent stored with a project or without the noProject flag, not the dispatcher's child, run anywhere but its own scratch folder, or that folder left behind when the run closes)", async () => {
     const w = await setUp();
     const chief = await startOwn(w.user, w.manager, w.alpha, 'GATE np-dc chief');
     const worker = dispatched(
@@ -6302,12 +5933,7 @@ describe('a session with no project', () => {
     release('np-dc');
   });
 
-  // Medium tier (the consult flow). Bug caught: a consult from a no-project session refused, or its
-  // consultant stored with a project or without the noProject flag, not the asker's child, not in
-  // consult mode, writable, given hub tools, or run anywhere but its own scratch folder; a
-  // specialist not attached to the asker's project failing to launch, or attached to it for the
-  // consult, instead of running with no project.
-  test('a consult from a no-project session starts a read-only consultant with no project', async () => {
+  test("Medium: a consult from a no-project session starts a read-only consultant with no project (bug: a consult from a no-project session refused, or its consultant stored with a project or without the noProject flag, not the asker's child, not in consult mode, writable, given hub tools, or run anywhere but its own scratch folder; a specialist not attached to the asker's project failing to launch, or attached to it for the consult, instead of running with no project)", async () => {
     const w = await setUp();
     const adviser = await extraAgent(w, 'Adviser', ['Read', 'Write', ...HUB_TOOLS]);
     await line(w.user, w.managerSeat, await seat(w.user, adviser), 'consult');
@@ -6374,11 +6000,7 @@ describe('handing a session off to a successor', () => {
 
   const at = (second: number): string => `2026-10-31T06:00:0${second}.000Z`;
 
-  // High tier (data integrity: ownership of work, run in one transaction). Bug caught: any one
-  // transfer left on the old session (a child still reporting to it, a question nobody can answer,
-  // a watch or held card, the worktree), the successor not starting from the handoff, the old
-  // session not retired and pointing at the successor, or a child stopped by the hand-off.
-  test('the successor owns the child, its open question, the watch, the held card and the worktree', async () => {
+  test('High: the successor owns the child, its open question, the watch, the held card and the worktree (bug: any one transfer left on the old session (a child still reporting to it, a question nobody can answer, a watch or held card, the worktree), the successor not starting from the handoff, the old session not retired and pointing at the successor, or a child stopped by the hand-off)', async () => {
     const w = await setUp();
     const gamma = await h.newHubProject(w.user, 'gamma ho-all');
     const asker = await h.newAgent(w.user, {
@@ -6604,13 +6226,7 @@ describe('handing a session off to a successor', () => {
     release('ho-m');
   });
 
-  // High tier (state machine: who is owed a report). Bug caught (Card #568): a child running at the
-  // hand-off whose closing report still went to the retired session. The trigger is the child's own
-  // tools: a report from a session it dispatched wakes it through the attach its dispatcher's
-  // dispatch gave it, which bound the child's report to that dispatcher again, so the hand-off's
-  // move to the successor was undone. A second hand-off (a chain old -> first -> second) must end
-  // at the live session, with neither earlier one hearing the report.
-  test('a running child that is woken by its own child still reports to the live end of the hand-offs', async () => {
+  test("High: a running child that is woken by its own child still reports to the live end of the hand-offs (bug: a child running at the hand-off whose closing report still went to the retired session. The trigger is the child's own tools: a report from a session it dispatched wakes it through the attach its dispatcher's dispatch gave it, which bound the child's report to that dispatcher again, so the hand-off's move to the successor was undone. A second hand-off (a chain old -> first -> second) must end at the live session, with neither earlier one hearing the report (card #568))", async () => {
     const w = await setUp();
     const [lead, middle] = await Promise.all(
       ['Lead', 'Middle'].map(async (name) =>
@@ -6718,12 +6334,7 @@ describe('handing a session off to a successor', () => {
     release('ho2-m');
   });
 
-  // High tier (state machine: who is owed a report). Bug caught (Card #568 fix round): a dispatched
-  // lead that dispatches its own child and ends its turn reports to its dispatcher at once, which
-  // clears the dispatcher; the child's report then wakes the lead through the attach its dispatcher's
-  // dispatch gave it, and that must bind the lead to its dispatcher again, or its next closing report
-  // is dropped.
-  test('a lead woken by its own child after it reported still reports to its dispatcher again', async () => {
+  test("High: a lead woken by its own child after it reported still reports to its dispatcher again (bug: a dispatched lead that dispatches its own child and ends its turn reports to its dispatcher at once, which clears the dispatcher; the child's report then wakes the lead through the attach its dispatcher's dispatch gave it, and that must bind the lead to its dispatcher again, or its next closing report is dropped (card #568 fix round))", async () => {
     const w = await setUp();
     const lead = await h.newAgent(w.user, {
       name: 'AsyncLead',
@@ -6761,9 +6372,7 @@ describe('handing a session off to a successor', () => {
     release('al-m');
   });
 
-  // Medium tier. Bug caught: a successor of an owner-started session (no dispatch_agent text to keep)
-  // given an empty or invented brief instead of the one line saying none is recorded.
-  test('the successor of a session with no recorded brief is told none is recorded', async () => {
+  test('Medium: the successor of a session with no recorded brief is told none is recorded (bug: a successor of an owner-started session (no dispatch_agent text to keep) given an empty or invented brief instead of the one line saying none is recorded)', async () => {
     const w = await setUp();
     const run = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-nobrief');
     const { handOffSession } = await import('../modules/sessions/handOff');
@@ -6778,33 +6387,33 @@ describe('handing a session off to a successor', () => {
     release('ho-nobrief');
   });
 
-  // High tier (authorization and state machine). Bug caught: a session handed off by someone else,
-  // twice, retired, a consultant, or in a wait_for_agents, each with its reason named.
   test.each([
     ['one in a wait_for_agents', 'wait_for_agents'],
     ['a retired one', 'is retired'],
     ['a consult session', 'consult session cannot'],
     ['another user’s session', 'No such session'],
-  ])('it refuses %s, naming the reason', async (name, reason) => {
-    const w = await setUp();
-    const run = await startOwn(w.user, w.manager, w.alpha, `ho-refuse ${name}`);
-    const { default: Session } = await import('../database/models/Session');
-    const { handOffSession } = await import('../modules/sessions/handOff');
-    const { markWaiting } = await import('../modules/sessions/runState');
-    let userId = w.user;
-    if (name === 'a retired one')
-      await Session.update({ retired: true }, { where: { id: run.sessionId } });
-    if (name === 'a consult session')
-      await Session.update({ mode: 'consult' }, { where: { id: run.sessionId } });
-    if (name === 'one in a wait_for_agents') markWaiting(run.sessionId, 'agents');
-    if (name === 'another user’s session') userId = await h.newUser();
-    await expect(handOffSession(userId, run.sessionId, handoff)).rejects.toThrow(reason);
-    expect((await Session.findByPk(run.sessionId))?.replacedBySessionId).toBeNull();
-    expect(await Session.count({ where: { userId } })).toBe(userId === w.user ? 1 : 0);
-  });
+  ])(
+    'High: it refuses %s, naming the reason (bug: a session handed off by someone else, twice, retired, a consultant, or in a wait_for_agents, each with its reason named)',
+    async (name, reason) => {
+      const w = await setUp();
+      const run = await startOwn(w.user, w.manager, w.alpha, `ho-refuse ${name}`);
+      const { default: Session } = await import('../database/models/Session');
+      const { handOffSession } = await import('../modules/sessions/handOff');
+      const { markWaiting } = await import('../modules/sessions/runState');
+      let userId = w.user;
+      if (name === 'a retired one')
+        await Session.update({ retired: true }, { where: { id: run.sessionId } });
+      if (name === 'a consult session')
+        await Session.update({ mode: 'consult' }, { where: { id: run.sessionId } });
+      if (name === 'one in a wait_for_agents') markWaiting(run.sessionId, 'agents');
+      if (name === 'another user’s session') userId = await h.newUser();
+      await expect(handOffSession(userId, run.sessionId, handoff)).rejects.toThrow(reason);
+      expect((await Session.findByPk(run.sessionId))?.replacedBySessionId).toBeNull();
+      expect(await Session.count({ where: { userId } })).toBe(userId === w.user ? 1 : 0);
+    },
+  );
 
-  // Medium tier. Bug caught: the hand-off-now request not reaching the session as a hub message.
-  test('requestHandOff sends the session the hand-off-now message', async () => {
+  test('Medium: requestHandOff sends the session the hand-off-now message (bug: the hand-off-now request not reaching the session as a hub message)', async () => {
     const w = await setUp();
     const run = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-req');
     const { requestHandOff } = await import('../modules/sessions/handOff');
@@ -6814,11 +6423,7 @@ describe('handing a session off to a successor', () => {
     release('ho-req');
   });
 
-  // High tier (data integrity, state machine). Bug caught: hand_off not served to an agent whose
-  // tool list and seat name no hub tool, the successor's id not answered, the successor not started
-  // from the handoff, the old session left running or brought back (a message to the retired id
-  // restarts it), or the call's own run not stopped.
-  test('hand_off hands the caller over, answers the successor and ends the caller’s step', async () => {
+  test("High: hand_off hands the caller over, answers the successor and ends the caller’s step (bug: hand_off not served to an agent whose tool list and seat name no hub tool, the successor's id not answered, the successor not started from the handoff, the old session left running or brought back (a message to the retired id restarts it), or the call's own run not stopped)", async () => {
     const w = await setUp();
     const bare = await extraAgent(w, 'Bare', ['Read']);
     const run = await startOwn(w.user, bare, w.alpha, 'GATE ho-tool');
@@ -6848,29 +6453,28 @@ describe('handing a session off to a successor', () => {
     release('ho-tool');
   });
 
-  // High tier (untrusted input). Bug caught: a missing, empty, blank, over-long or unknown field
-  // handed off with a half-made successor, or refused without naming the field.
   test.each([
     ['a missing traps', { state: 'a', remaining: 'b' }, 'traps: missing (required)'],
     ['an empty remaining', { state: 'a', remaining: '', traps: 'c' }, 'remaining: '],
     ['a blank state', { state: '   ', remaining: 'b', traps: 'c' }, 'state: '],
     ['an over-long traps', { state: 'a', remaining: 'b', traps: 'x'.repeat(100_000) }, 'traps: '],
-  ])('hand_off refuses %s naming the field and hands nothing off', async (name, input, field) => {
-    const w = await setUp();
-    const run = await startOwn(w.user, w.manager, w.alpha, `GATE ho-bad ${name}`);
-    const result = await toolsOf(run)('hand_off', input);
-    expect(result.isError).toBe(true);
-    expect(textOf(result)).toStartWith(`Hand-off refused: ${field}`);
-    expect(textOf(result)).not.toContain('received undefined');
-    const { default: Session } = await import('../database/models/Session');
-    expect(await Session.count({ where: { userId: w.user } })).toBe(1);
-    expect(run.cancelled).toBe(false);
-    release(`ho-bad`);
-  });
+  ])(
+    'High: hand_off refuses %s naming the field and hands nothing off (bug: a missing, empty, blank, over-long or unknown field handed off with a half-made successor, or refused without naming the field)',
+    async (name, input, field) => {
+      const w = await setUp();
+      const run = await startOwn(w.user, w.manager, w.alpha, `GATE ho-bad ${name}`);
+      const result = await toolsOf(run)('hand_off', input);
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toStartWith(`Hand-off refused: ${field}`);
+      expect(textOf(result)).not.toContain('received undefined');
+      const { default: Session } = await import('../database/models/Session');
+      expect(await Session.count({ where: { userId: w.user } })).toBe(1);
+      expect(run.cancelled).toBe(false);
+      release(`ho-bad`);
+    },
+  );
 
-  // High tier (state machine). Bug caught: a conflict of the hand-off thrown past the tool instead
-  // of read by the agent, or the step ended for a refusal that handed nothing off.
-  test('hand_off reads a refusal of the hand-off as a tool error and keeps the step running', async () => {
+  test('High: hand_off reads a refusal of the hand-off as a tool error and keeps the step running (bug: a conflict of the hand-off thrown past the tool instead of read by the agent, or the step ended for a refusal that handed nothing off)', async () => {
     const w = await setUp();
     const run = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-wait');
     const { markWaiting } = await import('../modules/sessions/runState');
@@ -6884,9 +6488,7 @@ describe('handing a session off to a successor', () => {
     release('ho-wait');
   });
 
-  // Medium tier. Bug caught: the context nudge still asking for a checklist reply, not naming the
-  // hand_off tool or the three fields it takes.
-  test('the context nudge tells the agent to call hand_off, not to reply with a checklist', async () => {
+  test('Medium: the context nudge tells the agent to call hand_off, not to reply with a checklist (bug: the context nudge still asking for a checklist reply, not naming the hand_off tool or the three fields it takes)', async () => {
     const { CONTEXT_NUDGE_TEXT } = await import('../modules/sessions/hubMessage');
     expect(CONTEXT_NUDGE_TEXT).toContain(
       'call the hand_off tool instead of replying with a checklist',
@@ -6896,11 +6498,7 @@ describe('handing a session off to a successor', () => {
     expect(CONTEXT_NUDGE_TEXT).not.toContain('Not done:');
   });
 
-  // Medium tier. Bug caught: agents handing off the moment a nudge arrived, with detached jobs
-  // still running; every process ends with its run, so the jobs were lost and rerun from zero.
-  // Medium tier. Bug caught (audit of 87 hand-offs): successors lacking the brief and the owner's
-  // words, given 8-char ids artifact_read refuses, and unaware of approvals waiting on the owner.
-  test('the nudge and the handoff text ask for full ids, what waits on others, and say the brief and conversation are carried', async () => {
+  test("Medium: the nudge and the handoff text ask for full ids, what waits on others, and say the brief and conversation are carried (bug: agents handing off the moment a nudge arrived, with detached jobs still running; every process ends with its run, so the jobs were lost and rerun from zero; and successors lacking the brief and the owner's words, given 8-char ids artifact_read refuses, and unaware of approvals waiting on the owner (audit of 87 hand-offs))", async () => {
     const { CONTEXT_NUDGE_TEXT, HAND_OFF_NOW_TEXT } =
       await import('../modules/sessions/hubMessage');
     const { HAND_OFF_DESCRIPTION } = await import('../modules/claude/tools/handOff');
@@ -7006,11 +6604,7 @@ describe('forwarding an image to the dispatcher or the owner', () => {
     });
   };
 
-  // High tier (authorization: which session's images leave it, and where they may go). Bug caught:
-  // an image of another session (or one that does not exist) forwarded, or told apart from the
-  // other by its refusal (an existence leak); a session nobody dispatched, or the owner's own chat,
-  // given a target; a refusal that still left a copy in some session.
-  test('refuses an image not in the caller’s session without telling it from a missing one, and a target that does not exist', async () => {
+  test("High: refuses an image not in the caller’s session without telling it from a missing one, and a target that does not exist (bug: an image of another session (or one that does not exist) forwarded, or told apart from the other by its refusal (an existence leak); a session nobody dispatched, or the owner's own chat, given a target; a refusal that still left a copy in some session)", async () => {
     const w = await setUp();
     const { manager, leadRun, askerRun } = await chain(w, 'fwr');
     const managerImage = await imageIn(w.user, manager.sessionId);
@@ -7044,10 +6638,7 @@ describe('forwarding an image to the dispatcher or the owner', () => {
     release('fwr-m');
   });
 
-  // High tier (authorization). Bug caught: the owner's own upload in the caller's session (source
-  // user, still in the composer or already taken by a message) forwarded, which the card forbids: a
-  // caller passes on only what it shared or was sent. Its refusal must be the one of a missing id.
-  test('refuses an image the owner uploaded to the caller’s session, taken by a message or not', async () => {
+  test("High: refuses an image the owner uploaded to the caller’s session, taken by a message or not (bug: the owner's own upload in the caller's session (source user, still in the composer or already taken by a message) forwarded, which the card forbids: a caller passes on only what it shared or was sent. Its refusal must be the one of a missing id)", async () => {
     const w = await setUp();
     const { leadRun, askerRun } = await chain(w, 'fwu');
     const { sequelize } = await import('../database/models');
@@ -7091,11 +6682,7 @@ describe('forwarding an image to the dispatcher or the owner', () => {
     release('fwu-m');
   });
 
-  // High tier (authorization, and who sees what). Bug caught: "owner" delivered to the dispatcher
-  // instead of the top of the chain (or the reverse); the sender's name and session lost from the
-  // copy; the copy never taken by a message (the target's chat then never shows it); the original
-  // moved instead of copied; the target's message not naming the sender.
-  test('"dispatcher" delivers to the session that dispatched the caller and "owner" to the top of its chain', async () => {
+  test(`High: "dispatcher" delivers to the session that dispatched the caller and "owner" to the top of its chain (bug: "owner" delivered to the dispatcher instead of the top of the chain (or the reverse); the sender's name and session lost from the copy; the copy never taken by a message (the target's chat then never shows it); the original moved instead of copied; the target's message not naming the sender)`, async () => {
     const w = await setUp();
     const { manager, leadRun, askerRun } = await chain(w, 'fwd');
     const original = await imageIn(w.user, askerRun.sessionId);
@@ -7140,11 +6727,7 @@ describe('forwarding an image to the dispatcher or the owner', () => {
     release('fwd-m');
   });
 
-  // Medium tier (the wait flow). Bug caught: a forward ending the dispatcher's wait_for_agents early
-  // (its answer then read as a report), or the wait's answer carrying the image message, or the
-  // message lost until the wait ends: a dispatcher in a wait gets the message into its running run
-  // at once, the wait goes on, and the wait's answer is the child's report alone.
-  test('a dispatcher inside wait_for_agents has the forward in its running run, and the wait goes on', async () => {
+  test("Medium: a dispatcher inside wait_for_agents has the forward in its running run, and the wait goes on (bug: a forward ending the dispatcher's wait_for_agents early (its answer then read as a report), or the wait's answer carrying the image message, or the message lost until the wait ends: a dispatcher in a wait gets the message into its running run at once, the wait goes on, and the wait's answer is the child's report alone)", async () => {
     const w = await setUp();
     const { leadRun, askerRun } = await chain(w, 'fww');
     const original = await imageIn(w.user, askerRun.sessionId);
@@ -7177,11 +6760,6 @@ describe('forwarding an image to the dispatcher or the owner', () => {
 });
 
 describe('continuing a session past the context limit', () => {
-  // High tier (authorization of a send, set by the hub setting and the org chart). Bug caught, one
-  // row each: a worker's nudged session continued with the setting on (the refusal missing, or
-  // without the last checklist or the fresh-agent text); a lead's session refused, because the
-  // refusal read a role tag or the seat's own leader instead of the seat's own delegate lines; a
-  // session refused with the setting off.
   const FRESH_AGENT_TEXT = 'dispatch a fresh agent: carry forward state, not done and traps';
 
   // The manager with a worker and a lead (a seat with a delegate line of its own) it dispatched, both
@@ -7214,7 +6792,7 @@ describe('continuing a session past the context limit', () => {
     return { call, workerSession, leadSession, release: () => release(`${name}-m`) };
   };
 
-  test('with the setting on, a worker past the limit is refused with its last checklist and the fresh-agent text', async () => {
+  test("High: with the setting on, a worker past the limit is refused with its last checklist and the fresh-agent text (bug: a worker's nudged session continued with the setting on (the refusal missing, or without the last checklist or the fresh-agent text); a lead's session refused, because the refusal read a role tag or the seat's own leader instead of the seat's own delegate lines; a session refused with the setting off)", async () => {
     await updateHubSettings({ refuseContextLimitWorkers: true });
     const { call, workerSession, release: releaseManager } = await nudgedWorkerAndLead('ctxw');
     const refused = await call('dispatch_agent', { sessionId: workerSession, text: 'more' });
