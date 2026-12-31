@@ -65,6 +65,7 @@ const planView = {
   style: null,
   rigor: 'standard',
   parentPlanId: null,
+  lineKey: null,
   supersedesPlanId: null,
   approval: null,
   approvalTaskId: null,
@@ -74,6 +75,7 @@ const planView = {
 const planPage = {
   ...planView,
   body: HOSTILE,
+  noParentReason: HOSTILE,
   paragraphs: null,
   intentSource: 'quoted',
   styleFields: null,
