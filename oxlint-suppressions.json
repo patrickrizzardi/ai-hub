@@ -84,11 +84,6 @@
       "count": 5
     }
   },
-  "client/src/components/ui/Banner.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
   "client/src/components/ui/Button.tsx": {
     "local/no-prose-comments": {
       "count": 10
