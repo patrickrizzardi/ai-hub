@@ -20,7 +20,7 @@ import { useReconnectingSocket } from '../library/api/useReconnectingSocket';
 import { AccountPage } from './AccountPage';
 import { withSignIn } from './routes';
 import { useAccountMenu } from './useAccountMenu';
-import { testQueryClient } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the sign-in flow tests. The network is mocked at the HTTP boundary (the
@@ -34,12 +34,6 @@ export interface Recorded {
   readonly path: string;
   readonly body: unknown;
 }
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(status === 204 ? null : JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
 
 const notSignedIn = (): Response => json({ error: 'Not signed in' }, 401);
 

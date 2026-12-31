@@ -12,7 +12,7 @@ import type { HubToolName } from '@shared/validation/Claude';
 import { LibraryPage } from './LibraryPage';
 import { breakdownItems, promptOf, toolCatalog } from './testFixtures';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
-import { later, testQueryClient } from '@/test/kit';
+import { json, later, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Library's flow tests: the network is mocked at the HTTP boundary
@@ -247,14 +247,6 @@ const previewOf = (library: Library, ids: Array<number>, changes: Changes): unkn
       delta: totals,
     })),
 });
-
-const json = (body: unknown, status = 200): Response =>
-  status === 204
-    ? new Response(null, { status })
-    : new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
-      });
 
 type Handler = (
   library: Library,

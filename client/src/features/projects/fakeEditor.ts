@@ -6,6 +6,7 @@ import type {
   WorktreeView,
 } from '@shared/validation/Worktree';
 
+import { json } from '@/test/kit';
 import type { ProjectsSeed } from './testServer';
 
 /*
@@ -13,14 +14,6 @@ import type { ProjectsSeed } from './testServer';
  * changes and publish standing, the project's one editor and its restarts, and the removal of a
  * worktree of the owner's.
  */
-
-export const json = (body: unknown, status = 200): Response =>
-  status === 204
-    ? new Response(null, { status })
-    : new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
-      });
 
 /**
  * The Editor's publish routes for an owner worktree: its standing against GitHub (a project with no

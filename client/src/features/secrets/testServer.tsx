@@ -28,7 +28,7 @@ import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { SettingsLayout } from '../settings/SettingsLayout';
 import { useSecretsSocket } from './api/useSecretsSocket';
 import { SecretsPage } from './SecretsPage';
-import { heldGate, settle, testQueryClient } from '@/test/kit';
+import { heldGate, json, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the secrets flows. The network is mocked at the HTTP boundary (the
@@ -120,14 +120,6 @@ export interface SecretsHub {
   /** The next `method path` request is answered with this status and JSON body instead. */
   readonly failNext: (method: string, path: string, status: number, body: unknown) => void;
 }
-
-const json = (body: unknown, status = 200): Response =>
-  status === 204
-    ? new Response(null, { status })
-    : new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
-      });
 
 const daysTo = (iso: string | null): number | null =>
   iso === null ? null : Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000);

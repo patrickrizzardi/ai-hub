@@ -2,10 +2,9 @@ import type { LessonView } from '@shared/validation/Lesson';
 import type { LessonReviewPlan } from '@shared/validation/LessonReview';
 import { AAR_STUCK_AFTER_MS, reviewGroups } from '@shared/validation/LessonReview';
 
-import { groupOfPlan, lessonsOfPlan } from './logic/reviewsView';
+import { json } from '@/test/kit';
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+import { groupOfPlan, lessonsOfPlan } from './logic/reviewsView';
 
 interface Versioned {
   readonly id: number;

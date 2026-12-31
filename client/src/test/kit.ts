@@ -27,7 +27,12 @@ export const withProviders = ({
 export const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 export const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  status === 204
+    ? new Response(null, { status })
+    : new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
 
 export const settle = async (): Promise<void> =>
   new Promise((resolve) => {
