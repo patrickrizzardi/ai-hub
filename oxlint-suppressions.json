@@ -144,11 +144,6 @@
       "count": 25
     }
   },
-  "client/src/components/ui/DiffLines.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/components/ui/DiffRows.tsx": {
     "local/no-prose-comments": {
       "count": 18
