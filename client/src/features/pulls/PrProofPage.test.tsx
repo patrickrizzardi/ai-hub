@@ -13,6 +13,7 @@ import type { DoorVerdict } from './api/queries';
 import { pullListKeys } from './api/pullListQueries';
 import { PrProofPage } from './PrProofPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
+import { json } from '@/test/kit';
 
 /*
  * The PR proof page through the real component tree, the network mocked at the HTTP boundary: the
@@ -109,8 +110,6 @@ const fakeHub = (
   merge: MergeApproval = 'gated',
 ): Hub => {
   let computeCalls = 0;
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   return {
     computes: () => computeCalls,
     transport: {

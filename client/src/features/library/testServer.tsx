@@ -12,6 +12,7 @@ import type { HubToolName } from '@shared/validation/Claude';
 import { LibraryPage } from './LibraryPage';
 import { breakdownItems, promptOf, toolCatalog } from './testFixtures';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
+import { later } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Library's flow tests: the network is mocked at the HTTP boundary
@@ -378,8 +379,6 @@ const itemWriteRoutes = (kind: 'rules' | 'runbooks'): Array<[string, RegExp, Han
     ],
   ];
 };
-
-const later = (at: string): string => new Date(Date.parse(at) + 1_000).toISOString();
 
 const id = (match: RegExpMatchArray): number => Number(match[1]);
 

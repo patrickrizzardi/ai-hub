@@ -11,6 +11,7 @@ import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import type { SshAccess } from '../api/types';
 import { SshGrantGroup } from './SshGrantGroup';
+import { json } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -39,8 +40,6 @@ const baseOf = (id: number, level: SshAccess['level'], until: SshUntil): SshAcce
 const fakeHub = (): { transport: Transport; puts: Array<SshAccessPut> } => {
   let base: SshAccess | null = null;
   const puts: Array<SshAccessPut> = [];
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   // the reads that never change
   const reads: Record<string, unknown> = {
     '/board': {

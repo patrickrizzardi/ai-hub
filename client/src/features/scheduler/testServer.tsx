@@ -25,6 +25,7 @@ import { fakeServer } from '../library/testServer';
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { SchedulerPage } from './SchedulerPage';
+import { owner } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Scheduler's flow test: the network is mocked at the HTTP boundary
@@ -33,8 +34,6 @@ import { SchedulerPage } from './SchedulerPage';
  * function, counts off the runs it holds) and hands everything else, the agents and projects the
  * job form reads, to the Library's test server.
  */
-
-const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 const json = (body: unknown, status = 200): Response =>
   new Response(body === null ? null : JSON.stringify(body), {

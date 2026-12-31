@@ -23,6 +23,7 @@ import { LibraryPage } from '../library/LibraryPage';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import { useMcpServersSocket } from './api/useMcpServersSocket';
 import { McpServersPage } from './McpServersPage';
+import { settle } from '@/test/kit';
 
 /*
  * A small in-memory hub for the MCP servers flows, on top of the Library's fake hub (agents and
@@ -215,10 +216,6 @@ const fakeSocket = (): SocketLike => ({
 });
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 const sshServerView = (id: number, over: Record<string, unknown>): SshServerRow => ({
   id,

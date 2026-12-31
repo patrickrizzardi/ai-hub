@@ -10,6 +10,7 @@ import type { ServerConnection, ServerView } from '@shared/validation/Server';
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { KeyDialog } from './components/KeyDialog';
+import { json } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -49,11 +50,6 @@ const fakeHub = ({
   readonly confirm?: ServerConnection;
 }): Hub => {
   const requests: Hub['requests'] = [];
-  const json = (body: unknown): Response =>
-    new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
   const transport: Transport = {
     openSocket: null,
     fetch: async (input, init) => {

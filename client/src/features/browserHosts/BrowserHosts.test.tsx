@@ -10,12 +10,11 @@ import { BrowserAllowedHostInputSchema } from '@shared/validation/BrowserAllowed
 
 import { TransportProvider } from '../library/api/http';
 import { BrowserHosts } from './components/BrowserHosts';
+import { json } from '@/test/kit';
 
 afterEach(cleanup);
 
 const stamp = '2026-12-22T12:00:00.000Z';
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const fakeHub = (): {
   readonly requests: Array<string>;

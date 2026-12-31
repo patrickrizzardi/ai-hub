@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'bun:test';
 import type { Transport } from '../library/api/http';
 import type { SessionTreeEntry } from './api/types';
 import { fakeSessionsServer, rootId, sessionEntry, SessionsHarness, startedId } from './testServer';
+import { json } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -25,11 +26,6 @@ const hubWithHandOff = (): {
   const root = sessionEntry(rootId);
   // the root's tree once the hand-off is finished, which a read of it afterwards must show
   let finished: SessionTreeEntry | null = null;
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { 'content-type': 'application/json' },
-    });
   return {
     server,
     handOffRequests,

@@ -30,6 +30,7 @@ import type { ReactionHub } from './reactionRoutes';
 import { reactionHub, reactionRoute } from './reactionRoutes';
 import { imageRoutes, rootId, stamp } from './testRoutes';
 import { recordedRoute } from './walkthroughRoutes';
+import { json, settle } from '@/test/kit';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
 
@@ -182,10 +183,6 @@ export interface FakeSocket extends SocketLike {
 }
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 /**
  * The socket the hub side of a test sees. `started` is where a send with no sessionId records the
@@ -394,11 +391,6 @@ export const fakeSessionsServer = (
   if (planner !== undefined) {
     planner.projectIds = [2, 1];
   }
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { 'content-type': 'application/json' },
-    });
   // the user's Claude accounts: the default every session here runs on, a second one, and one
   // with no token, which a session can be pinned to and then fails its next turn
   // Work's last Test was refused, so a pin to it warns that the next turn may fail
