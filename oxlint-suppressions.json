@@ -64,11 +64,6 @@
       "count": 10
     }
   },
-  "client/src/components/ui/AgentMessage.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
   "client/src/components/ui/AgentStatus.tsx": {
     "local/no-prose-comments": {
       "count": 9
@@ -79,24 +74,9 @@
       "count": 16
     }
   },
-  "client/src/components/ui/Badge.tsx": {
-    "local/no-prose-comments": {
-      "count": 5
-    }
-  },
   "client/src/components/ui/Button.tsx": {
     "local/no-prose-comments": {
       "count": 10
-    }
-  },
-  "client/src/components/ui/Checkbox.tsx": {
-    "local/no-prose-comments": {
-      "count": 5
-    }
-  },
-  "client/src/components/ui/CodeBlock.tsx": {
-    "local/no-prose-comments": {
-      "count": 5
     }
   },
   "client/src/components/ui/CollapsibleGroupHeader.tsx": {
@@ -134,24 +114,9 @@
       "count": 18
     }
   },
-  "client/src/components/ui/DispatchCard.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
   "client/src/components/ui/EditorFrame.tsx": {
     "local/no-prose-comments": {
       "count": 11
-    }
-  },
-  "client/src/components/ui/EventRow.tsx": {
-    "local/no-prose-comments": {
-      "count": 7
-    }
-  },
-  "client/src/components/ui/Field.tsx": {
-    "local/no-prose-comments": {
-      "count": 7
     }
   },
   "client/src/components/ui/FieldTable.tsx": {
