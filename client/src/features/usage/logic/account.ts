@@ -1,9 +1,10 @@
 import type { UsageAccount, UsageRangeName } from '@shared/validation/UsageStats';
 
 import { weekdayAndTime } from './format';
+import { POSITIVE_INTEGER_PATTERN } from '@shared/utils/patterns';
 
 export const idParamOf = (word: string | null): number | null => {
-  if (word === null || !/^[1-9]\d*$/.test(word)) {
+  if (word === null || !POSITIVE_INTEGER_PATTERN.test(word)) {
     return null;
   }
   const id = Number(word);

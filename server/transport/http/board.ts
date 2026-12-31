@@ -31,6 +31,7 @@ import { createTask, updateTask } from '../../modules/board/tasks';
 import { addTodo, changeTodo, removeTodo } from '../../modules/board/todos';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
+import { POSITIVE_INTEGER_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * /board, /tasks, /todos and /plans: the owner's task board (shared/validation/Board.ts has the
@@ -46,7 +47,7 @@ const BoardQuerySchema = v.object({
       v.literal('none'),
       v.pipe(
         v.string(),
-        v.regex(/^[1-9]\d*$/, 'Must be a project id or "none"'),
+        v.regex(POSITIVE_INTEGER_PATTERN, 'Must be a project id or "none"'),
         v.transform(Number),
         v.safeInteger(),
       ),

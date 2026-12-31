@@ -24,6 +24,7 @@ import { holdQuestions, refuseWhileHeld } from './questionHold';
 import { QuestionError } from './questionError';
 import { ownedSession } from './sessions';
 import { waiterRegistry } from './waiterRegistry';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * The questions an agent asks the owner in its own session (ask_user_question,
@@ -67,7 +68,7 @@ interface Row {
 const COLUMNS = `"id", "sessionId", "userId", "agentName", "kind", "text", "options", "state",
   "answer", "createdAt", "closedAt"`;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 const rowsOf = async (sql: string, bind: Array<unknown>): Promise<Array<Row>> =>
   sequelize.query<Row>(sql, { bind, type: QueryTypes.SELECT });

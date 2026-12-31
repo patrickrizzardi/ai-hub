@@ -28,6 +28,7 @@ import { currentToolCall, onToolCallsChange } from './toolCalls';
 import { isPaused, runningSessionIds, runningStarter } from './turns';
 import type { RunActivity, WaitReason } from './runState';
 import { findOwned } from '../findOwned';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * A user's sessions, read. Every read is scoped to the caller: a session that is someone else's
@@ -54,7 +55,7 @@ export const NO_SUCH_SESSION = 'No such session';
 
 const notFound = (): LibraryError => new LibraryError(NO_SUCH_SESSION, 'notFound');
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 // A session with no runs read: idle, never run.
 const NO_ACTIVITY: RunActivity = {

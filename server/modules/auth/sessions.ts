@@ -3,6 +3,7 @@ import { Op, QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import AuthSession from '../../database/models/AuthSession';
+import { SESSION_TOKEN_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * Sign-in sessions (migration 87). A session token is 32 random bytes, base64url, 43 characters; it
@@ -28,7 +29,7 @@ export const SESSION_RENEW_BELOW_SECONDS = 29 * DAY_SECONDS;
 // the absolute cap, counted from sign-in (createdAt); no renewal moves the end past it
 export const SESSION_MAX_SECONDS = 90 * DAY_SECONDS;
 
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const TOKEN_PATTERN = SESSION_TOKEN_PATTERN;
 
 const hashToken = (token: string): Buffer => createHash('sha256').update(token).digest();
 

@@ -33,6 +33,7 @@ import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
 import { errorText } from '../../../shared/utils/errorText';
 import { findOwned } from '../findOwned';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * Settings › Toolchains and a project's picks (docs/toolchains.md, "Settings, picks and install
@@ -60,7 +61,7 @@ interface Use {
   name: string;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 const usesOf = async (
   where: { toolchain?: string; version?: string },
