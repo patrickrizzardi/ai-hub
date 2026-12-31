@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { z } from 'zod';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
@@ -346,4 +347,43 @@ test("Medium: a plain chat message while a question is open answers it, marked a
     'The owner did not use the question’s card and typed this in the chat instead, as their answer:\nNeither: let us talk about it first.',
   );
   expect(runs.filter((candidate) => candidate.sessionId === sessionId)).toHaveLength(runsBefore);
+});
+
+test('Medium: an empty, blank, "null" or absent discussFirst asks the question like null does, on both tools (bug: card #4803, an empty discussFirst refused by the schema, and the text "null" posted to the owner as the agent\'s reply, so a planning question could not be sent)', async () => {
+  const { owner, sessionId, run } = await startAsker('NoWords');
+  const noWords: Array<string | undefined> = ['', '   ', 'null', ' NULL ', undefined];
+  const toolInput = (tool: string): z.ZodObject<z.ZodRawShape> => {
+    const found = (run.options.hubTools?.tools ?? []).find(
+      (candidate: HubToolDefinition) => candidate.name === tool,
+    );
+    return z.object(found?.inputSchema as z.ZodRawShape);
+  };
+  for (const value of noWords) {
+    const discussFirst = value === undefined ? {} : { discussFirst: value };
+    const askedInput = { kind: 'open', question: 'Name?', ...discussFirst };
+    const planInput = { planSessionId: 1, questionKey: 'B1', answer: {}, ...discussFirst };
+    expect(toolInput('ask_user_question').safeParse(askedInput).success).toBe(true);
+    expect(toolInput('plan_answer').safeParse(planInput).success).toBe(true);
+
+    const planned = await callTool(run, 'plan_answer', planInput);
+    expect(planned['_meta']).toBeUndefined();
+    expect(textOf(planned)).not.toStartWith('Not asked:');
+
+    const before = (await questionsOf(owner, sessionId)).length;
+    const asking = callTool(run, 'ask_user_question', askedInput);
+    const open = await until(async () => {
+      const questions = await questionsOf(owner, sessionId);
+      return questions.length > before && questions[before]?.state === 'open'
+        ? questions[before]
+        : undefined;
+    });
+    const answered = await h.api(owner, 'POST', `/api/v1/questions/${open.id}/answer`, {
+      picked: [],
+      text: 'Gina',
+    });
+    expect(answered.status).toBe(200);
+    const result = await asking;
+    expect(result['_meta']).toEqual({ [QUESTION_META]: open.id });
+    expect(textOf(result)).toContain('Gina');
+  }
 });

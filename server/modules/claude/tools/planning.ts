@@ -40,7 +40,7 @@ import type {
 import { escapePromptText } from '../../notes/promptText';
 import { bankLines } from './planBankText';
 import { REVISE_CAPS } from '../../planning/revise';
-import { discussFirstField, discussFirstResult } from './discussFirst';
+import { discussFirstField, discussFirstResult, discussWordsOf } from './discussFirst';
 import { endSentence, failure, reasonField, signalOf, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 
@@ -116,7 +116,7 @@ const keyed = {
 const answerInput = {
   ...keyed,
   discussFirst: discussFirstField(
-    'Fill it to stop this answer: nothing is saved and no card or chat question is made, and you wait for the owner to reply.',
+    'Filled, this answer is stopped: nothing is saved and no card or chat question is made.',
   ),
   answer: z
     .record(z.string(), z.unknown())
@@ -449,8 +449,9 @@ export const planAnswerTool = (
   tool('plan_answer', planAnswerDescription(), answerInput, async (input, extra) => {
     try {
       const { discussFirst, ...answer } = input;
-      if (typeof discussFirst === 'string') {
-        return await discussFirstResult(ops, 'mcp__hub__plan_answer', discussFirst);
+      const words = discussWordsOf(discussFirst);
+      if (words !== null) {
+        return await discussFirstResult(ops, 'mcp__hub__plan_answer', words);
       }
       return stepText(await ops.planAnswer(answer, signalOf(extra)), holdsAbandon);
     } catch (error) {

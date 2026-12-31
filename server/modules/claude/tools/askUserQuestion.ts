@@ -10,7 +10,7 @@ import {
 } from '../../../../shared/validation/SessionQuestion';
 import { QUESTION_META } from '../toolEvents';
 import { durationText } from './agentReportText';
-import { discussFirstField, discussFirstResult } from './discussFirst';
+import { discussFirstField, discussFirstResult, discussWordsOf } from './discussFirst';
 import { failure, signalOf, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { OwnerAskOutcome } from './ownerQuestionOps';
@@ -37,9 +37,7 @@ export const askUserQuestionDescription = (waitMs: number): string =>
   ].join('\n\n');
 
 const inputSchema = {
-  discussFirst: discussFirstField(
-    'Fill it when you need a talk first: this question is stopped and nothing is asked until the owner replies.',
-  ),
+  discussFirst: discussFirstField('Filled, this question is not asked.'),
   kind: z.enum(questionKinds),
   question: z.string().min(1).max(QUESTION_TEXT_MAX).describe(OWNER_READS),
   options: z
@@ -76,8 +74,9 @@ export const askUserQuestionTool = (
     async (input, extra) => {
       try {
         const { discussFirst, ...question } = input;
-        if (typeof discussFirst === 'string') {
-          return await discussFirstResult(ops, 'mcp__hub__ask_user_question', discussFirst);
+        const words = discussWordsOf(discussFirst);
+        if (words !== null) {
+          return await discussFirstResult(ops, 'mcp__hub__ask_user_question', words);
         }
         return resultOf(await ops.askOwner(question, signalOf(extra)));
       } catch (error) {
