@@ -52,11 +52,7 @@ const sshRequest: LibraryChangeDetail = {
   impact: null,
 };
 
-// Bug: the owner cannot change how long an agent's SSH access lasts when approving it, or the edit
-// is not what the Approve button names and sends, or "Back to what was asked" keeps the edit, or an
-// approval with no edit sends a body that changes what was asked, or the hub's refusal of the edit
-// is not shown beside Approve. Tier: Medium (the Inbox's access-request approval flow).
-test('the owner edits the timer of an access request, sees the hub refuse it, and approves the edited grant', async () => {
+test('Medium: the owner edits the timer of an access request, sees the hub refuse it, and approves the edited grant (bug: the owner cannot change how long an agent\'s SSH access lasts when approving it, or the edit is not what the Approve button names and sends, or "Back to what was asked" keeps the edit, or an approval with no edit sends a body that changes what was asked, or the hub\'s refusal of the edit is not shown beside Approve)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([sshRequest]);
   render(<InboxHarness transport={server.transport} />);

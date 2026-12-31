@@ -38,11 +38,6 @@ const instance = (
   ...extra,
 });
 
-// Bug: a row offers Wipe data on an instance a session is using (the click would lose the
-// session's data mid-turn, or the hub refuses with no reason shown), offers Start and Stop while
-// the hub is already moving it, blocks Stop under a lease, or shows the wrong chip or line for a
-// state; after a confirmed wipe the row says its data was kept (the line read the state alone).
-// Tier: High (a state machine deciding which destructive action is offered).
 test.each<
   [
     string,
@@ -282,21 +277,21 @@ test.each<
       wipeBlocked: null,
     },
   ],
-])('%s', (_name, row, sessions, expected) => {
-  const summary = instanceSummary(row, sessions, now);
-  expect({
-    label: summary.badge.label,
-    line: summary.line,
-    action: summary.action,
-    actionEnabled: summary.actionEnabled,
-    wipeEnabled: summary.wipeEnabled,
-    wipeBlocked: summary.wipeBlocked,
-  }).toEqual(expected);
-});
+])(
+  "High: %s (bug: a row offers Wipe data on an instance a session is using (the click would lose the session's data mid-turn, or the hub refuses with no reason shown), offers Start and Stop while the hub is already moving it, blocks Stop under a lease, or shows the wrong chip or line for a state; after a confirmed wipe the row says its data was kept (the line read the state alone))",
+  (_name, row, sessions, expected) => {
+    const summary = instanceSummary(row, sessions, now);
+    expect({
+      label: summary.badge.label,
+      line: summary.line,
+      action: summary.action,
+      actionEnabled: summary.actionEnabled,
+      wipeEnabled: summary.wipeEnabled,
+      wipeBlocked: summary.wipeBlocked,
+    }).toEqual(expected);
+  },
+);
 
-// Bug: a push's last ten lines appended whole, so every line already on screen shows again each 5 s;
-// or a push that moved past the held lines dropped as a repeat; or the paused log's count off by
-// the overlap. Tier: High (a reducer: it folds every push into what the page shows and counts).
 test.each<[string, ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>, number]>([
   ['nothing held yet', [], ['a', 'b'], ['a', 'b'], 2],
   ['the same window again', ['a', 'b', 'c'], ['a', 'b', 'c'], ['a', 'b', 'c'], 0],
@@ -311,13 +306,14 @@ test.each<[string, ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<s
     ['x', 'x', 'y'],
     1,
   ],
-])('mergeLog: %s', (_name, held, incoming, lines, added) => {
-  expect(mergeLog(held, incoming)).toEqual({ lines: [...lines], added });
-});
+])(
+  "High: mergeLog: %s (bug: a push's last ten lines appended whole, so every line already on screen shows again each 5 s; or a push that moved past the held lines dropped as a repeat; or the paused log's count off by the overlap)",
+  (_name, held, incoming, lines, added) => {
+    expect(mergeLog(held, incoming)).toEqual({ lines: [...lines], added });
+  },
+);
 
-// Bug: the kept log grows without bound over a ten minute recovery. Tier: High (the same reducer's
-// upper edge).
-test('mergeLog keeps the newest lines up to its limit', () => {
+test('High: mergeLog keeps the newest lines up to its limit (bug: the kept log grows without bound over a ten minute recovery)', () => {
   const held = Array.from({ length: MAX_LOG_LINES }, (_unused, index) => `line ${index}`);
   const { lines, added } = mergeLog(held, ['line 499', 'new']);
   expect([lines.length, lines.at(0), lines.at(-1), added]).toEqual([
@@ -328,9 +324,6 @@ test('mergeLog keeps the newest lines up to its limit', () => {
   ]);
 });
 
-// Bug: the first line under Recovering names the wrong work (a Dragonfly snapshot called a crash
-// replay, a Postgres crash replay called "taking longer than usual"), or a service's line is read
-// for another's pattern. Tier: High (a parser of untrusted log text deciding what the owner reads).
 test.each<[string, string, ReadonlyArray<string>, RecoveryCause]>([
   [
     'postgres',
@@ -359,14 +352,13 @@ test.each<[string, string, ReadonlyArray<string>, RecoveryCause]>([
   ['dragonfly', 'a Postgres-looking line', ['redo in progress'], 'unknown'],
   ['postgres', 'nothing telling', ['LOG:  starting PostgreSQL 17.6'], 'unknown'],
   ['postgres', 'no lines', [], 'unknown'],
-])('recoveryCause: %s, %s', (service, _name, lines, cause) => {
-  expect(recoveryCause(service, lines)).toBe(cause);
-});
+])(
+  'High: recoveryCause: %s, %s (bug: the first line under Recovering names the wrong work (a Dragonfly snapshot called a crash replay, a Postgres crash replay called "taking longer than usual"), or a service\'s line is read for another\'s pattern)',
+  (service, _name, lines, cause) => {
+    expect(recoveryCause(service, lines)).toBe(cause);
+  },
+);
 
-// Bug: the clock stops at 10 min while the hub keeps waiting (10 min of 10 min for an hour), reads
-// past the most the hub waits, or below zero, drops the seconds
-// the owner watches tick, or does not count on between the hub's reports (about every 5 s). Tier:
-// High (a formatter the recovering row shows every second).
 test.each<[string, number, number, string]>([
   ['the start itself', 0, 0, '0 s of up to 1 hour'],
   ['under a minute', 59_900, 0, '59 s of up to 1 hour'],
@@ -375,15 +367,14 @@ test.each<[string, number, number, string]>([
   ['past ten minutes, still counting', 590_000, 20_000, '10 min 10 s of up to 1 hour'],
   ['at the most the hub waits', 3_590_000, 20_000, '1 hour of up to 1 hour'],
   ['a report stamped after now on this browser', 30_000, -5_000, '30 s of up to 1 hour'],
-])('recoveryClock: %s', (_name, elapsedMs, sinceReport, words) => {
-  const clock = recoveryClock({ elapsedMs, reportedAt: now - sinceReport }, now);
-  expect(`${clock.elapsed} ${clock.limit}`).toBe(words);
-});
+])(
+  "High: recoveryClock: %s (bug: the clock stops at 10 min while the hub keeps waiting (10 min of 10 min for an hour), reads past the most the hub waits, or below zero, drops the seconds the owner watches tick, or does not count on between the hub's reports (about every 5 s))",
+  (_name, elapsedMs, sinceReport, words) => {
+    const clock = recoveryClock({ elapsedMs, reportedAt: now - sinceReport }, now);
+    expect(`${clock.elapsed} ${clock.limit}`).toBe(words);
+  },
+);
 
-// Bug: a start the hub stopped after its log stalled, or after an hour of a moving log, reads as
-// "Failed to start" or as a 10 minute limit that was not what ran out, and the page tells the
-// owner a longer recovery may need more than 10 minutes when it was the hour that ran out. Tier:
-// High (the words that say why the hub stopped a database).
 test.each<[string, string, string, string, string, string]>([
   [
     'the log stood still for 10 minutes',
@@ -409,23 +400,20 @@ test.each<[string, string, string, string, string, string]>([
     'The 10-minute limit ran out: the hub stopped it here',
     'cap',
   ],
-])('failureWords: %s', (_name, failure, lead, next, mark, cause) => {
-  const words = failureWords('Postgres', 'postgres', failure);
-  expect([words.lead, words.next, words.mark, words.cause]).toEqual([lead, next, mark, cause]);
-});
+])(
+  'High: failureWords: %s (bug: a start the hub stopped after its log stalled, or after an hour of a moving log, reads as "Failed to start" or as a 10 minute limit that was not what ran out, and the page tells the owner a longer recovery may need more than 10 minutes when it was the hour that ran out)',
+  (_name, failure, lead, next, mark, cause) => {
+    const words = failureWords('Postgres', 'postgres', failure);
+    expect([words.lead, words.next, words.mark, words.cause]).toEqual([lead, next, mark, cause]);
+  },
+);
 
-// Bug: the line under a Recovering row says the hub waits 10 minutes and stops it, while it keeps
-// waiting an hour for a log that moves. Tier: High (the promise the owner decides Stop by).
-test('recoveringNext says how long the hub waits and what makes it stop', () => {
+test('High: recoveringNext says how long the hub waits and what makes it stop (bug: the line under a Recovering row says the hub waits 10 minutes and stops it, while it keeps waiting an hour for a log that moves)', () => {
   expect(recoveringNext('Storefront', 1)).toBe(
     'The hub keeps waiting while its log shows new lines, up to 1 hour. If nothing new comes for 10 min, it stops it and marks it failed. A Storefront session is waiting for it.',
   );
 });
 
-// Bug: an added version lands at the end, so an older tag added after the newest becomes the
-// default every new attachment gets (the hub takes the first), or a newer major does not become
-// the default, or adding reorders the owner's list. Tier: High (the ordering decides what version
-// every new attachment runs).
 test.each<[string, ReadonlyArray<string>, string, ReadonlyArray<string>]>([
   ['an empty list', [], '17', ['17']],
   ['a newer major goes first', ['17', '16', '15'], '18', ['18', '17', '16', '15']],
@@ -437,13 +425,13 @@ test.each<[string, ReadonlyArray<string>, string, ReadonlyArray<string>]>([
   ['a v prefix is read past', ['v1.31'], 'v1.34', ['v1.34', 'v1.31']],
   ['a tag with no number goes last', ['17'], 'latest', ['17', 'latest']],
   ['a numbered tag goes before a word', ['latest'], '17', ['17', 'latest']],
-])('withVersion: %s', (_name, list, tag, expected) => {
-  expect(withVersion(list, tag)).toEqual([...expected]);
-});
+])(
+  "High: withVersion: %s (bug: an added version lands at the end, so an older tag added after the newest becomes the default every new attachment gets (the hub takes the first), or a newer major does not become the default, or adding reorders the owner's list)",
+  (_name, list, tag, expected) => {
+    expect(withVersion(list, tag)).toEqual([...expected]);
+  },
+);
 
-// Bug: a tag naming another image or registry (`bitnami/postgresql:17`) is sent to the hub, or a
-// tag already on the list is sent twice, or a valid tag is refused. Tier: High (validation of
-// input that picks what image the hub pulls).
 test.each<[string, string, string | null]>([
   ['an empty field', '  ', 'Type a tag.'],
   [
@@ -464,13 +452,14 @@ test.each<[string, string, string | null]>([
   ['a tag already allowed', '16', '16 is already on the list.'],
   ['a new tag, trimmed', ' 18 ', null],
   ['a variant tag', '17-bookworm', null],
-])('tagProblem: %s', (_name, typed, expected) => {
-  expect(tagProblem(typed, ['17', '16'], 'postgres', '17')).toBe(expected);
-});
+])(
+  'High: tagProblem: %s (bug: a tag naming another image or registry (`bitnami/postgresql:17`) is sent to the hub, or a tag already on the list is sent twice, or a valid tag is refused)',
+  (_name, typed, expected) => {
+    expect(tagProblem(typed, ['17', '16'], 'postgres', '17')).toBe(expected);
+  },
+);
 
-// Bug: the twenty-first version is sent and refused with a schema error the dialog cannot place.
-// Tier: High (the boundary of the same validation).
-test('tagProblem refuses a twenty-first version', () => {
+test('High: tagProblem refuses a twenty-first version (bug: the twenty-first version is sent and refused with a schema error the dialog cannot place)', () => {
   const full = Array.from({ length: 20 }, (_unused, index) => String(index + 1));
   expect(tagProblem('99', full, 'postgres', '17')).toBe('At most 20 versions; remove one first.');
   expect(tagProblem('99', full.slice(1), 'postgres', '17')).toBeNull();

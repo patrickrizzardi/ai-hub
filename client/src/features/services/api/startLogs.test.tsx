@@ -54,11 +54,7 @@ const mountLog = (): {
   };
 };
 
-// Bug: a GET answered after a push that already merged newer lines carries the older last ten
-// lines, which overlap nothing at the end of the held log, so they were appended again, out of
-// order, and counted as new. A report no newer than the newest merged adds nothing. Tier: High
-// (the reducer that merges a live log).
-test('a GET answered after a newer push does not append its older lines again', () => {
+test('High: a GET answered after a newer push does not append its older lines again (bug: a GET answered after a push that already merged newer lines carries the older last ten lines, which overlap nothing at the end of the held log, so they were appended again, out of order, and counted as new. A report no newer than the newest merged adds nothing)', () => {
   const { note, read } = mountLog();
   note(recovering(5_000, lineNumbers(1, 10)), 5_000);
   note(recovering(10_000, lineNumbers(6, 15)), 10_000);
@@ -67,10 +63,7 @@ test('a GET answered after a newer push does not append its older lines again', 
   expect(read()?.total).toBe(15);
 });
 
-// Bug: after a reconnect the GET carries the hub's stored report, up to 5 s old, and the clock took
-// it as newer than its own running count, so the visible clock stepped back. The clock keeps the
-// larger of the two, and the report's new lines still merge. Tier: High (the clock's reducer).
-test('a report behind the running clock adds its lines and never moves the clock back', () => {
+test("High: a report behind the running clock adds its lines and never moves the clock back (bug: after a reconnect the GET carries the hub's stored report, up to 5 s old, and the clock took it as newer than its own running count, so the visible clock stepped back. The clock keeps the larger of the two, and the report's new lines still merge)", () => {
   const { note, read } = mountLog();
   note(recovering(10_000, lineNumbers(1, 10)), 0);
   // 4 s on, the clock reads 14 s; the stored report says 12 s and carries one more line
@@ -80,10 +73,7 @@ test('a report behind the running clock adds its lines and never moves the clock
   expect(log && recoveryClock(log, 4_000).elapsed).toBe('14 s');
 });
 
-// Bug: an instance the hub removed left its start log in the store, held until the page reloaded
-// (a tab kept open for days piled them up). Tier: Low (memory held per removed instance), named by
-// the parked entry "The Services page's start log: three small review notes".
-test('a removed instance takes its start log with it', () => {
+test('Low: a removed instance takes its start log with it (bug: an instance the hub removed left its start log in the store, held until the page reloaded (a tab kept open for days piled them up). , named by the parked entry "The Services page\'s start log: three small review notes")', () => {
   const { note, drop, read } = mountLog();
   note(recovering(5_000, lineNumbers(1, 10)), 5_000);
   expect(read()?.lines).toHaveLength(10);

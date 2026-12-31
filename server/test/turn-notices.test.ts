@@ -1,7 +1,4 @@
 import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
@@ -15,6 +12,7 @@ import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
+import { tempDirs } from './tempDir';
 
 /*
  * What startTurn tells the session when the CLI stops a request with its safety classifier or a
@@ -1397,6 +1395,7 @@ describe("a turn's services", () => {
   const MARK_PASSWORD = '[secret: DB_PASSWORD]';
   let fake: FakeDaemon;
   let restoreEnv = (): void => undefined;
+  const temp = tempDirs();
   let toolchainsRoot = '';
   let shop = 0;
   let holders: () => Array<string> = () => [];
@@ -1416,7 +1415,7 @@ describe("a turn's services", () => {
 
   beforeAll(async () => {
     fake = await startFakeDaemon();
-    toolchainsRoot = await mkdtemp(join(tmpdir(), 'turn-notices-toolchains-'));
+    toolchainsRoot = await temp.make('turn-notices-toolchains-');
     restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket, TOOLCHAINS_ROOT: toolchainsRoot });
     const services = await import('../modules/services/services');
     services.useServiceCatalog(createFakeServers().registry, { clock, pollMs: POLL_MS });
@@ -1441,7 +1440,7 @@ describe("a turn's services", () => {
     serviceInstances().close();
     await fake.stop();
     restoreEnv();
-    await rm(toolchainsRoot, { recursive: true, force: true });
+    await temp.removeAll();
   });
 
   const shopSession = async (): Promise<string> => {

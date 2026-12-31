@@ -10,10 +10,6 @@ const sent = makeTask(2, { status: 'queued', version: 3, dependsOn: [1] });
 const conflict = (message: string, version: number): ApiError =>
   new ApiError(409, message, [], { error: message, current: { ...sent, version } });
 
-// Bug: a stale edit is worded as a refused start (or the reverse), so the person is told to fix
-// dependencies when the card only changed under them. The kind is read off the start of the hub's
-// 409 message, which carries no structured reason, so this pins the strings the hub sends
-// (server/modules/board/moves.ts, tasks.ts). Tier: Medium (the board's boundary with the hub's 409s).
 test.each([
   [
     'a newer card is a stale edit, whatever the message',
@@ -32,13 +28,14 @@ test.each([
   ],
   ['any other refusal', conflict('The card is already queued', 3), 'failed'],
   ['a failure that never reached the hub', new TypeError('Failed to fetch'), 'failed'],
-] as Array<[string, unknown, PanelError['kind']]>)('classifyFailure: %s', (_name, error, kind) => {
-  expect(classifyFailure(error, sent).kind).toBe(kind);
-});
+] as Array<[string, unknown, PanelError['kind']]>)(
+  "Medium: classifyFailure: %s (bug: a stale edit is worded as a refused start (or the reverse), so the person is told to fix dependencies when the card only changed under them. The kind is read off the start of the hub's 409 message, which carries no structured reason, so this pins the strings the hub sends (server/modules/board/moves.ts, tasks.ts))",
+  (_name, error, kind) => {
+    expect(classifyFailure(error, sent).kind).toBe(kind);
+  },
+);
 
-// Bug: a refused move leaves the person thinking it happened, or names "Done" when the hub's
-// dependency gate is lower. Tier: Medium (the words every refused move is shown in).
-test('a refused start names the cards short of the hub’s gate, and a stale move says where the card is now', () => {
+test('Medium: a refused start names the cards short of the hub’s gate, and a stale move says where the card is now (bug: a refused move leaves the person thinking it happened, or names "Done" when the hub\'s dependency gate is lower)', () => {
   const dependency = makeTask(1, { status: 'needsReview' });
   const cards = indexOf([dependency, sent]);
 
@@ -72,10 +69,7 @@ test('a refused start names the cards short of the hub’s gate, and a stale mov
   expect(editing.body).toContain('still in the open control');
 });
 
-// Bug: after a stale 409 a property editor keeps the owner's draft and hides what the card holds
-// now, so the second Save overwrites an agent's change unseen. Tier: Medium (the one function every
-// editor's "Now:" line reads).
-test('currentValue words what the card holds for each editable field', () => {
+test("Medium: currentValue words what the card holds for each editable field (bug: after a stale 409 a property editor keeps the owner's draft and hides what the card holds now, so the second Save overwrites an agent's change unseen)", () => {
   const card = makeTask(2, {
     title: 'REST routes',
     planId: 5,

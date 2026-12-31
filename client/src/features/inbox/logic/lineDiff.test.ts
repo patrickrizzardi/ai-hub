@@ -40,10 +40,7 @@ const longestCommonSubsequence = (a: ReadonlyArray<string>, b: ReadonlyArray<str
   return table[0]?.[0] ?? 0;
 };
 
-// Bug: the diff the owner approves from shows a line as kept that was changed, drops a line, adds one
-// that was not there, numbers a line wrong, or is longer than the smallest diff, so the owner approves
-// text that differs from what was shown. Tier: High (pure function behind an approval decision).
-test('High: a line diff that does not turn the old text into the new, numbers a line wrong, or is not the smallest', () => {
+test('High: a line diff that does not turn the old text into the new, numbers a line wrong, or is not the smallest (bug: the diff the owner approves from shows a line as kept that was changed, drops a line, adds one that was not there, numbers a line wrong, or is longer than the smallest diff, so the owner approves text that differs from what was shown)', () => {
   assertProperty(
     fc.property(lineText, lineText, (before, after) => {
       const ops = diffLines(before, after);
@@ -69,10 +66,7 @@ test('High: a line diff that does not turn the old text into the new, numbers a 
   );
 });
 
-// Bug: the side by side layout pairs a removed line with an unrelated added one, or loses the
-// extra lines of the longer side; the inline layout puts an added line before the line it
-// replaced. Tier: High (pure function that decides what rows are drawn).
-test('a run of changes pairs removed with added lines side by side, and lists removed first inline', () => {
+test('High: a run of changes pairs removed with added lines side by side, and lists removed first inline (bug: the side by side layout pairs a removed line with an unrelated added one, or loses the extra lines of the longer side; the inline layout puts an added line before the line it replaced)', () => {
   const ops = diffLines('keep\nold1\nold2\nend', 'keep\nnew1\nend');
   expect(
     sideRows(ops).map((row) => [row.change, row.old?.text ?? null, row.next?.text ?? null]),
@@ -85,9 +79,7 @@ test('a run of changes pairs removed with added lines side by side, and lists re
   expect(shape(inlineRows(ops))).toEqual(['= keep', '- old1', '- old2', '+ new1', '= end']);
 });
 
-// Bug: a long definition rewritten whole builds a table the size of its text squared and takes
-// the page down. Tier: High (pure function on untrusted agent text; the memory bound is its contract).
-test('a changed middle past the table limit is still a correct diff, shown removed then added', () => {
+test('High: a changed middle past the table limit is still a correct diff, shown removed then added (bug: a long definition rewritten whole builds a table the size of its text squared and takes the page down)', () => {
   const side = Math.ceil(Math.sqrt(MAX_TABLE_CELLS)) + 1;
   const before = Array.from({ length: side }, (_, index) => `old ${index}`);
   const after = Array.from({ length: side }, (_, index) => `new ${index}`);

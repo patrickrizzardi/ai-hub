@@ -2,8 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { opensInTab, stampOf, typeWords } from './fileTypes';
 
-// High tier (a formatter): a wrong stamp or type word mislabels a file the owner is about to open.
-describe('stampOf', () => {
+describe('High: stampOf (bug: a wrong stamp or type word mislabels a file the owner is about to open)', () => {
   test.each([
     ['contract.pdf', 'PDF'],
     ['Report.FINAL.Docx', 'DOCX'],

@@ -26,11 +26,7 @@ const strip = (
     </ToolchainsHarness>,
   );
 
-// Bug: the project page says nothing when its repo needs a toolchain the project lacks, names the
-// wrong toolchains or files, keeps warning after the toolchain is attached (the picks arrive as a
-// push and the missing list is not read again), or has no way to the Toolchains tab. Tier: Medium
-// (a user flow: read, warn, attach, clear).
-test('names what the repo needs, opens the Toolchains tab, and clears when the picks arrive', async () => {
+test('Medium: names what the repo needs, opens the Toolchains tab, and clears when the picks arrive (bug: the project page says nothing when its repo needs a toolchain the project lacks, names the wrong toolchains or files, keeps warning after the toolchain is attached (the picks arrive as a push and the missing list is not read again), or has no way to the Toolchains tab)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeToolchainsServer({ needs: [python, missingGo] });
   let opened = 0;
@@ -76,9 +72,7 @@ test('names what the repo needs, opens the Toolchains tab, and clears when the p
   await waitFor(() => expect(stripText()).toBeNull());
 });
 
-// Bug: a repo the hub cannot read raises an error page or a false warning on the project page, or is
-// swallowed with no trace. It is a warning surface: nothing shows, and the console has the failure.
-test('an unreadable repo shows nothing and is logged', async () => {
+test('Medium: an unreadable repo shows nothing and is logged (bug: a repo the hub cannot read raises an error page or a false warning on the project page, or is swallowed with no trace. It is a warning surface: nothing shows, and the console has the failure)', async () => {
   const logged = spyOn(console, 'error').mockImplementation(() => undefined);
   const server = fakeToolchainsServer({ needs: [missingGo], repoUnreadable: true });
   strip(server);
@@ -89,9 +83,7 @@ test('an unreadable repo shows nothing and is logged', async () => {
   logged.mockRestore();
 });
 
-// Bug: the Toolchains tab does not say which toolchain the repo needs, so the strip's button lands
-// on a list that does not answer it. The needed rows sort first with the chip.
-test('the Toolchains tab puts what the repo needs first, with its chip', async () => {
+test("Medium: the Toolchains tab puts what the repo needs first, with its chip (bug: the Toolchains tab does not say which toolchain the repo needs, so the strip's button lands on a list that does not answer it. The needed rows sort first with the chip)", async () => {
   const server = fakeToolchainsServer({ needs: [missingGo] });
   render(
     <ToolchainsHarness transport={server.transport} entry="/projects/2/toolchains">

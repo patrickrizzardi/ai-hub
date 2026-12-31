@@ -6,11 +6,7 @@ import { fakeSessionsServer, rootId, sessionEntry, SessionsHarness } from './tes
 
 afterEach(cleanup);
 
-// Bug: the top-bar Sessions list shows a sub-agent as a top-level row (here a dispatched session
-// whose dispatcher was handed off and retired), and its chips count it. All counts the root and the
-// receiver; the recon agent under the root is dispatched too. Tier: Medium (what the
-// owner's own list holds is the page's core promise).
-test('the list holds only the sessions nobody dispatched, even when the dispatcher is retired', async () => {
+test('Medium: the list holds only the sessions nobody dispatched, even when the dispatcher is retired (bug: the top-bar Sessions list shows a sub-agent as a top-level row (here a dispatched session whose dispatcher was handed off and retired), and its chips count it. All counts the root and the receiver; the recon agent under the root is dispatched too)', async () => {
   const retiredLead = '00000000-0000-4000-8000-0000000000a1';
   const dispatchedChild = '00000000-0000-4000-8000-0000000000a2';
   const server = fakeSessionsServer(

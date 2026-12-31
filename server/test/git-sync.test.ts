@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { startTurn } from '../modules/claude/execute';
@@ -11,6 +10,7 @@ import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
+import { tempDirs } from './tempDir';
 
 /*
  * Bringing the base in and finishing what that starts, through the tools a session is served
@@ -78,13 +78,14 @@ const SLUG = `${OWNER}/${NAME}`;
 let h: Harness;
 let host: GitHost;
 let api: FakeGithub;
+const temp = tempDirs();
 let scratch: string;
 
 beforeAll(async () => {
   host = await startGitHost(TEST_GITHUB_TOKEN);
   api = startFakeGithub();
   h = await startHarness({ runner, githubApi: api.url, gitRemote: host.url });
-  scratch = await mkdtemp(join(tmpdir(), 'git-sync-'));
+  scratch = await temp.make('git-sync-');
 });
 
 afterAll(async () => {
@@ -92,7 +93,7 @@ afterAll(async () => {
   await h.stop();
   await host.stop();
   await api.stop();
-  await rm(scratch, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -213,7 +214,7 @@ const pathOf = async (sessionId: string): Promise<string> => {
 
 // A commit on the hosted main, as another contributor would push it.
 const onMain = async (file: string, content: string): Promise<void> => {
-  const clone = await mkdtemp(join(scratch, 'c-'));
+  const clone = await temp.make('c-', scratch);
   await git(clone, ['clone', '--quiet', join(host.root, OWNER, `${NAME}.git`), 'c']);
   const work = join(clone, 'c');
   await mkdir(dirname(join(work, file)), { recursive: true });
@@ -225,7 +226,7 @@ const onMain = async (file: string, content: string): Promise<void> => {
 
 // Work in a fresh clone of the hosted repository, as another contributor would, and push from it.
 const onHost = async (steps: (work: string) => Promise<void>): Promise<void> => {
-  const clone = await mkdtemp(join(scratch, 'h-'));
+  const clone = await temp.make('h-', scratch);
   await git(clone, ['clone', '--quiet', join(host.root, OWNER, `${NAME}.git`), 'c']);
   await steps(join(clone, 'c'));
 };

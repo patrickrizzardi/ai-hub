@@ -6,11 +6,7 @@ import { fakeSessionsServer, rootId, sessionEntry, SessionsHarness } from './tes
 
 afterEach(cleanup);
 
-// Bug: the header hides which account the next turn runs on or why, a pin sends the wrong id, the
-// picker never says a switch waits for the next turn, the list tags a session on the default (or
-// misses one that is not), or a pushed row that moves the account leaves the header and the tag
-// stale. Tier: Medium (the session account flow).
-test("the header shows the session's account and pins it, and the list tags it while it is off the default", async () => {
+test("Medium: the header shows the session's account and pins it, and the list tags it while it is off the default (bug: the header hides which account the next turn runs on or why, a pin sends the wrong id, the picker never says a switch waits for the next turn, the list tags a session on the default (or misses one that is not), or a pushed row that moves the account leaves the header and the tag stale)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -45,10 +41,7 @@ test("the header shows the session's account and pins it, and the list tags it w
   expect(within(row).queryByText('Claude · Work')).toBeNull();
 });
 
-// Bug: Follow project sends an account id instead of null, or a session pinned to an account with no
-// token shows no warning that its next turn fails. Tier: Medium (the pin's two calls a caller
-// handles differently).
-test('Follow project sends null, and a pin to an account with no token says the next turn fails', async () => {
+test('Medium: Follow project sends null, and a pin to an account with no token says the next turn fails (bug: Follow project sends an account id instead of null, or a session pinned to an account with no token shows no warning that its next turn fails)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -83,10 +76,7 @@ test('Follow project sends null, and a pin to an account with no token says the 
   expect(pins()[2]).toEqual({ accountId: 3 });
 });
 
-// Bug: a pin on its way is invisible to a screen reader (the chip's name does not change), and a
-// pin the hub refuses shows nothing readable or never clears. Tier: Medium (the pin's two states a
-// caller handles differently).
-test('a pin on its way is named in the chip, and a refused pin says why until dismissed', async () => {
+test("Medium: a pin on its way is named in the chip, and a refused pin says why until dismissed (bug: a pin on its way is invisible to a screen reader (the chip's name does not change), and a pin the hub refuses shows nothing readable or never clears)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);

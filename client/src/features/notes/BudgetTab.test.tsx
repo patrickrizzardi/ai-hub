@@ -19,12 +19,7 @@ const requestsTo = (
     .filter((request) => request.method === method && request.path === path)
     .map((request) => request.body);
 
-// Medium tier (the Budget tab's one user flow), the network mocked at the HTTP boundary. Catches:
-// a banner that shows with no one over, or does not go once an override lifts the budget; an
-// override sent without the 1 to 200,000 check; an override that is saved but leaves the use rows
-// and the "N over" on the tab as they were; Remove that does not send null; an Off budget that
-// still draws a line, a banner or an "over" count.
-test('the owner sees who is over, saves and removes a project override, and turns the budget off', async () => {
+test('Medium: the owner sees who is over, saves and removes a project override, and turns the budget off (bug: a banner that shows with no one over, or does not go once an override lifts the budget; an override sent without the 1 to 200,000 check; an override that is saved but leaves the use rows and the "N over" on the tab as they were; Remove that does not send null; an Off budget that still draws a line, a banner or an "over" count)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeNotesServer(seed(), { hubBudget: 100 });
   render(<NotesHarness transport={server.transport} />);
@@ -79,9 +74,7 @@ test('the owner sees who is over, saves and removes a project override, and turn
   ).toBeDefined();
 });
 
-// Medium tier. Catches: the Notes tab's over-budget banner drawing nothing when the overview cannot
-// be read, so an agent over its budget goes unannounced; a Try again that does not read it again.
-test('the Notes tab says the budget could not be checked, and Try again brings the banner back', async () => {
+test("Medium: the Notes tab says the budget could not be checked, and Try again brings the banner back (bug: the Notes tab's over-budget banner drawing nothing when the overview cannot be read, so an agent over its budget goes unannounced; a Try again that does not read it again)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeNotesServer(seed(), { hubBudget: 100 });
   server.failOverview = true;
@@ -97,10 +90,7 @@ test('the Notes tab says the budget could not be checked, and Try again brings t
   expect(screen.queryByText(/Couldn’t check the always-on budget/)).toBeNull();
 });
 
-// Medium tier. Catches: an override editor that opens, or closes, with focus lost to the page; a project override that cannot be set to Off from the Notes page, an Off
-// override sent as anything but 0, or one the page does not honour (the banner and "over" count
-// staying on in a project whose own budget is Off), or an Off override that cannot be edited back.
-test('the owner sets a project override to Off, and the project has no limit', async () => {
+test('Medium: the owner sets a project override to Off, and the project has no limit (bug: an override editor that opens, or closes, with focus lost to the page; a project override that cannot be set to Off from the Notes page, an Off override sent as anything but 0, or one the page does not honour (the banner and "over" count staying on in a project whose own budget is Off), or an Off override that cannot be edited back)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeNotesServer(seed(), { hubBudget: 100 });
   render(<NotesHarness transport={server.transport} />);

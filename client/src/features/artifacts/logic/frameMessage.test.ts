@@ -2,10 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { parseFrameMessage } from './frameMessage';
 
-// Bug: a sandboxed page, which is agent-written, posts a malformed or hostile message that the hub
-// trusts: a NaN scroll puts every mark in the wrong place, a long selector is saved whole.
-// Tier: High (untrusted input).
-describe('parseFrameMessage', () => {
+describe('High: parseFrameMessage (bug: a sandboxed page, which is agent-written, posts a malformed or hostile message that the hub trusts: a NaN scroll puts every mark in the wrong place, a long selector is saved whole)', () => {
   it('takes the scroll position', () => {
     expect(parseFrameMessage({ type: 'scroll', scrollX: 0, scrollY: 540 })).toEqual({
       type: 'scroll',

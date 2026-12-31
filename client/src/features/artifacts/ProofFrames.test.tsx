@@ -15,7 +15,7 @@ import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
-import { json, testQueryClient } from '@/test/kit';
+import { fakeHub, json, testQueryClient } from '@/test/kit';
 
 /*
  * The viewer's proof frames through the real component tree, with the network mocked at the HTTP
@@ -87,39 +87,32 @@ interface Hub {
   readonly artifactReads: () => number;
 }
 
-const fakeHub = (
+const proofHub = (
   detail: Detail,
   newestVerdictHead: string | null = null,
   proofMedia: Readonly<Record<string, unknown>> = {},
 ): Hub => {
   let reads = 0;
-  return {
-    artifactReads: () => reads,
-    transport: {
-      openSocket: null,
-      fetch: async (input) => {
-        await Promise.resolve();
-        const path = input.replace(/^\/api\/v1/, '');
-        if (path === `/artifacts/${ARTIFACT_ID}`) {
-          reads += 1;
-          return json(detail);
-        }
-        if (path.startsWith('/media/proof/') && path.slice('/media/proof/'.length) in proofMedia) {
-          return json(proofMedia[path.slice('/media/proof/'.length)]);
-        }
-        if (path === '/projects/7/pulls/42/door-verdicts') {
-          return json(newestVerdictHead === null ? [] : [{ headSha: newestVerdictHead }]);
-        }
-        if (['/artifacts', '/agents', '/projects'].includes(path)) {
-          return json([]);
-        }
-        if (path.startsWith('/sessions?')) {
-          return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
-        }
-        return json({ error: `No fake route for ${path}` }, 404);
-      },
-    },
-  };
+  const { transport } = fakeHub(({ path, search }) => {
+    if (path === `/artifacts/${ARTIFACT_ID}`) {
+      reads += 1;
+      return json(detail);
+    }
+    if (path.startsWith('/media/proof/') && path.slice('/media/proof/'.length) in proofMedia) {
+      return json(proofMedia[path.slice('/media/proof/'.length)]);
+    }
+    if (path === '/projects/7/pulls/42/door-verdicts') {
+      return json(newestVerdictHead === null ? [] : [{ headSha: newestVerdictHead }]);
+    }
+    if (['/artifacts', '/agents', '/projects'].includes(path)) {
+      return json([]);
+    }
+    if (path === '/sessions') {
+      return json(sessionsReadFake([], search));
+    }
+    return null;
+  });
+  return { artifactReads: () => reads, transport };
 };
 
 beforeAll(() => {
@@ -162,12 +155,9 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
 
 const READ_FAILED = 'Git could not read the file; try again later';
 
-// Bug: a repo frame is shown as one kind whatever its path, a problem is hidden behind an empty
-// page, the SHA is dropped when a problem comes with it, or Try again is offered for a problem the
-// hub says will not come back.
-test('a repo frame renders by extension and a problem shows the hub’s words with its SHA', async () => {
+test('Medium: a repo frame renders by extension and a problem shows the hub’s words with its SHA (bug: a repo frame is shown as one kind whatever its path, a problem is hidden behind an empty page, the SHA is dropped when a problem comes with it, or Try again is offered for a problem the hub says will not come back)', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub(
+  const hub = proofHub(
     detailOf([
       repoFrame(0, 'Spec — Feature map', resolved('docs/feature-map.md'), '## Streak rules'),
       repoFrame(1, 'Spec — Notes', resolved('notes/streaks.txt'), 'plain streak notes'),
@@ -227,9 +217,8 @@ test('a repo frame renders by extension and a problem shows the hub’s words wi
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
 
-// Bug: an older version looks like today's file, so a reader trusts content that has moved on.
-test('an older version of a repo frame says the file shown is the one at the ref now', async () => {
-  const hub = fakeHub(
+test("Medium: an older version of a repo frame says the file shown is the one at the ref now (bug: an older version looks like today's file, so a reader trusts content that has moved on)", async () => {
+  const hub = proofHub(
     detailOf(
       [repoFrame(0, 'Feature map', { ...resolved('docs/feature-map.md'), ref: 'main' }, '# Map')],
       {
@@ -243,9 +232,8 @@ test('an older version of a repo frame says the file shown is the one at the ref
   expect(await screen.findByText('Shows the file at main now, not as it was at v1')).toBeDefined();
 });
 
-// Bug: a recorded video loses its source, its PR link, or the fact that its PR has moved on.
-test('a video frame plays from the hub’s media route and says when its PR head is older', async () => {
-  const hub = fakeHub(
+test('Medium: a video frame plays from the hub’s media route and says when its PR head is older (bug: a recorded video loses its source, its PR link, or the fact that its PR has moved on)', async () => {
+  const hub = proofHub(
     detailOf(
       [
         {
@@ -302,7 +290,7 @@ const videoDetail = (mediaId: string): Detail =>
 test('Medium: viewer re-picks 1.5x on every proof video — it opens at the last chosen speed, 1x when none or unusable', async () => {
   window.localStorage.clear();
   const opened = async (): Promise<HTMLVideoElement> => {
-    const hub = fakeHub(videoDetail('media-1'));
+    const hub = proofHub(videoDetail('media-1'));
     render(<Harness transport={hub.transport} />);
     const video = await screen.findByLabelText('Drive of the streak page');
     return video as HTMLVideoElement;
@@ -341,10 +329,8 @@ const withMediaProbeAnswer = async (
   }
 };
 
-// Bug: the probe that tells a deleted recording from a broken one answered 404 but left its body
-// unread, so the browser kept that request open for good and the page never went network-idle.
-test('a recording the hub no longer has says so and leaves no request open', async () => {
-  const hub = fakeHub(videoDetail('media-gone'));
+test('Medium: a recording the hub no longer has says so and leaves no request open (bug: the probe that tells a deleted recording from a broken one answered 404 but left its body unread, so the browser kept that request open for good and the page never went network-idle)', async () => {
+  const hub = proofHub(videoDetail('media-gone'));
   let bodyReleased = false;
   await withMediaProbeAnswer(
     () =>
@@ -369,10 +355,8 @@ test('a recording the hub no longer has says so and leaves no request open', asy
   );
 });
 
-// Bug: the probe used HEAD, which the media listener never answers (always 404), so a recording
-// that exists but failed to play was reported as deleted by retention.
-test('a recording that exists but fails to play is not reported as deleted', async () => {
-  const hub = fakeHub(videoDetail('media-here'));
+test('Medium: a recording that exists but fails to play is not reported as deleted (bug: the probe used HEAD, which the media listener never answers (always 404), so a recording that exists but failed to play was reported as deleted by retention)', async () => {
+  const hub = proofHub(videoDetail('media-here'));
   await withMediaProbeAnswer(
     (init) => new Response(null, { status: init?.method === 'HEAD' ? 404 : 206 }),
     async () => {
@@ -456,7 +440,7 @@ const exchangesRecording: ApiExchanges = {
 
 test('an api-exchanges frame is a scoreboard whose rows open to the call, and a body shows as text', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub(
+  const hub = proofHub(
     detailOf(
       [
         {

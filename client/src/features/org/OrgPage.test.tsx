@@ -42,9 +42,7 @@ const checkedView = (): string | undefined =>
   screen.getAllByRole('radio').find((radio) => radio.getAttribute('aria-checked') === 'true')
     ?.textContent;
 
-// Bug: the org chart opens on Running, or Design is no longer kept as "no ?view", so a link to the
-// page, Back and Forward land on the wrong view. Tier: Medium (the page's view in the address).
-test('the page opens on Design, Running is ?view=running, and Back and Forward move between them', async () => {
+test('Medium: the page opens on Design, Running is ?view=running, and Back and Forward move between them (bug: the org chart opens on Running, or Design is no longer kept as "no ?view", so a link to the page, Back and Forward land on the wrong view)', async () => {
   const user = userEvent.setup();
   openPage('/org');
   expect(checkedView()).toBe('Design');

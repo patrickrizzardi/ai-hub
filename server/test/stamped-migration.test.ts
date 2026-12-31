@@ -1,22 +1,23 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { tempDirs } from './tempDir';
 
 let harness: Harness;
+const temp = tempDirs();
 let directory = '';
 
 beforeAll(async () => {
   harness = await startHarness();
-  directory = await mkdtemp(join(tmpdir(), 'stamped-migrations-'));
+  directory = await temp.make('stamped-migrations-');
 });
 
 afterAll(async () => {
   await harness.stop();
-  await rm(directory, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 const addMigration = async (name: string): Promise<void> => {

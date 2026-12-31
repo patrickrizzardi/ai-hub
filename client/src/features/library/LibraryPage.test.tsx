@@ -31,8 +31,7 @@ const lastRequest = (
 ): unknown =>
   requests.filter((request) => request.method === method && request.path === path).at(-1)?.body;
 
-// Bug: Save sends a partial agent body (an update replaces every list, so a missing one clears it) or the returned row is not swapped in. Tier: Medium (user flow).
-test('editing and saving an agent sends the whole body and shows the saved row', async () => {
+test('Medium: editing and saving an agent sends the whole body and shows the saved row (bug: Save sends a partial agent body (an update replaces every list, so a missing one clears it) or the returned row is not swapped in)', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
@@ -69,8 +68,7 @@ test('editing and saving an agent sends the whole body and shows the saved row',
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
 });
 
-// Bug: the owner unticks Read, which every agent holding a tool is always granted, so the box lies about what the run holds; a user ticks a line-granted hub tool the hub ignores, because the agent's Tools tab lets the box change; a save deletes a hub tool already stored on the agent; or an attach-granted hub tool is locked or dropped from the save, so the owner cannot give it. Tier: Medium (user flow).
-test('line-granted hub tools show what the org lines grant, locked, and an attach-granted one is ticked like any tool', async () => {
+test("Medium: line-granted hub tools show what the org lines grant, locked, and an attach-granted one is ticked like any tool (bug: the owner unticks Read, which every agent holding a tool is always granted, so the box lies about what the run holds; a user ticks a line-granted hub tool the hub ignores, because the agent's Tools tab lets the box change; a save deletes a hub tool already stored on the agent; or an attach-granted hub tool is locked or dropped from the save, so the owner cannot give it)", async () => {
   const user = userEvent.setup();
   const library = makeLibrary();
   const stored = library.agents.find((row) => row.id === 1);
@@ -105,8 +103,7 @@ test('line-granted hub tools show what the org lines grant, locked, and an attac
   });
 });
 
-// Bug: the Tools tab offers the propose_notes_cleanup box ticked-able, or tells the owner the org lines grant it, when only a notes cleanup session is served it. Tier: Low (the tip text and lock are data in existing components, named by the card).
-test('propose_notes_cleanup is locked on the Tools tab and its tip names the cleanup session', async () => {
+test('Low: propose_notes_cleanup is locked on the Tools tab and its tip names the cleanup session (bug: the Tools tab offers the propose_notes_cleanup box ticked-able, or tells the owner the org lines grant it, when only a notes cleanup session is served it)', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
@@ -121,8 +118,7 @@ test('propose_notes_cleanup is locked on the Tools tab and its tip names the cle
   expect(tip).not.toContain('org lines');
 });
 
-// Bug: a grant, read access or default watch set on the Board tab is not part of the agent's draft, so Save drops it or the saved row is not swapped in. Tier: Medium (user flow).
-test('board settings are edited on the Board tab and saved with the agent', async () => {
+test("Medium: board settings are edited on the Board tab and saved with the agent (bug: a grant, read access or default watch set on the Board tab is not part of the agent's draft, so Save drops it or the saved row is not swapped in)", async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   // agent 2 has no Org Dispatch, so the Board tab warns that its default watch does nothing
@@ -166,9 +162,7 @@ test('board settings are edited on the Board tab and saved with the agent', asyn
   );
 });
 
-// Bug: a verifier lens the server refuses is sent instead of being held with the shared schema's
-// message, or the lens is left out of the draft so Save drops it. Tier: Medium (user flow).
-test('a verifier lens the schema refuses holds Save with its message; a fixed one saves', async () => {
+test("Medium: a verifier lens the schema refuses holds Save with its message; a fixed one saves (bug: a verifier lens the server refuses is sent instead of being held with the shared schema's message, or the lens is left out of the draft so Save drops it)", async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(
@@ -189,8 +183,7 @@ test('a verifier lens the schema refuses holds Save with its message; a fixed on
   expect(lastRequest(server.requests, 'PUT', '/agents/2')).toMatchObject({ verifierLens: 'docs' });
 });
 
-// Bug: after giving an agent a role and saving, its Rules tab keeps the old grouping and the role's rules never show as "Via <role>". Tier: Medium (user flow).
-test('attaching a role to an agent brings in that role’s rules', async () => {
+test('Medium: attaching a role to an agent brings in that role’s rules (bug: after giving an agent a role and saving, its Rules tab keeps the old grouping and the role\'s rules never show as "Via <role>")', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
@@ -213,8 +206,7 @@ test('attaching a role to an agent brings in that role’s rules', async () => {
   ).toBeDefined();
 });
 
-// Bug: bulk edit writes on tick, sends a field nobody changed, or saves before the review shows each agent's changes. Tier: Medium (user flow writing to many agents at once).
-test('bulk editing three agents stages changes, reviews them, then saves all at once', async () => {
+test("Medium: bulk editing three agents stages changes, reviews them, then saves all at once (bug: bulk edit writes on tick, sends a field nobody changed, or saves before the review shows each agent's changes)", async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents" />);
@@ -249,8 +241,7 @@ test('bulk editing three agents stages changes, reviews them, then saves all at 
   ).toBe(true);
 });
 
-// Bug: a role is deleted without its impact being shown, or without a second confirm. Tier: Medium (destructive user flow).
-test('deleting a role shows what each agent loses, then asks to confirm', async () => {
+test('Medium: deleting a role shows what each agent loses, then asks to confirm (bug: a role is deleted without its impact being shown, or without a second confirm)', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=rules&id=101" />);
@@ -274,8 +265,7 @@ test('deleting a role shows what each agent loses, then asks to confirm', async 
   expect(screen.queryByRole('option', { name: /engineering/ })).toBeNull();
 });
 
-// Bug: the review keeps showing the previous staging's preview while the new one loads, so Save is live and saves what was not reviewed. Tier: Medium (user flow writing to many agents at once).
-test('Save in the bulk review stays off until the preview is for the staging being saved', async () => {
+test("Medium: Save in the bulk review stays off until the preview is for the staging being saved (bug: the review keeps showing the previous staging's preview while the new one loads, so Save is live and saves what was not reviewed)", async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   let previews = 0;
@@ -311,8 +301,7 @@ test('Save in the bulk review stays off until the preview is for the staging bei
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
 });
 
-// Bug: a bulk save changes an agent while its single-agent draft is open, and the draft's full snapshot writes the old values back on Save. Tier: Medium (user flow; the data-loss is in the draft rebase, High tier, tested as a pure function).
-test('a single-agent draft keeps its edits and takes what a bulk save changed', async () => {
+test("Medium: a single-agent draft keeps its edits and takes what a bulk save changed (bug: a bulk save changes an agent while its single-agent draft is open, and the draft's full snapshot writes the old values back on Save)", async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
@@ -341,8 +330,7 @@ test('a single-agent draft keeps its edits and takes what a bulk save changed', 
   );
 });
 
-// Bug: on an empty database the Agents section offers no way to make an agent, and a delete is not behind a confirm or leaves the row on screen. Tier: Medium (user flow, destructive).
-test('from an empty library, create an agent, then delete it through the confirm', async () => {
+test('Medium: from an empty library, create an agent, then delete it through the confirm (bug: on an empty database the Agents section offers no way to make an agent, and a delete is not behind a confirm or leaves the row on screen)', async () => {
   const user = userEvent.setup();
   const empty = { ...makeLibrary(), agents: [], rules: [], runbooks: [], roles: [], projects: [] };
   const server = fakeServer(empty);
@@ -393,8 +381,7 @@ test('from an empty library, create an agent, then delete it through the confirm
   ).toBe(false);
 });
 
-// Bug: deleting a rule does not say how many agents lose it, or leaves it in the list and selected. Tier: Medium (destructive user flow).
-test('deleting a rule says how many agents get it, then removes it and selects nothing', async () => {
+test('Medium: deleting a rule says how many agents get it, then removes it and selects nothing (bug: deleting a rule does not say how many agents lose it, or leaves it in the list and selected)', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=rules&id=101" />);
@@ -411,11 +398,7 @@ test('deleting a rule says how many agents get it, then removes it and selects n
   ).toEqual(['/rules/101']);
 });
 
-// Bug: a rule moved into a project is saved with its roles (the server refuses: a project rule
-// takes none), or the refusal for a rule an agent still has by hand is swallowed or reworded; the
-// moved rule shows no project in the list, or the Global filter still lists it. Tier: Medium (the
-// editor's Project field flow, one happy path and the refusal a caller handles differently).
-test('a rule moved into a project drops its roles, shows its project, and a refused move shows why', async () => {
+test('Medium: a rule moved into a project drops its roles, shows its project, and a refused move shows why (bug: a rule moved into a project is saved with its roles (the server refuses: a project rule takes none), or the refusal for a rule an agent still has by hand is swallowed or reworded; the moved rule shows no project in the list, or the Global filter still lists it)', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=rules&id=101" />);
@@ -462,8 +445,7 @@ test('a rule moved into a project drops its roles, shows its project, and a refu
   expect(within(rules).getByRole('option', { name: /reporting/ })).toBeDefined();
 });
 
-// Bug: a role can be made and deleted from the picker but never renamed, so a typo means delete and recreate. Tier: Medium (user flow).
-test('renaming a role sends the new name and shows it in the picker', async () => {
+test('Medium: renaming a role sends the new name and shows it in the picker (bug: a role can be made and deleted from the picker but never renamed, so a typo means delete and recreate)', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=rules&id=101" />);
@@ -481,8 +463,7 @@ test('renaming a role sends the new name and shows it in the picker', async () =
   expect(screen.getByRole('option', { name: /infrastructure/ })).toBeDefined();
 });
 
-// Bug: the sidebar cannot be ordered by tokens, or orders them as text so 980 lands above 1.9k. Tier: Medium (user flow; the ordering rule itself is tested in lib/sort).
-test('the sidebar sorts agents by token count by value, high to low first, and reverses', async () => {
+test('Medium: the sidebar sorts agents by token count by value, high to low first, and reverses (bug: the sidebar cannot be ordered by tokens, or orders them as text so 980 lands above 1.9k)', async () => {
   const user = userEvent.setup();
   const library = makeLibrary();
   const sized = {
@@ -508,8 +489,7 @@ test('the sidebar sorts agents by token count by value, high to low first, and r
   expect(order()).toEqual(['planner', 'executor', 'recon']);
 });
 
-// Bug: ticking an agent on a runbook's panel attaches a rule with the runbook's id, or the runbook panel has no boxes at all. Tier: Medium (user flow writing an attachment).
-test('ticking an agent on a runbook’s panel attaches that runbook to it', async () => {
+test("Medium: ticking an agent on a runbook’s panel attaches that runbook to it (bug: ticking an agent on a runbook's panel attaches a rule with the runbook's id, or the runbook panel has no boxes at all)", async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=runbooks&id=200" />);
@@ -524,8 +504,7 @@ test('ticking an agent on a runbook’s panel attaches that runbook to it', asyn
   );
 });
 
-// Bug: bulk edit lists have no search, so one tool among dozens cannot be found; or a staged tick vanishes while it is filtered out. Tier: Medium (user flow writing to many agents at once).
-test('bulk lists search, and a tick staged under a filter is still staged after clearing it', async () => {
+test('Medium: bulk lists search, and a tick staged under a filter is still staged after clearing it (bug: bulk edit lists have no search, so one tool among dozens cannot be found; or a staged tick vanishes while it is filtered out)', async () => {
   const user = userEvent.setup();
   render(<LibraryHarness transport={fakeServer().transport} entry="/library?section=agents" />);
 
@@ -545,7 +524,6 @@ test('bulk lists search, and a tick staged under a filter is still staged after 
   expect(screen.getByRole('tab', { name: /Tools/ }).textContent).toContain('1');
 });
 
-// Bug: bulk edit of rules or runbooks writes on tick, sends anything beyond the staged roles (content, trigger), saves before the review says which agents a role joins to each item, or leaves the list showing the old roles. Tier: Medium (user flow writing to many rules or runbooks at once; the all-or-nothing write is High tier, tested at the endpoint).
 test.each([
   {
     section: 'rules',
@@ -564,7 +542,7 @@ test.each([
     ids: [200],
   },
 ] as const)(
-  'bulk editing $section stages roles, reviews who each joins, then saves them all at once',
+  'Medium: bulk editing $section stages roles, reviews who each joins, then saves them all at once (bug: bulk edit of rules or runbooks writes on tick, sends anything beyond the staged roles (content, trigger), saves before the review says which agents a role joins to each item, or leaves the list showing the old roles.)',
   async ({ section, kind, names, joined, unchanged, ids }) => {
     const user = userEvent.setup();
     const server = fakeServer();
@@ -606,8 +584,7 @@ test.each([
   },
 );
 
-// Bug: agents ticked and staged in bulk edit follow a Back, Forward or deep-link move to Rules, where the same ids select rules and the staged changes apply to them (the section lives in the address, not only the tabs). Tier: Medium (user flow writing to many items at once).
-test('moving to another section by address ends bulk edit and drops what was ticked and staged', async () => {
+test('Medium: moving to another section by address ends bulk edit and drops what was ticked and staged (bug: agents ticked and staged in bulk edit follow a Back, Forward or deep-link move to Rules, where the same ids select rules and the staged changes apply to them (the section lives in the address, not only the tabs))', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   const ToRules = (): ReactElement => {
@@ -644,8 +621,7 @@ test('moving to another section by address ends bulk edit and drops what was tic
   expect(screen.queryByRole('button', { name: 'Review and save' })).toBeNull();
 });
 
-// Bug: the budget opens with every item expanded, reads every item's text up front with the agent, shows a CLI-owned item as an empty code block, or the entire-prompt dialog is out of order or takes the opener's focus with it. Tier: Medium (user flow).
-test('the prompt budget opens item by item, reads the text on demand, and shows the whole prompt in a dialog', async () => {
+test("Medium: the prompt budget opens item by item, reads the text on demand, and shows the whole prompt in a dialog (bug: the budget opens with every item expanded, reads every item's text up front with the agent, shows a CLI-owned item as an empty code block, or the entire-prompt dialog is out of order or takes the opener's focus with it)", async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
@@ -727,8 +703,7 @@ test('the prompt budget opens item by item, reads the text on demand, and shows 
   await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 
-// Bug: an item opened before a save keeps the text it was read with, because the text is cached apart from the agent and nothing re-reads it when the agent changes. Tier: Medium (user flow).
-test('an open item shows the new text once the agent is saved', async () => {
+test('Medium: an open item shows the new text once the agent is saved (bug: an item opened before a save keeps the text it was read with, because the text is cached apart from the agent and nothing re-reads it when the agent changes)', async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);

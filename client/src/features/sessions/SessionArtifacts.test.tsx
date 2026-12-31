@@ -15,11 +15,7 @@ const ids = {
 };
 const unrelatedSessionId = '99999999-9999-4999-8999-999999999999';
 
-// Medium tier (the header's Artifacts button). Catches: a count that is not the list's length, a
-// list that holds only the session's own artifacts and not those of the agents below it, a row
-// that opens nothing, a pushed artifact of an agent in the tree that does not appear, and one made
-// outside the tree that does.
-test('the Artifacts button counts the tree’s artifacts, opens one, and takes a live one from the tree only', async () => {
+test("Medium: the Artifacts button counts the tree’s artifacts, opens one, and takes a live one from the tree only (bug: a count that is not the list's length, a list that holds only the session's own artifacts and not those of the agents below it, a row that opens nothing, a pushed artifact of an agent in the tree that does not appear, and one made outside the tree that does)", async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer(
     {},

@@ -7,8 +7,7 @@ import { fakeServer, LibraryHarness, makeLibrary } from './testServer';
 
 afterEach(cleanup);
 
-// Bug: an agent that reaches a project only through its org group shows no "In <project>" group on its Rules and Runbooks tabs, because the tabs read its direct links alone, so the owner cannot see the project's own rules and runbooks its sessions there get. Tier: Medium (user flow).
-test('the Rules and Runbooks tabs list a project the agent reaches only through its group', async () => {
+test('Medium: the Rules and Runbooks tabs list a project the agent reaches only through its group (bug: an agent that reaches a project only through its org group shows no "In <project>" group on its Rules and Runbooks tabs, because the tabs read its direct links alone, so the owner cannot see the project\'s own rules and runbooks its sessions there get)', async () => {
   const user = userEvent.setup();
   const library = makeLibrary();
   const stored = library.agents.find((row) => row.id === 2);

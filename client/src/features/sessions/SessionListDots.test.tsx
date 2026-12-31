@@ -8,10 +8,7 @@ afterEach(cleanup);
 
 const heldBy = { owner: true, agentId: null, agentHold: false };
 
-// Chief paused a session and its row dot stayed grey, the same as an idle one. A paused session and a
-// stopped one are idle with a hold, so the row read the hold from neither. Tier: Medium (the list is
-// where the owner sees which sessions are held).
-test('a paused row and a stopped row each name their own state; a killed one stays idle', async () => {
+test('Medium: a paused row and a stopped row each name their own state; a killed one stays idle (bug: Chief paused a session and its row dot stayed grey, the same as an idle one. A paused session and a stopped one are idle with a hold, so the row read the hold from neither)', async () => {
   const pausedId = '00000000-0000-4000-8000-0000000000b1';
   const stoppedId = '00000000-0000-4000-8000-0000000000b2';
   const killedId = '00000000-0000-4000-8000-0000000000b3';

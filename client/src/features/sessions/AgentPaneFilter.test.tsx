@@ -139,13 +139,7 @@ const everyone = mixedAgents.map((agent) => agent.name);
 const filterChoice = (name: string): HTMLElement =>
   within(screen.getByRole('radiogroup', { name: 'Show agents' })).getByRole('radio', { name });
 
-// Bug: the Agents panel's filter lists the wrong agents (a waiting, asking, paused or back-brief
-// agent missing from Running, a never-run agent under Done, a failed one under Running), drops the
-// parents that give a match its place in the tree or shows them as full rows, forgets the choice
-// when the panel is opened again, or shows no hint when nothing matches (the empty Running state). Tier: Medium (a user flow
-// through the real pane; the network is mocked at the injected fetch, as the page's other flow
-// tests do, and the pane itself fetches nothing while the root is selected).
-test('Running, Done and All pick the agents the contract names, keep the ancestors as context rows, and the choice is remembered, and an empty Running says so', async () => {
+test("Medium: Running, Done and All pick the agents the contract names, keep the ancestors as context rows, and the choice is remembered, and an empty Running says so (bug: the Agents panel's filter lists the wrong agents (a waiting, asking, paused or back-brief agent missing from Running, a never-run agent under Done, a failed one under Running), drops the parents that give a match its place in the tree or shows them as full rows, forgets the choice when the panel is opened again, or shows no hint when nothing matches (the empty Running state))", async () => {
   const user = userEvent.setup();
   renderPane(mixedAgents);
 

@@ -59,12 +59,7 @@ const quietProject: LiveWorkSnapshot = {
   collisions: [],
 };
 
-// Medium tier (the Editor's live feed, ui-standards "Editor"). Catches: the socket not asking to
-// watch the project, or the snapshot read before the hub says it watches (a change between the two
-// is lost), the "no changes" line missing or staying once a file changes, a changed file's
-// collision flag missing, the paused line missing when the socket drops or lingering once the hub
-// watches again, and the chat dock not offering the lead's chat or its rail.
-test('the Editor watches the project, shows what the feed says as it changes, and pauses and recovers when the socket drops', async () => {
+test('Medium: the Editor watches the project, shows what the feed says as it changes, and pauses and recovers when the socket drops (bug: the socket not asking to watch the project, or the snapshot read before the hub says it watches (a change between the two is lost), the "no changes" line missing or staying once a file changes, a changed file\'s collision flag missing, the paused line missing when the socket drops or lingering once the hub watches again, and the chat dock not offering the lead\'s chat or its rail)', async () => {
   const server = fakeProjectsServer({
     secrets: {
       sessions: [

@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { commitToBranch, runGit, startHarness } from './harness';
 import type { Harness } from './harness';
+import { withTempDir } from './tempDir';
 
 /*
  * Repo-linked artifact frames (migration 154, modules/artifacts/repoFrames.ts): a frame that shows
@@ -55,15 +54,16 @@ const tipOfMain = async (): Promise<string> => {
 };
 
 const removeOnMain = async (path: string): Promise<void> => {
-  const work = await mkdtemp(join(tmpdir(), 'remove-'));
-  await rm(work, { recursive: true });
-  await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
-  try {
-    await runGit(work, ['rm', '--quiet', path]);
-    await runGit(work, ['commit', '--quiet', '-m', 'remove']);
-  } finally {
-    await runGit(world.repo, ['worktree', 'remove', '--force', work]);
-  }
+  await withTempDir('remove-', async (parent) => {
+    const work = join(parent, 'work');
+    await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
+    try {
+      await runGit(work, ['rm', '--quiet', path]);
+      await runGit(work, ['commit', '--quiet', '-m', 'remove']);
+    } finally {
+      await runGit(world.repo, ['worktree', 'remove', '--force', work]);
+    }
+  });
 };
 
 const agent = async () => {

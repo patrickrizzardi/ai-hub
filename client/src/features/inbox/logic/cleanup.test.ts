@@ -39,9 +39,6 @@ const merge = (noteIds: Array<number>, headerTokens: number | null): NoteCleanup
   contentTokens: null,
 });
 
-// Bug: the Inbox promises "−N tok" per change; counting a relevance note, a deleted note or a
-// narrowing that keeps the trigger as saved always-on tokens, or forgetting the merged note's own
-// header, shows the owner a saving the agent will not get. Tier: High (a figure the owner approves on).
 test.each([
   [
     'an archive frees the header of a live always-on note',
@@ -62,16 +59,17 @@ test.each([
     { kind: 'narrow', noteId: 1, share: 'none', reason: 'r' },
     0,
   ],
-] as const)('%s', (_name, change, expected) => {
-  expect(tokensSaved(change, noteById)).toBe(expected);
-});
+] as const)(
+  'High: %s (bug: the Inbox promises "−N tok" per change; counting a relevance note, a deleted note or a narrowing that keeps the trigger as saved always-on tokens, or forgetting the merged note\'s own header, shows the owner a saving the agent will not get)',
+  (_name, change, expected) => {
+    expect(tokensSaved(change, noteById)).toBe(expected);
+  },
+);
 
 const agent = (id: number, roleIds: Array<number>): Agent =>
   ({ id, name: `Agent ${id}`, roleIds }) as Agent;
 
-// Bug: a change to a note shared with a role does not tell the owner who else loads it, or names
-// the proposing agent or an agent outside the role. Tier: High (an approval changes their notes too).
-test('a shared note names the other agents that load it, and a private one names no one', () => {
+test('High: a shared note names the other agents that load it, and a private one names no one (bug: a change to a note shared with a role does not tell the owner who else loads it, or names the proposing agent or an agent outside the role)', () => {
   const agents = [agent(1, [10]), agent(2, [10]), agent(3, [20])];
   const shared = [note(1, { share: 'role', roleIds: [10] }), note(2)];
   const archive = (noteId: number): NoteCleanupChange => ({ kind: 'archive', noteId, reason: 'r' });
@@ -86,19 +84,18 @@ const carOf = (id: number, agentId: number): Car => ({
   past: false,
 });
 
-// Bug (shipped, fcb0eab): the After strip kept a note whose share narrowing took it out of the
-// proposing agent's reach (another agent's note made private, or shared with a role the agent does
-// not hold) while the figure beside it had dropped its tokens, so strip and number disagreed; a
-// narrowing to a project must still keep the note. Tier: High (the strip the owner approves on).
 test.each<[string, number, Partial<Extract<NoteCleanupChange, { kind: 'narrow' }>>, boolean]>([
   ['made private, held by another agent', 2, { share: 'none' }, false],
   ['shared with a role the agent does not hold', 2, { share: 'role', roleIds: [20] }, false],
   ['shared with a role the agent holds', 2, { share: 'role', roleIds: [10] }, true],
   ['narrowed to a project, held by another agent', 2, { projectId: 5 }, true],
   ['made private, held by the agent itself', 1, { share: 'none' }, true],
-])('carsAfter, a note %s', (_name, ownerId, narrowing, kept) => {
-  const change: NoteCleanupChange = { kind: 'narrow', noteId: 7, reason: 'r', ...narrowing };
-  const proposal = { changes: [change], agentId: 1, createdAt: '2026-11-01T00:00:00Z' };
-  const after = carsAfter([carOf(7, ownerId)], proposal as never, 100, agent(1, [10]));
-  expect(after.map((car) => car.note.id)).toEqual(kept ? [7] : []);
-});
+])(
+  "High: carsAfter, a note %s (bug: shipped, fcb0eab: the After strip kept a note whose share narrowing took it out of the proposing agent's reach (another agent's note made private, or shared with a role the agent does not hold) while the figure beside it had dropped its tokens, so strip and number disagreed; a narrowing to a project must still keep the note)",
+  (_name, ownerId, narrowing, kept) => {
+    const change: NoteCleanupChange = { kind: 'narrow', noteId: 7, reason: 'r', ...narrowing };
+    const proposal = { changes: [change], agentId: 1, createdAt: '2026-11-01T00:00:00Z' };
+    const after = carsAfter([carOf(7, ownerId)], proposal as never, 100, agent(1, [10]));
+    expect(after.map((car) => car.note.id)).toEqual(kept ? [7] : []);
+  },
+);

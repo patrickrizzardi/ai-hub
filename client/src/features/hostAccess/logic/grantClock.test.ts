@@ -26,15 +26,13 @@ const grant = (hours: number | null, revokedAt: string | null = null): SshAccess
   revokedAt,
 });
 
-// Bug: a revoked or missing grant still reads as access, so the user believes an agent can reach a server. Tier: High (permission state).
-test('no row and a revoked row are no access; no expiry is no limit', () => {
+test('High: no row and a revoked row are no access; no expiry is no limit (bug: a revoked or missing grant still reads as access, so the user believes an agent can reach a server)', () => {
   expect(grantClock(null, start)).toEqual({ kind: 'none' });
   expect(grantClock(grant(4, new Date(start).toISOString()), start)).toEqual({ kind: 'none' });
   expect(grantClock(grant(null), start + 99 * HOUR)).toEqual({ kind: 'noLimit' });
 });
 
-// Bug: a grant whose timer has run out still shows as live. Tier: High (permission state).
-test('a grant past its end reads as ended, at the end, not at the read', () => {
+test('High: a grant past its end reads as ended, at the end, not at the read (bug: a grant whose timer has run out still shows as live)', () => {
   expect(grantClock(grant(1), start + 2 * HOUR)).toEqual({ kind: 'ended', endedAt: start + HOUR });
   expect(grantClock(grant(1), start + HOUR).kind).toBe('ended');
 });
@@ -56,7 +54,6 @@ test('a 720 hour grant draws at most 24 ticks', () => {
   expect(clock.kind === 'timed' && clock.ticks.length).toBe(24);
 });
 
-// Bug: the hours field sends a value the hub refuses (0, 721, 1.5, text). Tier: High (validator).
 test.each<[string, number | null]>([
   ['1', 1],
   [' 4 ', 4],
@@ -66,9 +63,12 @@ test.each<[string, number | null]>([
   ['1.5', null],
   ['', null],
   ['two', null],
-])('parseGrantHours(%p)', (text, expected) => {
-  expect(parseGrantHours(text)).toBe(expected);
-});
+])(
+  'High: parseGrantHours(%p) (bug: the hours field sends a value the hub refuses (0, 721, 1.5, text))',
+  (text, expected) => {
+    expect(parseGrantHours(text)).toBe(expected);
+  },
+);
 
 test.each<[number, string]>([
   [2 * HOUR + 41 * MINUTE, '2h 41m left'],
@@ -79,8 +79,7 @@ test.each<[number, string]>([
   expect(timeLeftLabel(ms)).toBe(label);
 });
 
-// Bug: flipping the level sends hours that lengthen the access, send 0 (a 400), lose "no limit", or turn a card or plan timer into a clock one. Tier: High (permission state).
-test('a flip keeps the whole hours left, at least 1, no limit as none, and a card or plan as it was', () => {
+test('High: a flip keeps the whole hours left, at least 1, no limit as none, and a card or plan as it was (bug: flipping the level sends hours that lengthen the access, send 0 (a 400), lose "no limit", or turn a card or plan timer into a clock one)', () => {
   const left = (hours: number, spent: number): SshUntil =>
     untilToKeep(grantClock(grant(hours), start + spent));
   expect(left(4, HOUR + 19 * MINUTE)).toEqual({ kind: 'hours', hours: 2 });
@@ -91,8 +90,7 @@ test('a flip keeps the whole hours left, at least 1, no limit as none, and a car
   expect(untilToKeep(grantClock(cardGrant, start))).toEqual({ kind: 'task', taskId: 12 });
 });
 
-// Bug: a grant that waits on a card or plan reads as "no limit" (it has no expiresAt), so the user thinks it never ends. Tier: High (permission state).
-test('a grant until a card or plan is done reads as waiting on it, not as no limit', () => {
+test('High: a grant until a card or plan is done reads as waiting on it, not as no limit (bug: a grant that waits on a card or plan reads as "no limit" (it has no expiresAt), so the user thinks it never ends)', () => {
   const cardGrant: SshAccess = { ...grant(null), until: { kind: 'task', taskId: 12 } };
   expect(grantClock(cardGrant, start)).toEqual({
     kind: 'waits',

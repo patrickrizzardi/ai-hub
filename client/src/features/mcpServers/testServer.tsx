@@ -23,7 +23,7 @@ import { LibraryPage } from '../library/LibraryPage';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import { useMcpServersSocket } from './api/useMcpServersSocket';
 import { McpServersPage } from './McpServersPage';
-import { settle, testQueryClient } from '@/test/kit';
+import { fakeSocket, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the MCP servers flows, on top of the Library's fake hub (agents and
@@ -205,15 +205,6 @@ interface PatchBody {
   oauth?: null;
   oauthSettings?: McpOAuthSettings | null;
 }
-
-const fakeSocket = (): SocketLike => ({
-  onopen: null,
-  onmessage: null,
-  onclose: null,
-  readyState: 1,
-  send: () => undefined,
-  close: () => undefined,
-});
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
 

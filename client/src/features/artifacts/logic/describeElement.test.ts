@@ -7,8 +7,7 @@ const build = (html: string): Document => {
   return document;
 };
 
-// Bug: a mark points at "div" and the agent cannot tell which element was meant. Tier: High (parser of the page).
-test('names an element by its nearest unique id', () => {
+test('High: names an element by its nearest unique id (bug: a mark points at "div" and the agent cannot tell which element was meant)', () => {
   build('<section id="faq"><div><h4>Questions</h4></div></section>');
   const heading = document.querySelector('h4');
   expect(describeElement(heading as Element)).toEqual({
@@ -34,8 +33,7 @@ test('cuts the snippet to 200 characters and ignores an unsafe id', () => {
   expect(described.selector).toBe('body > p');
 });
 
-// Bug: a Markdown artifact's mark named the hub's own layout divs as its element. Tier: High (parser of the page).
-test('stops at the given root so the page around the artifact is not named', () => {
+test("High: stops at the given root so the page around the artifact is not named (bug: a Markdown artifact's mark named the hub's own layout divs as its element)", () => {
   build('<main class="hub"><div id="artifact"><p>First</p><p>Second</p></div></main>');
   const root = document.querySelector('#artifact') as Element;
   const second = document.querySelectorAll('p')[1];

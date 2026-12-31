@@ -33,10 +33,7 @@ const refusingTransport = (
       : server.transport.fetch(input, init),
 });
 
-// Tier: Medium (the list row's switch, the network mocked at HTTP). Bugs caught: a row switch that
-// opens the job instead of flipping it, a flip from the keyboard that does nothing, and the header
-// and the list showing different states of one job.
-test('a list row switch turns its job off and on, by click and by Space, without opening it', async () => {
+test('Medium: a list row switch turns its job off and on, by click and by Space, without opening it (bug: a row switch that opens the job instead of flipping it, a flip from the keyboard that does nothing, and the header and the list showing different states of one job)', async () => {
   const server = fakeSchedulerServer([audit, uptime], []);
   const user = userEvent.setup();
   render(<SchedulerHarness transport={server.transport} />);
@@ -67,9 +64,7 @@ test('a list row switch turns its job off and on, by click and by Space, without
   expect(auditRowSwitch.getAttribute('aria-checked')).toBe('false');
 });
 
-// Tier: Medium. Bug caught: a refused change that snaps back silently, or shows in the header only,
-// so the owner cannot tell from the list that the job was not changed.
-test('a refused change leaves the job as it was and says why on its row and in the header', async () => {
+test('Medium: a refused change leaves the job as it was and says why on its row and in the header (bug: a refused change that snaps back silently, or shows in the header only, so the owner cannot tell from the list that the job was not changed)', async () => {
   const server = fakeSchedulerServer([audit], []);
   const user = userEvent.setup();
   render(<SchedulerHarness transport={refusingTransport(server)} />);
@@ -87,9 +82,7 @@ test('a refused change leaves the job as it was and says why on its row and in t
   expect(rowSwitch.getAttribute('aria-checked')).toBe('true');
 });
 
-// Tier: Medium. Bug caught: a refusal on a job that is not open that no screen reader hears, since
-// the row's visible line is hidden from them and its header is not on screen.
-test('a refusal on a job that is not open is announced once, from its row', async () => {
+test("Medium: a refusal on a job that is not open is announced once, from its row (bug: a refusal on a job that is not open that no screen reader hears, since the row's visible line is hidden from them and its header is not on screen)", async () => {
   const server = fakeSchedulerServer([audit, uptime], []);
   const user = userEvent.setup();
   render(<SchedulerHarness transport={refusingTransport(server)} />);
@@ -102,9 +95,7 @@ test('a refusal on a job that is not open is announced once, from its row', asyn
   expect(screen.getAllByRole('alert')).toHaveLength(1);
 });
 
-// Tier: Medium. Bug caught: a refusal kept in the mutation cache that outlives the job it was about,
-// so a save made afterwards still shows "Not changed" for a flip the owner has long moved on from.
-test('a refusal goes once the job is written again, here by a save from the editor', async () => {
+test('Medium: a refusal goes once the job is written again, here by a save from the editor (bug: a refusal kept in the mutation cache that outlives the job it was about, so a save made afterwards still shows "Not changed" for a flip the owner has long moved on from)', async () => {
   const server = fakeSchedulerServer([audit], []);
   const refusing = {
     ...server.transport,
@@ -144,10 +135,7 @@ const tick = async (ms: number): Promise<void> => {
   });
 };
 
-// Tier: Medium, on a fake clock (no real wait). Bugs caught: an optimistic flip (the switch moves
-// before the hub answers), a second press sending a second PATCH while one is in flight, no sign of
-// saving on the row, and the row's switch not dimming when the header's switch is the one pressed.
-test('a change is not optimistic: the row waits for the hub, says "Turning off…" after a second', async () => {
+test('Medium: a change is not optimistic: the row waits for the hub, says "Turning off…" after a second (bug: an optimistic flip (the switch moves before the hub answers), a second press sending a second PATCH while one is in flight, no sign of saving on the row, and the row\'s switch not dimming when the header\'s switch is the one pressed)', async () => {
   jest.useFakeTimers();
   const server = fakeSchedulerServer([audit], []);
   const { promise: held, release: answer } = heldGate();

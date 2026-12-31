@@ -20,10 +20,7 @@ const linkedPaths = (text: string): Array<string> => {
     .map((node) => node.url ?? '');
 };
 
-// Bug: a path pattern that is too loose links text that is not a hub page (a file path, another
-// host's URL, the sentence's full stop), sending Chief to a dead page. Tier: High (parser of
-// untrusted agent text).
-describe('hubPathLinks', () => {
+describe("High: hubPathLinks (bug: a path pattern that is too loose links text that is not a hub page (a file path, another host's URL, the sentence's full stop), sending Chief to a dead page)", () => {
   const linked: Array<[string, string, Array<string>]> = [
     ['a pull page', 'see /projects/3/pulls/251 now', ['/projects/3/pulls/251']],
     ['a path ending the sentence', 'Open /inbox.', ['/inbox']],

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import { DEFAULT_GIT_APPROVALS } from '../../shared/validation/Project';
@@ -15,6 +14,7 @@ import { mainTipOf, routeRequiredChecks } from './readyProject';
 import { GITHUB_API_ORIGIN, GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
 import { storeConversationMarker } from './storingTranscript';
 import { withoutFences } from './withoutFences';
+import { withTempDir } from './tempDir';
 
 interface Sent {
   sessionId: string;
@@ -1784,18 +1784,13 @@ describe('round three', () => {
   });
 
   const onRemoteMain = async (file: string, text: string): Promise<void> => {
-    const { mkdtemp } = await import('node:fs/promises');
-    const { tmpdir } = await import('node:os');
-    const work = await mkdtemp(join(tmpdir(), 'remote-main-'));
-    try {
+    await withTempDir('remote-main-', async (work) => {
       await git(work, ['clone', '--quiet', join(host.root, OWNER, `${REPO}.git`), '.']);
       await writeFile(join(work, file), text);
       await git(work, ['add', file]);
       await git(work, ['commit', '--quiet', '-m', `Add ${file}`]);
       await git(work, ['push', '--quiet', 'origin', 'main']);
-    } finally {
-      await rm(work, { recursive: true, force: true });
-    }
+    });
   };
 
   test("High: paths in git_status and in git_sync’s conflict list are fenced (bug: a file name, which a commit brought in or anyone could choose, reaching the agent outside the fence in git_status or git_sync's conflict list)", async () => {
@@ -2460,15 +2455,15 @@ describe('a session reviews an open pull request, a fork one included, in a read
 
   const forkHead = async (number: number): Promise<string> => {
     const bare = join(host.root, OWNER, `${REPO}.git`);
-    const work = await mkdtemp(join(tmpdir(), 'fork-head-'));
-    await git(work, ['clone', '--quiet', bare, '.']);
-    await writeFile(join(work, FORK_FILE), `export const fork = ${number};\n`);
-    await git(work, ['add', FORK_FILE]);
-    await git(work, ['commit', '--quiet', '-m', 'Fork change']);
-    const sha = await git(work, ['rev-parse', 'HEAD']);
-    await git(work, ['push', '--quiet', bare, `HEAD:refs/pull/${number}/head`]);
-    await rm(work, { recursive: true, force: true });
-    return sha;
+    return withTempDir('fork-head-', async (work) => {
+      await git(work, ['clone', '--quiet', bare, '.']);
+      await writeFile(join(work, FORK_FILE), `export const fork = ${number};\n`);
+      await git(work, ['add', FORK_FILE]);
+      await git(work, ['commit', '--quiet', '-m', 'Fork change']);
+      const sha = await git(work, ['rev-parse', 'HEAD']);
+      await git(work, ['push', '--quiet', bare, `HEAD:refs/pull/${number}/head`]);
+      return sha;
+    });
   };
 
   const routePull = (number: number, sha: string, state = 'open'): void => {

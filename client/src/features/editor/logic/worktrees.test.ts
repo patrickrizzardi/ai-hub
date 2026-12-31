@@ -32,11 +32,6 @@ const worktree = (
 
 const SESSION = '77777777-7777-4777-8777-777777777777';
 
-// Medium tier (which worktree is marked running, which unlocks say its agent is still working in).
-// Catches: an agent mid-run left unmarked (one waiting on agents it dispatched writes again the
-// moment they answer, so the owner's saves race it unwarned), a finished or vanished agent's
-// worktree shown as still running, or an agent blocked on the owner's question read as waiting on
-// its dispatcher or as still working.
 test.each([
   ['working', { state: 'running' }, { running: true, live: true, state: 'run' }],
   [
@@ -65,26 +60,26 @@ test.each([
     { running: false, live: false, state: 'done' },
   ],
   ['gone', null, { running: false, live: false, state: null }],
-] as const)('an agent %s', (_what, session, expected) => {
-  const sessions: Array<SessionView> =
-    session === null ? [] : [sessionEntry(SESSION, { agentId: 1, ...session })];
+] as const)(
+  "Medium: an agent %s (bug: an agent mid-run left unmarked (one waiting on agents it dispatched writes again the moment they answer, so the owner's saves race it unwarned), a finished or vanished agent's worktree shown as still running, or an agent blocked on the owner's question read as waiting on its dispatcher or as still working)",
+  (_what, session, expected) => {
+    const sessions: Array<SessionView> =
+      session === null ? [] : [sessionEntry(SESSION, { agentId: 1, ...session })];
 
-  const [row] = worktreeRows(1, [worktree(5, SESSION)], {
-    sessions,
-    agentName: () => 'executor',
-  });
+    const [row] = worktreeRows(1, [worktree(5, SESSION)], {
+      sessions,
+      agentName: () => 'executor',
+    });
 
-  expect(row).toMatchObject(expected);
-});
+    expect(row).toMatchObject(expected);
+  },
+);
 
 const context = { sessions: [], agentName: () => null };
 const ids = (rows: ReadonlyArray<{ worktree: WorktreeView }>): Array<number> =>
   rows.map((row) => row.worktree.id);
 
-// Medium tier (the order the strips show, and which worktree Commit… acts on). Catches: the
-// owner's own worktrees not listed first or two of them out of newest-first order, and a running
-// agent's listed after an idle one.
-test('the owner’s worktrees come first, newest first, then the agents running before the rest', () => {
+test("Medium: the owner’s worktrees come first, newest first, then the agents running before the rest (bug: the owner's own worktrees not listed first or two of them out of newest-first order, and a running agent's listed after an idle one)", () => {
   const sessions = [sessionEntry(SESSION, { agentId: 1, state: 'running' })];
   const older = { ...worktree(3, null, 'owner'), createdAt: '2026-11-06T09:00:00.000Z' };
 
@@ -100,11 +95,7 @@ test('the owner’s worktrees come first, newest first, then the agents running 
   expect(ids(rows)).toEqual([4, 3, 2, 1]);
 });
 
-// High tier (the commit target is where a commit lands, so a wrong pick commits to the wrong
-// branch). Catches: a pick of an agent's worktree becoming the target (Commit… acts on yours only),
-// a pick that is gone being kept, no pick not falling back to the newest of yours, and a project with
-// none of yours given a target.
-test('Commit… acts on the picked worktree of yours, else your newest, never an agent’s or none', () => {
+test("High: Commit… acts on the picked worktree of yours, else your newest, never an agent’s or none (bug: a pick of an agent's worktree becoming the target (Commit… acts on yours only), a pick that is gone being kept, no pick not falling back to the newest of yours, and a project with none of yours given a target)", () => {
   const rows = worktreeRows(
     1,
     [

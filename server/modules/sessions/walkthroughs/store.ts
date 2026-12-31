@@ -10,7 +10,7 @@ import type {
   WalkthroughState,
   WalkthroughView,
 } from '../../../../shared/validation/Walkthrough';
-import { publishRowUpdated } from '../../library';
+import { publishRow } from '../../library';
 import type { Walkthrough } from './rules';
 
 export interface WalkthroughRow {
@@ -148,7 +148,7 @@ const viewOfId = async (userId: number, id: string): Promise<WalkthroughView | n
 export const publishWalkthrough = async (userId: number, id: string): Promise<void> => {
   const view = await viewOfId(userId, id);
   if (view === null) return;
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'walkthrough', row: view });
+  publishRow(userId, 'walkthrough', view);
 };
 
 const publishWalkthroughInBackground = (userId: number, id: string): void => {

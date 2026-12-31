@@ -23,10 +23,6 @@ const part = (part: Part): Row => ({
   part,
 });
 
-// Bug: the chat re-renders every mounted row on each streamed word because the assembly rebuilds every
-// part (same content, new object) and the skip test compares objects; or the opposite, a row that did change
-// (a call's result arriving, the answer finishing, one more word) is judged the same and shows stale.
-// Tier: Medium (the chat's re-render contract; a wrong "same" ships a stale screen).
 test.each([
   {
     name: 'a rebuilt part with the same content',
@@ -70,6 +66,9 @@ test.each([
     b: part({ kind: 'final', key: 'm3', text: 'Done', stats: { durationMs: 5_000, tokens: 30 } }),
     same: false,
   },
-])('sameRow: $name', ({ a, b, same }) => {
-  expect(sameRow(a, b)).toBe(same);
-});
+])(
+  "Medium: sameRow: $name (bug: the chat re-renders every mounted row on each streamed word because the assembly rebuilds every part (same content, new object) and the skip test compares objects; or the opposite, a row that did change (a call's result arriving, the answer finishing, one more word) is judged the same and shows stale)",
+  ({ a, b, same }) => {
+    expect(sameRow(a, b)).toBe(same);
+  },
+);

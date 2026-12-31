@@ -68,11 +68,7 @@ const dragTo = (card: HTMLElement, statusLabel: string): void => {
   fireEvent.drop(zone, { dataTransfer });
 };
 
-// Bug: /board reads one project instead of every project, or drops the No project lane; a card is
-// created in the wrong place (the wrong column, or no project), or a drag does not move it, or moves
-// it without the hub's say. Tier: Medium (the global board's lanes, create and drag, through the real
-// component tree with the network mocked at the HTTP boundary).
-test('the global board reads every project, and a card is created in Backlog and dragged to Queued', async () => {
+test("Medium: the global board reads every project, and a card is created in Backlog and dragged to Queued (bug: /board reads one project instead of every project, or drops the No project lane; a card is created in the wrong place (the wrong column, or no project), or a drag does not move it, or moves it without the hub's say)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -127,11 +123,7 @@ test('Medium: a card title over the shared 300-character limit is refused in the
   expect(server.sent('POST', '/tasks')).toBeUndefined();
 });
 
-// Bug: a dropped connection shows the browser's "Failed to fetch", or is worded "nothing was sent"
-// when the hub may have committed the card, and the composer invites a blind retry that duplicates
-// it; Enter pressed twice creates two cards. Tier: Medium (the composer's failure and
-// double-submit, split from the create flow so each stays well inside the 1 s limit).
-test('a create that never reached the hub says so, and Enter twice makes one card', async () => {
+test('Medium: a create that never reached the hub says so, and Enter twice makes one card (bug: a dropped connection shows the browser\'s "Failed to fetch", or is worded "nothing was sent" when the hub may have committed the card, and the composer invites a blind retry that duplicates it; Enter pressed twice creates two cards)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -157,9 +149,7 @@ test('a create that never reached the hub says so, and Enter twice makes one car
   expect(server.requests.filter((r) => r.method === 'POST' && r.path === '/tasks')).toHaveLength(1);
 });
 
-// Bug: a start is let through while a dependency is open, or refused with no reason and no way to
-// fix it. Tier: Medium (the refused start, which every agent's accept also meets).
-test('a start is refused while a dependency is open, and the refusal says which card and how to fix it', async () => {
+test('Medium: a start is refused while a dependency is open, and the refusal says which card and how to fix it (bug: a start is let through while a dependency is open, or refused with no reason and no way to fix it)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -177,9 +167,7 @@ test('a start is refused while a dependency is open, and the refusal says which 
   expect(within(panel).getByRole('combobox', { name: 'Add a card it waits on' })).toBeDefined();
 });
 
-// Bug: a card cannot be blocked on the owner, or is blocked with no reason, or the wait does not show
-// in the count. Tier: Medium (the Blocked question, the entry to every approval).
-test('block a card on me: a reason is required, then it waits on me', async () => {
+test('Medium: block a card on me: a reason is required, then it waits on me (bug: a card cannot be blocked on the owner, or is blocked with no reason, or the wait does not show in the count)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded([makeTask(4, { title: 'Write the docs', status: 'queued' })]);
   render(<BoardHarness transport={server.transport} />);
@@ -205,9 +193,7 @@ test('block a card on me: a reason is required, then it waits on me', async () =
   expect(screen.getByText('2 waiting on you.')).toBeDefined();
 });
 
-// Bug: a rejection goes out with no note, or the note does not reach the asking agent. Tier: Medium
-// (the reject half of a waiting card's answer, the part an agent's work depends on).
-test('reject a waiting card: the note is required, and the card returns to In progress with it', async () => {
+test('Medium: reject a waiting card: the note is required, and the card returns to In progress with it (bug: a rejection goes out with no note, or the note does not reach the asking agent)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -232,9 +218,7 @@ test('reject a waiting card: the note is required, and the card returns to In pr
   expect(await within(panel).findByText(/Rejected: Take the Arctic one/)).toBeDefined();
 });
 
-// Bug: an approval sends the wrong decision or needs a note, or a worker's tick does not show live.
-// Tier: Medium (the approve half of a waiting card's answer, and the live steps over the socket).
-test('approve a waiting card with no note, and watch a worker’s step tick', async () => {
+test("Medium: approve a waiting card with no note, and watch a worker’s step tick (bug: an approval sends the wrong decision or needs a note, or a worker's tick does not show live)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -261,11 +245,7 @@ test('approve a waiting card with no note, and watch a worker’s step tick', as
   expect(within(column('Doing')).getByText('2/2 steps')).toBeDefined();
 });
 
-// Bug: a link to one card (/board?card=<id>, as the Inbox sends) opens the board with no card open;
-// an edit to a field, a dependency or a link is sent against the wrong card version or lost, a
-// dependency that closes a loop is saved, or a repo path links nowhere useful. Tier: Medium (the
-// card deep link, and the panel's in-place editing).
-test('a card link opens the card, and a field, a dependency and the links are edited in place', async () => {
+test('Medium: a card link opens the card, and a field, a dependency and the links are edited in place (bug: a link to one card (/board?card=<id>, as the Inbox sends) opens the board with no card open; an edit to a field, a dependency or a link is sent against the wrong card version or lost, a dependency that closes a loop is saved, or a repo path links nowhere useful)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} path="/board?card=1" />);
@@ -308,10 +288,7 @@ test('a card link opens the card, and a field, a dependency and the links are ed
   expect(server.sent('PATCH', '/tasks/1')).toEqual({ version: 2, dependsOn: [3] });
 });
 
-// Bug: an agent's write to the notes is silently overwritten by the owner's save, or the owner's
-// draft is lost when the hub refuses it. Tier: Medium (the notes conflict, the one place two
-// writers collide on text).
-test('a save over notes an agent changed keeps the draft, shows theirs, and saves over them only when asked', async () => {
+test("Medium: a save over notes an agent changed keeps the draft, shows theirs, and saves over them only when asked (bug: an agent's write to the notes is silently overwritten by the owner's save, or the owner's draft is lost when the hub refuses it)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -352,12 +329,7 @@ const openCard = async (
   return screen.getByRole('complementary', { name: 'Card' });
 };
 
-// Bug: the exit test editor keeps its first draft for the card's life, so reopening it shows a
-// stale value (or an agent's newer value is hidden), and a save writes that stale draft against the
-// current version with no 409, silently overwriting the agent; after a 409 the editor hides the
-// card's new value, so a second Save overwrites the agent's change unseen. Tier: Medium (an inline editor on
-// the card; the owner's write over an agent's).
-test('the exit test editor reopens on what the card holds now, and a save from a stale view is refused beside it', async () => {
+test("Medium: the exit test editor reopens on what the card holds now, and a save from a stale view is refused beside it (bug: the exit test editor keeps its first draft for the card's life, so reopening it shows a stale value (or an agent's newer value is hidden), and a save writes that stale draft against the current version with no 409, silently overwriting the agent; after a 409 the editor hides the card's new value, so a second Save overwrites the agent's change unseen)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -399,10 +371,7 @@ test('the exit test editor reopens on what the card holds now, and a save from a
   ).toBe(true);
 });
 
-// Bug: a move refused because an agent moved the card first rolls the card back to the row the page
-// held, or says nothing about it, so the person thinks their drag happened. Tier: Medium (the drag's
-// optimistic move against the hub's 409 and its current row).
-test('a drag refused as stale leaves the card where the hub holds it, and says the move did not happen', async () => {
+test('Medium: a drag refused as stale leaves the card where the hub holds it, and says the move did not happen (bug: a move refused because an agent moved the card first rolls the card back to the row the page held, or says nothing about it, so the person thinks their drag happened)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -421,11 +390,7 @@ test('a drag refused as stale leaves the card where the hub holds it, and says t
   expect(within(column('Doing')).queryByRole('button', { name: /Board schema/ })).toBeNull();
 });
 
-// Bug: a failed save shows its message at the top of the panel, off-screen, and as the browser's
-// "Failed to fetch" or as "nothing was sent" when it may have landed; the notes draft is lost with
-// it, and a fresh editor opened later still shows the old message. Tier: Medium (where and how a failed write
-// is reported, for the one editor with a long text).
-test('a notes save that never reached the hub says so beside the notes and keeps the draft', async () => {
+test('Medium: a notes save that never reached the hub says so beside the notes and keeps the draft (bug: a failed save shows its message at the top of the panel, off-screen, and as the browser\'s "Failed to fetch" or as "nothing was sent" when it may have landed; the notes draft is lost with it, and a fresh editor opened later still shows the old message)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -450,10 +415,7 @@ test('a notes save that never reached the hub says so beside the notes and keeps
   expect(within(panel).queryByRole('alert')).toBeNull();
 });
 
-// Bug: clicking another card destroys the notes being edited or the rejection being written,
-// because the panel is keyed by card; the owner loses a long draft for a misclick. Tier: Medium
-// (drafts across the board's card switching).
-test('a notes draft and a rejection note are still there when the owner comes back to the card', async () => {
+test('Medium: a notes draft and a rejection note are still there when the owner comes back to the card (bug: clicking another card destroys the notes being edited or the rejection being written, because the panel is keyed by card; the owner loses a long draft for a misclick)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -538,12 +500,7 @@ const editTriggerToDateThenFile = async (
   expect(server.requests.filter((r) => r.path === '/tasks/2/move')).toHaveLength(1);
 };
 
-// Bug: parking is two writes (the move, then the trigger); when the second fails the form retries
-// the move too (parked to parked, refused) or reports the card as not parked, and an empty trigger
-// does nothing at all; and a date trigger is sent in UTC or in the past, or a file trigger with no
-// project's path, so the hub parks the card for the wrong moment. Tier: Medium (the Park question,
-// a two-write flow).
-test('park: an empty trigger says so, and a failed trigger leaves the card parked and retries only the trigger', async () => {
+test("Medium: park: an empty trigger says so, and a failed trigger leaves the card parked and retries only the trigger (bug: parking is two writes (the move, then the trigger); when the second fails the form retries the move too (parked to parked, refused) or reports the card as not parked, and an empty trigger does nothing at all; and a date trigger is sent in UTC or in the past, or a file trigger with no project's path, so the hub parks the card for the wrong moment)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);

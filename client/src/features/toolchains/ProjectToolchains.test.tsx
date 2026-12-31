@@ -14,12 +14,7 @@ const tab = (server: ReturnType<typeof fakeToolchainsServer>): ReturnType<typeof
     </ToolchainsHarness>,
   );
 
-// Bug: a tick on a project's Toolchains tab is not saved until some later step (a reload loses it),
-// replaces the other versions ticked instead of adding to them, shows a version ticked that the hub
-// refused, or ignores the picks the hub pushes after another tab changed them. A switched-off
-// toolchain is offered as a choice. Tier: Medium (the project tab's flow: ticks, an Off group,
-// a refusal, a push).
-test('ticking saves the whole list at once, an Off toolchain is not offered, a refusal puts the hub’s list back, and pushed picks land', async () => {
+test("Medium: ticking saves the whole list at once, an Off toolchain is not offered, a refusal puts the hub’s list back, and pushed picks land (bug: a tick on a project's Toolchains tab is not saved until some later step (a reload loses it), replaces the other versions ticked instead of adding to them, shows a version ticked that the hub refused, or ignores the picks the hub pushes after another tab changed them. A switched-off toolchain is offered as a choice)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeToolchainsServer();
   tab(server);
@@ -130,10 +125,7 @@ test('Medium: a tick made while the first save is on its way is dropped, so Node
   }
 });
 
-// Bug: a project whose owner has allowed nothing shows an empty list of toolchains with no way
-// forward, instead of saying so and linking to where they are allowed. Tier: Medium (the tab's one
-// state a caller handles differently, beside the flow above).
-test('with nothing allowed in Settings the tab says so and links to Settings › Toolchains', async () => {
+test('Medium: with nothing allowed in Settings the tab says so and links to Settings › Toolchains (bug: a project whose owner has allowed nothing shows an empty list of toolchains with no way forward, instead of saying so and linking to where they are allowed)', async () => {
   const server = fakeToolchainsServer({ empty: true });
   tab(server);
 

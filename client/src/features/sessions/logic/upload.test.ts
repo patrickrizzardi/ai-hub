@@ -48,10 +48,7 @@ const events = fc.oneof<Array<fc.Arbitrary<UploadEvent>>>(
   fc.constant({ type: 'retry' }),
 );
 
-// Bug: a late answer moves an image backwards (a finished one becomes refused or uploading again), a retry
-// restarts from byte 0 instead of the server's offset, a 409's offset is ignored, or a broken upload loses
-// where it got to. Tier: High (state machine).
-test('High: an upload moved backwards by a late answer, restarted from byte 0 on retry, losing its offset on a break, or finished without a finish', () => {
+test("High: an upload moved backwards by a late answer, restarted from byte 0 on retry, losing its offset on a break, or finished without a finish (bug: a late answer moves an image backwards (a finished one becomes refused or uploading again), a retry restarts from byte 0 instead of the server's offset, a 409's offset is ignored, or a broken upload loses where it got to)", () => {
   assertProperty(
     fc.property(phases, events, (phase, event) => {
       const after = uploadStep(phase, event);
@@ -122,8 +119,6 @@ test('High: an upload moved backwards by a late answer, restarted from byte 0 on
   );
 });
 
-// Bug: the last chunk runs past the file, an empty tail sends a zero-byte chunk, or a finished upload asks
-// for one more chunk. Tier: High (the resumable protocol's offsets).
 test.each([
   { received: 0, bytes: 10, chunk: { start: 0, end: 10 } },
   { received: 0, bytes: UPLOAD_CHUNK_BYTES * 2 + 1, chunk: { start: 0, end: UPLOAD_CHUNK_BYTES } },
@@ -133,12 +128,13 @@ test.each([
     chunk: { start: UPLOAD_CHUNK_BYTES * 2, end: UPLOAD_CHUNK_BYTES * 2 + 1 },
   },
   { received: 10, bytes: 10, chunk: null },
-])('from $received of $bytes the next chunk is $chunk', ({ received, bytes, chunk }) => {
-  expect(nextChunk(received, bytes)).toEqual(chunk);
-});
+])(
+  'High: from $received of $bytes the next chunk is $chunk (bug: the last chunk runs past the file, an empty tail sends a zero-byte chunk, or a finished upload asks for one more chunk)',
+  ({ received, bytes, chunk }) => {
+    expect(nextChunk(received, bytes)).toEqual(chunk);
+  },
+);
 
-// Bug: an SVG, a HEIC or an 11 MB file is sent to the hub instead of being refused at its chip with the
-// reason, or a valid PNG is refused. Tier: High (untrusted input).
 test.each([
   { file: { name: 'a.png', type: 'image/png', size: 1000 }, reason: null },
   { file: { name: 'a.webp', type: 'image/webp', size: 10 * 1024 * 1024 }, reason: null },
@@ -179,9 +175,12 @@ test.each([
   { file: { name: 'old-report.doc', type: '', size: 5 }, reason: 'DOC can’t be attached.' },
   { file: { name: 'Makefile', type: '', size: 5 }, reason: 'This file can’t be attached.' },
   { file: { name: 'notes.txt', type: 'text/plain', size: 0 }, reason: 'This file is empty.' },
-])('$file.name is refused with $reason', ({ file, reason }) => {
-  expect(refusalOf(file)).toBe(reason);
-});
+])(
+  'High: $file.name is refused with $reason (bug: an SVG, a HEIC or an 11 MB file is sent to the hub instead of being refused at its chip with the reason, or a valid PNG is refused)',
+  ({ file, reason }) => {
+    expect(refusalOf(file)).toBe(reason);
+  },
+);
 
 let keys = 0;
 const attachment = (phase: UploadPhase): Attachment => {
@@ -191,9 +190,7 @@ const attachment = (phase: UploadPhase): Attachment => {
 const png = { name: 'b.png', type: 'image/png', size: 10 };
 const svg = { name: 'c.svg', type: 'image/svg+xml', size: 10 };
 
-// Bug: a message carries a ninth attachment because images and files are counted apart, or a refused
-// file takes one of the eight places. Tier: High (a limit on untrusted input).
-test('the eighth attachment fits, the ninth is turned away, and a refused file never takes a place', () => {
+test('High: the eighth attachment fits, the ninth is turned away, and a refused file never takes a place (bug: a message carries a ninth attachment because images and files are counted apart, or a refused file takes one of the eight places)', () => {
   const pdf = { name: 'c.pdf', type: 'application/pdf', size: 10 };
   const seven = [
     ...Array.from({ length: 4 }, () => attachment(done)),
@@ -203,9 +200,7 @@ test('the eighth attachment fits, the ninth is turned away, and a refused file n
   expect(admit(withRefused, [pdf, svg, png])).toEqual({ admitted: [pdf, svg], turnedAway: 1 });
 });
 
-// Bug: a finished file upload is stored as an image (or the reverse), so the send names it under the
-// wrong list and the hub refuses the message. Tier: High (the send's two lists).
-test('a finished upload keeps what it became, and the send carries images and files apart', () => {
+test('High: a finished upload keeps what it became, and the send carries images and files apart (bug: a finished file upload is stored as an image (or the reverse), so the send names it under the wrong list and the hub refuses the message)', () => {
   expect(uploadStep(uploading, { type: 'finished', file })).toEqual({ kind: 'done', file });
   expect(uploadStep(uploading, { type: 'finished', image })).toEqual({ kind: 'done', image });
   const box = [
@@ -216,8 +211,6 @@ test('a finished upload keeps what it became, and the send carries images and fi
   expect(readyToSend(box)).toEqual({ images: [image], files: [file] });
 });
 
-// Bug: Send goes while an image is still uploading or has broken, so the message leaves without it; or a
-// refused chip holds Send forever. Tier: High (the send gate's state machine).
 test.each([
   { name: 'finished', phases: [done], hold: null },
   {
@@ -232,6 +225,9 @@ test.each([
     hold: 'Waiting for 2 uploads to finish',
   },
   { name: 'broken', phases: [failed], hold: '1 upload stopped. Retry or remove it to send.' },
-])('$name holds Send with $hold', ({ phases, hold }) => {
-  expect(sendHold(phases.map(attachment))).toBe(hold);
-});
+])(
+  'High: $name holds Send with $hold (bug: Send goes while an image is still uploading or has broken, so the message leaves without it; or a refused chip holds Send forever)',
+  ({ phases, hold }) => {
+    expect(sendHold(phases.map(attachment))).toBe(hold);
+  },
+);

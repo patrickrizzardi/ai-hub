@@ -14,8 +14,7 @@ import type { Step } from './step';
 /*
  * The migration chain, on one scratch database, the way a real database meets it: every migration
  * in order over the rows the steps before it seeded, every down from the latest back to the first,
- * then every migration again from empty. High tier (migrations, data integrity): each step's
- * assertions name the bug they catch (steps/<migration>.ts; step.ts says what each hook is for).
+ * then every migration again from empty. Each step's assertions name the bug they catch (steps/<migration>.ts; step.ts says what each hook is for).
  *
  * What the whole run proves on top of the steps: the chain applies from empty; every up changes
  * nothing in the rows and schema before it that its step does not declare (judged as the rehearsal
@@ -77,12 +76,9 @@ const forwardPass = (title: string): void => {
   describe(title, () => {
     for (const name of names) {
       const step = stepOf(name);
-      test(`${name}: seed, up, after up`, async () => {
+      test(`High: ${name}: seed, up, after up (bug: a migration that drops, retypes or rewrites something that existed before it, or loses a row, with no declaration in its step, or a declaration that names the wrong count or object)`, async () => {
         const db = dbOf();
         await step.seed?.(db);
-        // Bug caught: a migration that drops, retypes or rewrites something that existed before it,
-        // or loses a row, with no declaration in its step, so the rehearsal would fail it on the
-        // real database (or a declaration that names the wrong count or object).
         const verdict = await judgeUp(auditOf(), step, async () => db.migrate(name, 'up'));
         expect(verdict.failures).toEqual([]);
         await step.afterUp?.(db);
@@ -91,21 +87,21 @@ const forwardPass = (title: string): void => {
     for (const name of names) {
       const { atLatest } = stepOf(name);
       if (atLatest === undefined) continue;
-      test(`${name}: at the latest migration`, async () => {
+      test(`High: ${name}: at the latest migration`, async () => {
         await atLatest(dbOf());
       });
     }
   });
 };
 
-test('every step module names a migration', async () => {
+test('High: every step module names a migration', async () => {
   const stepNames = (await readdir(STEPS_DIR)).map((file) => file.replace(/\.ts$/, ''));
   expect(stepNames.filter((name) => !names.includes(name))).toEqual([]);
 });
 
 forwardPass('forward from empty');
 
-test('the schema after the forward pass', async () => {
+test('High: the schema after the forward pass', async () => {
   run.firstSchema = await dumpSchema(dbOf());
   expect(run.firstSchema['tables']?.length).toBeGreaterThan(0);
 });
@@ -113,7 +109,7 @@ test('the schema after the forward pass', async () => {
 describe('reverse, from the latest down to the first', () => {
   for (const name of names.toReversed()) {
     const step = stepOf(name);
-    test(`${name}: before down, down, after down`, async () => {
+    test(`High: ${name}: before down, down, after down`, async () => {
       const db = dbOf();
       await step.beforeDown?.(db);
       await db.migrate(name, 'down');
@@ -121,9 +117,7 @@ describe('reverse, from the latest down to the first', () => {
     });
   }
 
-  // Bug caught: a down that leaves a table, type, function or index behind, which the next up
-  // either trips over or silently keeps.
-  test('nothing is left once every migration is down', async () => {
+  test('High: nothing is left once every migration is down (bug: a down that leaves a table, type, function or index behind, which the next up trips over or silently keeps)', async () => {
     const left = Object.entries(await dumpSchema(dbOf())).filter(([, rows]) => rows.length > 0);
     expect(left).toEqual([]);
   });
@@ -131,9 +125,7 @@ describe('reverse, from the latest down to the first', () => {
 
 forwardPass('forward again, from empty');
 
-// Bug caught: a migration whose up after its down builds something other than its first up did (a
-// down that misses an object the up then skips with IF NOT EXISTS, a constraint re-added unvalidated).
-test('up, down, up builds the schema the first forward pass built', async () => {
+test('High: up, down, up builds the schema the first forward pass built (bug: a down that misses an object the up then skips with IF NOT EXISTS, or a constraint re-added unvalidated)', async () => {
   expect(run.firstSchema).not.toBeNull();
   expect(await dumpSchema(dbOf())).toEqual(run.firstSchema ?? {});
 });

@@ -14,7 +14,7 @@ import type { DoorVerdict } from './api/queries';
 import { pullListKeys } from './api/pullListQueries';
 import { PrProofPage } from './PrProofPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
-import { json, testQueryClient } from '@/test/kit';
+import { fakeHub, json, testQueryClient } from '@/test/kit';
 
 /*
  * The PR proof page through the real component tree, the network mocked at the HTTP boundary: the
@@ -104,65 +104,54 @@ const listOf = (headSha: string): unknown => ({
   pulls: [{ number: 42, headSha }],
 });
 
-const fakeHub = (
+const proofHub = (
   stored: Array<DoorVerdict>,
   computed: DoorVerdict | null = null,
   listedHeadSha: string | null = null,
   merge: MergeApproval = 'gated',
 ): Hub => {
   let computeCalls = 0;
-  return {
-    computes: () => computeCalls,
-    transport: {
-      openSocket: null,
-      fetch: async (input) => {
-        await Promise.resolve();
-        const path = input.replace(/^\/api\/v1/, '');
-        if (path === '/projects/7/pulls' && listedHeadSha !== null) {
-          return json(listOf(listedHeadSha));
-        }
-        if (path === '/projects/7/pulls/42/door-verdicts') {
-          return json(stored);
-        }
-        if (path === '/projects/7/pulls/42/door-verdict') {
-          computeCalls += 1;
-          return computed === null
-            ? json({ error: 'GitHub is not reachable' }, 502)
-            : json(computed);
-        }
-        if (path === `/artifacts/${RECORDING}`) {
-          return json({
-            id: RECORDING,
-            frames: [
-              { id: 'f1', label: 'Drive video', kind: 'video', content: 'media-1', repo: null },
-            ],
-            proof: null,
-            chat: { sessionId: null, ended: true },
-          });
-        }
-        if (path === '/artifacts/') {
-          return json({ artifacts: [] });
-        }
-        if (path === '/projects') {
-          return json([
-            {
-              id: 7,
-              name: 'orchard',
-              githubUrl: 'https://github.com/acme/orchard',
-              gitApprovals: { merge },
-            },
-          ]);
-        }
-        if (path === '/agents') {
-          return json([]);
-        }
-        if (path.startsWith('/sessions?')) {
-          return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
-        }
-        return json({ error: `No fake route for ${path}` }, 404);
-      },
-    },
-  };
+  const { transport } = fakeHub(({ path, search }) => {
+    if (path === '/projects/7/pulls' && listedHeadSha !== null) {
+      return json(listOf(listedHeadSha));
+    }
+    if (path === '/projects/7/pulls/42/door-verdicts') {
+      return json(stored);
+    }
+    if (path === '/projects/7/pulls/42/door-verdict') {
+      computeCalls += 1;
+      return computed === null ? json({ error: 'GitHub is not reachable' }, 502) : json(computed);
+    }
+    if (path === `/artifacts/${RECORDING}`) {
+      return json({
+        id: RECORDING,
+        frames: [{ id: 'f1', label: 'Drive video', kind: 'video', content: 'media-1', repo: null }],
+        proof: null,
+        chat: { sessionId: null, ended: true },
+      });
+    }
+    if (path === '/artifacts/') {
+      return json({ artifacts: [] });
+    }
+    if (path === '/projects') {
+      return json([
+        {
+          id: 7,
+          name: 'orchard',
+          githubUrl: 'https://github.com/acme/orchard',
+          gitApprovals: { merge },
+        },
+      ]);
+    }
+    if (path === '/agents') {
+      return json([]);
+    }
+    if (path === '/sessions') {
+      return json(sessionsReadFake([], search));
+    }
+    return null;
+  });
+  return { computes: () => computeCalls, transport };
 };
 
 beforeAll(() => {
@@ -205,11 +194,9 @@ const Harness = ({
   </QueryClientProvider>
 );
 
-// Bug: the verdict shows without why, an undriven path reads as covered, a drive that never
-// finished counts as proof, a passed CI lists every check by name, or the page grows a merge control.
-test('the newest head shows the door verdict, the touched paths, the drive video and a collapsed CI', async () => {
+test('Medium: the newest head shows the door verdict, the touched paths, the drive video and a collapsed CI (bug: the verdict shows without why, an undriven path reads as covered, a drive that never finished counts as proof, a passed CI lists every check by name, or the page grows a merge control)', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub([verdictOf({})]);
+  const hub = proofHub([verdictOf({})]);
   render(<Harness transport={hub.transport} />);
 
   const verdict = await screen.findByRole('region', { name: 'Merge verdict' });
@@ -247,9 +234,8 @@ test('the newest head shows the door verdict, the touched paths, the drive video
   expect(within(coverage).queryByText('visited by D2')).toBeNull();
 });
 
-// Bug: an older head is shown as if it were the newest, hiding that the proof is for code the PR has left.
-test('an older head is marked and links to the newest', async () => {
-  const hub = fakeHub([
+test('Medium: an older head is marked and links to the newest (bug: an older head is shown as if it were the newest, hiding that the proof is for code the PR has left)', async () => {
+  const hub = proofHub([
     verdictOf({}),
     verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof', drives: [] }),
   ]);
@@ -265,10 +251,9 @@ test('an older head is marked and links to the newest', async () => {
   expect(await screen.findByText('No drives on 4b71e0d yet')).toBeDefined();
 });
 
-// Bug: opening the page with no stored verdict shows nothing, or computes again on every render.
-test('with no stored verdict the page computes one once, and a failed compute can be tried again', async () => {
+test('Medium: with no stored verdict the page computes one once, and a failed compute can be tried again (bug: opening the page with no stored verdict shows nothing, or computes again on every render)', async () => {
   const user = userEvent.setup({ delay: null });
-  const failing = fakeHub([]);
+  const failing = proofHub([]);
   render(<Harness transport={failing.transport} />);
 
   expect(await screen.findByText(/The proof of PR #42 didn’t load/)).toBeDefined();
@@ -278,7 +263,7 @@ test('with no stored verdict the page computes one once, and a failed compute ca
   expect(failing.computes()).toBe(2);
   cleanup();
 
-  const working = fakeHub([], verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }));
+  const working = proofHub([], verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }));
   render(<Harness transport={working.transport} />);
   expect(await screen.findByText('Would auto-merge')).toBeDefined();
   expect(working.computes()).toBe(1);
@@ -291,10 +276,8 @@ const listHolding = (headSha: string): QueryClient => {
   return client;
 };
 
-// Bug: opening a PR whose stored verdict is for a head it has since left shows the old head's
-// verdict as the PR's, or recomputes one that is already current.
-test('opening a PR whose newest stored verdict is for an older head computes the current one, and a current one is left alone, even opened by its own address with no list cached', async () => {
-  const stale = fakeHub(
+test("Medium: opening a PR whose newest stored verdict is for an older head computes the current one, and a current one is left alone, even opened by its own address with no list cached (bug: opening a PR whose stored verdict is for a head it has since left shows the old head's verdict as the PR's, or recomputes one that is already current)", async () => {
+  const stale = proofHub(
     [verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof' })],
     verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }),
   );
@@ -303,13 +286,13 @@ test('opening a PR whose newest stored verdict is for an older head computes the
   expect(stale.computes()).toBe(1);
   cleanup();
 
-  const current = fakeHub([verdictOf({})]);
+  const current = proofHub([verdictOf({})]);
   render(<Harness transport={current.transport} client={listHolding(NEWEST_HEAD)} />);
   expect(await screen.findByText('Needs Chief')).toBeDefined();
   expect(current.computes()).toBe(0);
   cleanup();
 
-  const direct = fakeHub(
+  const direct = proofHub(
     [verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof' })],
     verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }),
     NEWEST_HEAD,
@@ -321,7 +304,7 @@ test('opening a PR whose newest stored verdict is for an older head computes the
 
 test('Medium: a one-way door labelled Needs Chief under never ask, where the hub merges it itself: reads Merges itself there and Needs Chief under gated and always ask', async () => {
   const labelUnder = async (merge: MergeApproval): Promise<string> => {
-    const hub = fakeHub([verdictOf({})], null, null, merge);
+    const hub = proofHub([verdictOf({})], null, null, merge);
     render(<Harness transport={hub.transport} />);
     const verdict = await screen.findByRole('region', { name: 'Merge verdict' });
     const text = await within(verdict).findByText(/^(Needs Chief|Merges itself)$/);
@@ -335,13 +318,13 @@ test('Medium: a one-way door labelled Needs Chief under never ask, where the hub
 });
 
 test('an address that names no pull request says so', async () => {
-  const hub = fakeHub([]);
+  const hub = proofHub([]);
   render(<Harness transport={hub.transport} address="/projects/7/pulls/abc" />);
   expect(await screen.findByText('This address names no pull request')).toBeDefined();
 });
 
 test('Medium: a waived kind read as passed or n/a is shown with its reason as waived', async () => {
-  const hub = fakeHub([
+  const hub = proofHub([
     verdictOf({ waivedKinds: [{ id: 'typecheck', reason: 'no Windows runner' }] }),
   ]);
   render(<Harness transport={hub.transport} />);
@@ -350,9 +333,8 @@ test('Medium: a waived kind read as passed or n/a is shown with its reason as wa
   expect(waived.textContent).toContain('typecheck waived: no Windows runner');
 });
 
-// Bug: a missing feature map reads as "nothing touched", so a PR with no way to be driven looks harmless.
-test('a missing feature map shows the hub’s reason where the touched paths would be', async () => {
-  const hub = fakeHub([
+test('Medium: a missing feature map shows the hub’s reason where the touched paths would be (bug: a missing feature map reads as "nothing touched", so a PR with no way to be driven looks harmless)', async () => {
+  const hub = proofHub([
     verdictOf({
       verdict: 'noProof',
       reasons: [{ kind: 'map', text: 'The repository has no feature-map.json', subjects: [] }],
@@ -367,10 +349,8 @@ test('a missing feature map shows the hub’s reason where the touched paths wou
   expect(within(coverage).queryByText('No feature-map path is touched by this PR.')).toBeNull();
 });
 
-// Bug: a server-only PR, which no drive can prove, shows an empty drive panel and a CI line that
-// reads like a failure, so the owner has nothing to judge it by.
-test('a PR touching no feature-map path shows its summary, testing and files, and says why there is no CI', async () => {
-  const hub = fakeHub([
+test('Medium: a PR touching no feature-map path shows its summary, testing and files, and says why there is no CI (bug: a server-only PR, which no drive can prove, shows an empty drive panel and a CI line that reads like a failure, so the owner has nothing to judge it by)', async () => {
+  const hub = proofHub([
     verdictOf({
       verdict: 'noProof',
       reasons: [],
@@ -401,9 +381,8 @@ test('a PR touching no feature-map path shows its summary, testing and files, an
   ).toBeDefined();
 });
 
-// Bug: the PR-content panel replaces the drive panel for a PR that does touch a feature-map path.
-test('a PR touching a feature-map path still shows the drive panel and no no-drive-needed line', async () => {
-  const hub = fakeHub([verdictOf({ drives: [] })]);
+test('Medium: a PR touching a feature-map path still shows the drive panel and no no-drive-needed line (bug: the PR-content panel replaces the drive panel for a PR that does touch a feature-map path)', async () => {
+  const hub = proofHub([verdictOf({ drives: [] })]);
   render(<Harness transport={hub.transport} />);
   expect(await screen.findByText('No drives on 9f3c2a1 yet')).toBeDefined();
   expect(screen.getByText(/every touched path counts as undriven/)).toBeDefined();

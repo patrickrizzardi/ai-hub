@@ -16,10 +16,7 @@ const fill = async (
   await user.paste(text);
 };
 
-// Bug: a key typed on this page is lost, sent in the wrong field, or stays on the page after the
-// save (as text, as an input value, or pre-filled again on reload); a bad endpoint's refusal shows
-// nowhere, or at the wrong field. Tier: Medium (the page's main flow, and a secret that must never come back).
-test('the admin saves the settings, both keys show as set, and a reload shows no key', async () => {
+test("Medium: the admin saves the settings, both keys show as set, and a reload shows no key (bug: a key typed on this page is lost, sent in the wrong field, or stays on the page after the save (as text, as an input value, or pre-filled again on reload); a bad endpoint's refusal shows nowhere, or at the wrong field)", async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeBackupHub();
   render(<BackupHarness transport={hub.transport} />);
@@ -77,9 +74,7 @@ test('the admin saves the settings, both keys show as set, and a reload shows no
   expect(everythingShown()).not.toContain('sealed-secret-value');
 });
 
-// Bug: a stored key is resent unchanged on every save, Replace sends nothing, or Clear leaves the
-// key behind. Tier: Medium (write-only keys).
-test('a set key is replaced, kept or cleared only when asked', async () => {
+test('Medium: a set key is replaced, kept or cleared only when asked (bug: a stored key is resent unchanged on every save, Replace sends nothing, or Clear leaves the key behind)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeBackupHub(backupView({ accessKeyIdSet: true, secretAccessKeySet: true }));
   render(<BackupHarness transport={hub.transport} />);
@@ -105,9 +100,7 @@ test('a set key is replaced, kept or cleared only when asked', async () => {
   expect(screen.getByLabelText('Access key id')).toBeDefined();
 });
 
-// Bug: a non-admin sees the Backups sidebar entry, the page, or an error banner that says the
-// feature exists. Tier: Medium (an admin-only page: it must not exist for anyone else).
-test('a non-admin gets no Backups entry, and a direct visit shows nothing about backups', async () => {
+test('Medium: a non-admin gets no Backups entry, and a direct visit shows nothing about backups (bug: a non-admin sees the Backups sidebar entry, the page, or an error banner that says the feature exists)', async () => {
   const hub = fakeBackupHub(backupView(), { admin: false });
   render(<BackupHarness transport={hub.transport} />);
 
@@ -118,9 +111,7 @@ test('a non-admin gets no Backups entry, and a direct visit shows nothing about 
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-// Bug: the last run shows what the page loaded with until a reload, so a run that ends is not seen.
-// Tier: Medium (live status over the websocket).
-test('a pushed run status changes the last run with no reload, and keeps what was typed', async () => {
+test('Medium: a pushed run status changes the last run with no reload, and keeps what was typed (bug: the last run shows what the page loaded with until a reload, so a run that ends is not seen)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeBackupHub(backupView({ bucket: 'hub-backups' }));
   render(<BackupHarness transport={hub.transport} />);

@@ -5,6 +5,7 @@ import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 import { HUB_PRETTIER_OPTIONS } from '../modules/rulesSync/repoFormat';
 import { parseRuleFile, renderRuleFile } from '../modules/rulesSync/ruleFile';
+import { tempDirs } from './tempDir';
 
 /*
  * The rule files the hub writes into a project's repository pass that project's own Prettier check
@@ -16,6 +17,7 @@ import { parseRuleFile, renderRuleFile } from '../modules/rulesSync/ruleFile';
 
 let h: Harness;
 let user = 0;
+const temp = tempDirs();
 
 beforeAll(async () => {
   h = await startHarness();
@@ -24,6 +26,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await h.stop();
+  await temp.removeAll();
 });
 
 const modules = async () => {
@@ -362,10 +365,9 @@ describe('a Prettier configuration the hub cannot use', () => {
   // config of its own, or getFileInfo's own resolve for the .prettierignore check) and importing a
   // prettier.config.js or .editorconfig found above it, in the temp folder, inside the hub.
   test('nothing above the scratch copy is loaded or run', async () => {
-    const { mkdtemp, writeFile, readdir } = await import('node:fs/promises');
-    const { tmpdir } = await import('node:os');
+    const { writeFile, readdir } = await import('node:fs/promises');
     const { join } = await import('node:path');
-    const planted = await mkdtemp(join(tmpdir(), 'planted-'));
+    const planted = await temp.make('planted-');
     await writeFile(
       join(planted, 'prettier.config.js'),
       `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(planted, 'ran'))}, '');\nexport default { semi: false };\n`,

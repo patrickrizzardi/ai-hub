@@ -7,9 +7,7 @@ import { guardArtifactHtml } from './reporter';
 
 const policy = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">`;
 
-// Bug: agent script runs before the policy, or the guard is dropped for a page with no <head>.
-// Tier: High (untrusted input, security).
-test('goes first in the page, after a leading doctype only', () => {
+test('High: goes first in the page, after a leading doctype only (bug: agent script runs before the policy, or the guard is dropped for a page with no <head>)', () => {
   const guarded = guardArtifactHtml(
     '<!doctype html><html><head><title>x</title><script>evil()</script></head><body></body></html>',
   );
@@ -78,11 +76,7 @@ test('the reporter sends the scroll position and no page size', () => {
   expect(guarded).not.toMatch(/type: ["']wheel["']/);
 });
 
-// Bug: a self-rendering page (its script ends with document.open(); document.write(html);
-// document.close()) lost the reporter's scroll listeners, so a mark drawn after the page scrolled
-// landed at the wrong place on the page. Tier: High (a mark's position is how the owner's feedback
-// is read).
-test('a page that rewrites itself with document.open() still reports its scroll', async () => {
+test("High: a page that rewrites itself with document.open() still reports its scroll (bug: a self-rendering page (its script ends with document.open(); document.write(html); document.close()) lost the reporter's scroll listeners, so a mark drawn after the page scrolled landed at the wrong place on the page)", async () => {
   const { page, scrolls } = runReporter();
   const before = scrolls().length;
   page.document.open();
@@ -94,9 +88,7 @@ test('a page that rewrites itself with document.open() still reports its scroll'
   expect(scrolls().length).toBeGreaterThan(before);
 });
 
-// Bug: the page is not asked where a mark's element is now, so a centred page that moves leaves the
-// mark behind. Tier: High (a mark's place is how the owner's feedback is read).
-test('a watched element is found by selector and text, and reported with its top-left', () => {
+test("High: a watched element is found by selector and text, and reported with its top-left (bug: the page is not asked where a mark's element is now, so a centred page that moves leaves the mark behind)", () => {
   const { page, posts, tell } = runReporter();
   Object.defineProperty(page.document.documentElement, 'clientWidth', { value: 1280 });
   page.document.body.innerHTML =
@@ -125,10 +117,7 @@ test('a frame that is not laid out (display: none) reports no anchors, so no mar
   expect(posts().some((data) => (data as { type?: string }).type === 'anchors')).toBe(false);
 });
 
-// Bug: a mark on an empty area of an html frame lands on the html element, whose text includes the
-// injected reporter script, so the "Points at" snippet (sent to agents) was script source.
-// Tier: Medium (what the owner's feedback says it points at).
-test('a point on the empty page reports the page text, never the reporter script', () => {
+test('Medium: a point on the empty page reports the page text, never the reporter script (bug: a mark on an empty area of an html frame lands on the html element, whose text includes the injected reporter script, so the "Points at" snippet (sent to agents) was script source)', () => {
   const { page, posts, tell } = runReporter();
   const injected = page.document.createElement('script');
   injected.setAttribute('type', 'text/plain');

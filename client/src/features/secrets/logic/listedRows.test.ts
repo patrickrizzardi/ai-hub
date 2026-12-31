@@ -14,10 +14,7 @@ const attachment = postgresAttachment({
 });
 const variables = mergeVariables([], attachment) ?? [];
 
-// Bug: a hub-held secret (the GitHub token) joins a project's list, or the search cannot find a
-// variable by where it comes from. The list's order and its leaving out the attachment's own
-// variables are ServiceVariables.test.tsx's. Tier: Medium (what the Secrets lists are made of).
-test('the list leaves out the hub-held secrets, and finds a service variable by its source', () => {
+test("Medium: the list leaves out the hub-held secrets, and finds a service variable by its source (bug: a hub-held secret (the GitHub token) joins a project's list, or the search cannot find a variable by where it comes from. The list's order and its leaving out the attachment's own variables are ServiceVariables.test.tsx's)", () => {
   const typed = secretView(31, { projectId: 2, envName: 'SENTRY_DSN', name: 'Sentry DSN' });
   const hub = secretView(32, { kind: 'git', projectId: null, envName: null });
   const rows = listedRows([typed, hub], variables);
