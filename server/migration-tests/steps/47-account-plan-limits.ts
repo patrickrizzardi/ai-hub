@@ -21,9 +21,7 @@ const step: Step = {
     fixture.accountId = await newAccount(db, fixture.userId);
   },
 
-  // Bug caught: the column added NOT NULL (an existing account cannot be read, or the add fails on a
-  // table with rows), or not jsonb (the report cannot be stored as written).
-  afterUp: async (db) => {
+  afterUp: async function highLimitsColumnNotNullOrNotJsonb(db) {
     expect(await column(db)).toEqual([{ is_nullable: 'YES', data_type: 'jsonb' }]);
     expect(
       await db.rows(`SELECT "planLimits" FROM "accounts" WHERE "id" = $1`, [fixture.accountId]),
@@ -39,8 +37,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: an account lost by the down migration, or the column left behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownLosesAccountOrLeavesColumn(db) {
     expect(await column(db)).toEqual([]);
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "accounts" WHERE "userId" = $1`, [

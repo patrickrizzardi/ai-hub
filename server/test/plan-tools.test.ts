@@ -13,6 +13,7 @@ import { repoPath } from '../modules/worktrees/paths';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
+import { untilFound } from './polling';
 
 /*
  * The planning tools as an agent calls them: the real app, database, dispatch and hub tool path,
@@ -149,14 +150,8 @@ let seededPlan: number;
 let firstPlan: number;
 
 // Waits for the stub to record something (a run, or a message sent into one).
-const until = async <T>(find: () => T | undefined): Promise<T> => {
-  for (let waited = 0; waited < 5000; waited += 5) {
-    const found = find();
-    if (found !== undefined) return found;
-    await Bun.sleep(5);
-  }
-  throw new Error('waited for the stub in vain');
-};
+const until = async <T>(find: () => T | undefined): Promise<T> =>
+  untilFound(find, { tries: 1000, intervalMs: 5, what: 'the stub recording it' });
 
 // Starts a run of the agent from the owner's chat, in the project unless told no project, and
 // answers it as the stub saw it.
@@ -547,14 +542,12 @@ const FIRST_OBJECTIVE = {
 };
 
 // Polls the database for something a turn's end writes.
-const eventually = async <T>(read: () => Promise<T | null | undefined>): Promise<T> => {
-  for (let waited = 0; waited < 5000; waited += 20) {
-    const found = await read();
-    if (found !== null && found !== undefined) return found;
-    await Bun.sleep(20);
-  }
-  throw new Error('waited for the database in vain');
-};
+const eventually = <T>(read: () => Promise<T | null | undefined>): Promise<T> =>
+  untilFound(async () => (await read()) ?? undefined, {
+    tries: 250,
+    intervalMs: 20,
+    what: 'the database row',
+  });
 
 describe('words in the message that started the running turn', () => {
   // High tier. Bug caught: the CLI stores a turn's first message only as the turn ends, so an owner

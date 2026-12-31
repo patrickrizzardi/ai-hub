@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { SDKResultMessage, SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
 
 /*
  * The usage rows a result is recorded as (modules/claude/usage.ts), through recordUsage and the
@@ -30,13 +31,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.stop();
 });
-
-const newSession = async (): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId, parentSessionId: null });
-  return id;
-};
 
 // Cumulative counters of one model, in micros and tokens.
 interface Totals {
@@ -149,7 +143,7 @@ describe('the row a result is recorded as', () => {
   ])('%s', async (_name, steps, expected) => {
     const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
     const { default: Usage } = await import('../database/models/Usage');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     let total = 0;
     for (const { handed, reported } of steps) {
       const turn = await recordUsage(
@@ -176,7 +170,7 @@ describe('the row a result is recorded as', () => {
   test('a single counter reading low does not restart the family', async () => {
     const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
     const { default: Usage } = await import('../database/models/Usage');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     await recordUsage(
       resultOf({ cost: 610_000, cacheRead: 1_050_000, output: 20_200 }),
       { id: sessionId, accountId },
@@ -199,7 +193,7 @@ describe('the row a result is recorded as', () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
     const { default: Usage } = await import('../database/models/Usage');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     await sessionStore.append({ projectKey: 'p', sessionId }, [
       costState({ cost: 600_000, cacheRead: 1_000_000, output: 20_000, thinking: 5_000 }),
     ]);
@@ -224,7 +218,7 @@ describe('the row a result is recorded as', () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
     const { default: Usage } = await import('../database/models/Usage');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const [{ handed, reported }] = incident as [Step];
     await sessionStore.append({ projectKey: 'p', sessionId }, [costState(handed as Totals)]);
     const tracked = trackUsage(sessionStore);
@@ -251,7 +245,7 @@ describe('the results of one CLI process', () => {
   test('count from the last cost-state of the main transcript the store handed over', async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const tracked = trackUsage(sessionStore);
     await sessionStore.append(
       { projectKey: 'p', sessionId },
@@ -284,7 +278,7 @@ describe('the results of one CLI process', () => {
   test('record each later result against the one before it', async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const tracked = trackUsage(sessionStore);
     await sessionStore.append({ projectKey: 'p', sessionId }, [
       costState({ cost: 603_683, cacheRead: 995_988, output: 27_804 }),
@@ -312,7 +306,7 @@ describe('the results of one CLI process', () => {
   test('record overlapping calls one after another', async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const tracked = trackUsage(sessionStore);
     await sessionStore.append({ projectKey: 'p', sessionId }, [
       costState({ cost: 603_683, cacheRead: 995_988, output: 27_804 }),

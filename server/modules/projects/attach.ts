@@ -6,7 +6,7 @@ import { shortSha as short } from '../git/git';
 import { repoGit } from '../git/repoGit';
 import { hasRepo } from '../git/repoGitRun';
 import { LibraryError } from '../library/errors';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { shownText, WorktreeError } from '../worktrees/errors';
 import { withProjectLock } from '../worktrees/lock';
 import { repoPath } from '../worktrees/paths';
@@ -160,11 +160,7 @@ export const attachGithub = async (
     refuseUnfit(project, githubUrl);
     return attachHeld(project, githubUrl);
   });
-  publishRowUpdated(userId, {
-    type: 'rowUpdated',
-    kind: 'project',
-    row: attached.project.get({ plain: true }),
-  });
+  publishRow(userId, 'project', attached.project.get({ plain: true }));
   return attached;
 };
 

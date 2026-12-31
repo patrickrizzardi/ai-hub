@@ -1,6 +1,11 @@
 import { expect } from 'bun:test';
 import type { Step } from '../step';
-import { assertLinksStayWithinAUser, assertTableGone, insertRole, roleFixture } from './25-roles';
+import {
+  assertHighLinksStayWithinAUser,
+  assertHighDownLeavesNoTable,
+  insertRole,
+  roleFixture,
+} from './25-roles';
 
 /*
  * Migration 29 (agentRuleExclusions, the rules an agent opts out of). Runs over the rows migration
@@ -9,16 +14,14 @@ import { assertLinksStayWithinAUser, assertTableGone, insertRole, roleFixture } 
 
 const step: Step = {
   afterUp: async (db) => {
-    await assertLinksStayWithinAUser(db, {
+    await assertHighLinksStayWithinAUser(db, {
       table: 'agentRuleExclusions',
       left: 'agentA',
       right: 'ruleB',
       columns: '"agentId", "ruleId"',
     });
 
-    // Bug caught: deleting a role leaving link rows behind (a ghost role on an agent), or deleting
-    // an agent's exclusions along with it (an exclusion is the agent's own choice, tied to no role).
-    await db.probe(async (q) => {
+    await db.probe(async function highRoleDeleteLeavesLinksOrDeletesAgentExclusions(q) {
       const { userA, agentA, ruleA } = roleFixture;
       const role = await insertRole(q, userA, 'Doomed');
       await q.rows(`INSERT INTO "agentRoles" ("agentId", "roleId", "userId") VALUES ($1, $2, $3)`, [
@@ -43,7 +46,7 @@ const step: Step = {
       expect(await count('agentRuleExclusions', 'agentId', agentA)).toBe(1);
     });
   },
-  afterDown: assertTableGone('agentRuleExclusions'),
+  afterDown: assertHighDownLeavesNoTable('agentRuleExclusions'),
 };
 
 export default step;

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cx } from '@/lib/cx';
+import { failureText } from '@/lib/failure';
 import { byName } from '@/lib/sort';
 
 import { useAgents, useProjects } from '../../library/api/queries';
@@ -92,7 +93,7 @@ const useLists = (page: BoardPlanPageView): Lists & { loaded: boolean; error: st
     busy: save.isPending,
     write: (ids) => save.mutate({ page, ids }),
     loaded: agents.isSuccess && org.isSuccess,
-    error: save.isError ? save.error.message : null,
+    error: failureText(save),
   };
 };
 

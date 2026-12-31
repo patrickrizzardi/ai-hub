@@ -1,3 +1,4 @@
+import { failureText } from '@/lib/failure';
 import { plural } from '@/lib/words';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useQueries } from '@tanstack/react-query';
@@ -143,7 +144,7 @@ export const BulkEditor = ({
   return (
     <Tabs defaultValue="identity" className="h-full">
       <EditorFrame
-        title={`Editing ${agents.length} agents`}
+        title={`Editing ${plural(agents.length, 'agent')}`}
         subtitle={
           <span className="flex flex-wrap gap-1.5">
             {agents.map((agent) => (
@@ -169,7 +170,7 @@ export const BulkEditor = ({
             {tab('projects', 'Projects', counts.projects)}
           </TabsList>
         }
-        footNote={stagedSummary(counts.total, `${agents.length} agents`)}
+        footNote={stagedSummary(counts.total, plural(agents.length, 'agent'))}
         footActions={
           <>
             <Button
@@ -231,9 +232,9 @@ export const BulkEditor = ({
         count={agents.length}
         toolLabels={toolLabels}
         preview={preview.data}
-        previewError={preview.isError ? preview.error.message : null}
+        previewError={failureText(preview)}
         saving={save.isPending}
-        saveError={save.isError ? save.error.message : null}
+        saveError={failureText(save)}
         onSave={onSave}
       />
     </Tabs>

@@ -29,10 +29,7 @@ const step: Step = {
     fixture.session = await newSession(db, { accountId: fixture.ran, userId: fixture.owner });
   },
 
-  // Bug caught: a NOT NULL column or one with a default, so a session from before it reads as
-  // pinned; a key without userId, so a session is pinned to another user's account; a delete of
-  // the pinned account that takes the session (or its owner) with it instead of dropping the pin.
-  afterUp: async (db) => {
+  afterUp: async function highPinnedColumnNotNullOrCrossUserPinOrAccountDeleteTakesSession(db) {
     expect(await pinColumn(db)).toEqual([{ is_nullable: 'YES', data_type: 'bigint' }]);
     expect(
       await db.rows(`SELECT "pinnedAccountId" FROM "sessions" WHERE "id" = $1`, [fixture.session]),
@@ -58,9 +55,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column or loses the session, or an up after it that
-  // brings a pin back on a session that had none.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesSessionOrUpBringsPinBack(db) {
     expect(await pinColumn(db)).toEqual([]);
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "sessions" WHERE "id" = $1`, [

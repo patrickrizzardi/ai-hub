@@ -36,6 +36,7 @@ import { updateHubSettings } from '../modules/settings/hubSettings';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { textOf as messageText } from '../modules/claude/turnInput';
+import { until as untilTrue, untilFound } from './polling';
 
 /*
  * The hub tools (modules/claude/tools/) as an agent uses them: the real app, database, dispatch,
@@ -268,24 +269,18 @@ const agentBody = (name: string, tools: Array<string>, projectIds: Array<number>
 });
 
 // Polls the stub's own state, never a timer standing in for it.
-const until = async <T>(find: () => T | undefined): Promise<T> => {
-  for (;;) {
-    const found = find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => T | undefined): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 // The dispatcher's session view says "waiting" once its wait has registered on every session it
 // waits on (waitRun.ts), which is when releasing the children can no longer beat the wait to the
 // result.
-const untilWaiting = async (userId: number, sessionId: string): Promise<void> => {
-  for (;;) {
-    const view = await h.api(userId, 'GET', `/api/v1/sessions/${sessionId}`);
-    if (view.json.state === 'waiting') return;
-    await Bun.sleep(2);
-  }
-};
+const untilWaiting = async (userId: number, sessionId: string): Promise<void> =>
+  untilTrue(
+    async () =>
+      (await h.api(userId, 'GET', `/api/v1/sessions/${sessionId}`)).json.state === 'waiting',
+    { unlimited: true, intervalMs: 2 },
+  );
 
 interface World {
   user: number;

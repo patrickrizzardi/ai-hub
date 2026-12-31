@@ -51,10 +51,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a column left behind, a row lost, or a trigger that still writes the dropped column
-  // (so every edit of a definition, a rule's text or a runbook's line fails) instead of only
-  // clearing the stored count that text was measured to.
-  afterUp: async (db) => {
+  afterUp: async function highDropLeavesColumnOrLosesRowOrTriggerWritesDroppedColumn(db) {
     expect(await editedColumns(db)).toBe(0);
     await db.probe(async (q) => {
       expect(
@@ -78,9 +75,9 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that does not bring the columns back with each row's updatedAt, or whose
-  // triggers no longer stamp them.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackDoesNotRestoreColumnsFromUpdatedAtOrTriggersStopStamping(
+    db,
+  ) {
     expect(await editedColumns(db)).toBe(3);
     expect(
       await db.rows(

@@ -21,9 +21,7 @@ const contextOf = async (hook: ReturnType<typeof toolSearchHooks>, input: HookIn
 };
 
 describe('the ToolSearch hook', () => {
-  // Medium tier. Bug caught: the text a tool group shares reaching the agent after its first call,
-  // when git_push may already have run, or not at all for a tool loaded by a keyword search.
-  test('adds the sections of the tools just loaded, once per section, before any call', async () => {
+  test('Medium: adds the sections of the tools just loaded, once per section, before any call (bug: the text a tool group shares reaching the agent after its first call, when git_push may already have run, or not at all for a tool loaded by a keyword search.)', async () => {
     const hooks = toolSearchHooks();
     expect(hooks.PostToolUse?.[0]?.matcher).toBe('ToolSearch');
     const first = await contextOf(hooks, searchResult(['mcp__hub__git_push', 'mcp__other__x']));
@@ -35,9 +33,7 @@ describe('the ToolSearch hook', () => {
     expect(later).not.toContain('It works only in a project with a GitHub repository');
   });
 
-  // Medium tier. Bug caught: a search that loads no hub tool, or a response of another shape,
-  // adding context or throwing in the hook (a throwing hook lets the CLI run without it).
-  test('adds nothing when no hub tool with shared text was loaded', async () => {
+  test('Medium: adds nothing when no hub tool with shared text was loaded (bug: a search that loads no hub tool, or a response of another shape, adding context or throwing in the hook (a throwing hook lets the CLI run without it).)', async () => {
     const hooks = toolSearchHooks();
     expect(await contextOf(hooks, searchResult(['mcp__other__x']))).toBeUndefined();
     const odd = { ...searchResult([]), tool_response: 'text' } as unknown as HookInput;

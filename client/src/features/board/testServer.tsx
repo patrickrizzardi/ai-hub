@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type {
   BoardPlanView,
   TaskEventView,
@@ -22,9 +22,9 @@ import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { BoardPage } from './BoardPage';
 import { makeTask } from './fixtures';
+import { json, owner, settle, testQueryClient } from '@/test/kit';
 
 // the signed-in user the shell's avatar names
-const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 /*
  * A small in-memory hub for the board's flow tests. The network is mocked at the HTTP boundary:
@@ -56,9 +56,6 @@ export interface BoardServer {
   readonly push: (frame: unknown) => Promise<void>;
 }
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
 interface FakeSocket extends SocketLike {
   readyState: number;
 }
@@ -73,10 +70,6 @@ const fakeSocket = (): FakeSocket => ({
 });
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 interface MoveBody {
   version: number;
@@ -351,12 +344,7 @@ export const BoardHarness = ({
   readonly path?: string;
   readonly element?: ReactElement;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

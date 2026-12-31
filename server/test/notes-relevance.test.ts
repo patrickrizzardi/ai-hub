@@ -8,6 +8,7 @@ import { recordNoteInjections } from '../modules/notes/injections';
 import type { IndexedNote, IndexedRule, PickAnswer, RulePicker } from '../modules/relevance/picker';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
+import { agentBody } from './seeds';
 
 /*
  * Relevance notes through the one picker call (card #236), through the real app and a real
@@ -127,20 +128,6 @@ const receivedBy = (sessionId: string): Array<string> =>
       typeof prompt === 'string' ? prompt : textOf((prompt.at(-1) ?? '') as Message),
     );
 
-const agentBody = (name: string, projectIds: Array<number>, roleIds: Array<number> = []) => ({
-  name,
-  definition: `You are ${name}.`,
-  defaultModel: 'haiku',
-  defaultEffort: 'low',
-  tools: ['Read'],
-  ruleIds: [],
-  runbookIds: [],
-  roleIds,
-  excludedRuleIds: [],
-  excludedRunbookIds: [],
-  projectIds,
-});
-
 // One user with an account, a project and another, a role, the agent under test (holding the role),
 // a peer agent holding no role, and a stranger with an agent of their own.
 const world = async () => {
@@ -151,7 +138,12 @@ const world = async () => {
     h.newProject(user, 'Away'),
     h.newRole(user, 'Held'),
   ]);
-  const created = await h.api(user, 'POST', '/api/v1/agents', agentBody('Helper', [home], [role]));
+  const created = await h.api(
+    user,
+    'POST',
+    '/api/v1/agents',
+    agentBody({ name: 'Helper', projectIds: [home], roleIds: [role] }),
+  );
   expect(created.status).toBe(201);
   const [peer, strangerAgent] = await Promise.all([
     h.newAgent(user, { name: 'Peer', projectIds: [home] }),
@@ -225,7 +217,7 @@ describe('one picker call per kind', () => {
     });
     expect(rule.status).toBe(201);
     const put = await h.api(w.user, 'PUT', `/api/v1/agents/${w.agent}`, {
-      ...agentBody('Helper', [w.home], [w.role]),
+      ...agentBody({ name: 'Helper', projectIds: [w.home], roleIds: [w.role] }),
       ruleIds: [rule.json.id],
     });
     expect(put.status).toBe(200);
@@ -253,7 +245,7 @@ describe('one picker call per kind', () => {
     const attach = async (agentId: number): Promise<void> => {
       const view = await h.api(w.user, 'GET', `/api/v1/agents/${agentId}`);
       const put = await h.api(w.user, 'PUT', `/api/v1/agents/${agentId}`, {
-        ...agentBody(view.json.name, [w.home]),
+        ...agentBody({ name: view.json.name, projectIds: [w.home] }),
         ruleIds: [ruleId],
       });
       expect(put.status).toBe(200);
@@ -431,7 +423,7 @@ describe('the notes of a set of projects offered to the picker', () => {
       w.user,
       'PUT',
       `/api/v1/agents/${w.agent}`,
-      agentBody('Helper', [w.home, w.away], [w.role]),
+      agentBody({ name: 'Helper', projectIds: [w.home, w.away], roleIds: [w.role] }),
     );
     expect(widened.status).toBe(200);
     const global = await noteFor(w.user, w.agent, { title: 'Global note' });
@@ -569,7 +561,7 @@ describe('a picked note', () => {
       projectId: null,
     });
     const put = await h.api(w.user, 'PUT', `/api/v1/agents/${w.agent}`, {
-      ...agentBody('Helper', [w.home], [w.role]),
+      ...agentBody({ name: 'Helper', projectIds: [w.home], roleIds: [w.role] }),
       ruleIds: [rule.json.id],
     });
     expect(put.status).toBe(200);

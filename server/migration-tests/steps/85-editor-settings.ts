@@ -15,10 +15,9 @@ const step: Step = {
     fixture.user = await newUser(db, 'owner');
   },
 
-  // Bug caught: a row made for every user at migrate time (the hub would read stored settings
-  // nobody chose), a check that lets a non-object in (every editor's seed would fail on it), a row
-  // for a user that does not exist, or a user's delete that leaves the row behind.
-  afterUp: async (db) => {
+  afterUp: async function highRowMadeForEveryUserOrNonObjectAllowedOrOrphanRowOrUserDeleteLeavesRow(
+    db,
+  ) {
     expect(await db.count('SELECT count(*)::int AS "n" FROM "editorSettings"')).toBe(0);
     await db.probe(async (q) => {
       expect(
@@ -38,8 +37,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(await db.rows(`SELECT to_regclass('"editorSettings"') AS "t"`)).toEqual([{ t: null }]);
   },
 };

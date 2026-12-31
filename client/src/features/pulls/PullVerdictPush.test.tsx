@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
 import type { ReactElement } from 'react';
@@ -11,6 +11,7 @@ import { TransportProvider } from '../library/api/http';
 import type { Project } from '../library/api/types';
 import { usePullVerdictSocket } from './api/usePullVerdictSocket';
 import { ProjectPullList } from './list/ProjectPullList';
+import { testQueryClient } from '@/test/kit';
 
 /*
  * The pull list kept live by the hub's pullVerdict pushes, through the real list and the real
@@ -150,9 +151,7 @@ test('Medium: a pushed verdict appears on the open list, and one for a new head 
     ),
   ]);
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={testQueryClient()}>
       <TransportProvider transport={hub.transport}>
         <MemoryRouter>
           <LiveList />
@@ -204,9 +203,7 @@ test('Medium: a pushed pull update swapping the row loses its verdict, or paints
   });
   const hub = fakeHub([listOf(known)]);
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={testQueryClient()}>
       <TransportProvider transport={hub.transport}>
         <MemoryRouter>
           <LiveList />

@@ -104,9 +104,7 @@ const step: Step = {
     expect(before).toHaveLength(stored.length);
   },
 
-  // Bug caught: a stored entry changed or lost by the type change, or an up that fails on a column
-  // already of its type (a rerun).
-  afterUp: async (db) => {
+  afterUp: async function highTypeChangeLosesEntriesOrFailsOnRerun(db) {
     expect(await payloadType(db)).toBe('json');
     // an old row keeps the text jsonb gave it, so later resumes send it the same way every time
     expect(await storedTexts(db, fixture.sessionId)).toEqual(before);
@@ -116,10 +114,7 @@ const step: Step = {
     });
   },
 
-  // The bug that shipped. Bug caught: a transcript entry handed back on resume with its keys in
-  // another order than the CLI wrote them (a tool call's input above all), which changes the prompt
-  // the model reads and misses the prompt cache from that entry on.
-  atLatest: async (db) => {
+  atLatest: async function highShippedTranscriptEntryKeysReorderedOnResumeMissPromptCache(db) {
     const { sessionStore } = await import('../../modules/claude/sessionStore');
     const sessionId = await newSession(db, fixture);
     const appended = entries();
@@ -133,9 +128,7 @@ const step: Step = {
     ).toEqual(asWritten);
   },
 
-  // Bug caught: a stored entry changed or lost by the type change back, a down that leaves `json`,
-  // or a down that fails on a column already `jsonb` (a rerun).
-  afterDown: async (db) => {
+  afterDown: async function highTypeChangeBackLosesEntriesOrFailsOnRerun(db) {
     expect(await payloadType(db)).toBe('jsonb');
     expect(await storedTexts(db, fixture.sessionId)).toEqual(before);
     await db.probe(async (q) => {

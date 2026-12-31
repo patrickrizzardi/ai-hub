@@ -9,6 +9,7 @@ import { textVersion } from '../modules/library/itemText';
 import { sameJobAuthors } from '../modules/library/sameJob';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * Library change requests that never go stale (library/changePropose.ts, changeFold.ts, changes.ts;
@@ -106,13 +107,8 @@ afterAll(async () => {
 });
 
 // Polls the hub's own state, never a timer standing in for it.
-const until = async <T>(find: () => T | undefined): Promise<T> => {
-  for (;;) {
-    const found = find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => T | undefined): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 const WRITE_TOOLS = [
   'mcp__hub__write_agent',

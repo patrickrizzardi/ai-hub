@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { agentBody } from './seeds';
 
 /*
  * One cross-user negative per library resource type, the minimum the Backend SOP asks for: the
@@ -92,32 +93,46 @@ describe('an agent that links another user’s rule or runbook', () => {
       const item = resources.find(([, itemPath]) => itemPath === path)?.[2] ?? {};
       const theirs = await h.api(userA, 'POST', path, item);
       expect(theirs.status).toBe(201);
-      const agentBody = (links: Array<number>) => ({
-        name: 'A',
-        definition: '',
-        defaultModel: 'sonnet',
-        defaultEffort: 'low',
-        tools: [],
-        ruleIds: [],
-        runbookIds: [],
-        projectIds: [],
-        roleIds: [],
-        excludedRuleIds: [],
-        excludedRunbookIds: [],
-        [linkField]: links,
-      });
 
-      const refused = await h.api(userB, 'POST', '/api/v1/agents', agentBody([theirs.json.id]));
+      const refused = await h.api(
+        userB,
+        'POST',
+        '/api/v1/agents',
+        agentBody({
+          name: 'A',
+          definition: '',
+          defaultModel: 'sonnet',
+          tools: [],
+          [linkField]: [theirs.json.id],
+        }),
+      );
       expect(refused.status).toBe(404);
       expect((await h.api(userB, 'GET', '/api/v1/agents')).json).toEqual([]);
 
-      const mine = await h.api(userB, 'POST', '/api/v1/agents', agentBody([]));
+      const mine = await h.api(
+        userB,
+        'POST',
+        '/api/v1/agents',
+        agentBody({
+          name: 'A',
+          definition: '',
+          defaultModel: 'sonnet',
+          tools: [],
+          [linkField]: [],
+        }),
+      );
       expect(mine.status).toBe(201);
       const updated = await h.api(
         userB,
         'PUT',
         `/api/v1/agents/${mine.json.id}`,
-        agentBody([theirs.json.id]),
+        agentBody({
+          name: 'A',
+          definition: '',
+          defaultModel: 'sonnet',
+          tools: [],
+          [linkField]: [theirs.json.id],
+        }),
       );
       expect(updated.status).toBe(404);
       expect((await h.api(userB, 'GET', `/api/v1/agents/${mine.json.id}`)).json[linkField]).toEqual(

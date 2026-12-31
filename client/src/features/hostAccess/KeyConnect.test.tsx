@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -10,6 +10,7 @@ import type { ServerConnection, ServerView } from '@shared/validation/Server';
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { KeyDialog } from './components/KeyDialog';
+import { json, testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -49,11 +50,6 @@ const fakeHub = ({
   readonly confirm?: ServerConnection;
 }): Hub => {
   const requests: Hub['requests'] = [];
-  const json = (body: unknown): Response =>
-    new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
   const transport: Transport = {
     openSocket: null,
     fetch: async (input, init) => {
@@ -87,9 +83,7 @@ const fakeHub = ({
 };
 
 const Harness = ({ hub }: { readonly hub: Hub }): ReactElement => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = testQueryClient();
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

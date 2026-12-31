@@ -14,7 +14,7 @@ import type {
 import type { SshAccessStanding } from '../../../shared/validation/LibraryChange';
 import { sshAdminHubTools, sshObserveHubTools } from '../../../shared/validation/Claude';
 import type { SshAccessHubToolName } from '../../../shared/validation/Claude';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { attempt, HostAccessError, parseInput } from './errors';
 import type { HostAccessResult } from './errors';
 import { findUntilTarget } from './sshUntilTarget';
@@ -79,7 +79,7 @@ const noLiveAccess = (kind: SshAccessKind): HostAccessError =>
 
 const publish = (userId: number, rows: ReadonlyArray<AccessRow>): void => {
   for (const row of rows) {
-    publishRowUpdated(userId, { type: 'rowUpdated', kind: 'sshAccess', row: viewOf(row) });
+    publishRow(userId, 'sshAccess', viewOf(row));
   }
 };
 

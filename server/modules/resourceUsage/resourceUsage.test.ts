@@ -30,9 +30,7 @@ afterEach(async () => {
 });
 
 describe('parseStat', () => {
-  // Bug caught: counting fields from the start of the line, so a process named "a b) c" (a name
-  // may hold spaces and parentheses) shifts every field and reads the wrong CPU and memory.
-  test('reads the fields after the last parenthesis, and sums the waited-for children', () => {
+  test('High: reads the fields after the last parenthesis, and sums the waited-for children (bug: counting fields from the start of the line, so a process named "a b) c" (a name may hold spaces and parentheses) shifts every field and reads the wrong CPU and memory)', () => {
     const line = `42 (a b) c) S 7 0 0 0 0 0 0 0 0 0 100 20 3 4 20 0 1 0 0 0 5 0 0`;
     expect(parseStat(line)).toEqual({
       pid: 42,
@@ -46,9 +44,7 @@ describe('parseStat', () => {
 });
 
 describe('the machine files', () => {
-  // Bug caught: counting idle or iowait as busy, adding guest time twice, or taking MemFree for
-  // available memory (the machine would read as full with a warm page cache).
-  test('busy is all but idle and iowait; used is total less available', () => {
+  test('High: busy is all but idle and iowait; used is total less available (bug: counting idle or iowait as busy, adding guest time twice, or taking MemFree for available memory (the machine would read as full with a warm page cache))', () => {
     const text = 'cpu  100 10 50 800 40 5 5 0 99 99\ncpu0 1 1 1 1 1 1 1 1\ncpu1 1 1 1 1 1 1 1 1\n';
     expect(parseMachineCpu(text)).toEqual({ busy: 170, total: 1010, cores: 2 });
     expect(parseMachineMemory('MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 400 kB\n')).toEqual({
@@ -61,10 +57,7 @@ describe('the machine files', () => {
 });
 
 describe('the process tree', () => {
-  // Bug caught: a tree that takes a process of another session or the hub's own, one that loops on
-  // a pid that is its own ancestor, one that fails when a process ended after the listing (a
-  // folder with no stat file), and a tool list that includes the CLI's own processes.
-  test('walks down from the root only, skips what ended, and lists the CLI’s children', async () => {
+  test("High: walks down from the root only, skips what ended, and lists the CLI’s children (bug: a tree that takes a process of another session or the hub's own, one that loops on a pid that is its own ancestor, one that fails when a process ended after the listing (a folder with no stat file), and a tool list that includes the CLI's own processes)", async () => {
     await proc.set({ pid: 10, parentPid: 1, name: 'bwrap', rssPages: 1 });
     await proc.set({ pid: 11, parentPid: 10, name: 'bun', rssPages: 2 });
     await proc.set({ pid: 12, parentPid: 11, name: 'claude', rssPages: 4 });
@@ -125,11 +118,7 @@ const sampleAt = (
 });
 
 describe('the minute aggregator', () => {
-  // Bug caught: an average over only the readings a series was present in (a session that ran for
-  // 10 s of a minute shown as using its memory all minute), a peak that is the average, a minute
-  // closed early or never, a minute with no readings of its own written, and the machine's row
-  // missing in a minute nothing ran (which the history would show as a gap).
-  test('averages over the minute’s readings, keeps the peak, closes on the next minute', () => {
+  test("High: averages over the minute’s readings, keeps the peak, closes on the next minute (bug: an average over only the readings a series was present in (a session that ran for 10 s of a minute shown as using its memory all minute), a peak that is the average, a minute closed early or never, a minute with no readings of its own written, and the machine's row missing in a minute nothing ran (which the history would show as a gap))", () => {
     const aggregator = createMinuteAggregator();
     expect(aggregator.add(sampleAt('2026-11-30T12:00:00Z', 100, 2))).toEqual([]);
     expect(aggregator.add(sampleAt('2026-11-30T12:00:05Z', 300, 4))).toEqual([]);

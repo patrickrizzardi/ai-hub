@@ -1,6 +1,6 @@
 import type BoardPlan from '../../database/models/BoardPlan';
 import type { TaskStatus } from '../../../shared/validation/Board';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { viewOfPlan } from './views';
 
 /*
@@ -12,7 +12,7 @@ import { viewOfPlan } from './views';
 
 // Tells the user's clients a plan changed, without its body or record fields.
 export const publishPlan = (userId: number, plan: BoardPlan): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
+  publishRow(userId, 'boardPlan', viewOfPlan(plan));
 };
 
 // A plan an edit moved into done or cancelled, told once the edit has committed, with who moved it

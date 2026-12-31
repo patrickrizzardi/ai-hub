@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
@@ -13,6 +14,7 @@ import type { DoorVerdict } from './api/queries';
 import { pullListKeys } from './api/pullListQueries';
 import { PrProofPage } from './PrProofPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
+import { json, testQueryClient } from '@/test/kit';
 
 /*
  * The PR proof page through the real component tree, the network mocked at the HTTP boundary: the
@@ -109,8 +111,6 @@ const fakeHub = (
   merge: MergeApproval = 'gated',
 ): Hub => {
   let computeCalls = 0;
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   return {
     computes: () => computeCalls,
     transport: {
@@ -183,8 +183,7 @@ afterAll(() => {
 
 afterEach(cleanup);
 
-const newClient = (): QueryClient =>
-  new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+const newClient = (): QueryClient => testQueryClient();
 
 const Harness = ({
   transport,

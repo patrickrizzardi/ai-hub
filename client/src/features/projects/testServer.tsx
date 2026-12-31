@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -38,6 +38,7 @@ import { ArtifactsPage } from '../artifacts/ArtifactsPage';
 import { fakeEditor, json } from './fakeEditor';
 import { pauseAllOf } from './fakePauseAll';
 import { ProjectsPage } from './ProjectsPage';
+import { heldGate, later, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Projects page's flow tests. The network is mocked at the HTTP
@@ -162,12 +163,6 @@ interface Hold {
 }
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
-
-const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toISOString();
 
 /** What the Plan section can change of a seeded plan: its own verifier list, and the version. */
 interface PlanEdits {
@@ -500,14 +495,8 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       return done;
     },
     holdNext: (method, path) => {
-      let release = (): void => undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let answered = (_body: unknown): void => undefined;
-      const reached = new Promise<unknown>((resolve) => {
-        answered = resolve;
-      });
+      const { promise: gate, release } = heldGate();
+      const { promise: reached, release: answered } = heldGate<unknown>();
       holds.push({ method, path, answered, gate });
       return { answered: reached, release };
     },
@@ -570,12 +559,7 @@ export const ProjectsHarness = ({
   readonly transport: Transport;
   readonly entry?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

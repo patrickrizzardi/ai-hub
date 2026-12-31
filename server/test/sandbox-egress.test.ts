@@ -10,6 +10,7 @@ import type { Writable } from 'node:stream';
 import { listPidsSync } from '../modules/procPids';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * What a confined agent can reach over the network (modules/claude/confine.ts, sandbox/egress.ts,
@@ -262,7 +263,7 @@ const liveCommands = (): Array<Array<string>> =>
 // Polls `done` until it holds, for at most half a second: process starts and deaths are the
 // kernel's, with no event to wait on.
 const eventually = async (done: () => boolean): Promise<void> => {
-  for (let tries = 0; tries < 100 && !done(); tries += 1) await Bun.sleep(5);
+  await until(done, { tries: 101, intervalMs: 5, onTimeout: 'false' });
 };
 
 describe("the egress's lifetime", () => {

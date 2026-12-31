@@ -41,9 +41,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: an up that guesses an editor, archiver, reason or blockedBy for rows written before
-  // it, so the owner reads a made-up audit trail as true.
-  afterUp: async (db) => {
+  afterUp: async function highUpGuessesEditorArchiverReasonOrBlockedByForOldRows(db) {
     for (const id of [fixture.live, fixture.archived]) {
       expect(
         await db.rows(
@@ -65,10 +63,7 @@ const step: Step = {
       await db.rows(`SELECT "blockedBy" FROM "taskEvents" WHERE "id" = $1`, [fixture.event]),
     ).toEqual([{ blockedBy: null }]);
 
-    // Bug caught: a record the database lets drift (an archive record on a live note, a reason past
-    // 500 characters or empty, an agent id on an owner's edit, a blockedBy on a line that is not a
-    // move into blocked or names nobody the board knows).
-    await db.probe(async (q) => {
+    await db.probe(async function highDatabaseLetsAuditRecordDrift(q) {
       const { live } = fixture;
       const refusal = async (set: string, bind: Array<unknown> = []): Promise<string | null> =>
         q.refusal(`UPDATE "notes" SET ${set} WHERE "id" = ${live}`, bind);
@@ -107,9 +102,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that loses a note or an event, or leaves a column behind for the code
-  // before 139 to trip on.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLosesNoteOrEventOrLeavesColumnBehind(db) {
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "notes" WHERE "id" = ANY($1)`, [
         [fixture.live, fixture.archived],

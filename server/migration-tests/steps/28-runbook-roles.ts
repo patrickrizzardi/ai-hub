@@ -1,5 +1,5 @@
 import type { Step } from '../step';
-import { assertLinksStayWithinAUser, assertTableGone } from './25-roles';
+import { assertHighLinksStayWithinAUser, assertHighDownLeavesNoTable } from './25-roles';
 
 /*
  * Migration 28 (runbookRoles, the roles a runbook is offered to). Runs over the rows migration 25's step seeded.
@@ -7,13 +7,13 @@ import { assertLinksStayWithinAUser, assertTableGone } from './25-roles';
 
 const step: Step = {
   afterUp: async (db) =>
-    assertLinksStayWithinAUser(db, {
+    assertHighLinksStayWithinAUser(db, {
       table: 'runbookRoles',
       left: 'runbookA',
       right: 'roleB',
       columns: '"runbookId", "roleId"',
     }),
-  afterDown: assertTableGone('runbookRoles'),
+  afterDown: assertHighDownLeavesNoTable('runbookRoles'),
 };
 
 export default step;

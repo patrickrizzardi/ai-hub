@@ -13,7 +13,7 @@ import { Icon } from '@/components/ui/Icon';
 import { PageLoading } from '@/components/ui/PageLoading';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { cx } from '@/lib/cx';
-import { describeFailure } from '@/lib/failure';
+import { failureText } from '@/lib/failure';
 
 import {
   useMissingToolchains,
@@ -186,7 +186,7 @@ export const ProjectToolchains = ({
       (a, b): number =>
         Number(missingNames.has(b.toolchain)) - Number(missingNames.has(a.toolchain)),
     );
-  const refusal = save.isError ? describeFailure(save.error).message : null;
+  const refusal = failureText(save);
   return (
     <div data-focus-landing tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
       <div className="mx-auto flex w-full max-w-[900px] flex-col gap-[22px] px-8 pt-6 pb-14 max-sm:gap-5 max-sm:px-4 max-sm:pt-4 max-sm:pb-10">

@@ -35,6 +35,7 @@ import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 import { scratchName } from './template-database';
+import { until } from './polling';
 
 /*
  * The services' instance lifecycle (modules/services/instances.ts, state.ts, keeper.ts,
@@ -174,11 +175,14 @@ const driveToRecovery = async (
 // What `read` answers once `done` holds for it, waiting on the work a timer began (a lease ending,
 // the idle stop), which runs on its own; the last answer when it never does.
 const eventually = async <T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> => {
-  let value = await read();
-  for (let i = 0; i < 100 && !done(value); i += 1) {
-    await Bun.sleep(2);
-    value = await read();
-  }
+  let value!: T;
+  await until(
+    async () => {
+      value = await read();
+      return done(value);
+    },
+    { tries: 101, intervalMs: 2, onTimeout: 'false' },
+  );
   return value;
 };
 

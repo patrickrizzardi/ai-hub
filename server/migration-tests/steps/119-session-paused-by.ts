@@ -23,9 +23,7 @@ const step: Step = {
     await db.rows(`UPDATE "sessions" SET "paused" = true WHERE "id" = $1`, [fixture.pausedBefore]);
   },
 
-  // Bug caught: an existing paused session given a root (a resume of someone's session would wake
-  // it); a marker that is not stored as written.
-  afterUp: async (db) => {
+  afterUp: async function highExistingPausedSessionGivenRootOrMarkerNotStoredAsWritten(db) {
     expect(await db.one(markerOf, [fixture.pausedBefore])).toEqual({
       paused: true,
       pausedBy: null,
@@ -46,8 +44,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: the down changing the paused flag along with the column.
-  afterDown: async (db) => {
+  afterDown: async function highDownChangesPausedFlagWithColumn(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

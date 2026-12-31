@@ -4,10 +4,6 @@ import { boardHeldTools, ClaimSchema } from './Board';
 import { CLAIM_EVIDENCE_MAX } from './ClaimEvidence';
 import type { BoardScope, TaskStatus } from './Board';
 
-// High tier (authorization: these tools are handed to the agent's sessions). Bug caught: a board
-// setting that grants nothing (a grant holder that cannot see or move the cards it is allowed to),
-// one that grants too much (move_task to an agent with only boardScope all, or reads to an agent with
-// neither), or a tool listed twice or with an unstable reason when both settings hold it.
 const cases: Array<
   [
     name: string,
@@ -72,7 +68,7 @@ const cases: Array<
   ],
 ];
 
-describe('boardHeldTools', () => {
+describe('High: boardHeldTools (bug: a board setting that grants nothing (a grant holder that cannot see or move the cards it is allowed to), one that grants too much (move_task to an agent with only boardScope all, or reads to an agent with neither), or a tool listed twice or with an unstable reason when both settings hold it)', () => {
   test.each(cases)('%s', (_name, boardScope, grants, boardAdmin, held) => {
     expect(
       boardHeldTools({ boardScope, grants, boardAdmin }).map(({ tool, by }) => `${tool} by ${by}`),
@@ -80,9 +76,7 @@ describe('boardHeldTools', () => {
   });
 });
 
-// Medium tier. Bug caught: a claim's evidence cut at the old 2,000 characters (a worker's test
-// output refused), the new 4,000 not enforced, or the criterion's own 2,000 limit moved with it.
-describe('ClaimSchema limits', () => {
+describe("Medium: ClaimSchema limits (bug: a claim's evidence cut at the old 2,000 characters (a worker's test output refused), the new 4,000 not enforced, or the criterion's own 2,000 limit moved with it.)", () => {
   test.each([
     ['evidence at the limit', 'criterion', 'x'.repeat(CLAIM_EVIDENCE_MAX), true],
     ['evidence one past the limit', 'criterion', 'x'.repeat(CLAIM_EVIDENCE_MAX + 1), false],

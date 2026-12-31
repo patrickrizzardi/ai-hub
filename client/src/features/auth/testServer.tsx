@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { createMemoryRouter, Navigate, Outlet, RouterProvider } from 'react-router';
 import * as v from 'valibot';
@@ -19,6 +20,7 @@ import { useReconnectingSocket } from '../library/api/useReconnectingSocket';
 import { AccountPage } from './AccountPage';
 import { withSignIn } from './routes';
 import { useAccountMenu } from './useAccountMenu';
+import { testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the sign-in flow tests. The network is mocked at the HTTP boundary (the
@@ -225,9 +227,7 @@ export const renderAuthApp = (
   readonly router: ReturnType<typeof createMemoryRouter>;
   readonly client: QueryClient;
 } => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = testQueryClient();
   const router = createMemoryRouter(
     withSignIn({
       element: <Shell />,

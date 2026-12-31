@@ -6,6 +6,7 @@ import type { StartTurn } from '../modules/sessions/turns';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
+import { until } from './polling';
 
 /*
  * A hub message (the wake-up a lead gets when a worker reports) sent into a lead's running turn in
@@ -199,17 +200,12 @@ const owned = (sessionId: string, from: string | null = null) => ({
 });
 
 const LIVENESS_LIMIT_MS = 30_000;
-const until = async (condition: () => boolean, evidence?: () => unknown): Promise<void> => {
-  const startedAt = performance.now();
-  while (!condition()) {
-    if (performance.now() - startedAt > LIVENESS_LIMIT_MS) {
-      throw new Error(
-        `the condition never held in ${LIVENESS_LIMIT_MS} ms: ${JSON.stringify(evidence?.() ?? 'no state captured')}`,
-      );
-    }
-    await Bun.sleep(2);
-  }
-};
+const awaitCondition = (condition: () => boolean, evidence?: () => unknown): Promise<void> =>
+  until(condition, {
+    timeoutMs: LIVENESS_LIMIT_MS,
+    intervalMs: 2,
+    evidence: () => evidence?.() ?? 'no state captured',
+  });
 
 const deliveredIds = (events: Array<SessionEvent>): Array<string> =>
   events.flatMap((event) => (event.type === 'messageDelivered' ? [event.id] : []));
@@ -262,7 +258,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       yield result();
     });
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 1);
+    await awaitCondition(() => lead.turns.length === 1);
     const ended: TurnResult = await (lead.turns[0] as Turn).done;
     expect(lead.turns).toHaveLength(1);
     expect(ended.undelivered).toEqual([]);
@@ -304,7 +300,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 2);
+    await awaitCondition(() => lead.turns.length === 2);
     expect(lead.prompts[1]).toBe(WAKE);
     const second: TurnResult = await (lead.turns[1] as Turn).done;
     expect(second.undelivered).toEqual([]);
@@ -345,7 +341,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 2);
+    await awaitCondition(() => lead.turns.length === 2);
     await (lead.turns[1] as Turn).done;
     expect(told).toHaveLength(1);
     expect(deliveredIds(lead.events)).toContain(told[0] ?? '');
@@ -377,7 +373,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 2);
+    await awaitCondition(() => lead.turns.length === 2);
     expect(lead.prompts[1]).toBe(WAKE);
     expect(((await (lead.turns[0] as Turn).done) as TurnResult).undelivered).toEqual([]);
     await (lead.turns[1] as Turn).done;
@@ -416,7 +412,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     });
     try {
       deliver(owned(lead.sessionId), 'hello', lead.start, false);
-      await until(() => lead.turns.length === 1);
+      await awaitCondition(() => lead.turns.length === 1);
       const ended: TurnResult = await (lead.turns[0] as Turn).done;
       expect(sentDuringWrite).toBe(true);
       expect(lead.turns).toHaveLength(1);
@@ -472,7 +468,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => reported.length > 0, stateOfRuns);
+    await awaitCondition(() => reported.length > 0, stateOfRuns);
     try {
       expect(worker.turns).toHaveLength(2);
       expect(reported).toHaveLength(1);
@@ -518,7 +514,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       }
     });
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => reported.length > 0);
+    await awaitCondition(() => reported.length > 0);
     expect(worker.turns).toHaveLength(1);
     expect(reported).toHaveLength(1);
     expect(reported[0]).toContain('REPORT-A task A is done');
@@ -545,7 +541,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       yield result();
     });
     deliver(owned(worker.sessionId), 'task please', worker.start, false);
-    await until(() => reported.length > 0);
+    await awaitCondition(() => reported.length > 0);
     expect(reported[0]).toContain('Its closing reply:\nONLY reply');
     expect(reported[0]).not.toContain('Reply 1 of');
   });
@@ -578,8 +574,8 @@ describe('a hub message sent into a turn in its last moments', () => {
       yield result();
     });
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => failures > 0);
-    await until(() => dispatcherOf(worker.sessionId) !== undefined);
+    await awaitCondition(() => failures > 0);
+    await awaitCondition(() => dispatcherOf(worker.sessionId) !== undefined);
     expect(dispatcherOf(worker.sessionId)).toBe(dispatcher);
     expect(hasOwedReport(worker.sessionId)).toBe(true);
     const [entry] = await runWait(
@@ -655,8 +651,8 @@ describe('a hub message sent into a turn in its last moments', () => {
         yield result();
       });
       deliver(owned(worker.sessionId), 'task P please', worker.start, false);
-      await until(() => failures > 0);
-      await until(() => hasOwedReport(worker.sessionId));
+      await awaitCondition(() => failures > 0);
+      await awaitCondition(() => hasOwedReport(worker.sessionId));
       const waitOnWorker = async () =>
         runWait(
           { userId, sessionId: lead.sessionId },
@@ -744,8 +740,8 @@ describe('a hub message sent into a turn in its last moments', () => {
       );
     scriptReply('REPORT-A task A is done');
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => failures > 0);
-    await until(() => hasOwedReport(worker.sessionId));
+    await awaitCondition(() => failures > 0);
+    await awaitCondition(() => hasOwedReport(worker.sessionId));
     scriptReply('REPORT-B task B is done');
     deliver(owned(worker.sessionId), 'task B please', worker.start, false);
     const [taken] = await wait();
@@ -794,7 +790,7 @@ describe('a late result whose usage is not recorded at first', () => {
     });
     try {
       deliver(owned(lead.sessionId), 'hello', lead.start, false);
-      await until(() => lead.turns.length === 1);
+      await awaitCondition(() => lead.turns.length === 1);
       return await (lead.turns[0] as Turn).done;
     } finally {
       Usage.removeHook('beforeBulkCreate', hookName);
@@ -869,7 +865,7 @@ describe('a first result whose usage is not recorded at first', () => {
     });
     try {
       deliver(owned(lead.sessionId), 'hello', lead.start, false);
-      await until(() => lead.turns.length === 1);
+      await awaitCondition(() => lead.turns.length === 1);
       return await (lead.turns[0] as Turn).done;
     } finally {
       Usage.removeHook('beforeBulkCreate', hookName);

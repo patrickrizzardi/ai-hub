@@ -8,7 +8,7 @@ import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
 import { findUnmeasuredNoteIds, measureNote } from '../notes/counts';
 import { findItemAgents } from './agents';
 import { pushAgents } from './agentStatus';
-import { publishRowUpdated } from './rowUpdated';
+import { publishRow } from './rowUpdated';
 import { viewOfRule } from './rules';
 import { viewOfRunbook } from './runbooks';
 
@@ -110,20 +110,12 @@ const pushRow = async (table: LibraryTable, userId: number, id: number): Promise
   if (table === 'rules') {
     const row = await Rule.findByPk(id);
     if (row === null) return;
-    publishRowUpdated(userId, {
-      type: 'rowUpdated',
-      kind: 'rule',
-      row: await viewOfRule(row),
-    });
+    publishRow(userId, 'rule', await viewOfRule(row));
     await pushItemAgents(userId, 'rule', id);
   } else {
     const row = await Runbook.findByPk(id);
     if (row === null) return;
-    publishRowUpdated(userId, {
-      type: 'rowUpdated',
-      kind: 'runbook',
-      row: await viewOfRunbook(row),
-    });
+    publishRow(userId, 'runbook', await viewOfRunbook(row));
     await pushItemAgents(userId, 'runbook', id);
   }
 };

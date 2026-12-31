@@ -5,11 +5,13 @@ import { Link } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { DenseHeaderRow, DenseList, DenseRow } from '@/components/ui/DenseRow';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 import { PageFailed } from '@/components/ui/PageFailed';
 import { Spinner } from '@/components/ui/Spinner';
 import { ToolChip } from '@/components/ui/ToolChip';
 import { TokenSummary } from '@/components/ui/TokenSummary';
 import { inBackground } from '@/lib/background';
+import { cx } from '@/lib/cx';
 import { byName } from '@/lib/sort';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import type { McpServerView } from '@shared/validation/McpServer';
@@ -75,10 +77,7 @@ const McpRow = ({
           )}
           <span>
             <McpToolWords server={server} /> Add or edit it in{' '}
-            <Link
-              to="/settings/mcp"
-              className="text-acc underline decoration-acc-dash underline-offset-2"
-            >
+            <Link to="/settings/mcp" className={LINK_CLASS_TIGHT}>
               Settings › MCP servers
             </Link>
             .
@@ -123,10 +122,7 @@ export const McpTab = ({
         title="No MCP servers yet"
         description="An agent can only use the MCP servers attached to it, and none exists yet."
         action={
-          <Link
-            to="/settings/mcp"
-            className="text-ui text-acc underline decoration-acc-dash underline-offset-2"
-          >
+          <Link to="/settings/mcp" className={cx(LINK_CLASS_TIGHT, 'text-ui')}>
             Add one in Settings › MCP servers
           </Link>
         }

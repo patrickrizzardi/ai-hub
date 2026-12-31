@@ -24,10 +24,7 @@ const step: Step = {
     fixture.session = await newSession(db, { accountId, userId: fixture.owner });
   },
 
-  // Bug caught: a column that is NOT NULL or has a default, so a session from before it is given a
-  // record of what its agent was told that is not true, and its next message sends no note for
-  // edits it never saw (null is what says "not recorded yet").
-  afterUp: async (db) => {
+  afterUp: async function highDeliveredLibraryColumnNotNullOrDefaultedSoOldSessionsMissNotes(db) {
     expect(await column(db)).toEqual([
       { is_nullable: 'YES', column_default: null, data_type: 'jsonb' },
     ]);
@@ -36,9 +33,7 @@ const step: Step = {
     ).toEqual([{ deliveredLibrary: null }]);
   },
 
-  // Bug caught: a rollback that leaves the column or loses the session, or an up after it that
-  // gives the session a record.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesSessionOrUpGivesRecord(db) {
     expect(await column(db)).toEqual([]);
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "sessions" WHERE "userId" = $1`, [

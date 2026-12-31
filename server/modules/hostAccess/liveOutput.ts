@@ -1,5 +1,5 @@
 import type { HostCommandOutputChunk } from '../../../shared/validation/HostCommand';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import type { Redactor } from '../secrets/redact';
 import type { OutputListener } from './transport';
 
@@ -64,7 +64,7 @@ export const startLiveOutput = (
         text: safe,
       };
       state.text += safe;
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'hostCommandOutput', row: chunk });
+      publishRow(userId, 'hostCommandOutput', chunk);
     },
     end: () => {
       running.delete(commandId);

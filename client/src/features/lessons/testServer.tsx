@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { BoardPlanPageView } from '@shared/validation/Board';
 import type { HubSuggestionView } from '@shared/validation/HubSuggestion';
 import { OWNER_SUGGESTION_MOVES } from '@shared/validation/HubSuggestion';
@@ -19,6 +19,7 @@ import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { LessonsPage } from './LessonsPage';
 import { createReviewsHub } from './testHub';
+import { testQueryClient } from '@/test/kit';
 
 const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
@@ -201,12 +202,7 @@ export const LessonsHarness = ({
   readonly transport: Transport;
   readonly entry?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

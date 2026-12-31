@@ -22,29 +22,31 @@ const step: Step = {
     });
   },
 
-  // Bug caught: an existing session given a card; a session pointed at another user's card (it would
-  // read it); a card delete blocked or taking the session with it.
-  afterUp: async (db) => {
-    const [owner = 0, other = 0] = fixture.users;
-    const sentFor = `SELECT "sentForTaskId" AS "card" FROM "sessions" WHERE "id" = $1`;
-    expect(await db.one(sentFor, [fixture.session])).toEqual({ card: null });
-    await db.probe(async (queries) => {
-      const mine = await queries.id(`INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'Mine')`, [
-        owner,
-      ]);
-      const theirs = await queries.id(
-        `INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'Theirs')`,
-        [other],
-      );
-      const point = `UPDATE "sessions" SET "sentForTaskId" = $1 WHERE "id" = $2`;
-      expect(await queries.refusal(point, [theirs, fixture.session])).toBe(
-        'sessions_sentForTask_fkey',
-      );
-      expect(await queries.refusal(point, [mine, fixture.session])).toBeNull();
-      await queries.rows(`DELETE FROM "tasks" WHERE "id" = $1`, [mine]);
-      expect(await queries.one(sentFor, [fixture.session])).toEqual({ card: null });
-    });
-  },
+  afterUp:
+    async function highExistingSessionGivenCardOrCrossUserCardOrCardDeleteBlockedOrTakesSession(
+      db,
+    ) {
+      const [owner = 0, other = 0] = fixture.users;
+      const sentFor = `SELECT "sentForTaskId" AS "card" FROM "sessions" WHERE "id" = $1`;
+      expect(await db.one(sentFor, [fixture.session])).toEqual({ card: null });
+      await db.probe(async (queries) => {
+        const mine = await queries.id(
+          `INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'Mine')`,
+          [owner],
+        );
+        const theirs = await queries.id(
+          `INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'Theirs')`,
+          [other],
+        );
+        const point = `UPDATE "sessions" SET "sentForTaskId" = $1 WHERE "id" = $2`;
+        expect(await queries.refusal(point, [theirs, fixture.session])).toBe(
+          'sessions_sentForTask_fkey',
+        );
+        expect(await queries.refusal(point, [mine, fixture.session])).toBeNull();
+        await queries.rows(`DELETE FROM "tasks" WHERE "id" = $1`, [mine]);
+        expect(await queries.one(sentFor, [fixture.session])).toEqual({ card: null });
+      });
+    },
 
   afterDown: async (db) => {
     expect(

@@ -185,17 +185,12 @@ describe('listing artifacts by project and by session tree', () => {
       h.newProject(owner, 'Beta'),
     ]);
     const newSession = async (parentSessionId: string | null, extra = {}): Promise<string> => {
-      const id = crypto.randomUUID();
-      await Session.create({
-        id,
-        accountId,
-        userId: owner,
+      return h.newSession(owner, accountId, {
         parentSessionId,
         projectId: null,
         noProject: true,
         ...extra,
       });
-      return id;
     };
     const leader = await newSession(null);
     const child = await newSession(leader);

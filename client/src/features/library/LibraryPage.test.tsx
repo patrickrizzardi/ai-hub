@@ -7,6 +7,7 @@ import { inBackground } from '@/lib/background';
 import { afterEach, expect, test } from 'bun:test';
 
 import { fakeServer, LibraryHarness, makeLibrary } from './testServer';
+import { heldGate } from '@/test/kit';
 
 const isPreview = (path: string): boolean => path.endsWith('/agents/bulk/preview');
 
@@ -278,10 +279,7 @@ test('Save in the bulk review stays off until the preview is for the staging bei
   const user = userEvent.setup();
   const server = fakeServer();
   let previews = 0;
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, release } = heldGate();
   const transport = {
     ...server.transport,
     // the second preview, for the second staged change, is slow

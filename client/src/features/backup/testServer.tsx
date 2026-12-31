@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -14,6 +14,7 @@ import { useBackupSocket } from './api/useBackupSocket';
 import { BackupBanner } from './banner/BackupBanner';
 import { useBackupBanner } from './banner/useBackupBanner';
 import { BackupPage } from './BackupPage';
+import { json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Backups page's flow tests. The network is mocked at the HTTP
@@ -49,9 +50,6 @@ export const backupView = (over: Partial<BackupView> = {}): BackupView => ({
   updatedAt: '2026-11-30T12:00:00.000Z',
   ...over,
 });
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 export interface FakeBackupHub {
   readonly transport: Transport;
@@ -153,12 +151,7 @@ export const BackupHarness = ({
   readonly transport: Transport;
   readonly path?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TransportProvider transport={transport}>

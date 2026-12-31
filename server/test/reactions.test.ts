@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Message, RunOptions, startTurn } from '../modules/claude/execute';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
+import { untilFound } from './polling';
 
 /*
  * Chat reactions (sessions/reactions/*, transport/http/reactions.ts): the real app and database,
@@ -109,13 +110,8 @@ afterAll(async () => {
   await h.stop();
 });
 
-const until = async <T>(find: () => Promise<T | undefined>): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => Promise<T | undefined>): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 const runsOf = (sessionId: string): Array<Run> => runs.filter((run) => run.sessionId === sessionId);
 

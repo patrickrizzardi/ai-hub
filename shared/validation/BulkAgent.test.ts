@@ -2,9 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import { BulkAgentRequestSchema } from './BulkAgent';
 
-// High tier (data integrity; one request writes many agents). Bug caught: a bulk request that
-// applies nothing, names no agent, names too many, or adds and removes the same item (whose result
-// would depend on which the module applies first), reaching the transaction.
 const cases: Array<[name: string, body: unknown, ok: boolean]> = [
   ['a model on one agent', { agentIds: [1], changes: { defaultModel: 'opus' } }, true],
   [
@@ -51,7 +48,7 @@ const cases: Array<[name: string, body: unknown, ok: boolean]> = [
   ],
 ];
 
-describe('BulkAgentRequestSchema', () => {
+describe('High: BulkAgentRequestSchema (bug: a bulk request that applies nothing, names no agent, names too many, or adds and removes the same item (whose result would depend on which the module applies first), reaching the transaction)', () => {
   test.each(cases)('%s', (_name, body, ok) => {
     expect(v.safeParse(BulkAgentRequestSchema, body).success).toBe(ok);
   });

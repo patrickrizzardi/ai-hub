@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import type { startTurn } from '../modules/claude/execute';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * What a hub restart does with the sessions whose run it cut (modules/sessions/restartResume.ts), over
@@ -115,13 +116,8 @@ afterEach(async () => {
   await updateHubSettings({ maxRunningSessions: null });
 });
 
-const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 interface World {
   user: number;

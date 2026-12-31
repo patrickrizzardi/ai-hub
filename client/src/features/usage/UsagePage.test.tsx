@@ -8,7 +8,7 @@ import type {
   UsageRows,
   UsageSummary,
 } from '@shared/validation/UsageStats';
-import { QueryClient } from '@tanstack/react-query';
+
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -23,6 +23,7 @@ import {
   planLimitsAnswer,
   usageTransport,
 } from './usageTestKit';
+import { testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -564,7 +565,7 @@ test("Medium: the account switch shows one account at a time, with its no-report
 });
 
 test('High: a 404 from reading the figures of an account deleted since the last visit', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = testQueryClient();
   client.setQueryData(['usage', 'accounts'], accounts);
   const afterDelete: UsageAccounts = {
     accounts: accounts.accounts

@@ -5,6 +5,7 @@ import type { EditorProxy } from '../modules/editor/proxy';
 import { makeStandInRoot } from './editorStandIn';
 import { openSocket, startHarness, TEST_ORIGIN } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * The Editor end to end, through the real HTTP layer and the real editor proxy: an open of a
@@ -74,11 +75,14 @@ afterAll(async () => {
 const route = (): string => `/api/v1/projects/${projectId}/editor`;
 
 const untilReady = async (): Promise<Record<string, unknown>> => {
-  let status = await h.api(userId, 'GET', route());
-  while (status.json.state === 'starting') {
-    await Bun.sleep(10);
-    status = await h.api(userId, 'GET', route());
-  }
+  let status!: Awaited<ReturnType<Harness['api']>>;
+  await until(
+    async () => {
+      status = await h.api(userId, 'GET', route());
+      return status.json.state !== 'starting';
+    },
+    { unlimited: true, intervalMs: 10 },
+  );
   expect(status.json.state).toBe('ready');
   return status.json;
 };

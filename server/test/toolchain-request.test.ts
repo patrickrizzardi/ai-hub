@@ -13,6 +13,7 @@ import type { ToolchainDefinition } from '../modules/toolchains/definition';
 import type { Registry } from '../modules/toolchains/registry';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * An agent's request for a toolchain (toolchain_request: claude/tools/toolchainRequest.ts, the op in
@@ -151,13 +152,8 @@ afterAll(async () => {
 });
 
 // Polls the hub's own state, never a timer standing in for it.
-const until = async <T>(find: () => Promise<T | undefined> | T | undefined): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => Promise<T | undefined> | T | undefined): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 interface World {
   user: number;

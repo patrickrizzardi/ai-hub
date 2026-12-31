@@ -29,7 +29,7 @@ import type {
   ArtifactView,
   RepoLinkInput,
 } from '../../../shared/validation/Artifact';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import {
   attempt,
   checkArtifactId,
@@ -103,7 +103,7 @@ export const viewOfArtifact = (
 });
 
 export const publishArtifact = (view: ArtifactView): void => {
-  publishRowUpdated(view.userId, { type: 'rowUpdated', kind: 'artifact', row: view });
+  publishRow(view.userId, 'artifact', view);
 };
 
 // The id and label of a frame, what a tool answers with.

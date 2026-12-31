@@ -4,6 +4,23 @@
  * imported inside the functions, after the harness has set the environment they read.
  */
 
+import type { SessionCreationAttributes } from '../../shared/validation/Session';
+
+export type SessionSeedFields = Partial<
+  Omit<SessionCreationAttributes, 'id' | 'userId' | 'accountId'>
+>;
+
+export const seedSession = async (
+  userId: number,
+  accountId: number,
+  fields: SessionSeedFields = {},
+): Promise<string> => {
+  const { default: Session } = await import('../database/models/Session');
+  const id = crypto.randomUUID();
+  await Session.create({ id, accountId, userId, ...fields });
+  return id;
+};
+
 export const seedRole = async (userId: number, name: string): Promise<number> => {
   const { default: Role } = await import('../database/models/Role');
   return (await Role.create({ userId, name })).id;
@@ -94,3 +111,48 @@ export const seedAgentLibrary = async (
     ),
   ]);
 };
+
+export const newAgents = async (user: number, names: Array<string>): Promise<Array<number>> => {
+  const { default: Agent } = await import('../database/models/Agent');
+  const made = await Agent.bulkCreate(
+    names.map((name) => ({
+      userId: user,
+      name,
+      description: null,
+      definition: `You are ${name}.`,
+      defaultModel: 'haiku' as const,
+      defaultEffort: 'low' as const,
+    })),
+  );
+  return made.map((agent) => Number(agent.id));
+};
+
+interface AgentBody {
+  name: string;
+  definition: string;
+  defaultModel: string;
+  defaultEffort: string;
+  tools: Array<string>;
+  ruleIds: Array<number>;
+  runbookIds: Array<number>;
+  roleIds: Array<number>;
+  excludedRuleIds: Array<number>;
+  excludedRunbookIds: Array<number>;
+  projectIds: Array<number>;
+}
+
+export const agentBody = (
+  overrides: { name: string } & Partial<Omit<AgentBody, 'name'>>,
+): AgentBody => ({
+  definition: `You are ${overrides.name}.`,
+  defaultModel: 'haiku',
+  defaultEffort: 'low',
+  tools: ['Read'],
+  ruleIds: [],
+  runbookIds: [],
+  roleIds: [],
+  excludedRuleIds: [],
+  excludedRunbookIds: [],
+  projectIds: [],
+  ...overrides,
+});

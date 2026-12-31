@@ -36,12 +36,14 @@ import {
   upgradeStatus,
 } from './harness';
 import type { Harness, SocketClient } from './harness';
+import { agentBody } from './seeds';
 import { standInSession } from './signInStandIn';
 import { settleHubWork } from './settleHubWork';
 import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
+import { until } from './polling';
 
 /*
  * Sessions over the websocket (/api/v1/ws) and REST (/api/v1/sessions), through the real app and a
@@ -249,24 +251,15 @@ const setUpUser = async (): Promise<{ user: number; projectId: number; agentId: 
   const project = await h.api(user, 'POST', '/api/v1/projects', { name: 'Work' });
   expect(project.status).toBe(201);
   const projectId = project.json.id as number;
-  const agent = await h.api(user, 'POST', '/api/v1/agents', agentBody('Helper', [projectId]));
+  const agent = await h.api(
+    user,
+    'POST',
+    '/api/v1/agents',
+    agentBody({ name: 'Helper', projectIds: [projectId] }),
+  );
   expect(agent.status).toBe(201);
   return { user, projectId, agentId: agent.json.id as number };
 };
-
-const agentBody = (name: string, projectIds: Array<number>) => ({
-  name,
-  definition: `You are ${name}.`,
-  defaultModel: 'haiku',
-  defaultEffort: 'low',
-  tools: ['Read'],
-  ruleIds: [],
-  runbookIds: [],
-  roleIds: [],
-  excludedRuleIds: [],
-  excludedRunbookIds: [],
-  projectIds,
-});
 
 const opened = async (client: SocketClient): Promise<SocketClient> => {
   await client.opened;
@@ -572,7 +565,7 @@ describe("one user's session, reached by another", () => {
     ];
     const runbookIds = [runbook.json.id as number];
     const attach = await h.api(b.user, 'PUT', `/api/v1/agents/${b.agentId}`, {
-      ...agentBody('Helper', [b.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [b.projectId] }),
       ruleIds,
     });
     expect(attach.status).toBe(404);
@@ -673,7 +666,12 @@ describe('the launch checks', () => {
         const sessionId = await startSession(socket, u.agentId, u.projectId);
         const change =
           kind === 'detached'
-            ? await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, agentBody('Helper', []))
+            ? await h.api(
+                u.user,
+                'PUT',
+                `/api/v1/agents/${u.agentId}`,
+                agentBody({ name: 'Helper' }),
+              )
             : await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
         expect(change.status).toBeLessThan(300);
         message = { type: 'send', sessionId, text: 'still there?' };
@@ -710,7 +708,7 @@ describe('giving a session whose agent was deleted a new agent', () => {
         u.user,
         'POST',
         '/api/v1/agents',
-        agentBody('Spare', [u.projectId]),
+        agentBody({ name: 'Spare', projectIds: [u.projectId] }),
       );
       const spareId = spare.json.id as number;
       const attempt = { agentId: spareId, retired: false };
@@ -719,7 +717,12 @@ describe('giving a session whose agent was deleted a new agent', () => {
 
       const successorId = await startSession(socket, u.agentId, u.projectId);
       await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
-      const unattached = await h.api(u.user, 'POST', '/api/v1/agents', agentBody('Elsewhere', []));
+      const unattached = await h.api(
+        u.user,
+        'POST',
+        '/api/v1/agents',
+        agentBody({ name: 'Elsewhere' }),
+      );
       const refusals: Array<[number, string, object]> = [
         [404, 'an agent of another user', { agentId: stranger.agentId, retired: false }],
         [
@@ -753,7 +756,7 @@ describe('giving a session whose agent was deleted a new agent', () => {
     try {
       const sessionId = await startSession(socket, u.agentId, u.projectId);
       const spare = await h.api(u.user, 'POST', '/api/v1/agents', {
-        ...agentBody('Spare', [u.projectId]),
+        ...agentBody({ name: 'Spare', projectIds: [u.projectId] }),
         definition: 'You are the replacement.',
         tools: ['Read', 'Grep'],
       });
@@ -819,7 +822,7 @@ describe("the hub's Max turns", () => {
 
     // the agent has no cap of its own: its body and its stored row carry none
     const saved = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       maxTurns: 7,
     });
     expect(saved.json).not.toHaveProperty('maxTurns');
@@ -1047,7 +1050,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       ruleIds.push(saved.json.id as number);
     }
     const agent = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       runbookIds,
       ruleIds,
     });
@@ -1113,7 +1116,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
 
     // the same agent left with only its GLOB and RELEVANCE rules has no rules section at all
     const onlyTriggered = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       runbookIds: u.runbookIds,
       ruleIds: [glob, relevance],
     });
@@ -1135,7 +1138,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       u.user,
       'PUT',
       `/api/v1/agents/${u.agentId}`,
-      agentBody('Helper', [u.projectId, other.json.id as number]),
+      agentBody({ name: 'Helper', projectIds: [u.projectId, other.json.id as number] }),
     );
     expect(both.status).toBe(200);
     const rule = await h.api(u.user, 'POST', '/api/v1/rules', {
@@ -1278,7 +1281,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     expect(b.onDemand.complete).toBe(true);
     const [zetaId, alphaId] = u.ruleIds;
     const onlyAlways = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       runbookIds: u.runbookIds,
       ruleIds: [zetaId, alphaId],
     });
@@ -1303,7 +1306,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       trigger: { by: 'ALWAYS' },
     });
     const saved = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       ruleIds: [rule.json.id],
     });
     expect(saved.status).toBe(200);
@@ -1374,7 +1377,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
         roleIds: [],
       });
       await saved(`/api/v1/agents/${u.agentId}`, {
-        ...agentBody('Helper', [u.projectId]),
+        ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
         definition: 'You are Helper, edited.',
         runbookIds: u.runbookIds,
         // Zeta detached, Late attached; the GLOB and RELEVANCE rules stay
@@ -1633,7 +1636,7 @@ describe('relevance-triggered rules', () => {
       ids.push(saved.json.id as number);
     }
     const agent = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       ruleIds: ids,
     });
     expect(agent.status).toBe(200);
@@ -1657,13 +1660,8 @@ describe('relevance-triggered rules', () => {
 
   // Waits until `check` holds: the usage row is written after the message is handed over, which
   // the client sees no event for.
-  const eventually = async (check: () => Promise<boolean>): Promise<void> => {
-    const deadline = Date.now() + 5000;
-    while (!(await check())) {
-      if (Date.now() > deadline) throw new Error('condition never held');
-      await Bun.sleep(10);
-    }
-  };
+  const eventually = (check: () => Promise<boolean>): Promise<void> =>
+    until(check, { timeoutMs: 5000, intervalMs: 10 });
 
   const rowCount = async (sessionId: string, n: number): Promise<void> =>
     eventually(async () => (await usageRows(sessionId)).length === n);

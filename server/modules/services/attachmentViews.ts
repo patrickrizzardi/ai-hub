@@ -9,7 +9,7 @@ import type {
   ServiceVariableView,
 } from '../../../shared/validation/ServiceAttachment';
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { holdersFor, sessionOf } from './attachmentRows';
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import { valueOf } from './definition';
@@ -164,7 +164,7 @@ export const publishViews = async (
     for (const view of await viewsOf(ctx, rows)) {
       const owner = rows.find(({ attachment }) => attachment.id === view.id)?.attachment.userId;
       if (owner !== undefined) {
-        publishRowUpdated(owner, { type: 'rowUpdated', kind: 'serviceAttachment', row: view });
+        publishRow(owner, 'serviceAttachment', view);
       }
     }
   } catch (error) {

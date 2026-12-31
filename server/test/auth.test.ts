@@ -13,6 +13,7 @@ import {
   upgradeStatus,
 } from './harness';
 import type { Harness } from './harness';
+import { exec, sql } from './sql';
 
 /*
  * Signing up, in and out (transport/http/auth.ts, modules/auth) with the real sign-in hook, the real
@@ -106,12 +107,9 @@ const signUp = async (
   return { email, cookie: cookieOf(answer), id: answer.json.user.id };
 };
 
-const query = async <T extends object>(sql: string, bind: Array<unknown>): Promise<Array<T>> =>
-  sequelize.query<T>(sql, { bind, type: QueryTypes.SELECT });
-
 // How many other connections to this file's database are waiting on a lock.
 const waitingOnALock = async (): Promise<number> => {
-  const [row] = await query<{ n: number }>(
+  const [row] = await sql<{ n: number }>(
     `SELECT count(*)::int AS "n" FROM pg_stat_activity
       WHERE "datname" = current_database() AND "pid" <> pg_backend_pid()
         AND "wait_event_type" = 'Lock'`,
@@ -133,7 +131,7 @@ describe('signing up, in and out', () => {
     const user = { id: signup.json.user.id, name: 'Ann Lee', email };
     expect(signup.json).toEqual({ user });
     expect(
-      await query(`SELECT "name", "isDefault", "secretId" FROM "accounts" WHERE "userId" = $1`, [
+      await sql(`SELECT "name", "isDefault", "secretId" FROM "accounts" WHERE "userId" = $1`, [
         user.id,
       ]),
     ).toEqual([{ name: 'Claude', isDefault: true, secretId: null }]);
@@ -199,7 +197,7 @@ describe('signing up, in and out', () => {
     );
     expect(answers.map((answer) => answer.status).toSorted()).toEqual([201, 409, 409, 409]);
     expect(
-      await query(
+      await sql(
         `SELECT count(*)::int AS "n" FROM "accounts" JOIN "users" ON "users"."id" = "accounts"."userId"
           WHERE "users"."email" = $1`,
         [email],
@@ -266,7 +264,7 @@ describe('sessions', () => {
   // by a renewal, or expired rows never cleared, so the table grows with every sign-in forever.
   test('an expired session is 401 and not renewed, and the next login deletes it', async () => {
     const { email, cookie, id } = await signUp();
-    await query(
+    await exec(
       `UPDATE "authSessions" SET "expiresAt" = now() - interval '1 second' WHERE "userId" = $1`,
       [id],
     );
@@ -274,13 +272,13 @@ describe('sessions', () => {
     expect(refused.status).toBe(401);
     expect(refused.setCookie).toEqual([]);
     expect(
-      await query(`SELECT "expiresAt" > now() AS "live" FROM "authSessions" WHERE "userId" = $1`, [
+      await sql(`SELECT "expiresAt" > now() AS "live" FROM "authSessions" WHERE "userId" = $1`, [
         id,
       ]),
     ).toEqual([{ live: false }]);
     await send('POST', '/auth/login', { body: { email, password: PASSWORD } });
     expect(
-      await query(`SELECT "expiresAt" > now() AS "live" FROM "authSessions" WHERE "userId" = $1`, [
+      await sql(`SELECT "expiresAt" > now() AS "live" FROM "authSessions" WHERE "userId" = $1`, [
         id,
       ]),
     ).toEqual([{ live: true }]);
@@ -296,14 +294,14 @@ describe('sessions', () => {
     ['already at the cap is not renewed', 85, 5, null],
   ] as const)('%s', async (_case, signedInDaysAgo, daysLeft, renewedDaysLeft) => {
     const { cookie, id } = await signUp();
-    await query(
+    await exec(
       `UPDATE "authSessions" SET "createdAt" = now() - $2 * interval '1 day',
               "expiresAt" = now() + $3 * interval '1 day' WHERE "userId" = $1`,
       [id, signedInDaysAgo, daysLeft],
     );
     const answer = await send('GET', '/auth/me', { cookie });
     expect(answer.status).toBe(200);
-    const [row] = await query<{ expiresAt: Date }>(
+    const [row] = await sql<{ expiresAt: Date }>(
       `SELECT "expiresAt" FROM "authSessions" WHERE "userId" = $1`,
       [id],
     );
@@ -324,7 +322,7 @@ describe('sessions', () => {
   // (authentication). The failure is the database's own: a trigger refuses this user's update.
   test('a renewal the database refuses still answers 200 and sets no cookie', async () => {
     const { cookie, id } = await signUp();
-    await query(
+    await exec(
       `UPDATE "authSessions" SET "expiresAt" = now() + interval '1 day' WHERE "userId" = $1`,
       [id],
     );
@@ -377,12 +375,12 @@ describe('sessions', () => {
       email: newEmail(),
       password: PASSWORD,
     });
-    const [stored] = await query<{ password: string }>(
+    const [stored] = await sql<{ password: string }>(
       `SELECT "password" FROM "users" WHERE "id" = $1`,
       [user.id],
     );
     expect(stored?.password.startsWith('$2b$12$')).toBe(true);
-    const [session] = await query<{ tokenHash: Buffer; expiresAt: Date }>(
+    const [session] = await sql<{ tokenHash: Buffer; expiresAt: Date }>(
       `SELECT "tokenHash", "expiresAt" FROM "authSessions" WHERE "userId" = $1`,
       [user.id],
     );
@@ -411,7 +409,7 @@ describe('sessions', () => {
       expect(refused.status).toBe(403);
       expect(await refused.json()).toEqual({ error: 'Sign-up is closed.' });
       expect(refused.headers.getSetCookie()).toEqual([]);
-      expect(await query(`SELECT 1 FROM "users" WHERE "email" = $1`, [refusedEmail])).toEqual([]);
+      expect(await sql(`SELECT 1 FROM "users" WHERE "email" = $1`, [refusedEmail])).toEqual([]);
 
       const { user, token } = await signUpDirect(
         { name: 'Ann', email: newEmail(), password: PASSWORD },
@@ -427,7 +425,7 @@ describe('sessions', () => {
         body: JSON.stringify({ currentPassword: PASSWORD, newPassword: 'a new password' }),
       });
       expect(changed.status).toBe(204);
-      const [stored] = await query<{ password: string }>(
+      const [stored] = await sql<{ password: string }>(
         `SELECT "password" FROM "users" WHERE "id" = $1`,
         [user.id],
       );
@@ -868,7 +866,7 @@ describe('changing a password', () => {
   test('changePassword with no cost stores a cost-12 hash', async () => {
     const { changePassword } = await import('../modules/auth/users');
     const { id } = await signUp();
-    const [session] = await query<{ id: number }>(
+    const [session] = await sql<{ id: number }>(
       `SELECT "id" FROM "authSessions" WHERE "userId" = $1`,
       [id],
     );
@@ -876,7 +874,7 @@ describe('changing a password', () => {
       currentPassword: PASSWORD,
       newPassword: NEW_PASSWORD,
     });
-    const [stored] = await query<{ password: string }>(
+    const [stored] = await sql<{ password: string }>(
       `SELECT "password" FROM "users" WHERE "id" = $1`,
       [id],
     );
@@ -942,7 +940,7 @@ describe('changing a password', () => {
       body: { error: 'Email or password is wrong.' },
     });
     expect(
-      await query(`SELECT count(*)::int AS "n" FROM "authSessions" WHERE "userId" = $1`, [id]),
+      await sql(`SELECT count(*)::int AS "n" FROM "authSessions" WHERE "userId" = $1`, [id]),
     ).toEqual([{ n: 0 }]);
   });
 });

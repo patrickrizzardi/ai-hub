@@ -56,10 +56,9 @@ const step: Step = {
     fixture.git = await change('git', 'create', null, { name: 'merge' });
   },
 
-  // Bug caught (data integrity): an author row of a merging card left with no entry (a later replace
-  // could not rebuild the card), an entry that is not the card's own base and proposed, or an
-  // entry made for a delete or a git action, which are never rebuilt.
-  afterUp: async (db) => {
+  afterUp: async function highAuthorRowWithoutEntryOrEntryNotCardsOwnOrEntryForDeleteOrGitAction(
+    db,
+  ) {
     const entries = await db.rows(
       `SELECT "changeId", "entry" FROM "libraryChangeAuthors" WHERE "userId" = $1 ORDER BY "id"`,
       [fixture.user],
@@ -74,8 +73,7 @@ const step: Step = {
     expect(byCard(fixture.git)).toEqual([null, null]);
   },
 
-  // Bug caught: a down that leaves the column, or deletes authors with it.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesColumnOrDeletesAuthors(db) {
     expect(
       await db.count(
         `SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'libraryChangeAuthors' AND column_name = 'entry'`,

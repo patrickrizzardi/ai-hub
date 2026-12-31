@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { git } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * The live work data of a project (modules/liveWork, shared/validation/LiveWork.ts) through the real
@@ -111,14 +112,8 @@ const live = async ({ projectId }: Project, as = userId): Promise<{ status: numb
   h.api(as, 'GET', `/api/v1/projects/${projectId}/live`);
 
 // Polls `read` until it answers something other than undefined, for up to two seconds.
-const until = async <T>(read: () => Promise<T | undefined>): Promise<T> => {
-  for (let tries = 0; tries < 100; tries += 1) {
-    const found = await read();
-    if (found !== undefined) return found;
-    await Bun.sleep(20);
-  }
-  throw new Error('what was waited for did not happen in time');
-};
+const until = async <T>(read: () => Promise<T | undefined>): Promise<T> =>
+  untilFound(read, { tries: 100, intervalMs: 20, what: 'what was waited for' });
 
 // Catches: changes read against HEAD and not the merge-base (a commit would vanish from the list), a
 // base that moved on showing other people's work as this worktree's, an untracked file or a

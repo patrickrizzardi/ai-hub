@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -43,23 +43,10 @@ const setting = async (q: Queries, service: string, versions: unknown): Promise<
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.project = await db.id(
-      `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-       VALUES ($1, 'Shop', $2, now(), now())`,
-      [fixture.user, `/workspaces/${crypto.randomUUID()}`],
-    );
+    fixture.project = await newProject(db, fixture.user, 'Shop');
   },
 
-  // Bug caught: no settings row (every read of the idle timeout fails) or a second one; a second
-  // instance of one service and version for one project, or a second shared one (NULL project ids
-  // compared distinct); two instances publishing one port, or a port under 1024; a state outside
-  // the five; a failed instance with no log lines, or lines on a running one; a version or an allowed
-  // version that could name another repository or a digest; an empty allowed list, one of 21, or
-  // one element holding a space (`17 18`, which a check on the space-joined list reads as two
-  // versions); a port of 1023 or 65536 accepted, or 1024 or 65535 refused; a project deleted with
-  // its instance rows left behind; no wipedAt column, or one a new instance cannot leave empty (every
-  // read of an instance fails, or a never-wiped one reads as wiped).
-  afterUp: async (db) => {
+  afterUp: async function highSettingsRowMissingOrDuplicatedOrInstanceAndPortRulesBroken(db) {
     expect(await db.one('SELECT "id", "idleMinutes" FROM "servicesSettings"')).toEqual({
       id: 1,
       idleMinutes: null,
@@ -145,11 +132,9 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that drops the row of a container that may still run (a running, starting
-  // or stopping one, or a failed one, whose container a failed start or a daemon that did not answer
-  // can leave up), which the older code would neither see nor stop, instead of refusing with how
-  // many.
-  beforeDown: async (db) => {
+  beforeDown: async function highDownDropsRowOfPossiblyRunningContainerInsteadOfRefusingWithCount(
+    db,
+  ) {
     const live = await db.count(`SELECT count(*)::int AS "n" FROM "serviceInstances"`);
     expect(live).toBeGreaterThan(0);
     const refusal = `Cannot roll back migration 75: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.`;
@@ -165,8 +150,7 @@ const step: Step = {
     await db.rows(`UPDATE "serviceInstances" SET "state" = 'stopped', "failure" = NULL`);
   },
 
-  // Bug caught: a rollback that leaves a table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(
       await db.rows(
         `SELECT to_regclass('"servicesSettings"') AS "a", to_regclass('"serviceSettings"') AS "b",

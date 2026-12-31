@@ -18,6 +18,7 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { until as untilTrue } from './polling';
 import { storeConversationMarker } from './storingTranscript';
 import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
 
@@ -832,15 +833,14 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     }
   };
 
-  const untilRow = async (row: Row, done: () => boolean): Promise<void> => {
-    const deadline = Date.now() + 15_000;
-    for (;;) {
-      await row.reload();
-      if (done()) return;
-      if (Date.now() > deadline) throw new Error('the pass did not judge the worktree in time');
-      await Bun.sleep(100);
-    }
-  };
+  const untilRow = async (row: Row, done: () => boolean): Promise<void> =>
+    untilTrue(
+      async () => {
+        await row.reload();
+        return done();
+      },
+      { timeoutMs: 15_000, intervalMs: 100, what: 'the pass judging the worktree' },
+    );
 
   test('High: a worktree whose merged pull request was delivered not being removed by the hub, or the pass asking GitHub for a pull request', async () => {
     const { project, branch, row } = await verifiedWorktree('stored-merged');

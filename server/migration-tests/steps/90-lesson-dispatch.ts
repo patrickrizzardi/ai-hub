@@ -32,29 +32,28 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a default that makes an old lesson read as sent (it could never be sent then), a
-  // lesson sent to another user's session, a session id stored with no time, or a session's delete
-  // that takes the lesson with it or clears when it was sent.
-  afterUp: async (db) => {
-    const { lesson, mine, theirs } = fixture;
-    const read = `SELECT "dispatchedSessionId", "dispatchedAt" IS NOT NULL AS "sent" FROM "lessons"
+  afterUp:
+    async function highDefaultMakesOldLessonReadSentOrCrossUserSessionOrTimeMissingOrDeleteTakesLesson(
+      db,
+    ) {
+      const { lesson, mine, theirs } = fixture;
+      const read = `SELECT "dispatchedSessionId", "dispatchedAt" IS NOT NULL AS "sent" FROM "lessons"
                    WHERE "id" = $1`;
-    expect(await db.rows(read, [lesson])).toEqual([{ dispatchedSessionId: null, sent: false }]);
-    const send = `UPDATE "lessons" SET "dispatchedSessionId" = $2, "dispatchedAt" = $3
+      expect(await db.rows(read, [lesson])).toEqual([{ dispatchedSessionId: null, sent: false }]);
+      const send = `UPDATE "lessons" SET "dispatchedSessionId" = $2, "dispatchedAt" = $3
                    WHERE "id" = $1`;
-    await db.probe(async (q) => {
-      expect(await q.refusal(send, [lesson, theirs, new Date()])).toBe(
-        'lessons_dispatchedSession_fkey',
-      );
-      expect(await q.refusal(send, [lesson, mine, null])).toBe('lessons_dispatched_check');
-      expect(await q.refusal(send, [lesson, mine, new Date()])).toBeNull();
-      await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [mine]);
-      expect(await q.rows(read, [lesson])).toEqual([{ dispatchedSessionId: null, sent: true }]);
-    });
-  },
+      await db.probe(async (q) => {
+        expect(await q.refusal(send, [lesson, theirs, new Date()])).toBe(
+          'lessons_dispatchedSession_fkey',
+        );
+        expect(await q.refusal(send, [lesson, mine, null])).toBe('lessons_dispatched_check');
+        expect(await q.refusal(send, [lesson, mine, new Date()])).toBeNull();
+        await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [mine]);
+        expect(await q.rows(read, [lesson])).toEqual([{ dispatchedSessionId: null, sent: true }]);
+      });
+    },
 
-  // Bug caught: a rollback that leaves a column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

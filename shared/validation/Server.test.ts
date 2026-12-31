@@ -2,14 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import { ServerCreateSchema, ServerPatchSchema, hostProblem } from './Server';
 
-/*
- * The server fields (Server.ts), High tier (untrusted input that is later passed to ssh). Bug
- * caught: a host, port or user that ssh would read as an option (`-oProxyCommand=...`), as a
- * different address than the one shown (`127.1`, `0x7f.1`, `2130706433`), or that holds a space,
- * quote or control character; and an error that names the wrong field.
- */
-
-describe('a host', () => {
+describe('High: a host (bug: a host, port or user that ssh would read as an option (`-oProxyCommand=...`), as a different address than the one shown (`127.1`, `0x7f.1`, `2130706433`), or that holds a space, quote or control character; and an error that names the wrong field)', () => {
   test.each([
     'example.com',
     'build-1.eu.example.com',

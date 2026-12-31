@@ -51,12 +51,9 @@ const step: Step = {
     fixture.otherProject = await newProject(db, fixture.other, 'Theirs');
   },
 
-  // Bug caught (data integrity): a job naming another user's agent or project, an empty name or
-  // brief, a schedule of an unknown kind, a skipped or missed run holding a session or an
-  // outcome, a quiet outcome in the Inbox, a settled run with no outcome, a session on two runs,
-  // a deleted job losing its runs (they stay, jobId null, owner and names kept), a deleted agent
-  // leaving its job behind, and a deleted user leaving runs behind.
-  afterUp: async (db) => {
+  afterUp: async function highScheduledJobRulesBrokenOrCrossUserJobOrRunWithWrongOutcomeOrSession(
+    db,
+  ) {
     await db.probe(async (q) => {
       expect(await insert(q, 'scheduledJobs', job())).toBeNull();
       expect(await insert(q, 'scheduledJobs', job({ agentId: fixture.otherAgent }))).toBe(
@@ -240,8 +237,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that fails, or leaves a table behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLeavesTableBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."tables"

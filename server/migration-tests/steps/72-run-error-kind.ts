@@ -45,9 +45,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a run failed before the migration gaining a made-up kind; a kind outside the list
-  // stored; a kind on a run that did not fail or stall, or on one still open.
-  afterUp: async (db) => {
+  afterUp: async function highOldFailedRunGainsMadeUpKindOrKindOutsideListOrOnWrongRun(db) {
     expect(
       await db.one(`SELECT "outcome", "error", "errorKind" FROM "runs" WHERE "runId" = $1`, [
         fixture.failedRun,
@@ -82,8 +80,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

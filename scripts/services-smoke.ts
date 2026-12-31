@@ -18,6 +18,7 @@ import type { ServiceInstanceView } from '../shared/validation/Services';
 import { failureChecks } from './services-smoke-failures';
 import { mysqlLoginChecks } from './services-smoke-mysql-login';
 import { removeDatabaseChecks } from './services-smoke-remove';
+import { refusalOf, seconds } from './services-smoke-kit';
 
 // cspell:words nopass REPLICAOF PGHOST PGUSER PGDATABASE rolsuper
 
@@ -83,8 +84,6 @@ interface Made {
 const log = (line: string): void => {
   console.log(line);
 };
-
-const seconds = (since: number): string => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 
 const postgresAs = (admin: AdminTarget, grant: ProjectGrant): SQL =>
   new SQL({
@@ -401,13 +400,6 @@ const wipeAndRestart = async (made: Array<Made>): Promise<void> => {
     }
   }
 };
-
-// The text of a refusal's code, or 'accepted'.
-const refusalOf = async (work: Promise<unknown>): Promise<string> =>
-  work.then(
-    () => 'accepted',
-    (error: unknown) => (error as { code?: string }).code ?? String(error),
-  );
 
 const masked = (env: Record<string, string>, secrets: ReadonlyArray<{ value: string }>): string =>
   Object.entries(env)

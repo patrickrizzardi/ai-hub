@@ -1,7 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
-import type { ReactElement, ReactNode } from 'react';
+
+import { withProviders } from '@/test/kit';
 
 import type { ServiceInstanceView } from '@shared/validation/Services';
 
@@ -40,9 +41,7 @@ const mountLog = (): {
   read: () => ReturnType<typeof useStartLog>;
 } => {
   const client = new QueryClient();
-  const wrapper = ({ children }: { readonly children: ReactNode }): ReactElement => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  );
+  const wrapper = withProviders({ client });
   const { result } = renderHook(() => useStartLog(3), { wrapper });
   return {
     note: (view, now) => {

@@ -15,7 +15,7 @@ import type {
   McpTestResult,
 } from '../../../shared/validation/McpServer';
 import { LibraryError } from '../library/errors';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { recordEvents } from '../secrets/events';
 import { constraintOf, statementFreeError } from '../secrets/guarded';
 import {
@@ -142,7 +142,7 @@ export const pushMcpServers = async (userId: number, serverIds: Array<number>): 
   try {
     const servers = await McpServer.findAll({ where: { userId, id: serverIds } });
     for (const row of await viewsOf(servers)) {
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row });
+      publishRow(userId, 'mcpServer', row);
     }
   } catch (error) {
     console.error(`Pushing MCP servers ${serverIds.join(', ')} failed`, error);
@@ -302,7 +302,7 @@ export const createMcpServer = async (userId: number, input: unknown): Promise<M
     }),
   );
   const view = await viewOfOne(created);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  publishRow(userId, 'mcpServer', view);
   return view;
 };
 
@@ -456,7 +456,7 @@ export const updateMcpServer = async (
   await releaseDatabaseForward(userId, changed.releasedDatabase);
   const updated = changed.server;
   const view = await viewOfOne(updated);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  publishRow(userId, 'mcpServer', view);
   return view;
 };
 
@@ -510,7 +510,7 @@ export const saveConnectedSignIn = async ({
   );
   if (saved === null) return null;
   const view = await viewOfOne(saved);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  publishRow(userId, 'mcpServer', view);
   return view;
 };
 
@@ -554,7 +554,7 @@ export const removeClientSecret = async (userId: number, id: number): Promise<Mc
     }),
   );
   const view = await viewOfOne(server);
-  if (changed) publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  if (changed) publishRow(userId, 'mcpServer', view);
   return view;
 };
 

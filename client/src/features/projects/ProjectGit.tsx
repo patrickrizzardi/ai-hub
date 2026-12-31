@@ -8,7 +8,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Switch } from '@/components/ui/Switch';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { cx } from '@/lib/cx';
-import { describeFailure } from '@/lib/failure';
+import { describeFailure, failureText } from '@/lib/failure';
 import type { GitApprovalKey } from '@shared/validation/Project';
 import { gitApprovalKeys } from '@shared/validation/Project';
 import type { WorktreeView } from '@shared/validation/Worktree';
@@ -168,7 +168,7 @@ const MergeApprovalChoice = ({ project }: { readonly project: Project }): ReactE
         open={confirming}
         onOpenChange={setConfirming}
         pending={save.isPending}
-        error={save.isError ? describeFailure(save.error).message : null}
+        error={failureText(save)}
         onConfirm={() => {
           save.mutate(
             { projectId: project.id, patch: { merge: 'never' } },

@@ -29,10 +29,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a retried write of one response counted twice (the unique index missing, or on
-  // resultUuid alone, so a response's rows for two models collide), or a usage row for a model
-  // the hub does not know.
-  afterUp: async (db) => {
+  afterUp: async function highRetriedResponseCountedTwiceOrUnknownModelAccepted(db) {
     await db.probe(async (q) => {
       const result = crypto.randomUUID();
       expect(await insertUsage(q, result, 'sonnet')).toBeNull();

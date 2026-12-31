@@ -7,6 +7,7 @@ import { textOf as messageText } from '../modules/claude/turnInput';
 import { isBusy } from '../modules/sessions/turns';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * Pause, Stop, Kill and Resume as the owner and the agents use them, over the real app, database,
@@ -174,15 +175,8 @@ afterAll(async () => {
   await h.stop();
 });
 
-const until = async <T>(find: () => T | undefined, what = 'condition'): Promise<T> => {
-  const started = Date.now();
-  for (;;) {
-    const found = find();
-    if (found !== undefined) return found;
-    if (Date.now() - started > 2000) throw new Error(`timed out waiting for ${what}`);
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => T | undefined, what = 'condition'): Promise<T> =>
+  untilFound(find, { timeoutMs: 2000, intervalMs: 2, what });
 
 const HUB_TOOLS = [
   'mcp__hub__agent_status',

@@ -181,12 +181,7 @@ afterAll(async () => {
 
 // Another session with no project for the user's agent.
 const newSession = async (user: number, accountId: number, agentId: number): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const sessionId = crypto.randomUUID();
-  await Session.create({
-    id: sessionId,
-    accountId,
-    userId: user,
+  const sessionId = await h.newSession(user, accountId, {
     agentId,
     projectId: null,
     noProject: true,

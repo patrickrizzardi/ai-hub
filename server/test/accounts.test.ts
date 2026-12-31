@@ -432,18 +432,12 @@ const newSession = async (
   ran: number,
   fields: { projectId?: number; parentSessionId?: string; pinnedAccountId?: number } = {},
 ): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId: ran,
-    userId: user,
+  return h.newSession(user, ran, {
     projectId: fields.projectId ?? null,
     noProject: fields.projectId === undefined,
     parentSessionId: fields.parentSessionId ?? null,
     pinnedAccountId: fields.pinnedAccountId ?? null,
   });
-  return id;
 };
 
 describe('which account a turn runs on', () => {

@@ -8,7 +8,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { SelectOption } from '@/components/ui/Select';
 import { Select } from '@/components/ui/Select';
 import { TextInput } from '@/components/ui/TextInput';
-import { describeFailure } from '@/lib/failure';
+import { failureText } from '@/lib/failure';
 
 import type { Project } from '../../library/api/types';
 import { useProjectBudget } from '../api/queries';
@@ -49,7 +49,7 @@ const OverrideEditor = ({
   readonly fixedProjectId: number | null;
   readonly initialTokens: string;
   readonly busy: boolean;
-  readonly refusal: string | undefined;
+  readonly refusal: string | null;
   readonly onSave: (projectId: number, tokens: number) => void;
   readonly onCancel: () => void;
 }): ReactElement => {
@@ -143,7 +143,7 @@ const OverrideEditor = ({
           Choose a project.
         </div>
       ) : null}
-      {refusal === undefined ? null : (
+      {refusal === null ? null : (
         <Banner tone="crit" role="alert">
           <b>Not saved.</b> {refusal}
         </Banner>
@@ -182,7 +182,7 @@ export const ProjectOverrides = ({
   const free = projects.filter(
     (project) => !overrides.some((override) => override.projectId === project.id),
   );
-  const refusal = save.isError ? describeFailure(save.error).message : undefined;
+  const refusal = failureText(save);
   const send = (projectId: number, tokens: number | null): void => {
     save.mutate({ projectId, tokens }, { onSuccess: () => setEditing(null) });
   };
@@ -281,7 +281,7 @@ export const ProjectOverrides = ({
           />
         ) : null}
       </div>
-      {editing === null && refusal !== undefined ? (
+      {editing === null && refusal !== null ? (
         <div className="mt-2">
           <Banner tone="crit" role="alert">
             <b>Not removed.</b> {refusal}

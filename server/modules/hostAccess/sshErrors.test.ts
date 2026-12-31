@@ -27,9 +27,7 @@ describe('classifySshEnd', () => {
     expect(classifySshEnd(255, stderr)?.kind).toBe(kind);
   });
 
-  // Bug caught: a changed host key reported as a plain refusal (the person is never shown the
-  // fingerprint to compare), or the wrong fingerprint taken from the message.
-  test('a changed host key names the fingerprint the server presented', () => {
+  test('High: a changed host key names the fingerprint the server presented (bug: a changed host key reported as a plain refusal (the person is never shown the fingerprint to compare), or the wrong fingerprint taken from the message)', () => {
     const stderr = [
       '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @',
       'The fingerprint for the ED25519 key sent by the remote host is',
@@ -42,16 +40,14 @@ describe('classifySshEnd', () => {
     });
   });
 
-  // Bug caught: every nonzero exit read as a transport failure.
   test.each([0, 1, 2, 126, 127, 254])(
-    "exit %i is the command's own end, even with ssh words",
+    "High: exit %i is the command's own end, even with ssh words (bug: every nonzero exit read as a transport failure)",
     (code) => {
       expect(classifySshEnd(code, 'Permission denied\nConnection refused')).toBeNull();
     },
   );
 
-  // Bug caught: a failure's detail leaking the key folder's path, or growing without bound.
-  test('the detail names no private path and is cut short', () => {
+  test("High: the detail names no private path and is cut short (bug: a failure's detail leaking the key folder's path, or growing without bound)", () => {
     const error = classifySshEnd(
       255,
       `Warning: ${KEY_FOLDER}/known_hosts: ${'x'.repeat(1000)}\nsecond line`,

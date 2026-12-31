@@ -74,9 +74,7 @@ const seed = async (db: Db): Promise<void> => {
   );
 };
 
-const afterUp = async (db: Db): Promise<void> => {
-  // Bug caught: the migration rewriting or dropping sessions that predate it, losing their
-  // transcripts, or giving them owners they never had.
+const highMigrationRewritesSessionsOrTranscriptsOrGivesOwners = async (db: Db): Promise<void> => {
   expect(
     await db.rows(
       `SELECT "id", "accountId", "title", "contextTokens", "userId", "agentId", "projectId"
@@ -102,9 +100,9 @@ const afterUp = async (db: Db): Promise<void> => {
   expect(await sessionColumns(db)).toEqual(
     expect.arrayContaining(['userId', 'agentId', 'projectId']),
   );
+};
 
-  // Bug caught: a composite key missing userId, which would let one user's session run on, use or
-  // be filed under another user's account, agent or project.
+const highCompositeKeyWithoutUserIdLetsSessionCrossUsers = async (db: Db): Promise<void> => {
   await db.probe(async (q) => {
     for (const [foreign, constraint] of [
       ['account', 'sessions_account_user_fkey'],
@@ -116,9 +114,9 @@ const afterUp = async (db: Db): Promise<void> => {
     // the same session with everything its own user's is accepted
     expect(await insertOwnedSession(q, 0)).toBeNull();
   });
+};
 
-  // Bug caught: deleting an agent or a project cascading to its sessions (history lost) or nulling
-  // userId with it (the session orphaned from its owner).
+const highAgentOrProjectDeleteCascadesToSessionsOrNullsOwner = async (db: Db): Promise<void> => {
   for (const [table, column] of [
     ['agents', 'agentId'],
     ['projects', 'projectId'],
@@ -149,14 +147,19 @@ const afterUp = async (db: Db): Promise<void> => {
   }
 };
 
+const afterUp = async (db: Db): Promise<void> => {
+  await highMigrationRewritesSessionsOrTranscriptsOrGivesOwners(db);
+  await highCompositeKeyWithoutUserIdLetsSessionCrossUsers(db);
+  await highAgentOrProjectDeleteCascadesToSessionsOrNullsOwner(db);
+};
+
 const step: Step = {
   seed,
   afterUp,
   beforeDown: async (db) => {
     sessionsBeforeDown = await countSessions(db);
   },
-  // Bug caught: a down migration that fails, or that drops sessions along with the columns.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrDropsSessionsWithColumns(db) {
     expect(await sessionColumns(db)).not.toContain('userId');
     expect(await countSessions(db)).toBe(sessionsBeforeDown);
   },

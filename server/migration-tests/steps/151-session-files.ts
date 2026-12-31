@@ -46,12 +46,7 @@ const step: Step = {
     await db.rows(UPLOAD, [fixture.imageUpload, fixture.session, fixture.owner, 'image/png', 10]);
   },
 
-  // Bug caught: a file filed under another user's session, a size that is not its bytes' length, a
-  // kind outside the five, a PDF with text or without pages (or over 100), another kind without
-  // text or with pages or with text over 256 KiB, a position without a message, an upload that
-  // names no file and no image yet counts as finished, an upload over 20 MiB or of a non-image
-  // type refused, a file's delete that leaves its upload, or a session's delete that leaves files.
-  afterUp: async (db) => {
+  afterUp: async function highSessionFileRulesBrokenOrCrossUserFileOrBadKindOrPdfOrTextRules(db) {
     const { owner, other, session, imageUpload } = fixture;
     expect(await db.count('SELECT count(*)::int AS "n" FROM "sessionFiles"')).toBe(0);
     expect(await db.count(COUNT_UPLOADS, [imageUpload])).toBe(1);
@@ -163,28 +158,29 @@ const step: Step = {
     await db.rows(UPLOAD, [crypto.randomUUID(), session, owner, 'image/png', 15 * MIB]);
   },
 
-  // Bug caught: a down that leaves sessionFiles or the fileId column, deletes the image upload, keeps
-  // a file upload, or fails on a file announced as an image over 10 MiB (so the old image-only checks fail), or does not put the old checks back.
-  afterDown: async (db) => {
-    const { owner, session, imageUpload } = fixture;
-    expect(await db.rows(`SELECT to_regclass('"sessionFiles"') AS "t"`)).toEqual([{ t: null }]);
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM information_schema.columns
-           WHERE table_name = 'imageUploads' AND column_name = 'fileId'`,
-      ),
-    ).toBe(0);
-    expect(await db.count(COUNT_UPLOADS, [imageUpload])).toBe(1);
-    expect(await db.count('SELECT count(*)::int AS "n" FROM "imageUploads"')).toBe(1);
-    await db.probe(async (q) => {
-      expect(await q.refusal(UPLOAD, [crypto.randomUUID(), session, owner, 'text/csv', 5])).toBe(
-        'imageUploads_mime_check',
-      );
+  afterDown:
+    async function highDownLeavesSessionFilesOrFileIdColumnOrDeletesImageUploadOrFailsOnLargeImage(
+      db,
+    ) {
+      const { owner, session, imageUpload } = fixture;
+      expect(await db.rows(`SELECT to_regclass('"sessionFiles"') AS "t"`)).toEqual([{ t: null }]);
       expect(
-        await q.refusal(UPLOAD, [crypto.randomUUID(), session, owner, 'image/png', 10 * MIB + 1]),
-      ).toBe('imageUploads_bytes_check');
-    });
-  },
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM information_schema.columns
+           WHERE table_name = 'imageUploads' AND column_name = 'fileId'`,
+        ),
+      ).toBe(0);
+      expect(await db.count(COUNT_UPLOADS, [imageUpload])).toBe(1);
+      expect(await db.count('SELECT count(*)::int AS "n" FROM "imageUploads"')).toBe(1);
+      await db.probe(async (q) => {
+        expect(await q.refusal(UPLOAD, [crypto.randomUUID(), session, owner, 'text/csv', 5])).toBe(
+          'imageUploads_mime_check',
+        );
+        expect(
+          await q.refusal(UPLOAD, [crypto.randomUUID(), session, owner, 'image/png', 10 * MIB + 1]),
+        ).toBe('imageUploads_bytes_check');
+      });
+    },
 };
 
 export default step;

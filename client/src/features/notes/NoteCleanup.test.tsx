@@ -1,13 +1,12 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
-
-import type { ReactElement, ReactNode } from 'react';
+import { withProviders } from '@/test/kit';
 
 import { useInboxSocket } from '../inbox/api/useInboxSocket';
 import type { SocketLike, Transport } from '../library/api/http';
-import { TransportProvider } from '../library/api/http';
+
 import { cleanupKeys } from './api/cleanups';
 import type { NoteCleanupChange } from './api/types';
 import { CleanupHarness, fakeCleanupHub } from './testCleanupHub';
@@ -199,11 +198,7 @@ test('every socket open forgets the sessions held as running, the first and one 
   const client = new QueryClient();
   const held = { '1/5': { cleanupId: 1, sessionId: 'session-1' } };
   client.setQueryData(cleanupKeys.started, held);
-  const wrapper = ({ children }: { readonly children: ReactNode }): ReactElement => (
-    <QueryClientProvider client={client}>
-      <TransportProvider transport={transport}>{children}</TransportProvider>
-    </QueryClientProvider>
-  );
+  const wrapper = withProviders({ client, transport });
   try {
     renderHook(() => useInboxSocket(), { wrapper });
     sockets[0]?.onopen?.(new Event('open'));

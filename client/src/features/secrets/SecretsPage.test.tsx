@@ -1,4 +1,3 @@
-import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -6,6 +5,7 @@ import { afterEach, expect, test } from 'bun:test';
 import type { Project } from '../library/api/types';
 import { accountView, fakeSecretsServer, secretView, SecretsHarness } from './testServer';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
+import { testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -54,9 +54,7 @@ const rowOf = (text: string): HTMLElement => {
 // main flow).
 test('a secret is added and replaced without its value coming back, and a near expiry is flagged', async () => {
   const user = userEvent.setup({ delay: null });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = testQueryClient();
   const server = fakeSecretsServer(
     {
       accounts: [accountView(1, 'Claude · Personal', { isDefault: true })],
@@ -304,9 +302,7 @@ test('the GitHub token is added and replaced without its value coming back', asy
 // unmounts the dialog the owner is typing in. Tier: Medium (the page's live updates).
 test('a pushed secret and account land on the page, and a failed re-read leaves an open dialog alone', async () => {
   const user = userEvent.setup({ delay: null });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = testQueryClient();
   const personal = accountView(1, 'Claude · Personal', {
     isDefault: true,
     updatedAt: '2026-10-02T09:00:00.000Z',

@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { normalizeMarkdown } from './libraryText';
 
-// High tier (data integrity). Bug caught: normalization that is not idempotent, or that edits code
-// inside a fence, stores text whose token count drifts or whose code is silently changed.
 const cases: Array<[name: string, input: string, expected: string]> = [
   ['CRLF and CR become LF', 'a\r\nb\rc', 'a\nb\nc'],
   ['whitespace-only lines are empty and runs shrink to one', 'a\n  \n\t\n\n\nb', 'a\n\nb'],
@@ -23,7 +21,7 @@ const cases: Array<[name: string, input: string, expected: string]> = [
   ['only whitespace becomes empty', ' \n\t\r\n ', ''],
 ];
 
-describe('normalizeMarkdown', () => {
+describe('High: normalizeMarkdown (bug: normalization that is not idempotent, or that edits code inside a fence, stores text whose token count drifts or whose code is silently changed)', () => {
   test.each(cases)('%s', (_name, input, expected) => {
     expect(normalizeMarkdown(input)).toBe(expected);
   });

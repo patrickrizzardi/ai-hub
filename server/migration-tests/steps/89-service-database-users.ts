@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -41,13 +41,6 @@ const serviceSecret = async (q: Queries, projectId: number): Promise<number> =>
        "multiline", "projectId", "createdAt", "updatedAt")
      VALUES ($1, 'service', $2, $3, $4, 1, false, $5, now(), now())`,
     [fixture.user, `svc ${crypto.randomUUID()}`, Buffer.alloc(20, 2), NONCE, projectId],
-  );
-
-const newProject = async (q: Queries, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [fixture.user, name, `/workspaces/${crypto.randomUUID()}`],
   );
 
 const attachment = async (
@@ -111,8 +104,8 @@ const database = async (
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.project = await newProject(db, 'Shop');
-    fixture.other = await newProject(db, 'Blog');
+    fixture.project = await newProject(db, fixture.user, 'Shop');
+    fixture.other = await newProject(db, fixture.user, 'Blog');
     fixture.instance = await db.id(
       `INSERT INTO "serviceInstances" ("service", "version", "projectId", "port", "state")
        VALUES ('postgres', '18', $1, 21089, 'running')`,
@@ -165,100 +158,93 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the first database (by position, not by id) not given the attachment's own user and
-  // password, so its variables would change hands; another database given the attachment's user
-  // (still sharing it) or a password the hub never sealed; the project and user not filled from
-  // the attachment; a user named from anything but the row's own project and id (another
-  // project's user among them); two databases on one server with one user; a row naming another
-  // project than its attachment's; a password that is no secret, another project's secret, a
-  // typed (not service) secret, or one secret on two databases.
-  afterUp: async (db) => {
-    const p = fixture.project;
-    expect(
-      await db.rows(
-        `SELECT "id"::int AS "id", "dbUser", "secretId"::int AS "secretId",
+  afterUp:
+    async function highFirstDatabaseNotGivenOwnUserOrSharedUserOrUnsealedPasswordOrWrongUserNaming(
+      db,
+    ) {
+      const p = fixture.project;
+      expect(
+        await db.rows(
+          `SELECT "id"::int AS "id", "dbUser", "secretId"::int AS "secretId",
                 "projectId"::int AS "projectId", "userId"::int AS "userId"
            FROM "serviceDatabases" WHERE "attachmentId" = $1 ORDER BY "position"`,
-        [fixture.attachment],
-      ),
-    ).toEqual([
-      {
-        id: fixture.first,
-        dbUser: `hub_p${p}`,
-        secretId: fixture.secret,
-        projectId: p,
-        userId: fixture.user,
-      },
-      {
-        id: fixture.second,
-        dbUser: `hub_p${p}_d${fixture.second}`,
-        secretId: null,
-        projectId: p,
-        userId: fixture.user,
-      },
-    ]);
-    const at = { attachmentId: fixture.attachment, instanceId: fixture.instance, position: 5 };
-    await db.probe(async (q) => {
-      expect([
-        await database(q, { ...at, name: 'a' }, (id) => `hub_p${p}_d${id}`),
-        await database(q, { ...at, name: 'b' }, () => 'shop'),
-        await database(q, { ...at, name: 'c', position: 6 }, (id) => `hub_p${p}_d${id + 1}`),
-        await database(q, { ...at, name: 'd', position: 7 }, () => `hub_p${p}`),
-        await database(q, { ...at, name: 'e', position: 8 }, () => `hub_p${p}x`),
-      ]).toEqual([
-        null,
-        'serviceDatabases_dbUser_check',
-        'serviceDatabases_dbUser_check',
-        'serviceDatabases_instance_dbUser_key',
-        'serviceDatabases_dbUser_check',
-      ]);
-      const blog = {
-        attachmentId: fixture.empty,
-        instanceId: fixture.shared,
-        projectId: fixture.other,
-      };
-      // another project's attachment on the shared server taking this project's user there, or
-      // a row of it claiming this project
-      expect([
-        await database(q, { ...blog, name: 'blog', position: 0 }, () => `hub_p${p}`),
-        await database(
-          q,
-          { ...blog, name: 'blog', position: 0, projectId: p },
-          (id) => `hub_p${p}_d${id}`,
+          [fixture.attachment],
         ),
-        await database(q, { ...blog, name: 'blog', position: 0 }, () => `hub_p${fixture.other}`),
-      ]).toEqual(['serviceDatabases_dbUser_check', 'serviceDatabases_owner_fkey', null]);
-      const othersSecret = await serviceSecret(q, fixture.other);
-      const typed = await q.id(
-        `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
+      ).toEqual([
+        {
+          id: fixture.first,
+          dbUser: `hub_p${p}`,
+          secretId: fixture.secret,
+          projectId: p,
+          userId: fixture.user,
+        },
+        {
+          id: fixture.second,
+          dbUser: `hub_p${p}_d${fixture.second}`,
+          secretId: null,
+          projectId: p,
+          userId: fixture.user,
+        },
+      ]);
+      const at = { attachmentId: fixture.attachment, instanceId: fixture.instance, position: 5 };
+      await db.probe(async (q) => {
+        expect([
+          await database(q, { ...at, name: 'a' }, (id) => `hub_p${p}_d${id}`),
+          await database(q, { ...at, name: 'b' }, () => 'shop'),
+          await database(q, { ...at, name: 'c', position: 6 }, (id) => `hub_p${p}_d${id + 1}`),
+          await database(q, { ...at, name: 'd', position: 7 }, () => `hub_p${p}`),
+          await database(q, { ...at, name: 'e', position: 8 }, () => `hub_p${p}x`),
+        ]).toEqual([
+          null,
+          'serviceDatabases_dbUser_check',
+          'serviceDatabases_dbUser_check',
+          'serviceDatabases_instance_dbUser_key',
+          'serviceDatabases_dbUser_check',
+        ]);
+        const blog = {
+          attachmentId: fixture.empty,
+          instanceId: fixture.shared,
+          projectId: fixture.other,
+        };
+        // another project's attachment on the shared server taking this project's user there, or
+        // a row of it claiming this project
+        expect([
+          await database(q, { ...blog, name: 'blog', position: 0 }, () => `hub_p${p}`),
+          await database(
+            q,
+            { ...blog, name: 'blog', position: 0, projectId: p },
+            (id) => `hub_p${p}_d${id}`,
+          ),
+          await database(q, { ...blog, name: 'blog', position: 0 }, () => `hub_p${fixture.other}`),
+        ]).toEqual(['serviceDatabases_dbUser_check', 'serviceDatabases_owner_fkey', null]);
+        const othersSecret = await serviceSecret(q, fixture.other);
+        const typed = await q.id(
+          `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
            "multiline", "projectId", "envName", "createdAt", "updatedAt")
          VALUES ($1, 'project', $2, $3, $4, 1, false, $5, 'TYPED_89', now(), now())`,
-        [fixture.user, `typed ${crypto.randomUUID()}`, Buffer.alloc(20, 2), NONCE, p],
-      );
-      const withSecret = async (
-        name: string,
-        position: number,
-        secret: number,
-      ): Promise<string | null> =>
-        database(q, { ...at, name, position }, (id) => `hub_p${p}_d${id}`, secret);
-      expect([
-        await withSecret('f', 9, 999_999),
-        await withSecret('g', 10, fixture.secret),
-        await withSecret('h', 11, othersSecret),
-        await withSecret('i', 12, typed),
-      ]).toEqual([
-        'serviceDatabases_secret_fkey',
-        'serviceDatabases_secretId_key',
-        'serviceDatabases_secret_fkey',
-        'serviceDatabases_secret_fkey',
-      ]);
-    });
-  },
+          [fixture.user, `typed ${crypto.randomUUID()}`, Buffer.alloc(20, 2), NONCE, p],
+        );
+        const withSecret = async (
+          name: string,
+          position: number,
+          secret: number,
+        ): Promise<string | null> =>
+          database(q, { ...at, name, position }, (id) => `hub_p${p}_d${id}`, secret);
+        expect([
+          await withSecret('f', 9, 999_999),
+          await withSecret('g', 10, fixture.secret),
+          await withSecret('h', 11, othersSecret),
+          await withSecret('i', 12, typed),
+        ]).toEqual([
+          'serviceDatabases_secret_fkey',
+          'serviceDatabases_secretId_key',
+          'serviceDatabases_secret_fkey',
+          'serviceDatabases_secret_fkey',
+        ]);
+      });
+    },
 
-  // Bug caught: a down that drops a database's own sealed password while its user may exist on the
-  // server (the older code would hand that database to a user that cannot reach it), or that refuses
-  // when no database has one yet (nothing was made on any server).
-  beforeDown: async (db) => {
+  beforeDown: async function highDownDropsDatabaseSealedPasswordOrRefusesWhenNoneStored(db) {
     await db.probe(async (q) => {
       const secret = await serviceSecret(q, fixture.project);
       await q.rows(`UPDATE "serviceDatabases" SET "secretId" = $1 WHERE "id" = $2`, [

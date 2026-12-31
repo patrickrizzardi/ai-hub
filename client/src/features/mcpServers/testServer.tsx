@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -23,6 +23,7 @@ import { LibraryPage } from '../library/LibraryPage';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import { useMcpServersSocket } from './api/useMcpServersSocket';
 import { McpServersPage } from './McpServersPage';
+import { settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the MCP servers flows, on top of the Library's fake hub (agents and
@@ -215,10 +216,6 @@ const fakeSocket = (): SocketLike => ({
 });
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 const sshServerView = (id: number, over: Record<string, unknown>): SshServerRow => ({
   id,
@@ -541,12 +538,7 @@ export const McpHarness = ({
   readonly entry?: string;
   readonly withLibrary?: boolean;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

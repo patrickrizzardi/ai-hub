@@ -47,10 +47,9 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: an existing pause turned into an agent hold (any lead's resume_agent could release a
-  // pause the owner set); an existing pause losing its flag or its cascade marker; a retired session still counted as paused; a flag not
-  // stored as written.
-  afterUp: async (db) => {
+  afterUp: async function highPauseTurnedIntoAgentHoldOrPauseLosesFlagOrRetiredSessionCountedPaused(
+    db,
+  ) {
     const oldPause = {
       ownerHold: true,
       agentHold: false,
@@ -99,8 +98,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: the down changing the paused flag or the marker along with the columns.
-  afterDown: async (db) => {
+  afterDown: async function highDownChangesPausedFlagOrMarkerWithColumns(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -12,6 +12,7 @@ import type { HubToolName } from '@shared/validation/Claude';
 import { LibraryPage } from './LibraryPage';
 import { breakdownItems, promptOf, toolCatalog } from './testFixtures';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
+import { later, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Library's flow tests: the network is mocked at the HTTP boundary
@@ -379,8 +380,6 @@ const itemWriteRoutes = (kind: 'rules' | 'runbooks'): Array<[string, RegExp, Han
   ];
 };
 
-const later = (at: string): string => new Date(Date.parse(at) + 1_000).toISOString();
-
 const id = (match: RegExpMatchArray): number => Number(match[1]);
 
 const itemOf = <Item extends Rule | Runbook>(rows: Array<Item>, match: RegExpMatchArray): Item => {
@@ -720,12 +719,7 @@ export const LibraryHarness = ({
   /** Rendered beside the page inside the router, for a test that navigates by address. */
   readonly children?: ReactNode;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

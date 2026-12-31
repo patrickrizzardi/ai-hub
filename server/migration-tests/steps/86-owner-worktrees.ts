@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newAccount, newSession, newUser } from '../seeds';
+import { newAccount, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -41,11 +41,7 @@ const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.project = await db.id(
-      `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-       VALUES ($1, 'Shop', $2, now(), now())`,
-      [fixture.user, `/workspaces/${crypto.randomUUID()}`],
-    );
+    fixture.project = await newProject(db, fixture.user, 'Shop');
     fixture.session = await newSession(db, {
       accountId: await newAccount(db, fixture.user),
       userId: fixture.user,
@@ -54,41 +50,37 @@ const step: Step = {
     expect(await worktree(db, { branch: 'agent/orphaned' })).toBeNull();
   },
 
-  // Bug caught: an existing worktree that does not read as an agent's (the reconcile pass would
-  // stop judging it, and its folder would stay forever); an owner worktree given a session (its
-  // session's end would remove it); a kind outside the two; an agent worktree refused once its
-  // session is deleted (migration 71's ON DELETE SET NULL would then fail); an owner worktree
-  // allowed on a branch a live worktree of the project already has.
-  afterUp: async (db) => {
-    expect(
-      await db.rows(
-        `SELECT "branch", "kind" FROM "worktrees" WHERE "userId" = $1 ORDER BY "branch"`,
-        [fixture.user],
-      ),
-    ).toEqual([
-      { branch: 'agent/live', kind: 'agent' },
-      { branch: 'agent/orphaned', kind: 'agent' },
-    ]);
-    await db.probe(async (q) => {
-      expect([
-        await worktree(q, { kind: 'owner', sessionId: fixture.session }),
-        await worktree(q, { kind: 'bogus' }),
-        await worktree(q, { kind: 'owner', branch: 'agent/live' }),
-        await worktree(q, { kind: 'agent' }),
-      ]).toEqual([
-        'worktrees_owner_session_check',
-        'worktrees_kind_check',
-        'worktrees_branch_live_key',
-        null,
+  afterUp:
+    async function highExistingWorktreeNotReadAsAgentsOrOwnerWorktreeGivenSessionOrKindOutsideTwo(
+      db,
+    ) {
+      expect(
+        await db.rows(
+          `SELECT "branch", "kind" FROM "worktrees" WHERE "userId" = $1 ORDER BY "branch"`,
+          [fixture.user],
+        ),
+      ).toEqual([
+        { branch: 'agent/live', kind: 'agent' },
+        { branch: 'agent/orphaned', kind: 'agent' },
       ]);
-    });
-    // a live owner worktree stays, so the down runs over it
-    expect(await worktree(db, { kind: 'owner', branch: 'owner-shop' })).toBeNull();
-  },
+      await db.probe(async (q) => {
+        expect([
+          await worktree(q, { kind: 'owner', sessionId: fixture.session }),
+          await worktree(q, { kind: 'bogus' }),
+          await worktree(q, { kind: 'owner', branch: 'agent/live' }),
+          await worktree(q, { kind: 'agent' }),
+        ]).toEqual([
+          'worktrees_owner_session_check',
+          'worktrees_kind_check',
+          'worktrees_branch_live_key',
+          null,
+        ]);
+      });
+      // a live owner worktree stays, so the down runs over it
+      expect(await worktree(db, { kind: 'owner', branch: 'owner-shop' })).toBeNull();
+    },
 
-  // Bug caught: a down that drops the kind of a live owner worktree, which the older code would
-  // read as an agent's with its session deleted and remove once idle, instead of refusing.
-  beforeDown: async (db) => {
+  beforeDown: async function highDownDropsKindOfLiveOwnerWorktreeInsteadOfRefusing(db) {
     expect(await errorOf(db.migrate('86-owner-worktrees', 'down'))).toBe(
       'Cannot roll back migration 86: 1 owner worktree is still live. ' +
         'Remove them with DELETE /api/v1/worktrees/:id first, then roll back again, and only then deploy the older code.',
@@ -100,8 +92,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a down that leaves the column or a check behind, or drops a worktree row with it.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesColumnOrCheckOrDropsWorktreeRow(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

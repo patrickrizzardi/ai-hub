@@ -17,13 +17,6 @@ const WAITING: StoredProbe = {
 };
 
 describe('a probe answer before any lookup', () => {
-  // Bug caught: a probe's quote standing with no challenge, or a challenge that only says the
-  // owner's words back, so the planner never pushes back; a challenge alone taken while nothing
-  // waits for it, so it stands on no owner's answer; two forms at once; a challenge sent with a
-  // card ask, before the owner answered; a bank question refused a quote without a challenge.
-  // Past eight cases: each row is its own rule of the probe's contract (the form, the quote's
-  // length, the challenge required, forbidden, too short or said back, and the gate on a challenge
-  // alone), and none of them repeats another's.
   test.each([
     [
       'a quote with a challenge',
@@ -88,11 +81,14 @@ describe('a probe answer before any lookup', () => {
       WAITING,
       null,
     ],
-  ] as const)('%s', (_name, answer, bank, pending, why) => {
-    const got = probeProblem(answer, { bank, pending });
-    if (why === null) expect(got).toBeNull();
-    else expect(got).toContain(why);
-  });
+  ] as const)(
+    "High: %s (bug: a probe's quote standing with no challenge, or a challenge that only says the owner's words back, so the planner never pushes back; a challenge alone taken while nothing waits for it, so it stands on no owner's answer; two forms at once; a challenge sent with a card ask, before the owner answered; a bank question refused a quote without a challenge. Past eight cases: each row is its own rule of the probe's contract (the form, the quote's length, the challenge required, forbidden, too short or said back, and the gate on a challenge alone), and none of them repeats another's)",
+    (_name, answer, bank, pending, why) => {
+      const got = probeProblem(answer, { bank, pending });
+      if (why === null) expect(got).toBeNull();
+      else expect(got).toContain(why);
+    },
+  );
 });
 
 describe("a later answer citing the owner's brainstorm words", () => {
@@ -101,9 +97,6 @@ describe("a later answer citing the owner's brainstorm words", () => {
   };
   const opinion = { B3: { form: 'opinion', words: 'half the cards close in a week' } };
 
-  // Bug caught: a measure the planner invented accepted while the owner said how they will know,
-  // words the owner never wrote passing as theirs, a planner's opinion cited as the owner's words,
-  // and a session with no brainstorm (opened before it existed) refused for citing nothing.
   test.each([
     ['owner words and nothing cited', owner, [], 'copy the part this answer rests on'],
     ['owner words cited exactly', owner, ['half the cards close in a week'], null],
@@ -116,11 +109,14 @@ describe("a later answer citing the owner's brainstorm words", () => {
       'holds no answer',
     ],
     ['no brainstorm answer, nothing cited', {}, [], null],
-  ] as const)('%s', (_name, answered, cited, why) => {
-    const got = citeProblem(answered, 'B3', cited, 'measures[].owner');
-    if (why === null) expect(got).toBeNull();
-    else expect(got).toContain(why);
-  });
+  ] as const)(
+    "High: %s (bug: a measure the planner invented accepted while the owner said how they will know, words the owner never wrote passing as theirs, a planner's opinion cited as the owner's words, and a session with no brainstorm (opened before it existed) refused for citing nothing)",
+    (_name, answered, cited, why) => {
+      const got = citeProblem(answered, 'B3', cited, 'measures[].owner');
+      if (why === null) expect(got).toBeNull();
+      else expect(got).toContain(why);
+    },
+  );
 });
 
 describe("the owner's pick in a note", () => {
@@ -132,21 +128,20 @@ describe("the owner's pick in a note", () => {
     recommend: 'One write',
     why: 'w',
   };
-  // Bug caught: a note read as picking an approach it names only inside another word, or one naming
-  // two approaches read as a pick of either, so the owner's choice is made for them.
   test.each([
     ['names one approach', 'Go with two writes please', 'Two writes'],
     ['names none', 'Neither, batch them', null],
     ['names both', 'One write, then two writes later', null],
     ['names one inside another word', 'Two writesmith', null],
-  ] as const)('%s', (_name, note, pick) => {
-    expect(approachNamed(approach, note)).toBe(pick);
-  });
+  ] as const)(
+    "High: %s (bug: a note read as picking an approach it names only inside another word, or one naming two approaches read as a pick of either, so the owner's choice is made for them)",
+    (_name, note, pick) => {
+      expect(approachNamed(approach, note)).toBe(pick);
+    },
+  );
 });
 
 describe("the paths an owner's out-of-scope answer names", () => {
-  // Bug caught: a path the owner ruled out not found (a trailing slash or full stop kept on it), or
-  // plain words taken for a path, so a card is refused for touching nothing the owner named.
   test.each([
     [
       'a path with a trailing full stop',
@@ -155,7 +150,10 @@ describe("the paths an owner's out-of-scope answer names", () => {
     ],
     ['a folder with a trailing slash', 'Leave client/src/ alone', ['client/src']],
     ['no path', 'Nothing about billing or auth', []],
-  ] as const)('%s', (_name, text, paths) => {
-    expect(pathsNamed(text)).toEqual([...paths]);
-  });
+  ] as const)(
+    'High: %s (bug: a path the owner ruled out not found (a trailing slash or full stop kept on it), or plain words taken for a path, so a card is refused for touching nothing the owner named)',
+    (_name, text, paths) => {
+      expect(pathsNamed(text)).toEqual([...paths]);
+    },
+  );
 });

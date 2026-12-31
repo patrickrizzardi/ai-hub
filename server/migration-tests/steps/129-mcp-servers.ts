@@ -75,13 +75,9 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the secret and agent from before changed; a name that is not a tool prefix (capital,
-  // leading digit, 32 characters, `hub`, a double underscore); a url that is not https, holds
-  // user:password, a space or nothing; a second server of one user and name; a key that is another
-  // user's secret or not of kind mcp; one key shared by two servers; the key's secret deletable
-  // while its server stands; a Test result without its time; an attachment across users, or one that
-  // survives its agent or its server; a user's delete leaving servers behind.
-  afterUp: async (db) => {
+  afterUp: async function highMcpServerSecretChangedOrBadNameOrUrlOrDuplicateServerOrForeignKey(
+    db,
+  ) {
     expect(
       await db.one(`SELECT "kind", "name" FROM "secrets" WHERE "id" = $1`, [fixture.secretBefore]),
     ).toEqual({ kind: 'git', name: 'GitHub token' });
@@ -222,9 +218,7 @@ const step: Step = {
     catchWarnings();
   },
 
-  // Bug caught: a down that fails, leaves the tables or the widened checks behind, or takes the
-  // secrets and agents that were there.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLeavesTablesOrWideChecksOrTakesSecretsAndAgents(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."tables"

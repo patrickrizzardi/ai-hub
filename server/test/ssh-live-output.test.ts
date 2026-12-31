@@ -9,6 +9,7 @@ import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
 import { setEnv } from './envVars';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 import { loadSshdFixtures } from './sshdFixtures';
 import type { SshdFixtures } from './sshdFixtures';
 
@@ -116,15 +117,8 @@ const world = async (): Promise<{
 };
 
 // Polls until `read` answers something, or fails after a liveness limit.
-const untilAnswered = async <Answer>(read: () => Promise<Answer | undefined>): Promise<Answer> => {
-  const giveUpAt = Date.now() + 20_000;
-  while (Date.now() < giveUpAt) {
-    const answer = await read();
-    if (answer !== undefined) return answer;
-    await Bun.sleep(10);
-  }
-  throw new Error('the awaited output never arrived');
-};
+const untilAnswered = async <Answer>(read: () => Promise<Answer | undefined>): Promise<Answer> =>
+  untilFound(read, { timeoutMs: 20_000, intervalMs: 10, what: 'the awaited output arriving' });
 
 const pushedOutput = async (
   during: () => Promise<void>,

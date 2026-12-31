@@ -119,8 +119,7 @@ const opened = async (): Promise<Rig> => {
 const accessByWorktree = (roots: ReadonlyArray<{ worktreeId: number; access: string }>) =>
   Object.fromEntries(roots.map((root) => [root.worktreeId, root.access]));
 
-// bug caught: an agent's worktree opened writable, or the owner's own opened read-only
-test('a fresh editor binds the owner worktree rw and every agent worktree ro', async () => {
+test("High: a fresh editor binds the owner worktree rw and every agent worktree ro (bug: an agent's worktree opened writable, or the owner's own opened read-only)", async () => {
   const { editors, launches } = await opened();
   expect(accessByWorktree(launches[0]?.roots ?? [])).toEqual({ 1: 'rw', 2: 'ro' });
   const view = editors.statusOf(OWNER_USER, PROJECT);
@@ -131,9 +130,7 @@ test('a fresh editor binds the owner worktree rw and every agent worktree ro', a
   ]);
 });
 
-// bug caught: unlock changing no bind (the lock only cosmetic), or the restart moving the origin so
-// the browser's VS Code state for the workspace is lost, or the old process left running
-test('unlock restarts the editor with that root rw on the same origin, and lock takes it back', async () => {
+test("High: unlock restarts the editor with that root rw on the same origin, and lock takes it back (bug: unlock changing no bind (the lock only cosmetic), or the restart moving the origin so the browser's VS Code state for the workspace is lost, or the old process left running)", async () => {
   const { editors, launches, stops } = await opened();
   const firstUrl = editors.statusOf(OWNER_USER, PROJECT).url;
   const unlocked = await editors.unlock(OWNER_USER, PROJECT, agentRoot.worktreeId);
@@ -150,8 +147,7 @@ test('unlock restarts the editor with that root rw on the same origin, and lock 
   expect(locked.roots.find((root) => root.worktreeId === 2)?.access).toBe('ro');
 });
 
-// bug caught: a repeated click restarting the editor (and killing its terminals) for nothing
-test('unlock, lock and attach that change nothing restart nothing', async () => {
+test('High: unlock, lock and attach that change nothing restart nothing (bug: a repeated click restarting the editor (and killing its terminals) for nothing)', async () => {
   const { editors, launches } = await opened();
   await editors.lock(OWNER_USER, PROJECT, agentRoot.worktreeId);
   await editors.attach(OWNER_USER, PROJECT);
@@ -162,8 +158,6 @@ test('unlock, lock and attach that change nothing restart nothing', async () => 
   expect(launches).toHaveLength(2);
 });
 
-// bug caught: the owner's worktree lockable; a stranger or an unknown id changing another's binds;
-// a restart of an editor that is not running
 test.each<[string, (rigged: Rig) => Promise<unknown>, string]>([
   [
     'an owner worktree is never locked',
@@ -186,21 +180,21 @@ test.each<[string, (rigged: Rig) => Promise<unknown>, string]>([
     },
     'notFound',
   ],
-])('unlock refuses: %s', async (_, act, kind) => {
-  const subject = await opened();
-  const before = subject.launches.length;
-  const refused = await act(subject).then(
-    () => null,
-    (error: unknown) => error,
-  );
-  expect((refused as { kind?: string } | null)?.kind).toBe(kind);
-  expect(subject.launches).toHaveLength(before);
-});
+])(
+  "High: unlock refuses: %s (bug: the owner's worktree lockable; a stranger or an unknown id changing another's binds; a restart of an editor that is not running)",
+  async (_, act, kind) => {
+    const subject = await opened();
+    const before = subject.launches.length;
+    const refused = await act(subject).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect((refused as { kind?: string } | null)?.kind).toBe(kind);
+    expect(subject.launches).toHaveLength(before);
+  },
+);
 
-// bug caught: an unlock outliving its editor, so a reopened editor hands an agent's worktree to the
-// owner's terminal without the owner asking again (fail-safe: every stop locks everything); and, on
-// the failed path, a failed restart keeping the unlock, so opening the editor again binds rw unasked
-test('a reopened editor, after a stop or after a failed launch, has every agent worktree locked', async () => {
+test("High: a reopened editor, after a stop or after a failed launch, has every agent worktree locked (bug: an unlock outliving its editor, so a reopened editor hands an agent's worktree to the owner's terminal without the owner asking again (fail-safe: every stop locks everything); and, on the failed path, a failed restart keeping the unlock, so opening the editor again binds rw unasked)", async () => {
   const subject = await opened();
   await subject.editors.unlock(OWNER_USER, PROJECT, agentRoot.worktreeId);
   await settle();
@@ -227,8 +221,7 @@ test('a reopened editor, after a stop or after a failed launch, has every agent 
   });
 });
 
-// bug caught: a worktree made after the launch bound without the owner's attach (or never attachable)
-test('a worktree made after the launch is not attached until attach, then binds ro', async () => {
+test("High: a worktree made after the launch is not attached until attach, then binds ro (bug: a worktree made after the launch bound without the owner's attach (or never attachable))", async () => {
   const { editors, launches, live } = await opened();
   live.push(lateRoot);
   await editors.worktreeAdded(PROJECT, lateRoot);
@@ -245,9 +238,7 @@ test('a worktree made after the launch is not attached until attach, then binds 
   expect(after.roots.every((root) => root.attached)).toBe(true);
 });
 
-// bug caught: a removal stopping or restarting the editor (the owner loses terminals and unsaved
-// work), or leaving the gone folder in the workspace file
-test('a removed worktree leaves the workspace file with no stop and no restart', async () => {
+test('High: a removed worktree leaves the workspace file with no stop and no restart (bug: a removal stopping or restarting the editor (the owner loses terminals and unsaved work), or leaving the gone folder in the workspace file)', async () => {
   const { editors, launches, stops, workspaces } = await opened();
   await editors.worktreeRemoved(PROJECT, agentRoot.worktreeId);
   expect(launches).toHaveLength(1);
@@ -258,9 +249,7 @@ test('a removed worktree leaves the workspace file with no stop and no restart',
   expect(view.roots.map((root) => root.worktreeId)).toEqual([1]);
 });
 
-// bug caught: a not-yet-attached worktree's removal rewriting the file, or its removal leaving a
-// root in the view that can never attach
-test('a removed worktree that was never attached leaves the view and touches no file', async () => {
+test("High: a removed worktree that was never attached leaves the view and touches no file (bug: a not-yet-attached worktree's removal rewriting the file, or its removal leaving a root in the view that can never attach)", async () => {
   const { editors, workspaces, live } = await opened();
   live.push(lateRoot);
   await editors.worktreeAdded(PROJECT, lateRoot);
@@ -272,9 +261,6 @@ test('a removed worktree that was never attached leaves the view and touches no 
   ]);
 });
 
-// bug caught (data loss): a removal of a read-write root while the editor still holds it, so a save
-// lands between the removal's loss check and its delete. The editor must be restarted without the
-// root, and the old process gone, before detachRoot answers.
 test.each<[string, number, (rigged: Rig) => Promise<void>]>([
   ['the owner worktree', ownerRoot.worktreeId, async () => Promise.resolve()],
   [
@@ -285,27 +271,27 @@ test.each<[string, number, (rigged: Rig) => Promise<void>]>([
       await settle();
     },
   ],
-])('removing %s restarts the editor without that root first', async (_, worktreeId, prepare) => {
-  const subject = await opened();
-  await prepare(subject);
-  const running = subject.launches.at(-1);
-  const detached = await subject.editors.detachRoot(PROJECT, worktreeId);
-  // the old process is already gone when it answers
-  expect(detached).toBe(true);
-  expect(subject.stops).toContain(running?.launchId ?? '');
-  await settle();
-  const last = subject.launches.at(-1);
-  expect(last?.launchId).not.toBe(running?.launchId);
-  expect(last?.roots.map((root) => root.worktreeId)).not.toContain(worktreeId);
-  const view = subject.editors.statusOf(OWNER_USER, PROJECT);
-  expect(view.state).toBe('ready');
-  expect(view.roots.find((root) => root.worktreeId === worktreeId)?.attached).toBe(false);
-});
+])(
+  "High: removing %s restarts the editor without that root first (bug: data loss: a removal of a read-write root while the editor still holds it, so a save lands between the removal's loss check and its delete. The editor must be restarted without the root, and the old process gone, before detachRoot answers)",
+  async (_, worktreeId, prepare) => {
+    const subject = await opened();
+    await prepare(subject);
+    const running = subject.launches.at(-1);
+    const detached = await subject.editors.detachRoot(PROJECT, worktreeId);
+    // the old process is already gone when it answers
+    expect(detached).toBe(true);
+    expect(subject.stops).toContain(running?.launchId ?? '');
+    await settle();
+    const last = subject.launches.at(-1);
+    expect(last?.launchId).not.toBe(running?.launchId);
+    expect(last?.roots.map((root) => root.worktreeId)).not.toContain(worktreeId);
+    const view = subject.editors.statusOf(OWNER_USER, PROJECT);
+    expect(view.state).toBe('ready');
+    expect(view.roots.find((root) => root.worktreeId === worktreeId)?.attached).toBe(false);
+  },
+);
 
-// bug caught: a read-only root restarting the editor for its removal (it cannot be saved into, so
-// it drops live), or the removal's own restart taking the editor down for good when it is the last
-// root, or a refused removal leaving the root unattachable
-test('a read-only root, the last root, and a refused removal', async () => {
+test("High: a read-only root, the last root, and a refused removal (bug: a read-only root restarting the editor for its removal (it cannot be saved into, so it drops live), or the removal's own restart taking the editor down for good when it is the last root, or a refused removal leaving the root unattachable)", async () => {
   const subject = await opened();
   expect(await subject.editors.detachRoot(PROJECT, agentRoot.worktreeId)).toBe(false);
   expect(await subject.editors.detachRoot(PROJECT + 1, ownerRoot.worktreeId)).toBe(false);
@@ -325,8 +311,7 @@ test('a read-only root, the last root, and a refused removal', async () => {
   expect(subject.pushed.at(-1)?.state).toBe('stopped');
 });
 
-// bug caught: a project's delete leaving its editor (and its binds) running
-test('stopProject stops the editor and tells its owner', async () => {
+test("High: stopProject stops the editor and tells its owner (bug: a project's delete leaving its editor (and its binds) running)", async () => {
   const { editors, stops, launches, pushed } = await opened();
   await editors.stopProject(PROJECT, 'Its project was deleted');
   expect(stops).toEqual([launches[0]?.launchId ?? '']);
@@ -334,9 +319,7 @@ test('stopProject stops the editor and tells its owner', async () => {
   expect(() => editors.statusOf(OWNER_USER, PROJECT)).toThrow();
 });
 
-// bug caught: a read-only root bound writable in the sandbox (the kernel line the whole design rests
-// on), or a locked root's name in the workspace not saying so
-test('the roots become --ro-bind and --bind arguments, and the workspace names them', () => {
+test("High: the roots become --ro-bind and --bind arguments, and the workspace names them (bug: a read-only root bound writable in the sandbox (the kernel line the whole design rests on), or a locked root's name in the workspace not saying so)", () => {
   const roots: Array<BoundRoot> = [
     { ...agentRoot, access: 'ro' },
     { ...ownerRoot, access: 'rw' },

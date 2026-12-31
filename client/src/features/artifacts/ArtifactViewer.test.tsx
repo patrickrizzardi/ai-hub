@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
@@ -14,6 +14,7 @@ import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
+import { heldGate, testQueryClient } from '@/test/kit';
 
 /*
  * The viewer's one user flow through the real component tree, with the network mocked at the HTTP
@@ -276,13 +277,7 @@ afterAll(() => {
 afterEach(cleanup);
 
 const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => (
-  <QueryClientProvider
-    client={
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      })
-    }
-  >
+  <QueryClientProvider client={testQueryClient()}>
     <TransportProvider transport={transport}>
       <TooltipProvider>
         <MemoryRouter initialEntries={[`/artifacts/${ARTIFACT_ID}`]}>
@@ -414,10 +409,7 @@ test('versions open as tabs, a mark saves on its own version, and Side by side m
 });
 
 test('Low: a loading agent list read as "Made by Unknown agent"; the bar says the agent is loading, never "Unknown agent", until the agent list answers', async () => {
-  let release: () => void = () => undefined;
-  const ready = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: ready, release } = heldGate();
   const hub = fakeHub(false, { list: [{ id: 7, name: 'Frontend Engineer' }], ready });
   render(<Harness transport={hub.transport} />);
 

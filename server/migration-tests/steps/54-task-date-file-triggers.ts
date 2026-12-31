@@ -63,10 +63,7 @@ const step: Step = {
     before = await triggers(db);
   },
 
-  // Bug caught: the up leaving a date or file trigger refused, letting a date trigger in without
-  // its time or a file trigger without its path or sha, a malformed sha, a new column set on a
-  // trigger of another kind or on a card with no trigger, or touching an existing card.
-  afterUp: async (db) => {
+  afterUp: async function highUpRefusesDateAndFileTriggersOrAdmitsIncompleteOrMalformedOnes(db) {
     expect(await triggers(db)).toEqual(before);
     const at = '2026-01-01T00:00:00Z';
     const file = { triggerKind: 'fileChange', triggerPath: 'src', triggerSinceSha: SHA };
@@ -91,9 +88,7 @@ const step: Step = {
     expect(await card(db, { triggerKind: 'date', triggerAt: at })).toBeNull();
   },
 
-  // Bug caught: a down that drops a date trigger's card or rewrites it on its own, or that does not
-  // refuse with the count while one exists.
-  beforeDown: async (db) => {
+  beforeDown: async function highDownDropsDateTriggerCardOrRewritesItOrDoesNotRefuseWithCount(db) {
     const held = await triggers(db);
     expect(await errorOf(db.migrate(MIGRATION, 'down'))).toBe(
       'Migration 54 down: 1 card(s) hold a date or file trigger, which the narrow trigger check cannot take. Clear those triggers first.',
@@ -107,9 +102,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a down that touches the cards with old-kind triggers, or does not bring the narrow
-  // kind check back.
-  afterDown: async (db) => {
+  afterDown: async function highDownTouchesOldKindTriggerCardsOrKeepsWideKindCheck(db) {
     expect(await triggers(db)).toEqual([...before, 'null null null']);
     expect(await card(db, { triggerKind: 'date' })).toBe('tasks_triggerKind_check');
   },

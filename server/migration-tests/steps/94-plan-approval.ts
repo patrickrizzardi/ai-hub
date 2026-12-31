@@ -34,51 +34,50 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a default or backfill that gates the plans that existed before (a queued plan's cards
-  // refused at accept), a pending state with no card or an unknown state stored, or an approval card
-  // of another user's board accepted.
-  afterUp: async (db) => {
-    expect(
-      await db.rows(
-        `SELECT "id"::int AS "id", "approval", "approvalTaskId" FROM "boardPlans"
+  afterUp:
+    async function highDefaultOrBackfillGatesOldPlansOrPendingWithoutCardOrCrossUserApprovalCard(
+      db,
+    ) {
+      expect(
+        await db.rows(
+          `SELECT "id"::int AS "id", "approval", "approvalTaskId" FROM "boardPlans"
           WHERE "id" = ANY($1) ORDER BY "id"`,
-        [[fixture.queued, fixture.done]],
-      ),
-    ).toEqual([
-      { id: fixture.queued, approval: null, approvalTaskId: null },
-      { id: fixture.done, approval: null, approvalTaskId: null },
-    ]);
-    await db.probe(async (q) => {
-      expect(
-        await q.refusal(`UPDATE "boardPlans" SET "approval" = 'maybe' WHERE "id" = $1`, [
-          fixture.queued,
-        ]),
-      ).toBe('boardPlans_approval_check');
-      expect(
-        await q.refusal(`UPDATE "boardPlans" SET "approvalTaskId" = $2 WHERE "id" = $1`, [
-          fixture.queued,
-          fixture.card,
-        ]),
-      ).toBe('boardPlans_approvalTask_check');
-      expect(
-        await q.refusal(
-          `UPDATE "boardPlans" SET "approval" = 'pending', "approvalTaskId" = $2 WHERE "id" = $1`,
-          [fixture.queued, fixture.otherCard],
+          [[fixture.queued, fixture.done]],
         ),
-      ).toBe('boardPlans_approvalTask_fkey');
-      expect(
-        await q.refusal(
-          `UPDATE "boardPlans" SET "approval" = 'pending', "approvalTaskId" = $2 WHERE "id" = $1`,
-          [fixture.queued, fixture.card],
-        ),
-      ).toBeNull();
-    });
-  },
+      ).toEqual([
+        { id: fixture.queued, approval: null, approvalTaskId: null },
+        { id: fixture.done, approval: null, approvalTaskId: null },
+      ]);
+      await db.probe(async (q) => {
+        expect(
+          await q.refusal(`UPDATE "boardPlans" SET "approval" = 'maybe' WHERE "id" = $1`, [
+            fixture.queued,
+          ]),
+        ).toBe('boardPlans_approval_check');
+        expect(
+          await q.refusal(`UPDATE "boardPlans" SET "approvalTaskId" = $2 WHERE "id" = $1`, [
+            fixture.queued,
+            fixture.card,
+          ]),
+        ).toBe('boardPlans_approvalTask_check');
+        expect(
+          await q.refusal(
+            `UPDATE "boardPlans" SET "approval" = 'pending', "approvalTaskId" = $2 WHERE "id" = $1`,
+            [fixture.queued, fixture.otherCard],
+          ),
+        ).toBe('boardPlans_approvalTask_fkey');
+        expect(
+          await q.refusal(
+            `UPDATE "boardPlans" SET "approval" = 'pending', "approvalTaskId" = $2 WHERE "id" = $1`,
+            [fixture.queued, fixture.card],
+          ),
+        ).toBeNull();
+      });
+    },
 
-  // Bug caught: a rollback that drops the columns while a plan awaits the owner's approval, so the
-  // code before 94, which reads no hold, lets every card of that plan start unapproved. A decided
-  // plan does not stop it.
-  beforeDown: async (db) => {
+  beforeDown: async function highRollbackDropsColumnsWhilePlanAwaitsApprovalSoCardsStartUnapproved(
+    db,
+  ) {
     await db.rows(`UPDATE "boardPlans" SET "approval" = 'approved' WHERE "id" = $1`, [
       fixture.done,
     ]);
@@ -101,8 +100,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves either column, or the key, behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesEitherColumnOrKeyBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

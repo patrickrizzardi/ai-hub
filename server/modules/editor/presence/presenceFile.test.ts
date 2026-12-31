@@ -49,10 +49,7 @@ const lanes = [
   { id: 4, mine: false, who: 'Late Worktree' },
 ];
 
-// High tier (the contract between the hub and the extension). Catches: a lane that differs from the
-// client's for the same worktree, an expired or unbound worktree's entry in the file, a session id
-// leaking into it, and a file the extension's own schema refuses.
-test('the file holds the bound roots with the client lanes and only the entries still held', () => {
+test("High: the file holds the bound roots with the client lanes and only the entries still held (bug: a lane that differs from the client's for the same worktree, an expired or unbound worktree's entry in the file, a session id leaking into it, and a file the extension's own schema refuses)", () => {
   const content = renderPresenceFile({
     now: NOW,
     lanes,
@@ -95,10 +92,7 @@ afterAll(async () => {
   await rm(dataRoot, { recursive: true, force: true });
 });
 
-// High tier (data the extension reads while the hub writes). Catches: a write in place or a rename
-// that exposes a partial file (the extension would read invalid JSON and show "paused"), a
-// temporary file left behind in the folder the sandbox watches, and a lost final write.
-test('a write replaces the file whole: a reader at any moment parses a complete file, and no temporary file stays', async () => {
+test('High: a write replaces the file whole: a reader at any moment parses a complete file, and no temporary file stays (bug: a write in place or a rename that exposes a partial file (the extension would read invalid JSON and show "paused"), a temporary file left behind in the folder the sandbox watches, and a lost final write)', async () => {
   const project = 9;
   const big = (round: number): ReturnType<typeof renderPresenceFile> =>
     renderPresenceFile({
