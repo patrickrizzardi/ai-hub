@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Queries } from '../db';
 import { newAccount, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 86 (worktrees.kind, the owner's own worktrees), over a user with a project, a session
@@ -33,10 +34,7 @@ const worktree = async (q: Queries, fields: Record<string, unknown>): Promise<st
 };
 
 const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
-  work.then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  work.then(() => null, errorText);
 
 const step: Step = {
   seed: async (db) => {

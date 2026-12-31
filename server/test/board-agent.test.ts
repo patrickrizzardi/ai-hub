@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
 import type { TaskStatus, TaskView } from '../../shared/validation/Board';
 import { startHarness } from './harness';
+import { until } from './polling';
 import type { Harness } from './harness';
 
 /*
@@ -538,23 +539,26 @@ describe('accept', () => {
         transaction,
       });
       locked.resolve();
-      while (seen.locking === 0 && seen.unlocked === 0) {
-        // pg_stat_activity is read once per transaction and kept; clear it so each poll is fresh
-        await sequelize.query('SELECT pg_stat_clear_snapshot()', { transaction });
-        const [row] = (await sequelize.query(
-          `SELECT
+      await until(
+        async () => {
+          // pg_stat_activity is read once per transaction and kept; clear it so each poll is fresh
+          await sequelize.query('SELECT pg_stat_clear_snapshot()', { transaction });
+          const [row] = (await sequelize.query(
+            `SELECT
              (count(*) FILTER (WHERE query LIKE '%FOR UPDATE%' AND wait_event_type = 'Lock'))::int
                AS "locking",
              (count(*) FILTER (WHERE query NOT LIKE '%FOR UPDATE%'))::int AS "unlocked"
              FROM pg_stat_activity
             WHERE datname = current_database() AND pid <> pg_backend_pid()
               AND state IN ('active', 'idle in transaction') AND query LIKE '%"tasks"%'`,
-          { type: 'SELECT', transaction },
-        )) as Array<{ locking: number; unlocked: number }>;
-        seen.locking = row?.locking ?? 0;
-        seen.unlocked = row?.unlocked ?? 0;
-        if (seen.locking === 0 && seen.unlocked === 0) await Bun.sleep(1);
-      }
+            { type: 'SELECT', transaction },
+          )) as Array<{ locking: number; unlocked: number }>;
+          seen.locking = row?.locking ?? 0;
+          seen.unlocked = row?.unlocked ?? 0;
+          return seen.locking !== 0 || seen.unlocked !== 0;
+        },
+        { unlimited: true, intervalMs: 1 },
+      );
     });
     await locked.promise;
     const racing = Promise.allSettled([

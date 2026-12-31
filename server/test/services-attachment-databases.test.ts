@@ -19,6 +19,7 @@ import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { errorText } from '../../shared/utils/errorText';
 
 /*
  * Removing one database from an attachment (PATCH /service-attachments/:id removeDatabases,
@@ -77,7 +78,7 @@ const refusalOf = async (
     () => ({ code: 'accepted', message: '', issues: [] }),
     (error: unknown) => ({
       code: (error as { code?: string }).code ?? 'none',
-      message: error instanceof Error ? error.message : String(error),
+      message: errorText(error),
       issues: ((error as { issues?: Array<{ path: string }> }).issues ?? []).map(
         ({ path }) => path,
       ),

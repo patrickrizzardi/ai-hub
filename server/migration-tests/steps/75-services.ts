@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Queries } from '../db';
 import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 75 (servicesSettings, serviceSettings, serviceInstances), over a user with a project.
@@ -14,10 +15,7 @@ import type { Step } from '../step';
 const fixture = { user: 0, project: 0 };
 
 const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
-  work.then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  work.then(() => null, errorText);
 
 const instance = async (q: Queries, fields: Record<string, unknown>): Promise<string | null> => {
   const row: Record<string, unknown> = {

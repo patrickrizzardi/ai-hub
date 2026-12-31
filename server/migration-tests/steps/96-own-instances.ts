@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
 import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 96 (every service one instance per project, and the admin variables), over a shared
@@ -63,10 +64,7 @@ const attachment = async (
 };
 
 const errorOf = async (work: Promise<unknown>): Promise<string> =>
-  work.then(
-    () => 'no error',
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  work.then(() => 'no error', errorText);
 
 const instanceOf = async (db: Db, attachmentId: number): Promise<Record<string, unknown>> =>
   db.one(

@@ -19,6 +19,7 @@ import { failureChecks } from './services-smoke-failures';
 import { mysqlLoginChecks } from './services-smoke-mysql-login';
 import { removeDatabaseChecks } from './services-smoke-remove';
 import { refusalOf, seconds } from './services-smoke-kit';
+import { errorText } from '../shared/utils/errorText';
 
 // cspell:words nopass REPLICAOF PGHOST PGUSER PGDATABASE rolsuper
 
@@ -277,14 +278,13 @@ const dragonflyPubSub = async (
           resolve(`received ${JSON.stringify(message)}`);
         })
         .catch((error: unknown) => {
-          resolve(`SUBSCRIBE refused (${error instanceof Error ? error.message : String(error)})`);
+          resolve(`SUBSCRIBE refused (${errorText(error)})`);
         });
     });
     await Bun.sleep(200);
     const published = await client.send('PUBLISH', ['smoke-channel', 'hello']).then(
       (value: unknown) => `PUBLISH ok ${JSON.stringify(value)}`,
-      (error: unknown) =>
-        `PUBLISH refused (${error instanceof Error ? error.message : String(error)})`,
+      (error: unknown) => `PUBLISH refused (${errorText(error)})`,
     );
     const got = await Promise.race([received, Bun.sleep(2000).then(() => 'nothing in 2 s')]);
     return `${published}; SUBSCRIBE ${got}`;
@@ -305,7 +305,7 @@ const dragonflyCommands = async ({ instance, grant }: Made): Promise<void> => {
   const answer = async (command: string, args: Array<string>): Promise<string> =>
     client.send(command, args).then(
       (value: unknown) => `ok ${JSON.stringify(value)}`,
-      (error: unknown) => `refused (${error instanceof Error ? error.message : String(error)})`,
+      (error: unknown) => `refused (${errorText(error)})`,
     );
   try {
     for (const [command, ...args] of [
@@ -363,10 +363,9 @@ const postgresLog = async ({ instance }: Made): Promise<void> => {
     database: 'postgres',
     max: 1,
   });
-  const failed = await sql.unsafe(`ALTER ROLE "smoke_absent" PASSWORD '${marker}'`).then(
-    () => 'ran',
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  const failed = await sql
+    .unsafe(`ALTER ROLE "smoke_absent" PASSWORD '${marker}'`)
+    .then(() => 'ran', errorText);
   await sql.close();
   const row = await ServiceInstance.findByPk(instance.id);
   const lines = await daemon.logsTail(row === null ? '' : containerName(row), 200);

@@ -2,6 +2,7 @@ import { expect, onTestFinished, spyOn } from 'bun:test';
 import type { Queries } from '../db';
 import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 76 (serviceAttachments, serviceDatabases, serviceEnvEntries, and the `service` secret
@@ -488,10 +489,9 @@ const step: Step = {
     async function highDownDropsAttachmentWithOnlyPasswordCopyOrFailsHalfwayOnServiceLogLine(db) {
       const live = await db.count(`SELECT count(*)::int AS "n" FROM "serviceAttachments"`);
       expect(live).toBeGreaterThan(0);
-      const refusal = await db.migrate('76-service-attachments', 'down').then(
-        () => null,
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      );
+      const refusal = await db
+        .migrate('76-service-attachments', 'down')
+        .then(() => null, errorText);
       expect(refusal).toStartWith(`Cannot roll back migration 76: ${live} service attachment`);
       const secrets = await db.rows(`DELETE FROM "serviceAttachments" RETURNING "secretId"`);
       // with the project secret seeded here, which migration 69's down counts

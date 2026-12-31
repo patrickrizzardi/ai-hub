@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Queries } from '../db';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 54 (date and file-change triggers on parked cards), over a user with a parked card on
@@ -38,10 +39,7 @@ const triggers = async (q: Queries): Promise<Array<string>> =>
   );
 
 const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
-  work.then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  work.then(() => null, errorText);
 
 let before: Array<string> = [];
 

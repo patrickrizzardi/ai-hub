@@ -19,6 +19,7 @@ import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 import { until } from './polling';
+import { errorText } from '../../shared/utils/errorText';
 
 /*
  * Service attachments (modules/services/attachments.ts, attachmentPlan.ts, attachmentEdit.ts,
@@ -76,8 +77,7 @@ const world = (startTimeoutMs = 500): World => {
 const codeOf = async (work: Promise<unknown>): Promise<string | null> =>
   work.then(
     () => null,
-    (error: unknown) =>
-      (error as { code?: string }).code ?? (error instanceof Error ? error.message : String(error)),
+    (error: unknown) => (error as { code?: string }).code ?? errorText(error),
   );
 
 // The databases a fake server holds, its own system ones left out.

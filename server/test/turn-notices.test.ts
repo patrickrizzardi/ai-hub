@@ -7,6 +7,7 @@ import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import type { ServiceInstanceView } from '../../shared/validation/Services';
 import { setEnv } from './envVars';
 import { fakeClock } from './fakeClock';
+import { until } from './polling';
 import { createFakeServers } from './fakeServiceServers';
 import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
@@ -1561,7 +1562,7 @@ describe("a turn's services", () => {
       const during = turns.sendInto(id, 'use the fixtures', 'session-b') ?? '';
       expect(await interrupt('only the unit tests')).toBe('started');
       // the second turn has taken its lease and waits on the same start
-      while (holders().length === 0) await Bun.sleep(1);
+      await until(() => holders().length > 0, { unlimited: true, intervalMs: 1 });
       expect(await interrupt(null)).toBe('started');
       const [first = '', second = ''] = openings;
       expect(first).toBe(openingId);
@@ -1616,13 +1617,13 @@ describe("a turn's services", () => {
       yield init(SONNET_5_5);
       yield { type: 'command_lifecycle', command_uuid: first.value.uuid ?? '', state: 'started' };
       during.push(holders());
-      while (!seen.includes('interrupt')) await Bun.sleep(5);
+      await until(() => seen.includes('interrupt'), { unlimited: true, intervalMs: 5 });
       yield result({ terminal_reason: 'aborted_streaming', modelUsage: { [SONNET_5_5]: used() } });
     };
     try {
       const id = await shopSession();
       const turn = run('hello', { userId, id }, options, { emit: () => undefined });
-      while (during.length === 0) await Bun.sleep(5);
+      await until(() => during.length > 0, { unlimited: true, intervalMs: 5 });
       turn.cancel();
       expect((await turn.done).cancelled).toBe(true);
       expect([during, holders()]).toEqual([[[`project:${shop}:session:${id}`]], []]);

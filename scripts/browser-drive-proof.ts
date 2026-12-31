@@ -29,6 +29,7 @@ import { dropScratch, makeScratch } from '../server/modules/projects/workspace';
 import { REACH_SOCKET_NAME } from '../server/modules/sandbox/bwrap';
 import { insertSecret } from '../server/modules/secrets/store';
 import { opsMadeElsewhere } from '../server/modules/sessions/hubOpsElsewhere';
+import { errorText } from '../shared/utils/errorText';
 
 // cspell:words bwrap Chromium chromium webm patrickrizzardi
 
@@ -215,7 +216,7 @@ const waitForApp = async (sessionId: string, sandbox: Sandbox): Promise<void> =>
         socket.destroy();
         return;
       } catch (error) {
-        lastError = error instanceof Error ? error.message : String(error);
+        lastError = errorText(error);
       }
     }
     await Bun.sleep(250);
@@ -454,7 +455,7 @@ const moduleEvidence = async (
     await page
       .goto(`http://localhost:${APP_PORT}/modules`, { timeout: EVIDENCE_WAIT_MS })
       .catch((error: unknown) => {
-        lines.push(`navigation: ${error instanceof Error ? error.message : String(error)}`);
+        lines.push(`navigation: ${errorText(error)}`);
       });
     const loaded = await page
       .getByRole('heading', { name: MODULES_HEADING })
@@ -510,7 +511,7 @@ const writeFrame = async (
     launched.exited,
   ).catch((error: unknown) => {
     throw new Error(
-      `The frame reader's browser did not answer: ${error instanceof Error ? error.message : String(error)}\n${launched.diagnose()}`,
+      `The frame reader's browser did not answer: ${errorText(error)}\n${launched.diagnose()}`,
     );
   });
   try {
@@ -656,7 +657,7 @@ try {
   console.log('\nPROOF PASSED');
   process.exitCode = 0;
 } catch (error) {
-  const cause = error instanceof Error ? error.message : String(error);
+  const cause = errorText(error);
   console.error(`\nPROOF FAILED: ${cause}`);
   try {
     const outDirectory = Bun.env['BROWSER_PROOF_OUT'] ?? '/tmp/browser-drive-proof-out';

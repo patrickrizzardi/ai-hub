@@ -9,6 +9,7 @@ import type { RuntimeEnvs } from '../server/modules/services/runtimeEnv';
 import type { Attached, Blog } from './services-smoke';
 import { throwawayPostgresChecks } from './services-smoke-durability';
 import { expectCode, refusalOf, seconds } from './services-smoke-kit';
+import { errorText } from '../shared/utils/errorText';
 
 /*
  * The failure paths of scripts/services-smoke.ts, against the same real services-host. On Smoke
@@ -59,10 +60,7 @@ const heldLockDrop = async ({ instances, log }: Deps, { at, blog }: Where): Prom
     const outcome = await registry
       .get('mysql')
       .dropDatabases(admin, { user: `hub_p${at.blog}`, databases: ['smoke_blog'], keep: [] })
-      .then(
-        () => 'dropped',
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      );
+      .then(() => 'dropped', errorText);
     log(`drop under a held table lock: ${outcome} after ${seconds(since)}`);
     if (outcome === 'dropped' || Date.now() - since > 15_000) {
       throw new Error('A drop under a held table lock did not give up within its deadline');

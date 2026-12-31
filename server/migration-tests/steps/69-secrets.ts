@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
 import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 69 (secrets, secretEvents, and accounts' name, isDefault and secretId in place of
@@ -16,10 +17,7 @@ const MIGRATION = '69-secrets';
 const fixture = { solo: 0, soloAccount: 0, project: 0, pair: 0, older: 0, newer: 0, session: '' };
 
 const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
-  work.then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  work.then(() => null, errorText);
 
 const NONCE = `'\\x000102030405060708090a0b'::bytea`;
 
