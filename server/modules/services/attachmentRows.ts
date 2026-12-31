@@ -20,6 +20,7 @@ import type { TakenNames } from './names';
 import type { Registry } from './registry';
 import { refuseStart } from './settings';
 import type { Refusal } from './settings';
+import { findOwned } from '../findOwned';
 
 /*
  * The rows of service attachments (migration 76) and what every part of attachments.ts shares:
@@ -118,14 +119,20 @@ export const loadAll = async (where: LoadWhere): Promise<Array<Loaded>> => {
 
 // The project, when it is the user's.
 export const ownProject = async (userId: number, projectId: number): Promise<Project> => {
-  const project = await Project.findOne({ where: { id: projectId, userId } });
-  if (project === null) throw new ServicesError('No such project', 'notFound');
+  const project = await findOwned(
+    Project,
+    { id: projectId, userId },
+    () => new ServicesError('No such project', 'notFound'),
+  );
   return project;
 };
 
 export const ownAttachment = async (userId: number, id: number): Promise<ServiceAttachment> => {
-  const row = await ServiceAttachment.findOne({ where: { id, userId } });
-  if (row === null) throw new ServicesError('No such service attachment', 'notFound');
+  const row = await findOwned(
+    ServiceAttachment,
+    { id, userId },
+    () => new ServicesError('No such service attachment', 'notFound'),
+  );
   return row;
 };
 

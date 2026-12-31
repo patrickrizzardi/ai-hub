@@ -26,6 +26,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { attempt, fail, invalidField, NoteError, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
 import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 /*
  * A user's notes (shared/validation/Note.ts): every way the owner reads and writes them. Every
@@ -391,8 +392,7 @@ export const restoreNote = async (
 
 export const findNote = async (userId: number, id: number): Promise<NoteResult<NoteView>> =>
   attempt(async () => {
-    const row = await Note.findOne({ where: { id, userId } });
-    if (row === null) throw noSuchNote();
+    const row = await findOwned(Note, { id, userId }, noSuchNote);
     return viewOfNote(row);
   });
 

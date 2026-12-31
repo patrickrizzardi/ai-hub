@@ -47,6 +47,7 @@ import { readState, sealableState } from './oauthState';
 import { summarizeSignIns, summaryOf } from './oauthSummary';
 import type { OAuthState } from './oauthState';
 import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 /*
  * The remote MCP servers a user added (shared/validation/McpServer.ts has every route and answer).
@@ -149,8 +150,7 @@ export const pushMcpServers = async (userId: number, serverIds: Array<number>): 
 };
 
 export const ownServerOrThrow = async (userId: number, id: number): Promise<McpServer> => {
-  const server = await McpServer.findOne({ where: { id, userId } });
-  if (server === null) throw noSuchServer();
+  const server = await findOwned(McpServer, { id, userId }, noSuchServer);
   return server;
 };
 

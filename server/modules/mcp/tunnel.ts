@@ -5,6 +5,7 @@ import { serverConnector } from '../hostAccess/serverConnector';
 import { usableTarget } from '../hostAccess/servers';
 import { ServersError } from '../hostAccess/serversErrors';
 import type { TransportError } from '../hostAccess/transport';
+import { findOwned } from '../findOwned';
 
 /*
  * The fetch an MCP server that runs on one of the owner's SSH servers (McpServer.ts `ssh`) crosses.
@@ -50,8 +51,11 @@ export const socketFor = async (
   tunnel: SshTunnelTarget,
   signal: AbortSignal | undefined,
 ): Promise<{ socketPath: string; serverName: string }> => {
-  const server = await Server.findOne({ where: { id: tunnel.serverId, userId: tunnel.userId } });
-  if (server === null) throw new Error('SSH tunnel: the server it runs on no longer exists');
+  const server = await findOwned(
+    Server,
+    { id: tunnel.serverId, userId: tunnel.userId },
+    () => new Error('SSH tunnel: the server it runs on no longer exists'),
+  );
   const reason = (why: string): Error =>
     new Error(`SSH tunnel through server "${server.name}": ${why}`);
   const vetted = await vetServerAddress(tunnel.userId, server.name, server.host);
