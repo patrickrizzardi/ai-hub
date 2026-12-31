@@ -330,6 +330,59 @@ describe('High: only the author edits, deletes and undoes a mark', () => {
     expect((await list(guest(ANN_GUEST))).marks).toHaveLength(2);
   });
 
+  test('a delete and its undelete stamped in the same millisecond still fold in the order they were made', async () => {
+    const frozen = createShareHandler({
+      dataDirectory,
+      inboxDirectory,
+      now: () => Date.parse('2026-12-31T01:46:31.000Z'),
+      verifier: createAccessVerifier({
+        teamDomain: TEAM_DOMAIN,
+        audience: AUDIENCE,
+        certsUrl: certs.url,
+      }),
+    });
+    const sameMillisecond = async (
+      headers: Record<string, string>,
+      method: string,
+      path: string,
+      body?: unknown,
+    ): Promise<Response> =>
+      frozen(
+        new Request(`http://${HOST}/s/${WRITE_ID}${path}`, {
+          method,
+          headers: {
+            host: HOST,
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+            ...headers,
+          },
+          body: body === undefined ? null : JSON.stringify(body),
+        }),
+      );
+    const authors = Array.from({ length: 12 }, (_, index) => ({
+      headers: guest(
+        `undoGuestId${String(index).padStart(2, '0')}undoGuest`,
+        `203.0.113.${index + 20}`,
+      ),
+    }));
+    const restored = await Promise.all(
+      authors.map(async ({ headers }) => {
+        const created = await sameMillisecond(headers, 'POST', '/marks', {
+          frame: 1,
+          shape: PIN,
+          guestName: 'Ann',
+        });
+        const markId = await idOf(created);
+        expect((await sameMillisecond(headers, 'DELETE', `/marks/${markId}`)).status).toBe(200);
+        expect((await sameMillisecond(headers, 'POST', `/marks/${markId}/undelete`)).status).toBe(
+          200,
+        );
+        const listed = (await (await sameMillisecond(headers, 'GET', '/marks')).json()) as Listed;
+        return listed.marks.some((mark) => mark['id'] === markId);
+      }),
+    );
+    expect(restored).toEqual(authors.map(() => true));
+  });
+
   test('a verified author edits their own mark', async () => {
     const markId = await idOf(await addMark(cookieOf('dana@example.co')));
     expect(
