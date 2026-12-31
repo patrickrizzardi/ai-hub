@@ -4426,7 +4426,7 @@
   },
   "scripts/services-smoke.ts": {
     "local/no-prose-comments": {
-      "count": 18
+      "count": 17
     }
   },
   "server/database/admin.ts": {

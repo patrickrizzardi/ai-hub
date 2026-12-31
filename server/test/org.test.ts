@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
+import { newAgents } from './seeds';
 import type { Harness } from './harness';
 
 /*
@@ -20,22 +21,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await h.stop();
 });
-
-// Agents made in one insert, for a test that is not about the agent routes.
-const newAgents = async (user: number, names: Array<string>): Promise<Array<number>> => {
-  const { default: Agent } = await import('../database/models/Agent');
-  const made = await Agent.bulkCreate(
-    names.map((name) => ({
-      userId: user,
-      name,
-      description: null,
-      definition: `You are ${name}.`,
-      defaultModel: 'haiku' as const,
-      defaultEffort: 'low' as const,
-    })),
-  );
-  return made.map((agent) => Number(agent.id));
-};
 
 interface World {
   user: number;
