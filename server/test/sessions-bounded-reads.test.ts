@@ -96,10 +96,7 @@ const viewsByIdOf = async (world: World, ids: Array<string>): Promise<Map<string
   new Map((await read(world, `?ids=${ids.join(',')}`)).map((view) => [view.id, view]));
 
 describe('bounded session reads', () => {
-  // Medium tier (an endpoint, with the authorization negative). Bug caught: the whole list served again for a
-  // request with no mode; ids that answers rows that differ from the view's, lets another user's session through, takes an unbounded id
-  // count, or an ancestors read that stops short of the top; limit that ignores topLevel's order.
-  test('ids, ancestors and limit answer the same rows as an ids read, bounded, and a read with no mode is refused', async () => {
+  test("Medium: ids, ancestors and limit answer the same rows as an ids read, bounded, and a read with no mode is refused (bug: the whole list served again for a request with no mode; ids that answers rows that differ from the view's, lets another user's session through, takes an unbounded id count, or an ancestors read that stops short of the top; limit that ignores topLevel's order)", async () => {
     const world = await newWorld();
     const stranger = await newWorld();
     const top = await seedSession(world, { updatedMinutesAgo: 30 });
@@ -151,12 +148,7 @@ describe('bounded session reads', () => {
     }
   });
 
-  // High tier (data integrity: the Running view draws from exactly these rows). Bug caught: a
-  // running window that leaves out an ancestor (the chief or the lead above a working session), a
-  // tree member the view would draw, or one no-project child that makes a no-project session a
-  // chief; or that brings in a finished tree, a session of another project below a lead (it heads
-  // its own tree), or another user's rows.
-  test('running answers the active sessions with their ancestors, project trees and chief marker, and nothing finished', async () => {
+  test("High: running answers the active sessions with their ancestors, project trees and chief marker, and nothing finished (bug: a running window that leaves out an ancestor (the chief or the lead above a working session), a tree member the view would draw, or one no-project child that makes a no-project session a chief; or that brings in a finished tree, a session of another project below a lead (it heads its own tree), or another user's rows)", async () => {
     const world = await newWorld();
     const chief = await seedSession(world, { noProject: true, updatedMinutesAgo: 600 });
     const lead = await seedSession(world, {
@@ -263,11 +255,7 @@ describe('bounded session reads', () => {
     expect(idsOf(running)).not.toContain(longFinished);
   });
 
-  // High tier (data integrity). Bug caught: a running window with no bound, which rebuilds the
-  // unbounded list when a lead's tree grows; or one that answers a 400 past it, which breaks the
-  // Running view when the most is happening; or one that cuts the running session and its lead
-  // before the newest idle children.
-  test('running past 3,000 sessions answers 3,000, the running one and its lead first, with the truncated header', async () => {
+  test("High: running past 3,000 sessions answers 3,000, the running one and its lead first, with the truncated header (bug: a running window with no bound, which rebuilds the unbounded list when a lead's tree grows; or one that answers a 400 past it, which breaks the Running view when the most is happening; or one that cuts the running session and its lead before the newest idle children)", async () => {
     const world = await newWorld();
     const lead = await seedSession(world, { projectId: world.projectOne, updatedMinutesAgo: 600 });
     const working = await seedSession(world, {

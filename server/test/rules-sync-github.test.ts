@@ -145,9 +145,7 @@ describe('a project on GitHub', () => {
     for (const spy of spies) spy.mockRestore();
   });
 
-  // Bug caught: a save pushed to the default branch, a pull request not opened into the default
-  // branch with the documented title, one that is not read back as open.
-  test('the first save opens a pull request from a hub branch and leaves the default branch alone', async () => {
+  test("High: the first save opens a pull request from a hub branch and leaves the default branch alone (bug: a save pushed to the default branch, a pull request not opened into the default branch with the documented title, one that is not read back as open; the sync commit carried the owner's private email, which GitHub refuses (GH007))", async () => {
     const made = await h.api(world.user, 'POST', '/api/v1/rules', {
       name: 'Be Kind',
       description: 'D',
@@ -174,14 +172,12 @@ describe('a project on GitHub', () => {
     expect((await world.models.RuleSyncProject.findByPk(world.projectId))?.prNumber).toBe(
       FIRST_PULL,
     );
-    // Bug caught: the sync commit carried the owner's private email, which GitHub refuses (GH007).
     expect(await git(world.bare, ['log', '-1', '--format=%ae|%ce', head])).toBe(
       'hub@noreply.ai-hub.invalid|hub@noreply.ai-hub.invalid',
     );
   });
 
-  // Bug caught: one pull request per save (exit test: several saves land in one open pull request).
-  test('a second save adds a commit to the same branch and pull request', async () => {
+  test('High: a second save adds a commit to the same branch and pull request (bug: one pull request per save (exit test: several saves land in one open pull request))', async () => {
     const head = headOf(FIRST_PULL);
     await saveRule('two');
     expect(syncFailures()).toEqual([]);
@@ -194,9 +190,7 @@ describe('a project on GitHub', () => {
     );
   });
 
-  // Bug caught: the pull request body listed every file the default branch gained since the sync
-  // branch was cut (a two-dot diff against the moved tip), not the files the pull request changes.
-  test('the body lists only the synced files after the default branch gains unrelated commits', async () => {
+  test('High: the body lists only the synced files after the default branch gains unrelated commits (bug: the pull request body listed every file the default branch gained since the sync branch was cut (a two-dot diff against the moved tip), not the files the pull request changes)', async () => {
     const clone = await temp.make('rules-sync-unrelated-');
     await git(clone, ['clone', '--quiet', world.bare, 'work']);
     await writeFile(join(clone, 'work', 'unrelated.ts'), 'export {};\n');
@@ -211,8 +205,7 @@ describe('a project on GitHub', () => {
     expect(pathsListedIn(lastBody)).toEqual(['.claude/rules/be-kind.md']);
   });
 
-  // Bug caught: a merged pull request sent again, or its content reverted by the import.
-  test('a merged pull request is taken in and not sent again', async () => {
+  test('High: a merged pull request is taken in and not sent again (bug: a merged pull request sent again, or its content reverted by the import)', async () => {
     await git(world.bare, ['update-ref', 'refs/heads/main', headOf(FIRST_PULL)]);
     const first = pulls.get(FIRST_PULL);
     if (first === undefined) throw new Error('the first pull request was never opened');
@@ -231,8 +224,7 @@ describe('a project on GitHub', () => {
     expect(syncFailures()).toEqual([]);
   });
 
-  // Bug caught: the save after a merge added to the merged branch, or opened no pull request.
-  test('the next save after the merge starts a new branch and pull request', async () => {
+  test('High: the next save after the merge starts a new branch and pull request (bug: the save after a merge added to the merged branch, or opened no pull request)', async () => {
     await saveRule('three');
     expect(syncFailures()).toEqual([]);
     expect(posts()).toBe(2);
@@ -248,9 +240,7 @@ describe('a project on GitHub', () => {
     expect(await git(world.bare, ['show', 'main:.claude/rules/be-kind.md'])).toContain('two');
   });
 
-  // Bug caught: a push GitHub rejects only reached the log; or filed a card on every pass (each
-  // fetch runs one).
-  test('a rejected push files one owner card across two passes', async () => {
+  test('High: a rejected push files one owner card across two passes (bug: a push GitHub rejects only reached the log; or filed a card on every pass (each fetch runs one))', async () => {
     const hook = `${world.bare}/hooks/pre-receive`;
     await writeFile(hook, '#!/bin/sh\necho "GH007 email privacy" >&2\nexit 1\n');
     await chmod(hook, 0o755);

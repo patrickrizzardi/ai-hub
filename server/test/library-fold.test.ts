@@ -273,10 +273,7 @@ const replacedTold = async (writer: Writer, changeId: number): Promise<string> =
   toldOf(writer.sessionId, `Your change ${changeId} to the library was replaced by change`);
 
 describe('an agent reads a waiting change before it writes', () => {
-  // Bug caught (Chief, 2026-12-08): the Library Fixer, sent to check pending drafts it did not
-  // write, could not read them and wrote probe changes that replaced them. Tier: High
-  // (authorization: who sees a pending change; data integrity: reading never writes).
-  test('any agent with the tool reads a pending change by number and by item, and a decided one only if it wrote to it', async () => {
+  test('High: any agent with the tool reads a pending change by number and by item, and a decided one only if it wrote to it (bug: the Library Fixer, sent to check pending drafts it did not write, could not read them and wrote probe changes that replaced them (Chief, 2026-12-08))', async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const id = submitted(
@@ -316,9 +313,7 @@ describe('an agent reads a waiting change before it writes', () => {
 });
 
 describe('an agent reads a waiting change before it writes: update and delete', () => {
-  // Bug caught (Chief, 2026-12-08): see above. The tool text promises an update and a delete of one
-  // item are separate changes and a by-item read shows both. Tier: High (data integrity).
-  test('reading an item by kind and id shows its waiting update and its waiting delete', async () => {
+  test('High: reading an item by kind and id shows its waiting update and its waiting delete (bug: see above. The tool text promises an update and a delete of one item are separate changes and a by-item read shows both (Chief, 2026-12-08))', async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const update = submitted(
@@ -336,9 +331,7 @@ describe('an agent reads a waiting change before it writes: update and delete', 
 
 describe('a revision from the same job replaces; another job folds in', () => {
   const REVISED = withLine(FIVE_TEXT, 0, 'ONE');
-  // Bug caught (Chief, 2026-12-01): the Library Fixer, dispatched by the same lead as the Rule Author,
-  // revising the author's pending rule update left two pending cards. Tier: High (approval queue).
-  test('a sibling agent revising an update leaves one card holding exactly its text', async () => {
+  test("High: a sibling agent revising an update leaves one card holding exactly its text (bug: the Library Fixer, dispatched by the same lead as the Rule Author, revising the author's pending rule update left two pending cards (Chief, 2026-12-01); the overwrite of the author's draft was answered without saying whose text was dropped (Chief, 2026-12-08))", async () => {
     const w = await world();
     const lead = await writerOf(w.user, w.project, 'Lead');
     await dispatchedBy(w.alice, lead);
@@ -359,8 +352,6 @@ describe('a revision from the same job replaces; another job folds in', () => {
     });
     const fixer = submitted(fixerAnswer);
     expect(fixer).toMatchObject({ merged: false, replaced: author });
-    // Bug caught (Chief, 2026-12-08): the overwrite of the author's draft was answered without
-    // saying whose text was dropped. Tier: High (data integrity: another agent's pending text).
     expect(textOf(fixerAnswer)).toContain(
       `It replaced change ${author}, which was still waiting and was written by Alice, not you`,
     );
@@ -377,9 +368,7 @@ describe('a revision from the same job replaces; another job folds in', () => {
     expect(await ruleOf(w.user, rule)).toMatchObject({ content: REVISED });
   });
 
-  // Bug caught (Chief, 2026-12-01): the same pair for a create: the Library Fixer's create of a rule
-  // the Rule Author already proposed was a second card.
-  test('a sibling agent proposing the same new rule replaces the author’s create', async () => {
+  test("High: a sibling agent proposing the same new rule replaces the author’s create (bug: the same pair for a create: the Library Fixer's create of a rule the Rule Author already proposed was a second card (Chief, 2026-12-01))", async () => {
     const w = await world();
     const lead = await writerOf(w.user, w.project, 'Lead');
     await dispatchedBy(w.alice, lead);
@@ -403,9 +392,7 @@ describe('a revision from the same job replaces; another job folds in', () => {
     expect((await detailOf(w.user, author)).status).toBe('replaced');
   });
 
-  // Bug caught: an unrelated agent's proposal replacing another job's card (its work lost with no
-  // one told), when only the same job's may.
-  test('an agent of another dispatcher folds in: one card, both authors', async () => {
+  test("High: an agent of another dispatcher folds in: one card, both authors (bug: an unrelated agent's proposal replacing another job's card (its work lost with no one told), when only the same job's may)", async () => {
     const w = await world();
     const leadOne = await writerOf(w.user, w.project, 'Lead one');
     const leadTwo = await writerOf(w.user, w.project, 'Lead two');
@@ -428,9 +415,7 @@ describe('a revision from the same job replaces; another job folds in', () => {
     expect([card.proposed.content, card.proposed.description]).toEqual([REVISED, 'By Bob']);
   });
 
-  // Bug caught (lost edit, either order): another job's merged edit dropped by the revision, or the
-  // card depending on which arrived first.
-  test('a revision and another job’s edit give the same card in either order', async () => {
+  test("High: a revision and another job’s edit give the same card in either order (bug: another job's merged edit dropped by the revision, or the card depending on which arrived first (lost edit, either order))", async () => {
     const edit = withLine(FIVE_TEXT, 3, 'FOUR');
     const expected = withLine(REVISED, 3, 'FOUR');
     const finals: Array<Array<unknown>> = [];
@@ -469,9 +454,7 @@ describe('a revision from the same job replaces; another job folds in', () => {
     expect(finals[0]).toEqual(finals[1]);
   });
 
-  // Bug caught: a revision that cannot be merged with another job's edit guessing at it. The card
-  // goes back to its authors and nothing of the revision is stored.
-  test('a revision that clashes with another job’s edit sends the card back, unchanged', async () => {
+  test("High: a revision that clashes with another job’s edit sends the card back, unchanged (bug: a revision that cannot be merged with another job's edit guessing at it. The card goes back to its authors and nothing of the revision is stored)", async () => {
     const w = await world();
     const lead = await writerOf(w.user, w.project, 'Lead');
     await dispatchedBy(w.alice, lead);
@@ -500,9 +483,7 @@ describe('a revision from the same job replaces; another job folds in', () => {
     expect((await detailOf(w.user, card)).clash).toMatchObject({ redoable: true });
   });
 
-  // Bug caught: two proposals at the same moment, from the same job and another, making two pending
-  // cards (each finds none), or a revision racing a fold losing one. Tier: High (approval queue).
-  test('proposals fired at once for one rule leave exactly one pending card', async () => {
+  test('High: proposals fired at once for one rule leave exactly one pending card (bug: two proposals at the same moment, from the same job and another, making two pending cards (each finds none), or a revision racing a fold losing one)', async () => {
     const w = await world();
     const lead = await writerOf(w.user, w.project, 'Lead');
     await dispatchedBy(w.alice, lead);
@@ -528,9 +509,7 @@ describe('a revision from the same job replaces; another job folds in', () => {
     }
   });
 
-  // Bug caught: the relation rule widened or narrowed: the root of the dispatch tree (shared by
-  // everything the owner starts) counting as the same job, or a hand-off successor not counting.
-  test('which proposers are the same job', async () => {
+  test('High: which proposers are the same job (bug: the relation rule widened or narrowed: the root of the dispatch tree (shared by everything the owner starts) counting as the same job, or a hand-off successor not counting)', async () => {
     const w = await world();
     const lead = await writerOf(w.user, w.project, 'Lead');
     const grandchild = await writerOf(w.user, w.project, 'Grandchild');
@@ -601,10 +580,7 @@ describe('a revision from the same job replaces; another job folds in', () => {
 });
 
 describe('one card per item, whoever writes to it', () => {
-  // Bug caught: a second agent's write for an item that already has a card becoming a second card
-  // (the owner would approve twice), replacing the first agent's fields instead of adding to them,
-  // or losing one author's reason, or one side's roles when both added one.
-  test('two agents on one rule merge into one card: fields, lines of text and role lists', async () => {
+  test("High: two agents on one rule merge into one card: fields, lines of text and role lists (bug: a second agent's write for an item that already has a card becoming a second card (the owner would approve twice), replacing the first agent's fields instead of adding to them, or losing one author's reason, or one side's roles when both added one)", async () => {
     const w = await world();
     const first = await createdId(w.user, 'roles', { name: 'first' });
     const second = await createdId(w.user, 'roles', { name: 'second' });
@@ -658,10 +634,7 @@ describe('one card per item, whoever writes to it', () => {
     await toldOf(w.bob.sessionId, `Your change ${card.id} to rule Tone was approved`);
   });
 
-  // Bug caught (Chief, 2026-12-10): change 2370 was revised in place after it was filed, kept its
-  // filed time, and sat among old items, so the owner never read its new text. Tier: High (what the
-  // owner is asked to decide, found among what waits).
-  test('revising an older pending card lists it first, marked updated until the owner opens it', async () => {
+  test('High: revising an older pending card lists it first, marked updated until the owner opens it (bug: change 2370 was revised in place after it was filed, kept its filed time, and sat among old items, so the owner never read its new text (Chief, 2026-12-10))', async () => {
     const w = await world();
     const older = await createdId(w.user, 'rules', ruleBody({ name: 'Older' }));
     const newer = await createdId(w.user, 'rules', ruleBody({ name: 'Newer' }));
@@ -715,9 +688,7 @@ describe('one card per item, whoever writes to it', () => {
     ]);
   });
 
-  // Bug caught (security): an agent's write folded into a card after the owner opened it is applied
-  // by the owner's Approve without the owner ever seeing it. Tier: High (authorization of a change).
-  test('an approval pinned to the card the owner read is refused once another write lands on it', async () => {
+  test("High: an approval pinned to the card the owner read is refused once another write lands on it (bug: an agent's write folded into a card after the owner opened it is applied by the owner's Approve without the owner ever seeing it (security))", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -755,10 +726,7 @@ describe('one card per item, whoever writes to it', () => {
     expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
   });
 
-  // Bug caught: a clash between two agents' writes merged silently (one agent's value lost), a
-  // refusal that leaves the agent without the card's version to write on top of, or onPending not
-  // landing the agent's fields on the same card.
-  test('a clash at propose time is refused with the card’s version, and onPending writes on top of it', async () => {
+  test("High: a clash at propose time is refused with the card’s version, and onPending writes on top of it (bug: a clash between two agents' writes merged silently (one agent's value lost), a refusal that leaves the agent without the card's version to write on top of, or onPending not landing the agent's fields on the same card)", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -817,9 +785,7 @@ describe('one card per item, whoever writes to it', () => {
     expect(await pendingIds(w.user)).toEqual([card]);
   });
 
-  // Bug caught: an agent revising its own card leaving two cards (Chief sees both), or the revision
-  // keeping the agent's earlier fields the revision does not give (its card is whole, not a patch).
-  test('an agent writing again to its own card replaces it: one card, the new one holds only the new write', async () => {
+  test("High: an agent writing again to its own card replaces it: one card, the new one holds only the new write (bug: an agent revising its own card leaving two cards (Chief sees both), or the revision keeping the agent's earlier fields the revision does not give (its card is whole, not a patch))", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const first = submitted(
@@ -850,8 +816,7 @@ describe('one card per item, whoever writes to it', () => {
     expect([old.status, old.replacedById]).toEqual(['replaced', again.id]);
   });
 
-  // Bug caught: two creates of one name making two cards, or merging when their content differs.
-  test('two agents creating the same runbook share one card, and differing content clashes', async () => {
+  test('High: two agents creating the same runbook share one card, and differing content clashes (bug: two creates of one name making two cards, or merging when their content differs)', async () => {
     const w = await world();
     const runbook = (content: string) => ({
       name: 'Ship',
@@ -874,10 +839,7 @@ describe('one card per item, whoever writes to it', () => {
     expect((await detailOf(w.user, card)).proposed.content).toBe('1. Test');
   });
 
-  // Bug caught (Chief, 2026-12-01): a second agent's create of the same new rule, or its update of a
-  // rule another agent already has a card for, ending up as a second pending Inbox card that Chief
-  // had to approve or reject without knowing which was the old one. Tier: High (the approval queue).
-  test('two agents proposing the same new rule, or one rule update, leave one pending card each', async () => {
+  test("High: two agents proposing the same new rule, or one rule update, leave one pending card each (bug: a second agent's create of the same new rule, or its update of a rule another agent already has a card for, ending up as a second pending Inbox card that Chief had to approve or reject without knowing which was the old one (Chief, 2026-12-01))", async () => {
     const w = await world();
     const creation = (content: string) => ({
       name: 'Library Approved Duplicates',
@@ -922,10 +884,7 @@ describe('one card per item, whoever writes to it', () => {
     );
   });
 
-  // Bug caught: an agent's tool list or its roles classified as a plain value, so two agents each
-  // adding one tool clash (or the second replaces the first's) instead of the card holding both; a
-  // clashing scalar on an agent merged silently.
-  test('two agents on one agent definition: their tool and role additions both stand, a clashing model is refused', async () => {
+  test("High: two agents on one agent definition: their tool and role additions both stand, a clashing model is refused (bug: an agent's tool list or its roles classified as a plain value, so two agents each adding one tool clash (or the second replaces the first's) instead of the card holding both; a clashing scalar on an agent merged silently)", async () => {
     const w = await world();
     const role = await createdId(w.user, 'roles', { name: 'reviewers' });
     const target = await h.newAgent(w.user, { name: 'Target', tools: ['Read'] });
@@ -968,9 +927,7 @@ describe('one card per item, whoever writes to it', () => {
     ]);
   });
 
-  // Bug caught: role requests not folding (two cards for one role) or two different new names for
-  // one role merged silently.
-  test('two agents renaming one role share a card when they agree, and a different name is refused', async () => {
+  test('High: two agents renaming one role share a card when they agree, and a different name is refused (bug: role requests not folding (two cards for one role) or two different new names for one role merged silently)', async () => {
     const w = await world();
     const role = await createdId(w.user, 'roles', { name: 'old' });
     const card = submitted(
@@ -988,8 +945,7 @@ describe('one card per item, whoever writes to it', () => {
     expect(await pendingIds(w.user)).toEqual([card]);
   });
 
-  // Bug caught: a card with another agent's work withdrawn by one author (erasing the other's).
-  test('a card with two authors cannot be withdrawn by one of them, and stays pending', async () => {
+  test("High: a card with two authors cannot be withdrawn by one of them, and stays pending (bug: a card with another agent's work withdrawn by one author (erasing the other's))", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -1012,9 +968,7 @@ describe('one card per item, whoever writes to it', () => {
 });
 
 describe('approving a card the item has moved away from', () => {
-  // Bug caught: an approval refused (or applied over the owner's edit) because the owner edited a
-  // different field since the proposal: the owner would have to reject and ask for it again.
-  test('an edit of another field by the owner is kept, and the card applies in one approval', async () => {
+  test("High: an edit of another field by the owner is kept, and the card applies in one approval (bug: an approval refused (or applied over the owner's edit) because the owner edited a different field since the proposal: the owner would have to reject and ask for it again)", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -1048,10 +1002,7 @@ describe('approving a card the item has moved away from', () => {
     expect(decided.proposed.content).toBe(withLine(withLine(FIVE_TEXT, 0, 'OWNER ONE'), 4, 'FIVE'));
   });
 
-  // Bug caught: a clash at approval refusing the owner's click (409) or rejecting the card, instead
-  // of answering it and handing the card back to its authors; a returned card still approvable or
-  // not telling every author; the redo not landing on the same card.
-  test('a clash goes back to every author, who redo it on the same card, which then applies', async () => {
+  test("High: a clash goes back to every author, who redo it on the same card, which then applies (bug: a clash at approval refusing the owner's click (409) or rejecting the card, instead of answering it and handing the card back to its authors; a returned card still approvable or not telling every author; the redo not landing on the same card)", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -1135,9 +1086,7 @@ describe('approving a card the item has moved away from', () => {
     });
   });
 
-  // Bug caught: a card nobody can redo (every author's session gone) shown as "being updated", so
-  // the owner waits for an agent that will never answer; Reject (Dismiss) not still available.
-  test('when no author can be asked, the card is not being updated by anyone and can be dismissed', async () => {
+  test('High: when no author can be asked, the card is not being updated by anyone and can be dismissed (bug: a card nobody can redo (every author\'s session gone) shown as "being updated", so the owner waits for an agent that will never answer; Reject (Dismiss) not still available)', async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -1164,9 +1113,7 @@ describe('approving a card the item has moved away from', () => {
     expect([dismissed.status, dismissed.json.status]).toEqual([200, 'rejected']);
   });
 
-  // Bug caught: an update of an item deleted since that is offered to its author to redo (there is
-  // nothing to redo it on), or applied as a create.
-  test('an update of a rule deleted since cannot be redone and is dismissed', async () => {
+  test('High: an update of a rule deleted since cannot be redone and is dismissed (bug: an update of an item deleted since that is offered to its author to redo (there is nothing to redo it on), or applied as a create)', async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -1183,9 +1130,7 @@ describe('approving a card the item has moved away from', () => {
     expect((await decide(w.user, card, 'reject')).json.status).toBe('rejected');
   });
 
-  // Bug caught: a proposal for an item whose card no longer applies written onto the stale card (or
-  // refused with no one told), so the owner is later asked to approve something that cannot apply.
-  test('a write that finds the card no longer applies sends the card back to its authors and is refused', async () => {
+  test('High: a write that finds the card no longer applies sends the card back to its authors and is refused (bug: a proposal for an item whose card no longer applies written onto the stale card (or refused with no one told), so the owner is later asked to approve something that cannot apply)', async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -1219,10 +1164,7 @@ describe('approving a card the item has moved away from', () => {
 });
 
 describe('writes at the same moment', () => {
-  // Bug caught (data integrity): agents that all find no card for an item at the same moment each
-  // making one (the owner would approve twice and the second approval undo the first), or one
-  // agent's fold overwriting another's in the card's fields or authors.
-  test('three agents writing one rule together make one card holding all three edits and authors', async () => {
+  test("High: three agents writing one rule together make one card holding all three edits and authors (bug: agents that all find no card for an item at the same moment each making one (the owner would approve twice and the second approval undo the first), or one agent's fold overwriting another's in the card's fields or authors)", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const edits: Array<[Writer, number]> = [
@@ -1252,8 +1194,7 @@ describe('writes at the same moment', () => {
     );
   });
 
-  // Bug caught: two agents creating the same runbook at the same moment making two cards.
-  test('two agents creating the same runbook together make one card', async () => {
+  test('High: two agents creating the same runbook together make one card (bug: two agents creating the same runbook at the same moment making two cards)', async () => {
     const w = await world();
     const body = { name: 'Ship', description: 'How to ship', content: '1. Build' };
     const answers = await Promise.all([
@@ -1265,12 +1206,7 @@ describe('writes at the same moment', () => {
     expect(await pendingIds(w.user)).toHaveLength(1);
   });
 
-  // Bug caught (deadlock): an agent writing to its own definition while the owner approves the card
-  // for it. The approval holds the card's row and then writes the agent's row; the write held the
-  // agent's row and then waited for the card's, so Postgres killed one of them. Here the approval
-  // is a transaction that holds the card's row and then asks for the agent's row, with a lock wait
-  // limit standing in for the deadlock detector's second.
-  test('an agent writing to its own definition does not hold its row while it waits for the card', async () => {
+  test("High: an agent writing to its own definition does not hold its row while it waits for the card (bug: an agent writing to its own definition while the owner approves the card for it. The approval holds the card's row and then writes the agent's row; the write held the agent's row and then waited for the card's, so Postgres killed one of them. Here the approval is a transaction that holds the card's row and then asks for the agent's row, with a lock wait limit standing in for the deadlock detector's second)", async () => {
     const w = await world();
     const card = (
       await detailOf(
@@ -1315,9 +1251,7 @@ describe('writes at the same moment', () => {
     expect(submitted(await folding)).toMatchObject({ merged: false, replaced: card });
   });
 
-  // Bug caught (lost edit): a write that reads the card just before the owner's approval and folds
-  // into it after, so the approval applies the card without it and the write is never seen again.
-  test('a write racing an approval is in the applied rule or on the one card still waiting', async () => {
+  test("High: a write racing an approval is in the applied rule or on the one card still waiting (bug: a write that reads the card just before the owner's approval and folds into it after, so the approval applies the card without it and the write is never seen again (lost edit))", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(
@@ -1350,9 +1284,7 @@ describe('writes at the same moment', () => {
 });
 
 describe('the org chart', () => {
-  // Bug caught: an agent's revision of its org request leaving two cards, or dropping another
-  // agent's edits that were merged into the card meanwhile.
-  test('an agent’s revised edits replace its own and keep another agent’s', async () => {
+  test("High: an agent’s revised edits replace its own and keep another agent’s (bug: an agent's revision of its org request leaving two cards, or dropping another agent's edits that were merged into the card meanwhile)", async () => {
     const w = await world();
     const [spare, other, third] = await Promise.all(
       ['Spare', 'Other', 'Third'].map(async (name) =>
@@ -1384,9 +1316,7 @@ describe('the org chart', () => {
     ]);
   });
 
-  // Bug caught: an org request refused as stale because the owner changed the chart elsewhere, or
-  // applied though an edit it holds no longer works, or two agents' edits becoming two cards.
-  test('edits from two agents share a card; an edit the chart no longer takes sends it back', async () => {
+  test("High: edits from two agents share a card; an edit the chart no longer takes sends it back (bug: an org request refused as stale because the owner changed the chart elsewhere, or applied though an edit it holds no longer works, or two agents' edits becoming two cards)", async () => {
     const w = await world();
     const [lead, worker] = await Promise.all(
       ['Lead', 'Worker'].map(async (name) =>
@@ -1444,9 +1374,7 @@ describe('the org chart', () => {
 });
 
 describe('a write changes part of a long text with edits', () => {
-  // Bug caught: edits filed as edits (or as a diff) so the owner's card does not show the whole
-  // resulting runbook, or an approval that writes something other than the text the owner read.
-  test('the card holds the whole resulting text, and approving writes exactly it', async () => {
+  test("High: the card holds the whole resulting text, and approving writes exactly it (bug: edits filed as edits (or as a diff) so the owner's card does not show the whole resulting runbook, or an approval that writes something other than the text the owner read)", async () => {
     const w = await world();
     const runbook = await createdId(w.user, 'runbooks', {
       name: 'Ship',
@@ -1473,10 +1401,7 @@ describe('a write changes part of a long text with edits', () => {
     expect(stored.json.content).toBe(withLine(FIVE_TEXT, 2, 'THREE'));
   });
 
-  // Bug caught: write_agent's edits start from a field other than the definition (or are dropped),
-  // so an edited agent definition files the wrong text; and a version given with no edits is
-  // accepted and ignored.
-  test('write_agent edits the definition, and a version without edits is refused', async () => {
+  test("High: write_agent edits the definition, and a version without edits is refused (bug: write_agent's edits start from a field other than the definition (or are dropped), so an edited agent definition files the wrong text; and a version given with no edits is accepted and ignored)", async () => {
     const w = await world();
     const target = await h.newAgent(w.user, { name: 'Editable', tools: ['Read'] });
     const definition = 'You are Editable.';
@@ -1505,9 +1430,7 @@ describe('a write changes part of a long text with edits', () => {
     ]);
   });
 
-  // Bug caught: edits applied to text the agent never read (a version check that passes after the
-  // owner changed the text), and the call half-filed when refused.
-  test('a refused call files nothing: a stale version, a missing version, edits on a create', async () => {
+  test('High: a refused call files nothing: a stale version, a missing version, edits on a create (bug: edits applied to text the agent never read (a version check that passes after the owner changed the text), and the call half-filed when refused)', async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const oldVersion = textVersion(FIVE_TEXT);
@@ -1555,9 +1478,7 @@ describe('a write changes part of a long text with edits', () => {
     expect(await pendingIds(w.user)).toEqual([]);
   });
 
-  // Bug caught: onPending edits applied to the item's stored text instead of the waiting card's, so
-  // the second agent's edit silently drops the first agent's lines from the card.
-  test('with onPending the edits start from the waiting card’s text and keep its lines', async () => {
+  test("High: with onPending the edits start from the waiting card’s text and keep its lines (bug: onPending edits applied to the item's stored text instead of the waiting card's, so the second agent's edit silently drops the first agent's lines from the card)", async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
     const card = submitted(

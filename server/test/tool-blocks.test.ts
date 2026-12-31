@@ -21,10 +21,7 @@ import { OWNER_READS } from '../../shared/ownerText';
 const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp__hub__${name}`);
 
 describe('a tool group shares its text once per run', () => {
-  // Medium tier. Bug caught: a section repeated each time the agent loads another tool of its
-  // group (the agent pays for it again), or never sent for a tool loaded later, whose section
-  // the first load did not carry.
-  test('a section reaches the run with the first tool it names, and again for no other', () => {
+  test('Medium: a section reaches the run with the first tool it names, and again for no other (bug: a section repeated each time the agent loads another tool of its group (the agent pays for it again), or never sent for a tool loaded later, whose section the first load did not carry)', () => {
     const sent = new Set<string>();
     const first = toolBlocksFor(hub('git_status', 'git_push'), sent);
     const second = toolBlocksFor(hub('git_commit', 'git_push', 'ssh'), sent);
@@ -119,9 +116,6 @@ const HOLD_ENDS_WAIT_TEXT =
   'ends any wait_for_agents or wait_for_checks that held agent is in at once';
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
-  // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context
-  // spent on tools it cannot call), sent more than once, or a GitHub or approval paragraph sent to
-  // an agent that holds only local git tools or only recon, which the paragraph is not true of.
   test.each([
     {
       held: ['Read', 'Bash', ...hub('read_task', 'recon')],
@@ -257,20 +251,20 @@ describe('the text hub tools share, sent once per block and only for tools the r
       present: [OWN_REPO_TEXT, FENCED_TEXT, CUT_OFF_TEXT],
       absent: [SCRUBBED_TEXT, APPROVAL_TEXT, BASE_CHOICE_TEXT],
     },
-  ])('$held gets the sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'gitTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<git-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the sections it holds a tool of (bug: the git text sent to an agent with no git or GitHub tool (context spent on tools it cannot call), sent more than once, or a GitHub or approval paragraph sent to an agent that holds only local git tools or only recon, which the paragraph is not true of)',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'gitTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<git-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: the SSH text sent to an agent with no ssh tool, sent more than once,
-  // or the server paragraph (refusals, the log, the output cut) sent to an agent that holds only
-  // ssh_access_request, which connects to no server and returns no output.
   test.each([
     {
       held: ['Read', 'Bash', ...hub('read_task', 'git_status')],
@@ -292,21 +286,20 @@ describe('the text hub tools share, sent once per block and only for tools the r
       present: [LEVELS_TEXT, SERVER_TEXT, STREAMS_TEXT],
       absent: [],
     },
-  ])('$held gets the SSH sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'sshTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<ssh-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the SSH sections it holds a tool of (bug: the SSH text sent to an agent with no ssh tool, sent more than once, or the server paragraph (refusals, the log, the output cut) sent to an agent that holds only ssh_access_request, which connects to no server and returns no output)',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'sshTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<ssh-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: the agents text sent to an agent with none of its tools (context spent
-  // on tools it cannot call), or a paragraph sent to an agent whose tools it is not true of: the
-  // hand-off and result-arrival paragraphs to an agent that only asks or answers, or the
-  // attachments paragraph to one that only hands off.
   test.each([
     {
       held: ['Read', ...hub('read_task')],
@@ -345,21 +338,20 @@ describe('the text hub tools share, sent once per block and only for tools the r
       ],
       absent: [],
     },
-  ])('$held gets the agents sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'agentTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<agent-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the agents sections it holds a tool of (bug: the agents text sent to an agent with none of its tools (context spent on tools it cannot call), or a paragraph sent to an agent whose tools it is not true of: the hand-off and result-arrival paragraphs to an agent that only asks or answers, or the attachments paragraph to one that only hands off)',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'agentTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<agent-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: the library text sent to an agent with no library tool, sent more than
-  // once, or a paragraph sent to a tool it is not true of (the clash and onPending text to
-  // write_org, which has no onPending; the delete text to a write tool; the project-item text to a
-  // tool that sets no project).
   test.each([
     { held: ['Read', ...hub('read_task', 'recon')], present: [], absent: [FILING_TEXT] },
     {
@@ -423,20 +415,20 @@ describe('the text hub tools share, sent once per block and only for tools the r
     },
     { held: hub('read_tools'), present: [], absent: [READ_ONLY_TEXT] },
     { held: hub('mark_lesson_applied', 'record_lesson'), present: [], absent: [READ_ONLY_TEXT] },
-  ])('$held gets the library sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'libraryTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<library-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the library sections it holds a tool of (bug: the library text sent to an agent with no library tool, sent more than once, or a paragraph sent to a tool it is not true of (the clash and onPending text to write_org, which has no onPending; the delete text to a write tool; the project-item text to a tool that sets no project))',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'libraryTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<library-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: the owner-decision paragraph (Inbox, hub message, 25 waiting) missing
-  // for a tool that files a request for the owner, sent to one that files none, or the
-  // one-at-a-time replacement sent to the library tools, where a second write merges or revises.
   test.each([
     { held: ['Read', ...hub('read_task', 'git_commit')], present: [], absent: [DECISION_TEXT] },
     { held: hub('ssh_access_request'), present: [DECISION_TEXT, ONE_AT_A_TIME_TEXT], absent: [] },
@@ -464,20 +456,20 @@ describe('the text hub tools share, sent once per block and only for tools the r
       present: [DECISION_TEXT, ONE_AT_A_TIME_TEXT],
       absent: [],
     },
-  ])('$held gets the owner-decision sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'ownerDecisionTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text.split(sentence)).toHaveLength(2);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<owner-decision-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the owner-decision sections it holds a tool of (bug: the owner-decision paragraph (Inbox, hub message, 25 waiting) missing for a tool that files a request for the owner, sent to one that files none, or the one-at-a-time replacement sent to the library tools, where a second write merges or revises)',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'ownerDecisionTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text.split(sentence)).toHaveLength(2);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<owner-decision-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: the note text sent to an agent with no note tool, or a section that is
-  // not true of the tools the run holds sent with them (the write limits to a reader, the
-  // cleanup-session refusal to read_note, the ownership refusal to a creator).
   test.each([
     {
       held: ['Read', ...hub('git_status')],
@@ -514,20 +506,20 @@ describe('the text hub tools share, sent once per block and only for tools the r
       present: [MODEL_TEXT, VISIBLE_TEXT, WRITING_TEXT],
       absent: [OWN_ONLY_TEXT, CLEANUP_TEXT, COUNTED_TEXT, SHOWN_TEXT],
     },
-  ])('$held gets the note sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'noteTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<note-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the note sections it holds a tool of (bug: the note text sent to an agent with no note tool, or a section that is not true of the tools the run holds sent with them (the write limits to a reader, the cleanup-session refusal to read_note, the ownership refusal to a creator))',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'noteTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<note-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: the planning text sent to an agent with no planning tool, or a
-  // paragraph sent to a tool it is not true of (plan_abandon, which ends a wait that the others are
-  // refused on; plan_start, which takes no session; edit_plan, which has no session at all).
   test.each([
     {
       held: hub('read_task', 'move_task'),
@@ -565,21 +557,21 @@ describe('the text hub tools share, sent once per block and only for tools the r
       present: [PLAN_LEADER_TEXT],
       absent: [OWN_SESSION_TEXT, CLOSED_SESSION_TEXT, PLAN_WAITING_TEXT, ASKING_TEXT],
     },
-  ])('$held gets the planning sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'planningTools',
-    );
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    // plan_start alone still gets the reply sentence, so the block exists whenever a section does
-    expect(blocks).toHaveLength(held.length === 2 ? 0 : 1);
-    expect(text === '' || text.startsWith('<planning-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the planning sections it holds a tool of (bug: the planning text sent to an agent with no planning tool, or a paragraph sent to a tool it is not true of (plan_abandon, which ends a wait that the others are refused on; plan_start, which takes no session; edit_plan, which has no session at all))',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'planningTools',
+      );
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      // plan_start alone still gets the reply sentence, so the block exists whenever a section does
+      expect(blocks).toHaveLength(held.length === 2 ? 0 : 1);
+      expect(text === '' || text.startsWith('<planning-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: the agent-control text sent to an agent that holds none of those
-  // tools, or a paragraph sent to a tool it is not true of (the hold paragraphs to kill_agent, the
-  // report shape to a hold tool, the below-tree sight to a tool that may not look below).
   test.each([
     {
       held: ['Read', ...hub('read_task')],
@@ -643,21 +635,21 @@ describe('the text hub tools share, sent once per block and only for tools the r
         CONTEXT_TEXT,
       ],
     },
-  ])('$held gets the agent-control sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'agentTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<agent-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the agent-control sections it holds a tool of (bug: the agent-control text sent to an agent that holds none of those tools, or a paragraph sent to a tool it is not true of (the hold paragraphs to kill_agent, the report shape to a hold tool, the below-tree sight to a tool that may not look below))',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'agentTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<agent-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: a tool's own text and a shared block (the hub's, or the board's for a board tool)
-  // both carrying a moved sentence (the same words paid for twice), or the owner-markdown paragraph left in a tool or
-  // field description after the system prompt's writing block gave it to every agent.
-  test('no tool or field description repeats text a block says', () => {
+  test("Medium: no tool or field description repeats text a block says (bug: a tool's own text and a shared block (the hub's, or the board's for a board tool) both carrying a moved sentence (the same words paid for twice), or the owner-markdown paragraph left in a tool or field description after the system prompt's writing block gave it to every agent)", () => {
     const { tools } = hubToolsToMeasure([...hubTools], { toolTimeoutMs: 600_000, waitMs: 597_000 });
     const moved = [
       LOCAL_TEXT,
@@ -769,9 +761,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
     expect(tools.filter(({ description }) => description.includes(OWNER_READS))).toEqual([]);
   });
 
-  // Medium tier. Bug caught: a section naming a tool that was renamed or never existed, so the
-  // sentence it moved out of that tool's description reaches no agent and nothing fails.
-  test('every tool a section names is a real hub tool', () => {
+  test("Medium: every tool a section names is a real hub tool (bug: a section naming a tool that was renamed or never existed, so the sentence it moved out of that tool's description reaches no agent and nothing fails)", () => {
     const unmatched = [
       ...gitBlock.sections,
       ...sshBlock.sections,
@@ -799,9 +789,6 @@ describe('the text hub tools share, sent once per block and only for tools the r
 });
 
 describe('the artifact and file blocks, keyed to the tools each sentence is true of', () => {
-  // Medium tier. Bug caught: the artifact text sent to an agent with no artifact tool, the frame
-  // paragraph (create and update only) sent for a read-only run, or the "given by id or link"
-  // paragraph (update and read only) sent for create, which takes no artifact.
   test.each([
     {
       held: ['Read', ...hub('read_task', 'git_status')],
@@ -827,18 +814,20 @@ describe('the artifact and file blocks, keyed to the tools each sentence is true
       present: [ARTIFACT_KEPT_TEXT, ARTIFACT_GIVEN_TEXT],
       absent: [FRAME_TEXT],
     },
-  ])('$held gets the $block sections it holds a tool of', ({ held, block, present, absent }) => {
-    const blocks = loadedBlocks(held).filter((part) => part.source === 'hub' && part.id === block);
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<artifact-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the $block sections it holds a tool of (bug: the artifact text sent to an agent with no artifact tool, the frame paragraph (create and update only) sent for a read-only run, or the "given by id or link" paragraph (update and read only) sent for create, which takes no artifact)',
+    ({ held, block, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === block,
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<artifact-tools>\n')).toBe(true);
+    },
+  );
 
-  // Medium tier. Bug caught: the file text sent to an agent with no file tool, the where-to-save
-  // paragraph (share tools only) sent for a forward-only run, or the forwarding route (forward
-  // tools only) sent for a share-only run.
   test.each([
     {
       held: ['Read', ...hub('read_task')],
@@ -865,16 +854,19 @@ describe('the artifact and file blocks, keyed to the tools each sentence is true
       present: [CAPTION_TEXT, FORWARD_ROUTE_TEXT],
       absent: [SHARE_SOURCE_TEXT],
     },
-  ])('$held gets the fileTools sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'fileTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<file-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the fileTools sections it holds a tool of (bug: the file text sent to an agent with no file tool, the where-to-save paragraph (share tools only) sent for a forward-only run, or the forwarding route (forward tools only) sent for a share-only run)',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'fileTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<file-tools>\n')).toBe(true);
+    },
+  );
 });
 
 // Text of the board sections, by a phrase only that section has.
@@ -888,9 +880,6 @@ const GATE_TEXT = 'below the dependency gate';
 const VERIFIERS_TEXT = 'starts one verifier session per matching verifier';
 
 describe('the board tools share their text once, sent only for the tools a run holds', () => {
-  // Medium tier. Bug caught: the board text sent to an agent with no board tool, a section sent for
-  // a tool it is not true of (the verifier paragraph to a run that can only read the board, the
-  // steps paragraph to a run that only watches), or sent twice.
   test.each([
     { held: ['Read', ...hub('git_status')], present: [], absent: [SIGHT_TEXT] },
     {
@@ -982,16 +971,19 @@ describe('the board tools share their text once, sent only for the tools a run h
       ],
       absent: [ADMIN_EDITS_TEXT],
     },
-  ])('$held gets the sections it holds a tool of', ({ held, present, absent }) => {
-    const blocks = loadedBlocks(held).filter(
-      (part) => part.source === 'hub' && part.id === 'boardTools',
-    );
-    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
-    const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
-    for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<board-tools>\n')).toBe(true);
-  });
+  ])(
+    'Medium: $held gets the sections it holds a tool of (bug: the board text sent to an agent with no board tool, a section sent for a tool it is not true of (the verifier paragraph to a run that can only read the board, the steps paragraph to a run that only watches), or sent twice)',
+    ({ held, present, absent }) => {
+      const blocks = loadedBlocks(held).filter(
+        (part) => part.source === 'hub' && part.id === 'boardTools',
+      );
+      expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+      const text = blocks[0]?.text ?? '';
+      for (const sentence of present) expect(text).toContain(sentence);
+      for (const sentence of absent) expect(text).not.toContain(sentence);
+      expect(text === '' || text.startsWith('<board-tools>\n')).toBe(true);
+    },
+  );
 });
 
 const DRIVE_TEXT = 'A drive is one headless browser tab';
@@ -999,9 +991,6 @@ const OPENS_DRIVE_TEXT = "It opens the session's drive first when there is none"
 const ELEMENT_TEXT = 'The element is given by role and name';
 
 describe('the browser tools share their text once, sent only for the tools a run holds', () => {
-  // Medium tier. Bug caught: the element-by-name paragraph sent to a run that can only start or end
-  // a drive, or the opens-a-drive paragraph sent for browser_start_drive and browser_end_drive,
-  // whose own text says the opposite (end never opens a drive).
   test.each([
     { held: hub('git_status'), present: [], absent: [DRIVE_TEXT] },
     {
@@ -1024,12 +1013,15 @@ describe('the browser tools share their text once, sent only for the tools a run
       present: [DRIVE_TEXT, OPENS_DRIVE_TEXT, ELEMENT_TEXT],
       absent: [],
     },
-  ])('holding $held', ({ held, present, absent }) => {
-    const body = loadedBlocks(held)
-      .filter((part) => part.source === 'hub' && part.id === browserBlock.id)
-      .map((part) => part.text)
-      .join('\n');
-    for (const text of present) expect(body).toContain(text);
-    for (const text of absent) expect(body).not.toContain(text);
-  });
+  ])(
+    'Medium: holding $held (bug: the element-by-name paragraph sent to a run that can only start or end a drive, or the opens-a-drive paragraph sent for browser_start_drive and browser_end_drive, whose own text says the opposite (end never opens a drive))',
+    ({ held, present, absent }) => {
+      const body = loadedBlocks(held)
+        .filter((part) => part.source === 'hub' && part.id === browserBlock.id)
+        .map((part) => part.text)
+        .join('\n');
+      for (const text of present) expect(body).toContain(text);
+      for (const text of absent) expect(body).not.toContain(text);
+    },
+  );
 });

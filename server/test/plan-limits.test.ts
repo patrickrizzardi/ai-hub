@@ -27,12 +27,7 @@ const report = (sevenDay: number): Record<string, unknown> => ({
   },
 });
 
-// Medium tier (the endpoint and its push), plus the one cross-user check this data needs. Bug
-// caught: a report not stored or not served, a push for a report whose figures did not change (one
-// per API request), no push when they did, or one user's figures served or pushed to another; a
-// report shown under every account instead of the one it was made on, or a push that does not say
-// which account it is for.
-test('a report is stored and pushed to its owner once per change, and served to no one else', async () => {
+test("Medium: a report is stored and pushed to its owner once per change, and served to no one else (bug: a report not stored or not served, a push for a report whose figures did not change (one per API request), no push when they did, or one user's figures served or pushed to another; a report shown under every account instead of the one it was made on, or a push that does not say which account it is for)", async () => {
   const { notePlanLimits, planLimitsSettled } = await import('../modules/claude/planLimits');
   const [owner, stranger] = await Promise.all([h.newUser(), h.newUser()]);
   const [account] = await Promise.all([h.newAccount(owner), h.newAccount(stranger)]);
@@ -82,10 +77,7 @@ test('a report is stored and pushed to its owner once per change, and served to 
   await Promise.all([mine.close(), theirs.close()]);
 });
 
-// High tier (the recorder decides which reports become the estimator's samples). Bug caught: a
-// failed fiveHour history write that skipped the sevenDay write behind it, or that took the
-// account's own figures or the push down with it.
-test('a failing history write for one window leaves the other window, the account figures and the push', async () => {
+test("High: a failing history write for one window leaves the other window, the account figures and the push (bug: a failed fiveHour history write that skipped the sevenDay write behind it, or that took the account's own figures or the push down with it)", async () => {
   const { notePlanLimits, planLimitsSettled } = await import('../modules/claude/planLimits');
   const { listReports } = await import('../modules/claude/planLimitHistory');
   const { sequelize } = await import('../database/models');

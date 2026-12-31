@@ -36,10 +36,7 @@ afterAll(async () => {
 });
 
 describe('the service settings', () => {
-  // Medium tier. Bug caught: a PATCH answering less than the full view or writing part of an invalid
-  // body; null not clearing back to the default; an unknown service not answering 404; another
-  // signed-in client never told (the settings are the hub's, not one user's).
-  test('read, change, clear, and every client is told', async () => {
+  test("Medium: read, change, clear, and every client is told (bug: a PATCH answering less than the full view or writing part of an invalid body; null not clearing back to the default; an unknown service not answering 404; another signed-in client never told (the settings are the hub's, not one user's))", async () => {
     const before = await h.api(owner, 'GET', '/api/v1/services');
     expect(before.status).toBe(200);
     expect(before.json.idleMinutes).toEqual({
@@ -93,9 +90,7 @@ describe('the service settings', () => {
     );
   });
 
-  // Medium tier. Bug caught: the version check not routed, not naming the registry, answering 500
-  // for a version outside the tag alphabet, or 200 for an unknown service.
-  test('a version check answers its status and registry, and refuses what is not a tag', async () => {
+  test('Medium: a version check answers its status and registry, and refuses what is not a tag (bug: the version check not routed, not naming the registry, answering 500 for a version outside the tag alphabet, or 200 for an unknown service)', async () => {
     const checked = await h.api(owner, 'POST', '/api/v1/services/dragonfly/check-version', {
       version: '1.38.0',
     });

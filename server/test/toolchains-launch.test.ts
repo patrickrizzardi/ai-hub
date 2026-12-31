@@ -431,14 +431,7 @@ describe("a writable launch of a project's toolchains", () => {
     seen = await probed(cwd);
   });
 
-  // Bug caught: an install bound read-write (an agent rewriting `node` for every later session),
-  // or not bound at all; another version (20.0.0, installed, picked by no project here), another
-  // project's cache, the staging folder or the volume's root reaching the sandbox; a version whose
-  // install failed (Python) mounted half-made or put on PATH anyway (the image's own /usr python3
-  // is not it); the project's own cache not writable; and the hub starting bwrap by the launch's
-  // PATH, whose cache bin folders an agent writes, so a `bwrap` planted there runs unconfined, as
-  // the hub (found in review).
-  test('sees only its picked installs, read-only, and its own cache, writable', () => {
+  test("High: sees only its picked installs, read-only, and its own cache, writable (bug: an install bound read-write (an agent rewriting `node` for every later session), or not bound at all; another version (20.0.0, installed, picked by no project here), another project's cache, the staging folder or the volume's root reaching the sandbox; a version whose install failed (Python) mounted half-made or put on PATH anyway (the image's own /usr python3 is not it); the project's own cache not writable; and the hub starting bwrap by the launch's PATH, whose cache bin folders an agent writes, so a `bwrap` planted there runs unconfined, as the hub (found in review))", () => {
     expect(existsSync(PLANTED_RAN)).toBe(false);
     expect(seen.out.get('write-install')).toContain('Read-only file system');
     expect(seen.out.get('root')?.trim().split(' ')).toEqual(['.cache', 'go', 'node', 'planting']);
@@ -449,12 +442,7 @@ describe("a writable launch of a project's toolchains", () => {
     expect(existsSync(join(root, '.cache', String(world.shop), 'node', 'marker'))).toBe(true);
   });
 
-  // Bug caught: the image's Bun-backed node (or the oldest version picked) answering for plain
-  // `node`; the installs after the hub's PATH (only hub-run and hub-wait's folder ahead of them,
-  // the project cache's bin folder last); a cache's bin folder (agent-written, kept across
-  // sessions) ahead of a verified install; the versioned names missing, pointing at the wrong
-  // version, or made for a toolchain with one version picked (Go).
-  test('puts the installs first on PATH, newest first, with versioned names where two versions are picked', () => {
+  test("High: puts the installs first on PATH, newest first, with versioned names where two versions are picked (bug: the image's Bun-backed node (or the oldest version picked) answering for plain `node`; the installs after the hub's PATH (only hub-run and hub-wait's folder ahead of them, the project cache's bin folder last); a cache's bin folder (agent-written, kept across sessions) ahead of a verified install; the versioned names missing, pointing at the wrong version, or made for a toolchain with one version picked (Go))", () => {
     const cache = join(root, '.cache', String(world.shop));
     const names = join(hubHome, '.toolchains', 'bin');
     const path = seen.env.get('PATH')?.split(':') ?? [];
@@ -478,11 +466,7 @@ describe("a writable launch of a project's toolchains", () => {
     expect(seen.out.get('versioned')?.trim().split(' ')).toEqual(['node-22.1.0', 'node-26.13.0']);
   });
 
-  // Bug caught: a definition's variables not reaching the agent (Go downloading its own toolchain,
-  // npm writing into the read-only install, Node's fetch with no proxy); one replacing HOME (the
-  // CLI's transcripts would go elsewhere), PATH, a proxy variable (the relay's must win), or
-  // loading code into bwrap and the CLI (LD_PRELOAD, NODE_OPTIONS).
-  test("gets each toolchain's variables, and none the confinement owns", () => {
+  test("High: gets each toolchain's variables, and none the confinement owns (bug: a definition's variables not reaching the agent (Go downloading its own toolchain, npm writing into the read-only install, Node's fetch with no proxy); one replacing HOME (the CLI's transcripts would go elsewhere), PATH, a proxy variable (the relay's must win), or loading code into bwrap and the CLI (LD_PRELOAD, NODE_OPTIONS))", () => {
     const cache = join(root, '.cache', String(world.shop));
     expect([
       seen.env.get('GOFLAGS'),
@@ -514,10 +498,7 @@ describe("a writable launch of a project's toolchains", () => {
     ]).toEqual([hubHome, 'http://127.0.0.1:3128', false, false, false]);
   });
 
-  // Bug caught: the agent not told what it has (the plain name, the versioned names, where its
-  // cache is and that it is kept), or not told that a picked version is missing and why, so it
-  // goes looking for Python.
-  test('is told what it has, what is missing and why', () => {
+  test('High: is told what it has, what is missing and why (bug: the agent not told what it has (the plain name, the versioned names, where its cache is and that it is kept), or not told that a picked version is missing and why, so it goes looking for Python)', () => {
     const cache = join(root, '.cache', String(world.shop), 'node');
     expect(seen.prompt).toContain('<toolchains>');
     expect(seen.prompt).toContain(
@@ -551,11 +532,7 @@ describe('the toolchains an agent is told it could ask for', () => {
     return block.split('\n').find((text) => text.startsWith('Available, not attached')) ?? '';
   };
 
-  // Bug caught (card #456): a project that picks nothing got no toolchains block, so its agent
-  // hand-rolled a compiler it could have asked the owner to attach; or the line listed a toolchain
-  // the project already picks, or named a tool that does not exist, or lacked the instruction to
-  // ask the owner (through its dispatcher). Python's install failed here, so it is not offered.
-  test('lists every installed toolchain a project does not pick, with whom to ask', async () => {
+  test("High: lists every installed toolchain a project does not pick, with whom to ask (bug: a project that picks nothing got no toolchains block, so its agent hand-rolled a compiler it could have asked the owner to attach; or the line listed a toolchain the project already picks, or named a tool that does not exist, or lacked the instruction to ask the owner (through its dispatcher). Python's install failed here, so it is not offered (card #456))", async () => {
     const bare = await h.newHubProject(world.user, 'Bare');
     const none = await availableLine(bare.id);
     expect(none).toContain('Node.js 26.13.0, 22.1.0 and 20.0.0');
@@ -586,12 +563,7 @@ describe('a launch of a project that picks Rust', () => {
     return { cwd: place.cwd, seen: await probed(place.cwd) };
   };
 
-  // Bug caught: sccache not wired in (a fresh worktree compiles every dependency again, the stall
-  // this exists to end); its cache kept in the worktree, or per worktree or session, so removing the
-  // worktree removes it or no worktree shares it; the wrapper pointing at an install the sandbox
-  // does not mount; the cache folder not writable in the sandbox. Run through the real sandbox and
-  // the real installer, the sccache fixture a script that prints its name.
-  test("sets sccache as the wrapper and one cache outside the worktrees, shared by the project's worktrees", async () => {
+  test("High: sets sccache as the wrapper and one cache outside the worktrees, shared by the project's worktrees (bug: sccache not wired in (a fresh worktree compiles every dependency again, the stall this exists to end); its cache kept in the worktree, or per worktree or session, so removing the worktree removes it or no worktree shares it; the wrapper pointing at an install the sandbox does not mount; the cache folder not writable in the sandbox. Run through the real sandbox and the real installer, the sccache fixture a script that prints its name)", async () => {
     const first = await launchInNewWorktree();
     const second = await launchInNewWorktree();
     const sharedCache = join(root, '.cache', String(world.crab), 'rust', 'sccache');
@@ -612,10 +584,7 @@ describe('a launch of a project that picks Rust', () => {
 });
 
 describe("a launch's layout for Rust", () => {
-  // Bug caught: the wrapper, cache and LLVM prefix variables set for a launch with no Rust (cargo failing on a
-  // wrapper that is not mounted), missing for one with it, or the cache inside a worktree (removing
-  // the worktree removes it). Needs no sandbox: launchLayout is what the sandbox is built from.
-  test('gives RUSTC_WRAPPER and the project cache to Rust, outside any worktree, and nothing without it', async () => {
+  test('High: gives RUSTC_WRAPPER and the project cache to Rust, outside any worktree, and nothing without it (bug: the wrapper, cache and LLVM prefix variables set for a launch with no Rust (cargo failing on a wrapper that is not mounted), missing for one with it, or the cache inside a worktree (removing the worktree removes it). Needs no sandbox: launchLayout is what the sandbox is built from)', async () => {
     const { launchLayout } = await import('../modules/toolchains/launch');
     const { projectCachePath } = await import('../modules/toolchains/paths');
     const rustInstall = join(root, 'rust', RUST_VERSION);
@@ -665,11 +634,7 @@ describe("a launch's layout for Rust", () => {
 });
 
 describe("a project's cache across launches", () => {
-  // Bug caught: the cache made per launch (every session downloads every module again), or kept
-  // per worktree instead of per project; a remembered install failure downloaded again on every
-  // launch (a mismatched checksum re-fetched each turn); a deleted project's caches left on the
-  // volume, a folder an agent made read-only among them.
-  test("persists for the project's next launch, and goes with the project", async () => {
+  test("High: persists for the project's next launch, and goes with the project (bug: the cache made per launch (every session downloads every module again), or kept per worktree instead of per project; a remembered install failure downloaded again on every launch (a mismatched checksum re-fetched each turn); a deleted project's caches left on the volume, a folder an agent made read-only among them)", async () => {
     const place = await worktreeOf(world.shop);
     const pythonFetches = vendor.hits(PYTHON_ARCHIVE);
     await launch(
@@ -713,10 +678,7 @@ describe('a read-only launch', () => {
     );
   });
 
-  // Bug caught: a read-only session (a project's shared folder, a consultant) given the project's
-  // writable cache, so it can change what every later session of the project installs; its own
-  // cache kept from one launch to the next.
-  test('gets a cache of its own that does not persist, and none of the volume', async () => {
+  test("High: gets a cache of its own that does not persist, and none of the volume (bug: a read-only session (a project's shared folder, a consultant) given the project's writable cache, so it can change what every later session of the project installs; its own cache kept from one launch to the next)", async () => {
     const second = stderrOf(
       await launch(
         await newSession(world.shop),
@@ -737,10 +699,7 @@ describe('a read-only launch', () => {
 });
 
 describe("a launch's holds", () => {
-  // Bug caught: the install asked for with no hold held, so a removal of the version's files can
-  // slip in behind it and delete what the sandbox is about to bind; the holds kept after a launch
-  // that failed to start, so the owner can never remove the version.
-  test('are held while the install runs and released when the start fails', async () => {
+  test("High: are held while the install runs and released when the start fails (bug: the install asked for with no hold held, so a removal of the version's files can slip in behind it and delete what the sandbox is about to bind; the holds kept after a launch that failed to start, so the owner can never remove the version)", async () => {
     const { default: ProjectToolchain } = await import('../database/models/ProjectToolchain');
     const held = await h.newHubProject(world.user, 'Held');
     await ProjectToolchain.create({ projectId: held.id, toolchain: 'node', version: '24.0.0' });
@@ -757,10 +716,7 @@ describe("a launch's holds", () => {
     ]).toEqual(['installed', []]);
   });
 
-  // Bug caught (High tier: a hold guards stored data, and a false one blocks the owner's removal):
-  // a launch holding every picked version for the whole turn, including one it did not mount, so
-  // Remove files is refused "versionHeld" for a version no session has mounted until the turn ends.
-  test('are kept for the versions mounted and released for one whose install failed', async () => {
+  test('High: are kept for the versions mounted and released for one whose install failed (bug: a hold guards stored data, and a false one blocks the owner\'s removal; a launch holding every picked version for the whole turn, including one it did not mount, so Remove files is refused "versionHeld" for a version no session has mounted until the turn ends)', async () => {
     const { default: ProjectToolchain } = await import('../database/models/ProjectToolchain');
     const { prepareLaunchToolchains } = await import('../modules/toolchains/launch');
     const project = (await h.newHubProject(world.user, 'Half mounted')).id;
@@ -787,10 +743,7 @@ describe("a launch's holds", () => {
 });
 
 describe("a launch's wait for an install", () => {
-  // Bug caught: a launch that waits on a slow install past its cap (the session sits while the
-  // vendor crawls), fails because of it, or cancels the install; the agent not told; the holds not
-  // released by the launch's end; a Stop that leaves the wait running or the holds held.
-  test('ends at its cap or a Stop, the install carrying on behind it', async () => {
+  test("High: ends at its cap or a Stop, the install carrying on behind it (bug: a launch that waits on a slow install past its cap (the session sits while the vendor crawls), fails because of it, or cancels the install; the agent not told; the holds not released by the launch's end; a Stop that leaves the wait running or the holds held)", async () => {
     const { default: ProjectToolchain } = await import('../database/models/ProjectToolchain');
     const { prepareLaunchToolchains } = await import('../modules/toolchains/launch');
     const project = (await h.newHubProject(world.user, 'Slow')).id;
@@ -832,10 +785,7 @@ describe("a launch's wait for an install", () => {
 });
 
 describe('a launch with no toolchains', () => {
-  // Bug caught: a launch whose project picks nothing (here a session with no project) given a
-  // toolchains block, a PATH changed beyond hub-run and hub-wait's folder or a HOME/.toolchains
-  // folder: every launch before this feature must start as it did.
-  test('starts as it did before toolchains', async () => {
+  test("High: starts as it did before toolchains (bug: a launch whose project picks nothing (here a session with no project) given a toolchains block, a PATH changed beyond hub-run and hub-wait's folder or a HOME/.toolchains folder: every launch before this feature must start as it did)", async () => {
     const { makeScratch } = await import('../modules/projects/workspace');
     const session = await newSession(null);
     const cwd = makeScratch(session);

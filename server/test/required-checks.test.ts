@@ -97,9 +97,7 @@ const inboxAndCards = async (): Promise<Array<string>> => [
 const { sweepVerdicts } = await import('../modules/doorVerdict/sweep');
 
 describe('the hub turning the manifest checks on as GitHub required checks', () => {
-  // Bug caught: the setter writing on every sweep pass, or not again when the manifest's check names
-  // change, or reporting success without reading GitHub back.
-  test('High: required checks written again every pass, or never again after the manifest names other checks', async () => {
+  test("High: required checks written again every pass, or never again after the manifest names other checks (bug: the setter writing on every sweep pass, or not again when the manifest's check names change, or reporting success without reading GitHub back)", async () => {
     let ruleset: { id: number; body: { rules: Array<{ parameters: object }> } } | null = null;
     api.route('GET', `/repos/${SLUG}/rulesets?includes_parents=false`, () => ({
       body: ruleset === null ? [] : [{ id: ruleset.id, name: 'Required checks (AI Hub)' }],
@@ -134,9 +132,7 @@ describe('the hub turning the manifest checks on as GitHub required checks', () 
     expect((await attemptsOf())[0]?.checkNames).toEqual(['ci', 'e2e', 'lint']);
   });
 
-  // Bug caught: a refusal by GitHub (a free private repository, no admin rights) retried on every
-  // sweep pass, or turned into an Inbox item or a card for the owner.
-  test('High: GitHub refusing the required checks retried on each pass, or filing an Inbox item or card', async () => {
+  test('High: GitHub refusing the required checks retried on each pass, or filing an Inbox item or card (bug: a refusal by GitHub (a free private repository, no admin rights) retried on every sweep pass, or turned into an Inbox item or a card for the owner)', async () => {
     await sequelize.query(`DELETE FROM "projectRequiredChecks" WHERE "projectId" = $1`, {
       bind: [world.project],
     });

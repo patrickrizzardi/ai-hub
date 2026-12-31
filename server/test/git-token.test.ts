@@ -13,9 +13,7 @@ afterAll(async () => {
 });
 
 describe("reading the owner's GitHub token", () => {
-  // Bug caught: a secrets store that failed to open the token (a decryption failure) was read as
-  // "the owner has no token", so a project refresh quietly stopped and nothing said why.
-  test('High: no stored token is null, a token that cannot be opened is thrown', async () => {
+  test('High: no stored token is null, a token that cannot be opened is thrown (bug: a secrets store that failed to open the token (a decryption failure) was read as "the owner has no token", so a project refresh quietly stopped and nothing said why)', async () => {
     const { gitTokenOrNull } = await import('../modules/worktrees/project');
     const { default: Secret } = await import('../database/models/Secret');
     const userWithout = await h.newUser();
@@ -28,9 +26,7 @@ describe("reading the owner's GitHub token", () => {
     await expect(gitTokenOrNull(user)).rejects.toThrow();
   });
 
-  // Bug caught: the conversion's refresh of an already converted GitHub project took the same
-  // failure for "no token", reported "refreshed", and fetched nothing.
-  test('High: a refresh of a converted project says failed when the token cannot be opened', async () => {
+  test('High: a refresh of a converted project says failed when the token cannot be opened (bug: the conversion\'s refresh of an already converted GitHub project took the same failure for "no token", reported "refreshed", and fetched nothing)', async () => {
     const { default: Project } = await import('../database/models/Project');
     const { default: Secret } = await import('../database/models/Secret');
     const { newWorkspacePath } = await import('../modules/projects/workspace');

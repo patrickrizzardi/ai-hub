@@ -132,11 +132,7 @@ const gateTo = async (
 };
 
 describe('Postgres provisioning', () => {
-  // High tier (idempotence and the wiped-volume path). Bug caught: a second provision that fails on
-  // what the first made (duplicate role or database) or makes it again; a fresh server (a wiped
-  // volume) that does not get the role and the database back; a database added to the grant later
-  // that is not created; a project user that cannot log in to its own database.
-  test('the first run creates, the second changes nothing, a new database is added', async () => {
+  test('High: the first run creates, the second changes nothing, a new database is added (bug: a second provision that fails on what the first made (duplicate role or database) or makes it again; a fresh server (a wiped volume) that does not get the role and the database back; a database added to the grant later that is not created; a project user that cannot log in to its own database)', async () => {
     const user = scratchName();
     const grant: ProjectGrant = {
       user,
@@ -159,11 +155,7 @@ describe('Postgres provisioning', () => {
     });
   });
 
-  // High tier (concurrent session launches of one project). Bug caught: sessions launching together
-  // each provision their own copy as the same user; the role's CREATE and ALTER raced and failed with
-  // "tuple concurrently updated" or a unique violation on pg_authid_rolname_index, so the launch
-  // reported that the server would not make the session's copies (10 of 12 failed before the lock).
-  test('provisions of one user side by side all succeed', async () => {
+  test('High: provisions of one user side by side all succeed (bug: sessions launching together each provision their own copy as the same user; the role\'s CREATE and ALTER raced and failed with "tuple concurrently updated" or a unique violation on pg_authid_rolname_index, so the launch reported that the server would not make the session\'s copies (10 of 12 failed before the lock))', async () => {
     const user = scratchName();
     const password = generatePassword();
     const results = await Promise.allSettled(
@@ -177,10 +169,7 @@ describe('Postgres provisioning', () => {
     expect(await loginWorks({ user, password, databases: [] }, `${user}_s11`)).toBe(true);
   });
 
-  // High tier (a launch right after the instance reports healthy). Bug caught: the first admin
-  // connection of a launch made while the published address still reaches nothing (the health check
-  // runs inside the container) failing at once, "Failed to connect", and the launch with it.
-  test('a server that accepts connections only after the first tries is waited for', async () => {
+  test('High: a server that accepts connections only after the first tries is waited for (bug: the first admin connection of a launch made while the published address still reaches nothing (the health check runs inside the container) failing at once, "Failed to connect", and the launch with it)', async () => {
     const gate = await gateTo(admin(), 800);
     try {
       const user = scratchName();
@@ -194,9 +183,7 @@ describe('Postgres provisioning', () => {
     }
   });
 
-  // High tier (the wait is bounded and says why). Bug caught: a wait that never ends, or ends with
-  // an error that does not name the refusal and the time waited.
-  test('a server that never accepts connections fails after the wait, naming the cause and time', async () => {
+  test('High: a server that never accepts connections fails after the wait, naming the cause and time (bug: a wait that never ends, or ends with an error that does not name the refusal and the time waited)', async () => {
     const gate = await gateTo(admin(), null);
     try {
       const error = await postgres
@@ -217,19 +204,18 @@ describe('Postgres provisioning', () => {
     }
   });
 
-  // High tier. Bug caught: a refused admin sign-in worded as a plain refusal, which the cure text
-  // then answers with a retry. Each server words it its own way.
   test.each([
     ["MySQL: Access denied for user 'root'@'10.0.0.2' (using password: YES)"],
     ['Dragonfly: WRONGPASS invalid username-password pair or user is disabled.'],
     ['Postgres: password authentication failed for user "postgres"'],
-  ])('%s is worded as the admin sign-in being refused', (text) => {
-    expect(isAdminRefusedCause(`${plainCause(new Error(text))}.`)).toBe(true);
-  });
+  ])(
+    'High: %s is worded as the admin sign-in being refused (bug: a refused admin sign-in worded as a plain refusal, which the cure text then answers with a retry. Each server words it its own way)',
+    (text) => {
+      expect(isAdminRefusedCause(`${plainCause(new Error(text))}.`)).toBe(true);
+    },
+  );
 
-  // High tier. Bug caught: a provision on every start that keeps the old password (the attachment's
-  // sealed one changed), so the project's environment carries one the server refuses.
-  test('a changed password replaces the old one', async () => {
+  test("High: a changed password replaces the old one (bug: a provision on every start that keeps the old password (the attachment's sealed one changed), so the project's environment carries one the server refuses)", async () => {
     const user = scratchName();
     const first: ProjectGrant = { user, password: generatePassword(), databases: [] };
     await postgres.provision(admin(), first);
@@ -244,12 +230,7 @@ describe('Postgres provisioning', () => {
     ]);
   });
 
-  // High tier (the sweep's and the leftover check's SQL). Bug caught: a listing that answers no
-  // databases, or not the ones the server holds, so the sweep never finds an ended session's copy
-  // and the leftover check passes anything. (The drop is proven by scripts/services-smoke.ts: a
-  // DROP DATABASE waits for a checkpoint, which under the suite's parallel load runs past a test's
-  // second.)
-  test('lists the databases the server holds', async () => {
+  test("High: lists the databases the server holds (bug: a listing that answers no databases, or not the ones the server holds, so the sweep never finds an ended session's copy and the leftover check passes anything. (The drop is proven by scripts/services-smoke.ts: a DROP DATABASE waits for a checkpoint, which under the suite's parallel load runs past a test's second.))", async () => {
     const user = scratchName();
     const grant: ProjectGrant = {
       user,
@@ -265,11 +246,7 @@ describe('Postgres provisioning', () => {
     ]).toEqual([true, true, false]);
   });
 
-  // High tier (a secret reaching a log). Bug caught: the project's password sent to the server as
-  // a plain literal, which the server writes into its log with any statement that fails, and the
-  // hub copies the log's last lines into the row, the push and the error body; the stored verifier
-  // shows that what the server got was a verifier, and the login above that it is a working one.
-  test('the server is sent a SCRAM verifier, never the password', async () => {
+  test("High: the server is sent a SCRAM verifier, never the password (bug: the project's password sent to the server as a plain literal, which the server writes into its log with any statement that fails, and the hub copies the log's last lines into the row, the push and the error body; the stored verifier shows that what the server got was a verifier, and the login above that it is a working one)", async () => {
     const user = scratchName();
     const grant: ProjectGrant = { user, password: generatePassword(), databases: [] };
     await postgres.provision(admin(), grant);
@@ -311,12 +288,7 @@ const asUser = async <T>(
 };
 
 describe('Postgres: a role per database', () => {
-  // High tier (authz between databases). Bug caught: a database's role that can connect to a
-  // sibling database of its attachment, or to another attachment's database on the server (CONNECT
-  // left to PUBLIC, or one role owning both); a role made a superuser, or able to create roles,
-  // replicate or bypass row security (an admin of the engine); CREATEDB dropped, which the hub keeps
-  // so a test suite can make its scratch databases.
-  test('each role reaches its own database and no other, and is no admin', async () => {
+  test("High: each role reaches its own database and no other, and is no admin (bug: a database's role that can connect to a sibling database of its attachment, or to another attachment's database on the server (CONNECT left to PUBLIC, or one role owning both); a role made a superuser, or able to create roles, replicate or bypass row security (an admin of the engine); CREATEDB dropped, which the hub keeps so a test suite can make its scratch databases)", async () => {
     const grants: Array<ProjectGrant> = [0, 1, 2].map(() => {
       const user = scratchName();
       return { user, password: generatePassword(), databases: [user] };
@@ -371,12 +343,7 @@ describe('Postgres: a role per database', () => {
       return [...rows];
     });
 
-  // High tier (a migrated database's data). Bug caught: a database that once shared the
-  // attachment's role not moved to its own role with every object in it (its new role signs in and
-  // cannot read its own table), the move also handing over an unrelated database of the old role
-  // (REASSIGN OWNED reaches every database a role owns), or a second provision that fails or moves
-  // anything back.
-  test('provision moves a database another role holds, and its tables, to its own role', async () => {
+  test("High: provision moves a database another role holds, and its tables, to its own role (bug: a database that once shared the attachment's role not moved to its own role with every object in it (its new role signs in and cannot read its own table), the move also handing over an unrelated database of the old role (REASSIGN OWNED reaches every database a role owns), or a second provision that fails or moves anything back)", async () => {
     const old: ProjectGrant = {
       user: scratchName(),
       password: generatePassword(),
@@ -403,12 +370,7 @@ describe('Postgres: a role per database', () => {
     expect(await keptOwner(own, database)).toEqual([{ owner: own.user }]);
   });
 
-  // High tier (convergence after a partial failure). A move that stopped partway, under the earlier
-  // cluster-wide REASSIGN, could leave a database owned by its sibling's role. Bug caught: a
-  // provision that decides from what the old role still owns (nothing, here) and so leaves the
-  // first database with the wrong role, unreachable by its own; a retry that moves the sibling's
-  // own database too.
-  test('provision brings a database a sibling role was left holding back to its own role', async () => {
+  test("High: provision brings a database a sibling role was left holding back to its own role (bug: a provision that decides from what the old role still owns (nothing, here) and so leaves the first database with the wrong role, unreachable by its own; a retry that moves the sibling's own database too)", async () => {
     const first: ProjectGrant = {
       user: scratchName(),
       password: generatePassword(),
@@ -431,17 +393,6 @@ describe('Postgres: a role per database', () => {
 });
 
 describe("Postgres's drop of some of an attachment's databases", () => {
-  /*
-   * High tier (data loss). What dropDatabases chooses, read from the real catalog (pg_database and
-   * the owning roles) with its own SQL; the DROP DATABASE it then runs on each is
-   * scripts/services-smoke-remove.ts's, since one waits for a checkpoint, longer than a test may
-   * take. Each case makes a scratch role and the databases it names, `<prefix>_<suffix>`, made by
-   * the role unless listed as the admin's. Bug caught, one per row: a database the attachment keeps
-   * taken for a scratch database of the removed one because its name extends it (`shop_test`
-   * beside `shop`), with its own scratch database; a database the admin made taken for the role's
-   * scratch, or a named one the server lacks answered as dropped; the scratch databases of a
-   * removed `shop_test` left behind because `shop` stays.
-   */
   test.each<
     [
       string,
@@ -468,38 +419,31 @@ describe("Postgres's drop of some of an attachment's databases", () => {
       { databases: ['shop_test'], keep: ['shop'] },
       ['shop_test', 'shop_test_t1'],
     ],
-  ])('%s', async (_case, made, grant, dropped) => {
-    const prefix = scratchName();
-    const role = scratchName();
-    const name = (suffix: string): string => `${prefix}_${suffix}`;
-    await withAdmin(async (client) => client.query(`CREATE ROLE "${role}"`));
-    // side by side, one connection each: one after another runs near a test's second under load
-    await Promise.all(
-      [
-        ...made.role.map((suffix) => `CREATE DATABASE "${name(suffix)}" OWNER "${role}"`),
-        ...made.admin.map((suffix) => `CREATE DATABASE "${name(suffix)}"`),
-      ].map(async (statement) => withAdmin(async (client) => client.query(statement))),
-    );
-    const chosen = await postgresChoicesForTests.drop(admin(), {
-      user: role,
-      databases: grant.databases.map(name),
-      keep: grant.keep.map(name),
-    });
-    expect(chosen.map((full) => full.slice(prefix.length + 1)).sort()).toEqual(dropped);
-  });
+  ])(
+    "High: %s (bug: a database the attachment keeps taken for a scratch database of the removed one because its name extends it (`shop_test` beside `shop`), with its own scratch database; a database the admin made taken for the role's scratch, or a named one the server lacks answered as dropped; the scratch databases of a removed `shop_test` left behind because `shop` stays)",
+    async (_case, made, grant, dropped) => {
+      const prefix = scratchName();
+      const role = scratchName();
+      const name = (suffix: string): string => `${prefix}_${suffix}`;
+      await withAdmin(async (client) => client.query(`CREATE ROLE "${role}"`));
+      // side by side, one connection each: one after another runs near a test's second under load
+      await Promise.all(
+        [
+          ...made.role.map((suffix) => `CREATE DATABASE "${name(suffix)}" OWNER "${role}"`),
+          ...made.admin.map((suffix) => `CREATE DATABASE "${name(suffix)}"`),
+        ].map(async (statement) => withAdmin(async (client) => client.query(statement))),
+      );
+      const chosen = await postgresChoicesForTests.drop(admin(), {
+        user: role,
+        databases: grant.databases.map(name),
+        keep: grant.keep.map(name),
+      });
+      expect(chosen.map((full) => full.slice(prefix.length + 1)).sort()).toEqual(dropped);
+    },
+  );
 });
 
 describe("Postgres's record of what a failed attempt made", () => {
-  /*
-   * High tier (data loss: madeByAttempt.ts over the real catalog). The record is read with the
-   * definition's own snapshot SQL before and after a stand-in for the attempt's provision, and the
-   * revert's choice read with its own SQL (the DROP itself is the smoke's, scripts/
-   * services-smoke-remove.ts). Bug caught, one per row: an edit that names the agent's existing
-   * `analytics` taking it back with its scratch database `analytics_t1` when the edit fails (the
-   * answer would say nothing was lost); a revert that takes a named database the role does not
-   * own; an attach on an instance a crash left taking the earlier attempt's databases under other
-   * names (`old`) with the role, which existed before it.
-   */
   test.each<
     [
       string,
@@ -526,42 +470,41 @@ describe("Postgres's record of what a failed attempt made", () => {
       { asked: ['new'], dropsUser: true },
       { databases: ['new'], dropUser: false },
     ],
-  ])('%s', async (_case, made, scope, taken) => {
-    const prefix = scratchName();
-    const role = scratchName();
-    const name = (suffix: string): string => `${prefix}_${suffix}`;
-    const create = async (suffixes: Array<string>, owner: string | null): Promise<void> => {
-      await Promise.all(
-        suffixes.map(async (suffix) =>
-          withAdmin(async (client) =>
-            client.query(
-              `CREATE DATABASE "${name(suffix)}"${owner === null ? '' : ` OWNER "${owner}"`}`,
+  ])(
+    "High: %s (bug: an edit that names the agent's existing `analytics` taking it back with its scratch database `analytics_t1` when the edit fails (the answer would say nothing was lost); a revert that takes a named database the role does not own; an attach on an instance a crash left taking the earlier attempt's databases under other names (`old`) with the role, which existed before it)",
+    async (_case, made, scope, taken) => {
+      const prefix = scratchName();
+      const role = scratchName();
+      const name = (suffix: string): string => `${prefix}_${suffix}`;
+      const create = async (suffixes: Array<string>, owner: string | null): Promise<void> => {
+        await Promise.all(
+          suffixes.map(async (suffix) =>
+            withAdmin(async (client) =>
+              client.query(
+                `CREATE DATABASE "${name(suffix)}"${owner === null ? '' : ` OWNER "${owner}"`}`,
+              ),
             ),
           ),
-        ),
-      );
-    };
-    await withAdmin(async (client) => client.query(`CREATE ROLE "${role}"`));
-    await create(made.before, role);
-    const at = { user: role, databases: scope.asked.map(name), dropsUser: scope.dropsUser };
-    const attempt = await beginAttempt(postgres, admin(), at);
-    await Promise.all([create(made.made, role), create(made.admin, null)]);
-    const { change } = await attempt.compare();
-    const reversal = reversalOf(at, change);
-    const chosen = await postgresChoicesForTests.revert(admin(), reversal);
-    expect({
-      databases: chosen.map((full) => full.slice(prefix.length + 1)).sort(),
-      dropUser: reversal.dropUser,
-    }).toEqual(taken);
-  });
+        );
+      };
+      await withAdmin(async (client) => client.query(`CREATE ROLE "${role}"`));
+      await create(made.before, role);
+      const at = { user: role, databases: scope.asked.map(name), dropsUser: scope.dropsUser };
+      const attempt = await beginAttempt(postgres, admin(), at);
+      await Promise.all([create(made.made, role), create(made.admin, null)]);
+      const { change } = await attempt.compare();
+      const reversal = reversalOf(at, change);
+      const chosen = await postgresChoicesForTests.revert(admin(), reversal);
+      expect({
+        databases: chosen.map((full) => full.slice(prefix.length + 1)).sort(),
+        dropUser: reversal.dropUser,
+      }).toEqual(taken);
+    },
+  );
 });
 
 describe('the SCRAM-SHA-256 verifier', () => {
-  // High tier (an authentication derivation). Bug caught: a StoredKey or ServerKey derived wrong
-  // (the HMAC keys swapped, the hash left out, the iterations or salt misplaced), which the server
-  // would store and then refuse every login with. Checked against RFC 7677's exchange: the
-  // client's proof must recover the StoredKey, and the ServerKey must sign as the server did.
-  test("RFC 7677's user and password", () => {
+  test("High: RFC 7677's user and password (bug: a StoredKey or ServerKey derived wrong (the HMAC keys swapped, the hash left out, the iterations or salt misplaced), which the server would store and then refuse every login with. Checked against RFC 7677's exchange: the client's proof must recover the StoredKey, and the ServerKey must sign as the server did)", () => {
     const verifier = scramVerifier('pencil', {
       salt: Buffer.from('W22ZaJ0SNY7soEsUEjb6gQ==', 'base64'),
       iterations: 4096,
@@ -583,9 +526,6 @@ describe('the SCRAM-SHA-256 verifier', () => {
 });
 
 describe('names and passwords', () => {
-  // High tier (untrusted input reaching SQL with no bind parameters). Bug caught: a user, database
-  // or password that ends a quoted identifier or literal, takes the server's own admin or system
-  // names, or runs past the server's limit, reaching a statement.
   const grant = (user: string, database: string, password = generatePassword()): ProjectGrant => ({
     user,
     password,
@@ -637,8 +577,7 @@ describe('names and passwords', () => {
     else expect(() => passwordLiteral(password)).toThrow();
   });
 
-  // Bug caught: a provision that checks its names only after it has connected, or not at all.
-  test('a bad name is refused before any connection', async () => {
+  test("High: a bad name is refused before any connection (bug: a user, database or password that ends a quoted identifier or literal, takes the server's own admin or system names, or runs past the server's limit, reaching a statement; a provision that checks its names only after it has connected, or not at all)", async () => {
     const unreachable: AdminTarget = { ...admin(), host: '127.0.0.1', port: 9 };
     await expect(postgres.provision(unreachable, grant('shop"', 'shop'))).rejects.toThrow(
       'Postgres cannot use the name "shop""',
@@ -650,10 +589,6 @@ describe('names and passwords', () => {
 });
 
 describe("MySQL's names, grants and drops", () => {
-  // High tier (one database user's grant reaching a sibling database of its attachment). Bug
-  // caught: two names of one attachment where one equals, extends or is extended by the other with
-  // `_` let through, so one's user's scratch grant `<name>\_%` covers the other's database; or a
-  // name that merely shares a start refused.
   test.each([
     ['shop', 'shop', true],
     ['shop', 'shop_test', true],
@@ -664,13 +599,13 @@ describe("MySQL's names, grants and drops", () => {
     ['shop', 'shoq_test', false],
     ['shop_a', 'shop_b', false],
     ['a', 'b', false],
-  ])('%p and %p collide: %p', (a, b, collide) => {
-    expect(namesCollide(a, b)).toBe(collide);
-  });
+  ])(
+    "High: %p and %p collide: %p (bug: two names of one attachment where one equals, extends or is extended by the other with `_` let through, so one's user's scratch grant `<name>\\_%%` covers the other's database; or a name that merely shares a start refused)",
+    (a, b, collide) => {
+      expect(namesCollide(a, b)).toBe(collide);
+    },
+  );
 
-  // High tier (a version parser). Bug caught: a 5.7 server older than 5.7.8 (an allowed version is a
-  // free-form tag) having every admin connection refused on the unknown max_execution_time, or a
-  // server that has it running the admin's reads with no time limit of their own.
   test.each([
     ['5.7.7', false],
     ['5.7.8', true],
@@ -679,44 +614,40 @@ describe("MySQL's names, grants and drops", () => {
     ['8.0.0', true],
     ['9.7.0', true],
     ['not a version', false],
-  ])('MySQL %p caps a read: %p', (version, caps) => {
-    expect(capsReadTime(version)).toBe(caps);
-  });
+  ])(
+    "High: MySQL %p caps a read: %p (bug: a 5.7 server older than 5.7.8 (an allowed version is a free-form tag) having every admin connection refused on the unknown max_execution_time, or a server that has it running the admin's reads with no time limit of their own)",
+    (version, caps) => {
+      expect(capsReadTime(version)).toBe(caps);
+    },
+  );
 
-  // High tier (data loss; definition.ts databasesToDrop, which every definition's drop decides
-  // with). Bug caught: a drop that takes a database its own scratch pattern does not cover (`_`
-  // read as any character, so `shopX1` for `shop`), or a system schema; one that leaves its own
-  // database or a scratch one behind; one that takes a database the attachment keeps because its
-  // name extends the removed one (`shop_test` beside `shop`), or keeps the scratch databases of a
-  // removed name that extends a kept one (`shop_test_2` once `shop_test` goes and `shop` stays).
   test.each<[ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>]>([
     [['shop'], [], ['shop', 'shop_1', 'shop_test', 'shop_test_2']],
     [['information'], [], []],
     [['shop'], ['shop_test'], ['shop', 'shop_1']],
     [['shop_test'], ['shop'], ['shop_test', 'shop_test_2']],
     [['shop'], ['shop'], []],
-  ])('drops %p, keeps %p -> drops %p', (databases, keep, dropped) => {
-    const existing = [
-      'shop',
-      'shop_1',
-      'shop_test',
-      'shop_test_2',
-      'shopX1',
-      'shopping',
-      'blog',
-      'blog_x',
-      'mysql',
-      'sys',
-      'information_schema',
-      'performance_schema',
-    ];
-    expect(schemasToDrop({ databases, keep }, existing)).toEqual([...dropped]);
-  });
+  ])(
+    'High: drops %p, keeps %p -> drops %p (bug: a drop that takes a database its own scratch pattern does not cover (`_` read as any character, so `shopX1` for `shop`), or a system schema; one that leaves its own database or a scratch one behind; one that takes a database the attachment keeps because its name extends the removed one (`shop_test` beside `shop`), or keeps the scratch databases of a removed name that extends a kept one (`shop_test_2` once `shop_test` goes and `shop` stays))',
+    (databases, keep, dropped) => {
+      const existing = [
+        'shop',
+        'shop_1',
+        'shop_test',
+        'shop_test_2',
+        'shopX1',
+        'shopping',
+        'blog',
+        'blog_x',
+        'mysql',
+        'sys',
+        'information_schema',
+        'performance_schema',
+      ];
+      expect(schemasToDrop({ databases, keep }, existing)).toEqual([...dropped]);
+    },
+  );
 
-  // High tier (a grant reaching a database made later under a removed name). Bug caught: a revoke
-  // that reads a grant's name wrong, so a session copy's own grant or its scratch pattern
-  // (`shop\_s0123\_%`) outlives its name's removal, or a wildcard grant no hub statement writes is
-  // taken for a name.
   test.each([
     ['shop', 'shop'],
     ['shop\\_%', 'shop'],
@@ -725,23 +656,26 @@ describe("MySQL's names, grants and drops", () => {
     ['shop_x', null],
     ['%', null],
     ['shop\\%', null],
-  ])('a grant on %p is on %p', (db, name) => {
-    expect(grantedName(db)).toBe(name);
-  });
+  ])(
+    "High: a grant on %p is on %p (bug: a revoke that reads a grant's name wrong, so a session copy's own grant or its scratch pattern (`shop\\_s0123\\_%%`) outlives its name's removal, or a wildcard grant no hub statement writes is taken for a name)",
+    (db, name) => {
+      expect(grantedName(db)).toBe(name);
+    },
+  );
 
-  // High tier. Bug caught: the URL a project's environment carries for MySQL 8 and later without
-  // TLS, so its client's first login under caching_sha2_password fails; or one that asks for TLS
-  // from 5.7, which works without it.
   test.each([
     ['9.7', 'mysql://p_12:pw@h:20001/shop?sslmode=require'],
     ['8.4', 'mysql://p_12:pw@h:20001/shop?sslmode=require'],
     ['5.7', 'mysql://p_12:pw@h:20001/shop'],
-  ])('MySQL %s exposes %p', (version, url) => {
-    expect(
-      mysql.exposedValues(
-        { host: 'h', port: 20_001, version },
-        { user: 'p_12', password: 'pw', database: 'shop' },
-      ).url,
-    ).toBe(url);
-  });
+  ])(
+    "High: MySQL %s exposes %p (bug: the URL a project's environment carries for MySQL 8 and later without TLS, so its client's first login under caching_sha2_password fails; or one that asks for TLS from 5.7, which works without it)",
+    (version, url) => {
+      expect(
+        mysql.exposedValues(
+          { host: 'h', port: 20_001, version },
+          { user: 'p_12', password: 'pw', database: 'shop' },
+        ).url,
+      ).toBe(url);
+    },
+  );
 });

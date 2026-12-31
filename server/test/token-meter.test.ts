@@ -35,11 +35,7 @@ afterAll(async () => {
   await db.stop();
 });
 
-// Bug caught: the CLI prefix's measurement started and not awaited with the texts, so a refused
-// token leaves its rejection unhandled and kills the process (the hub crash-looped at boot); a
-// user with an account but no token, or no account at all, failing the whole pass instead of that
-// one row; a refused token's row not reported as failed, so the worker never rests it.
-test('a refused token, an account with no token and no account each fail only their own row', async () => {
+test("High: a refused token, an account with no token and no account each fail only their own row (bug: the CLI prefix's measurement started and not awaited with the texts, so a refused token leaves its rejection unhandled and kills the process (the hub crash-looped at boot); a user with an account but no token, or no account at all, failing the whole pass instead of that one row; a refused token's row not reported as failed, so the worker never rests it)", async () => {
   const { default: User } = await import('../database/models/User');
   const { default: Agent } = await import('../database/models/Agent');
   const { createAccount } = await import('../modules/secrets/accounts');

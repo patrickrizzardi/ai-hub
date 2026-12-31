@@ -33,9 +33,7 @@ interface Listed {
   promptComplete: boolean;
 }
 
-// Medium tier. Bug caught: the first GET /agents after a restart waited for every token measurement
-// (about 20 s live) before answering at all.
-test('the first list answers with pending totals while measuring, and a push brings the measured ones', async () => {
+test('Medium: the first list answers with pending totals while measuring, and a push brings the measured ones (bug: the first GET /agents after a restart waited for every token measurement (about 20 s live) before answering at all)', async () => {
   const userId = await h.newUser();
   await h.newAccount(userId);
   const { default: Agent } = await import('../database/models/Agent');

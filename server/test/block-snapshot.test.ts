@@ -124,12 +124,7 @@ const setUpUser = async (): Promise<{ user: number; projectId: number; agentId: 
   return { user, projectId, agentId: agent.json.id as number };
 };
 
-// Bug caught: a page that subscribes mid-turn gets only the deltas written after it joined, so an
-// open block starts mid-sentence, and a block that closed a moment before (the CLI has not stored
-// it yet) shows nowhere until the turn ends. Medium tier (the subscribe-to-socket contract): the
-// late subscriber gets the closed block and the open block's text so far, in order, then only the
-// next delta, with no overlap, and another user's subscribe to the same session gets none.
-test('a subscriber that joins mid-turn gets the closed block and the open one so far, then only the next delta', async () => {
+test('Medium: a subscriber that joins mid-turn gets the closed block and the open one so far, then only the next delta (bug: a page that subscribes mid-turn gets only the deltas written after it joined, so an open block starts mid-sentence, and a block that closed a moment before (the CLI has not stored it yet) shows nowhere until the turn ends)', async () => {
   const owner = await setUpUser();
   const stranger = await setUpUser();
   const writer = h.connect(owner.user);

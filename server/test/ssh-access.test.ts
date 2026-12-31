@@ -85,11 +85,6 @@ const newAgent = async (user = owner): Promise<number> =>
   h.newAgent(user, { name: `agent ${crypto.randomUUID()}` });
 
 describe('effective access', () => {
-  // High tier. Bug caught, one row each: a layer that does not sit over the base; an ended layer
-  // that leaves the agent with nothing although its base is live (or with access although the base
-  // ended meanwhile); a revoked base that comes back when a layer ends; a revoke of the layer that
-  // does not return the agent to the base; a new layer that drops the base; a time that ran out
-  // still counted as access, and a grant with no time limit that is not.
   const cases: Array<[string, (agent: number) => Promise<void>, SshAccessKind | null]> = [
     ['no grant is no access', async () => undefined, null],
     ['a base alone', async (agent) => void (await grantBase(agent)), 'base'],
@@ -164,19 +159,18 @@ describe('effective access', () => {
     ],
   ];
 
-  test.each(cases)('%s', async (_name, arrange, expected) => {
-    const agent = await newAgent();
-    await arrange(agent);
-    expect(await effective(agent)).toBe(expected);
-  });
+  test.each(cases)(
+    'High: %s (bug: a layer that does not sit over the base; an ended layer that leaves the agent with nothing although its base is live (or with access although the base ended meanwhile); a revoked base that comes back when a layer ends; a revoke of the layer that does not return the agent to the base; a new layer that drops the base; a time that ran out still counted as access, and a grant with no time limit that is not)',
+    async (_name, arrange, expected) => {
+      const agent = await newAgent();
+      await arrange(agent);
+      expect(await effective(agent)).toBe(expected);
+    },
+  );
 });
 
 describe('the access routes', () => {
-  // High tier (untrusted input, and the shapes the client builds against). Bug caught: a grant that
-  // answers something other than the full row, a replace that leaves two live bases, an `hours`
-  // outside 1 to 720 or not a whole number (or left out) that is stored, a revoke with nothing to
-  // revoke that answers 200, and a GET that shows an ended row.
-  test('grant, replace and revoke answer the full row, and a bad hours is a 400 naming it', async () => {
+  test('High: grant, replace and revoke answer the full row, and a bad hours is a 400 naming it (bug: a grant that answers something other than the full row, a replace that leaves two live bases, an `hours` outside 1 to 720 or not a whole number (or left out) that is stored, a revoke with nothing to revoke that answers 200, and a GET that shows an ended row)', async () => {
     const agent = await newAgent();
     expect(await state(owner, agent)).toEqual({ base: null, layer: null });
     expect((await h.api(owner, 'DELETE', accessPath(agent))).status).toBe(404);
@@ -220,10 +214,7 @@ describe('the access routes', () => {
     expect((await h.api(owner, 'DELETE', accessPath(agent))).status).toBe(404);
   });
 
-  // High tier (the cross-user negative for the resource). Bug caught: another user's agent read,
-  // granted or revoked through a guessed id, or an answer that tells a missing agent from one that
-  // is someone else's.
-  test("another user's agent answers 404 on every route, as one that does not exist", async () => {
+  test("High: another user's agent answers 404 on every route, as one that does not exist (bug: another user's agent read, granted or revoked through a guessed id, or an answer that tells a missing agent from one that is someone else's)", async () => {
     const theirs = await newAgent(stranger);
     await h.api(stranger, 'PUT', accessPath(theirs), { hours: 1, level: 'admin' });
     for (const [method, path, body] of [
@@ -242,12 +233,7 @@ describe('the access routes', () => {
 });
 
 describe('the level of an access row', () => {
-  // High tier (authorization: the level decides whether an agent may run free commands). Bug caught:
-  // a first grant with no level that is stored as some default; a level outside observe and admin
-  // accepted; a PUT that leaves the level out resetting a live base's level (it must keep it); a flip
-  // that answers less than the full row or leaves two live bases; a GET or a layer row without its
-  // level.
-  test('PUT names the level on create, keeps it when left out and flips it in one call', async () => {
+  test("High: PUT names the level on create, keeps it when left out and flips it in one call (bug: a first grant with no level that is stored as some default; a level outside observe and admin accepted; a PUT that leaves the level out resetting a live base's level (it must keep it); a flip that answers less than the full row or leaves two live bases; a GET or a layer row without its level)", async () => {
     const agent = await newAgent();
     for (const body of [{ hours: 1 }, { hours: 1, level: 'root' }, { hours: 1, level: null }]) {
       const refused = await h.api(owner, 'PUT', accessPath(agent), body);
@@ -291,9 +277,7 @@ describe('the level of an access row', () => {
     ).toMatchObject({ base: { level: 'admin' }, layer: { level: 'observe' } });
   });
 
-  // High tier. Bug caught: an expired base whose level a later level-less PUT inherits (a level is
-  // kept only from a live base).
-  test('a level left out is refused when the base ran out', async () => {
+  test('High: a level left out is refused when the base ran out (bug: an expired base whose level a later level-less PUT inherits (a level is kept only from a live base))', async () => {
     const agent = await newAgent();
     await expire(await grantBase(agent, 1, 'admin'));
     const refused = await h.api(owner, 'PUT', accessPath(agent), { hours: 1 });
@@ -310,8 +294,7 @@ describe('the tools a level gives', () => {
       .toSorted();
   };
 
-  // High tier (authorization). Bug caught: ssh served at observe, or ssh_probe missing at admin.
-  test('observe gets ssh_probe only and admin both', async () => {
+  test('High: observe gets ssh_probe only and admin both (bug: ssh served at observe, or ssh_probe missing at admin)', async () => {
     const agent = await newAgent();
     expect(await tools(agent)).toEqual([]);
     await grantBase(agent, 1, 'observe');
@@ -324,9 +307,7 @@ describe('the tools a level gives', () => {
     ]);
   });
 
-  // High tier. Bug caught: the level of the base used while a layer of another level runs (the
-  // effective row decides), or not returning to the base's level when the layer ends.
-  test('the effective row decides the level', async () => {
+  test("High: the effective row decides the level (bug: the level of the base used while a layer of another level runs (the effective row decides), or not returning to the base's level when the layer ends)", async () => {
     const agent = await newAgent();
     await grantBase(agent, 1, 'admin');
     await grantLayer(agent, 1, 'observe');
@@ -341,10 +322,7 @@ describe('the tools a level gives', () => {
 });
 
 describe('the ssh tool as the agent has it', () => {
-  // High tier (authorization). Bug caught: the tool served to an agent with no access, or still served
-  // after a revoke or after its time ran out; an agent that keeps it when the user's other agent
-  // gets access; the tool list granting it.
-  test('is granted while access is live and by nothing else', async () => {
+  test("High: is granted while access is live and by nothing else (bug: the tool served to an agent with no access, or still served after a revoke or after its time ran out; an agent that keeps it when the user's other agent gets access; the tool list granting it)", async () => {
     const { grantedHubTools } = await import('../modules/org/reach');
     const granted = async (agent: number): Promise<boolean> =>
       (await grantedHubTools(owner, agent, null)).includes('mcp__hub__ssh');
@@ -365,9 +343,7 @@ describe('the ssh tool as the agent has it', () => {
     expect(await granted(other)).toBe(true);
   });
 
-  // High tier. Bug caught: an agent giving itself the tool (write_agent shares the schemas the
-  // save uses), by its full name or the bare name it is called by.
-  test('cannot be named in an agent tool list, by a save or by write_agent', async () => {
+  test('High: cannot be named in an agent tool list, by a save or by write_agent (bug: an agent giving itself the tool (write_agent shares the schemas the save uses), by its full name or the bare name it is called by)', async () => {
     const agent = await newAgent();
     const body = (await h.api(owner, 'GET', `${api}/agents/${agent}`)).json;
     const base = {
@@ -407,9 +383,7 @@ describe('the ssh tool as the agent has it', () => {
 });
 
 describe('the push', () => {
-  // Medium tier (a push the client keys on). Bug caught: a replace that pushes only the new row, so
-  // another tab keeps the ended one, or a revoke that pushes nothing.
-  test('a replace pushes the ended row then the new one, and a revoke pushes the ended row', async () => {
+  test('Medium: a replace pushes the ended row then the new one, and a revoke pushes the ended row (bug: a replace that pushes only the new row, so another tab keeps the ended one, or a revoke that pushes nothing)', async () => {
     const agent = await newAgent();
     const first = await grantBase(agent);
     const socket = h.connect(owner);

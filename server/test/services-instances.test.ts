@@ -299,9 +299,6 @@ describe('the state machine', () => {
 });
 
 describe('versions and images', () => {
-  // High tier (validator: what image the daemon pulls). Bug caught: an image from another registry,
-  // repository or digest smuggled in through a version, an unlisted version started, or a version
-  // mapped to the wrong tag.
   test.each([
     ['postgres', '18', ['18'], 'postgres:18'],
     ['mysql', '5.7', ['8.4', '5.7'], 'mysql:5.7'],
@@ -312,29 +309,26 @@ describe('versions and images', () => {
     ['postgres', '../18', ['../18'], 'not a version'],
     ['postgres', '', [''], 'not a version'],
     ['postgres', `1${'8'.repeat(64)}`, [`1${'8'.repeat(64)}`], 'not a version'],
-  ])('%s %p allowed %p -> %p', (service, version, allowed, expected) => {
-    const { imageOf, registry } = modules.registry;
-    const definition = registry.get(service);
-    let answer: string;
-    try {
-      answer = imageOf(definition, version, allowed);
-    } catch (error) {
-      answer = (error as Error).message.includes('not an allowed')
-        ? 'not allowed'
-        : 'not a version';
-    }
-    expect(answer).toBe(expected);
-  });
+  ])(
+    'High: %s %p allowed %p -> %p (bug: an image from another registry, repository or digest smuggled in through a version, an unlisted version started, or a version mapped to the wrong tag)',
+    (service, version, allowed, expected) => {
+      const { imageOf, registry } = modules.registry;
+      const definition = registry.get(service);
+      let answer: string;
+      try {
+        answer = imageOf(definition, version, allowed);
+      } catch (error) {
+        answer = (error as Error).message.includes('not an allowed')
+          ? 'not allowed'
+          : 'not a version';
+      }
+      expect(answer).toBe(expected);
+    },
+  );
 });
 
 describe('the one door', () => {
-  // High tier (concurrency, and what the daemon is asked to run). Bug caught: two callers at once
-  // creating two containers or starting one twice; the second caller answered before the health
-  // check passed; a container made without its data at the definition's path, on another
-  // port than the row's, without the restart policy, or without the definition's health check;
-  // a Postgres container without a /dev/shm big enough for parallel queries (Docker's 64 MB ran out
-  // under parallel test load and crashed the server).
-  test('two callers share one start, and the container is made as the definition says', async () => {
+  test("High: two callers share one start, and the container is made as the definition says (bug: two callers at once creating two containers or starting one twice; the second caller answered before the health check passed; a container made without its data at the definition's path, on another port than the row's, without the restart policy, or without the definition's health check; a Postgres container without a /dev/shm big enough for parallel queries (Docker's 64 MB ran out under parallel test load and crashed the server))", async () => {
     const instances = make();
     const instance = await instances.findOrCreate(postgres18());
     const [a, b] = await Promise.all([
@@ -408,10 +402,7 @@ describe('the one door', () => {
     },
   );
 
-  // High tier (concurrency). Bug caught: the in-flight start not shared, so a second caller queued
-  // on the lock starts the broken service again after the first failed (two /start calls, two
-  // failures), where it should share the first caller's start and its one failure.
-  test('two callers of a start that fails get its one error, from one start', async () => {
+  test("High: two callers of a start that fails get its one error, from one start (bug: the in-flight start not shared, so a second caller queued on the lock starts the broken service again after the first failed (two /start calls, two failures), where it should share the first caller's start and its one failure)", async () => {
     const instances = make();
     fake.behaviour.health = 'unhealthy';
     const instance = await instances.findOrCreate(postgres18());
@@ -424,12 +415,7 @@ describe('the one door', () => {
     expect(starts()).toBe(1);
   });
 
-  // High tier (the instance's admin password, untrusted log text reaching storage and every
-  // client). Bug caught: a failed start that loses the container's log lines, leaves the row
-  // starting, or leaves the container running for its restart policy to loop; or that stores,
-  // pushes or throws a log line carrying the admin password as it is, including when the daemon
-  // fails the inspect that reads the password, so nothing could scrub the lines.
-  test('a failed start throws and stores the log lines, scrubbed, and stops the container', async () => {
+  test("High: a failed start throws and stores the log lines, scrubbed, and stops the container (bug: a failed start that loses the container's log lines, leaves the row starting, or leaves the container running for its restart policy to loop; or that stores, pushes or throws a log line carrying the admin password as it is, including when the daemon fails the inspect that reads the password, so nothing could scrub the lines)", async () => {
     const instances = make();
     fake.behaviour.health = 'unhealthy';
     fake.behaviour.logs = ['FATAL: bad config', 'started with password ${env:POSTGRES_PASSWORD}'];
@@ -457,11 +443,7 @@ describe('the one door', () => {
     ]).toEqual([[], 'provisioning failed']);
   });
 
-  // High tier. Bug caught: a start that waits forever on a health check that never passes (it ends
-  // at the cap, however long the service has been `starting`); a failed pull reported in the
-  // daemon's 200 progress stream taken as a success; a progress stream cut short mid-line failing
-  // with a bare JSON SyntaxError, or taken as a success.
-  test('a start times out, and a failed or broken-off pull fails the start', async () => {
+  test("High: a start times out, and a failed or broken-off pull fails the start (bug: a start that waits forever on a health check that never passes (it ends at the cap, however long the service has been `starting`); a failed pull reported in the daemon's 200 progress stream taken as a success; a progress stream cut short mid-line failing with a bare JSON SyntaxError, or taken as a success)", async () => {
     const clock = fakeClock();
     const instances = make({ clock, startTimeoutMs: 30, startingCapMs: 60 });
     fake.behaviour.health = 'never';
@@ -490,13 +472,7 @@ describe('the one door', () => {
     );
   });
 
-  // High tier (a database must not be killed while it does legitimate start-up work). Bug caught: a
-  // start that gave up at the 60 s window on a Postgres replaying its log after a crash and
-  // stopped it mid-recovery, so every retry began the recovery again; the recovering state never
-  // reaching the instance's view or its pushes; the log tail being only the health check's own
-  // probes (Postgres writes two FATAL lines a second while it recovers); the admin password
-  // reaching a pushed or stored log line.
-  test('a container still starting past the window is kept, shows a scrubbed recovery, and ends healthy', async () => {
+  test("High: a container still starting past the window is kept, shows a scrubbed recovery, and ends healthy (bug: a start that gave up at the 60 s window on a Postgres replaying its log after a crash and stopped it mid-recovery, so every retry began the recovery again; the recovering state never reaching the instance's view or its pushes; the log tail being only the health check's own probes (Postgres writes two FATAL lines a second while it recovers); the admin password reaching a pushed or stored log line)", async () => {
     const pushed: Array<unknown> = [];
     setRowUpdatePublisher((_user, message) => pushed.push(message));
     try {
@@ -552,12 +528,7 @@ describe('the one door', () => {
     }
   });
 
-  // High tier (the end of a wait that may now last minutes). Bug caught: the longer wait turning
-  // into no limit, or into a pass over a container the daemon says is dead: a container still
-  // starting at the cap, one that exits while it recovers, and one the daemon reports unhealthy
-  // must each fail the start and be stopped; the failure keeps the recovery's log lines without
-  // the probe noise.
-  test('a container that is still starting at the cap, exits, or turns unhealthy fails the start and is stopped', async () => {
+  test("High: a container that is still starting at the cap, exits, or turns unhealthy fails the start and is stopped (bug: the longer wait turning into no limit, or into a pass over a container the daemon says is dead: a container still starting at the cap, one that exits while it recovers, and one the daemon reports unhealthy must each fail the start and be stopped; the failure keeps the recovery's log lines without the probe noise)", async () => {
     const clock = fakeClock();
     const instances = make({ clock, startTimeoutMs: 20, startingCapMs: 150, recoveryReportMs: 5 });
     fake.behaviour.health = 'never';
@@ -645,11 +616,7 @@ describe('the one door', () => {
     };
   };
 
-  // High tier (a database must not be killed while it does legitimate start-up work). Bug caught: a
-  // start that stopped a database at the 10 minute cap while its log still showed the replay moving,
-  // so a replay needing longer began again from zero on every start and could never finish through
-  // the hub.
-  test('a recovery whose log keeps moving is waited for past the cap and ends healthy', async () => {
+  test('High: a recovery whose log keeps moving is waited for past the cap and ends healthy (bug: a start that stopped a database at the 10 minute cap while its log still showed the replay moving, so a replay needing longer began again from zero on every start and could never finish through the hub)', async () => {
     const run = await recoveryRun({
       startingCapMs: 150,
       startingCeilingMs: 100_000,
@@ -664,10 +631,7 @@ describe('the one door', () => {
     ]);
   });
 
-  // High tier. Bug caught: the wait made endless by the log moving: a log that moved and then stood
-  // still for the cap, and one that never stops moving, must each fail the start visibly with its
-  // own reason and stop the container, so neither waits forever.
-  test('a recovery whose log stands still for the cap fails the start and is stopped', async () => {
+  test('High: a recovery whose log stands still for the cap fails the start and is stopped (bug: the wait made endless by the log moving: a log that moved and then stood still for the cap, and one that never stops moving, must each fail the start visibly with its own reason and stop the container, so neither waits forever)', async () => {
     const stalled = await recoveryRun({
       startingCapMs: 150,
       startingCeilingMs: 100_000,
@@ -694,11 +658,7 @@ describe('the one door', () => {
     expect([ceiling.stopped, onlyContainer().status]).toEqual([true, 'exited']);
   });
 
-  // High tier (the lifecycle's lock, and a database's data). Bug caught: the owner's Stop on a
-  // recovering instance queued behind the start's lock until the 10 minute cap, so it did nothing
-  // visible for minutes; or the stop that cut the start short marked the instance failed, wiped
-  // its volume, or left the container running; or the start's callers were left waiting.
-  test('a stop while a start shows a recovery ends the start at once and stops the instance, its data kept', async () => {
+  test("High: a stop while a start shows a recovery ends the start at once and stops the instance, its data kept (bug: the owner's Stop on a recovering instance queued behind the start's lock until the 10 minute cap, so it did nothing visible for minutes; or the stop that cut the start short marked the instance failed, wiped its volume, or left the container running; or the start's callers were left waiting)", async () => {
     const clock = fakeClock();
     const instances = make({
       clock,
@@ -727,10 +687,7 @@ describe('the one door', () => {
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['exited', 1]);
   });
 
-  // High tier (a database's container and its row at the hub's shutdown). Bug caught: the module's
-  // close during a start in flight writing the row failed and stopping the container the start had
-  // brought up healthy, so a hub restart took a working database down.
-  test('the close during a start leaves the row starting and the container running, and the next reconcile adopts it', async () => {
+  test("High: the close during a start leaves the row starting and the container running, and the next reconcile adopts it (bug: the module's close during a start in flight writing the row failed and stopping the container the start had brought up healthy, so a hub restart took a working database down)", async () => {
     const clock = fakeClock();
     const instances = make({
       clock,
@@ -768,10 +725,7 @@ describe('the one door', () => {
     expect([view.state, view.startedAt === null]).toEqual(['running', false]);
   });
 
-  // Medium (the Services page's Recovering tag). Bug caught: the recovery staying set through the
-  // start hooks after the health check passed, so the row read Recovering (with its clock) for as
-  // long as a hook ran, up to its 60 s.
-  test('the recovery is dropped and pushed when the health check passes, before the start hooks end', async () => {
+  test('High: the recovery is dropped and pushed when the health check passes, before the start hooks end (bug: the recovery staying set through the start hooks after the health check passed, so the row read Recovering (with its clock) for as long as a hook ran, up to its 60 s)', async () => {
     const pushed: Array<unknown> = [];
     setRowUpdatePublisher((_user, message) => pushed.push(message));
     try {
@@ -820,10 +774,7 @@ describe('the one door', () => {
     }
   });
 
-  // High tier (the lifecycle's lock, and the data a wipe deletes). Bug caught: a wipe or a removal of
-  // a recovering instance queued behind the start's lock for up to the 10 minute cap (here a minute,
-  // so the test times out).
-  test('a wipe or removal while a start shows a recovery ends the start at once and deletes the data', async () => {
+  test("High: a wipe or removal while a start shows a recovery ends the start at once and deletes the data (bug: a wipe or a removal of a recovering instance queued behind the start's lock for up to the 10 minute cap (here a minute, so the test times out))", async () => {
     const clock = fakeClock();
     const instances = make({
       clock,
@@ -847,10 +798,7 @@ describe('the one door', () => {
     expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
   });
 
-  // High tier (a lease's session keeps its start). Bug caught: a wipe or removal that a lease
-  // refuses still ending the start of the session that holds it, so a refused owner click kills the
-  // agent's start with "stopped while it was starting".
-  test('a wipe or removal a lease refuses leaves the recovering start running', async () => {
+  test('High: a wipe or removal a lease refuses leaves the recovering start running (bug: a wipe or removal that a lease refuses still ending the start of the session that holds it, so a refused owner click kills the agent\'s start with "stopped while it was starting")', async () => {
     const clock = fakeClock();
     const instances = make({
       clock,
@@ -883,11 +831,7 @@ describe('the one door', () => {
     expect(await modules.model.count({ where: { id: instance.id } })).toBe(1);
   });
 
-  // High tier (a data volume's admin access). Bug caught: a container made before the start period
-  // changed keeping its old health window, which flips it to unhealthy in the middle of a recovery
-  // the cap allows; and making it again with a new password, which the data volume does not hold,
-  // locking the hub out of the database.
-  test('a stopped container made with an older health window is made again over its volume with its password', async () => {
+  test('High: a stopped container made with an older health window is made again over its volume with its password (bug: a container made before the start period changed keeping its old health window, which flips it to unhealthy in the middle of a recovery the cap allows; and making it again with a new password, which the data volume does not hold, locking the hub out of the database)', async () => {
     const instances = make();
     const instance = await instances.findOrCreate(volumeBacked());
     await instances.ensureRunning(instance.id);
@@ -1007,18 +951,6 @@ describe('the one door', () => {
     return { id: instance.id, password, name: before.name };
   };
 
-  // High tier (a data volume's admin access: the admin password lives only in the container).
-  // Bug caught: a replacement cut short after the old container was removed and before the new one
-  // existed, so the password was in no container and the next start made a new one, which a data
-  // directory that already exists ignores, locking the hub out until a wipe. Each replacement call
-  // is either refused (the daemon did not do it) or outlived by the start's deadline (the daemon
-  // did it, the start went no further), which leave different half-done states; between the
-  // interrupted start and the next one, which a fresh module makes as after a hub restart, some
-  // container must hold the password, and the next start must end on it, over the same volume,
-  // with one container left. Eight cases, four calls by those two outcomes, past the tripwire
-  // because the four calls leave four distinct half-done states between them, and each case pins the
-  // order of one call inside the replacement: a removal moved ahead of the create is caught only by
-  // the volume and create cases.
   test.each([
     ['rename aside', 'refused', /\/rename$/],
     ['rename aside', 'cut off', /\/rename$/],
@@ -1029,7 +961,7 @@ describe('the one door', () => {
     ['old container removal', 'refused', /-replaced$/],
     ['old container removal', 'cut off', /-replaced$/],
   ])(
-    'a replacement whose %s is %s keeps the admin password for the next start',
+    "High: a replacement whose %s is %s keeps the admin password for the next start (bug: a replacement cut short after the old container was removed and before the new one existed, so the password was in no container and the next start made a new one, which a data directory that already exists ignores, locking the hub out until a wipe. Each replacement call is either refused (the daemon did not do it) or outlived by the start's deadline (the daemon did it, the start went no further), which leave different half-done states; between the interrupted start and the next one, which a fresh module makes as after a hub restart, some container must hold the password, and the next start must end on it, over the same volume, with one container left. Eight cases, four calls by those two outcomes, past the tripwire because the four calls leave four distinct half-done states between them, and each case pins the order of one call inside the replacement: a removal moved ahead of the create is caught only by the volume and create cases)",
     async (_step, how, path) => {
       const { id, password, name } = await staleInstance();
       const volume = onlyContainer().volume;
@@ -1057,10 +989,7 @@ describe('the one door', () => {
     },
   );
 
-  // High tier (data a wipe must delete). Bug caught: a wipe after a replacement was cut short
-  // leaving the old container aside, whose volume the daemon then refuses to remove while that
-  // container uses it, so the wipe fails and the data stays.
-  test('a wipe after a replacement cut short removes the container left aside and the volume', async () => {
+  test('High: a wipe after a replacement cut short removes the container left aside and the volume (bug: a wipe after a replacement was cut short leaving the old container aside, whose volume the daemon then refuses to remove while that container uses it, so the wipe fails and the data stays)', async () => {
     const { id } = await staleInstance();
     fake.behaviour.fail = { path: /^\/containers\/create$/, status: 500, message: 'broke' };
     await errorOf(make().ensureRunning(id));
@@ -1069,11 +998,7 @@ describe('the one door', () => {
     expect([wiped.state, fake.containers.size, fake.volumes.size]).toEqual(['stopped', 0, 0]);
   });
 
-  // High tier (data a wipe must delete). Bug caught: a wipe whose volume removal fails, after its
-  // containers (which hold the admin password) are gone, left the old data with no marker, so the
-  // next start made a container with a new password over it and failed with an authentication
-  // error, or looked like a fresh instance.
-  test('a wipe whose volume removal fails shows failed, and no start puts a new password over the old data', async () => {
+  test('High: a wipe whose volume removal fails shows failed, and no start puts a new password over the old data (bug: a wipe whose volume removal fails, after its containers (which hold the admin password) are gone, left the old data with no marker, so the next start made a container with a new password over it and failed with an authentication error, or looked like a fresh instance)', async () => {
     const instances = make();
     const instance = await instances.findOrCreate(volumeBacked());
     await instances.ensureRunning(instance.id);
@@ -1105,21 +1030,14 @@ describe('the one door', () => {
     expect([started.state, fake.containers.size, fake.volumes.size]).toEqual(['running', 1, 1]);
   });
 
-  // High tier (the daemon's health check against the hub's wait). Bug caught: a definition whose
-  // start period is shorter than the hub's cap, so the daemon reports the container unhealthy
-  // three probes later and the start fails while the service is still legitimately starting
-  // (measured on Postgres 18.7: unhealthy at 124 s of a 126 s recovery with a 120 s period).
-  test("every definition gives its health check the hub's cap as its start period", async () => {
+  test("High: every definition gives its health check the hub's cap as its start period (bug: a definition whose start period is shorter than the hub's cap, so the daemon reports the container unhealthy three probes later and the start fails while the service is still legitimately starting (measured on Postgres 18.7: unhealthy at 124 s of a 126 s recovery with a 120 s period))", async () => {
     const { registry } = modules.registry;
     expect(registry.list().map((each) => [each.name, each.healthcheck.startPeriodMs])).toEqual(
       registry.list().map((each) => [each.name, STARTING_CEILING_MS]),
     );
   });
 
-  // High tier (data integrity: no database container left running behind a failed row). Bug caught:
-  // a container start the hub gave up on (its call timed out) still carried out by the daemon after
-  // the failed start's stop found nothing running, leaving a running container behind a failed row.
-  test('a start the hub timed out on is finished by the daemon before the failed start stops it', async () => {
+  test("High: a start the hub timed out on is finished by the daemon before the failed start stops it (bug: a container start the hub gave up on (its call timed out) still carried out by the daemon after the failed start's stop found nothing running, leaving a running container behind a failed row)", async () => {
     const instances = make({ startTimeoutMs: 1000, daemon: { callTimeoutMs: 20 } });
     const instance = await instances.findOrCreate(postgres18());
     let release = (): void => undefined;
@@ -1145,11 +1063,7 @@ describe('the one door', () => {
     ]);
   });
 
-  // High tier (liveness of the lock every action takes). Bug caught: a daemon call or a start hook
-  // that never answers holding the instance's lock forever, so every later start dedups onto the
-  // hung one and no stop gets through; an answer read whole however large it is; a close (the
-  // hub shutting down) leaving an image pull running for up to its ten minutes under the lock.
-  test('a hung daemon or hook fails the start in time and frees the lock; answers are capped', async () => {
+  test("High: a hung daemon or hook fails the start in time and frees the lock; answers are capped (bug: a daemon call or a start hook that never answers holding the instance's lock forever, so every later start dedups onto the hung one and no stop gets through; an answer read whole however large it is; a close (the hub shutting down) leaving an image pull running for up to its ten minutes under the lock)", async () => {
     const instances = make({
       startTimeoutMs: 100,
       daemon: { callTimeoutMs: 50, abandonedSettleMs: 50 },
@@ -1188,12 +1102,7 @@ describe('the one door', () => {
     );
   });
 
-  // High tier (what runs in the daemon after a start has failed). Bug caught: a start whose
-  // deadline passes while a daemon call is in flight carrying on once that call answers (the
-  // create, then a start sent after the failed start's stop), so a container runs under its
-  // restart policy behind a failed row with no idle timer; its reason saying it was not healthy
-  // when the start never got past making its container.
-  test('a deadline that passes during the create leaves no container running, and its stop is the last call', async () => {
+  test("High: a deadline that passes during the create leaves no container running, and its stop is the last call (bug: a start whose deadline passes while a daemon call is in flight carrying on once that call answers (the create, then a start sent after the failed start's stop), so a container runs under its restart policy behind a failed row with no idle timer; its reason saying it was not healthy when the start never got past making its container)", async () => {
     const instances = make({ startTimeoutMs: 50 });
     const instance = await instances.findOrCreate(postgres18());
     fake.behaviour.delay = { path: /^\/containers\/create$/, ms: 150 };
@@ -1217,9 +1126,7 @@ describe('the one door', () => {
     ]);
   });
 
-  // High tier (authorization of what may run). Bug caught: an instance made or started for a
-  // service switched off, a version the owner no longer allows, or a service not in the catalog.
-  test('a switched-off service, an unlisted version and an unknown service are refused', async () => {
+  test('High: a switched-off service, an unlisted version and an unknown service are refused (bug: an instance made or started for a service switched off, a version the owner no longer allows, or a service not in the catalog)', async () => {
     const instances = make();
     const instance = await instances.findOrCreate({
       service: 'dragonfly',
@@ -1257,9 +1164,7 @@ describe('the one door', () => {
     expect(starts()).toBe(0);
   });
 
-  // High tier. Bug caught: a fourth service needing more than its definition and one registry line
-  // (a name switch somewhere in the lifecycle that only knows the three).
-  test('a fourth service runs from its definition alone', async () => {
+  test('High: a fourth service runs from its definition alone (bug: a fourth service needing more than its definition and one registry line (a name switch somewhere in the lifecycle that only knows the three))', async () => {
     const { postgres } = await import('../modules/services/definitions/postgres');
     const fourth: ServiceDefinition = {
       ...postgres,
@@ -1283,10 +1188,7 @@ describe('the one door', () => {
     expect((await instances.adminTarget(instance.id)).password).toMatch(/^[A-Za-z0-9_-]{32}$/);
   });
 
-  // High tier (data integrity of the port column). Bug caught: two callers making the same
-  // instance at once answered with a unique-violation 500 or two rows, instead of the one row; a
-  // full port range answered with a constraint error instead of the plain 409 refusal.
-  test('two callers make one instance, and a full port range is refused', async () => {
+  test('High: two callers make one instance, and a full port range is refused (bug: two callers making the same instance at once answered with a unique-violation 500 or two rows, instead of the one row; a full port range answered with a constraint error instead of the plain 409 refusal)', async () => {
     const instances = make({ portRange: { min: 20_500, max: 20_500 } });
     const [a, b] = await Promise.all([
       instances.findOrCreate(postgres18()),
@@ -1306,10 +1208,7 @@ describe('the one door', () => {
 });
 
 describe('start hooks', () => {
-  // High tier. Bug caught: a start hook's failure (a project's user not made) swallowed, so the
-  // instance reads running and the agent's turn runs against a server without its user; an error
-  // with no message stored as an empty failure, so the failed row says nothing of why.
-  test('a hook that throws fails the start', async () => {
+  test("High: a hook that throws fails the start (bug: a start hook's failure (a project's user not made) swallowed, so the instance reads running and the agent's turn runs against a server without its user; an error with no message stored as an empty failure, so the failed row says nothing of why)", async () => {
     const instances = make();
     instances.onStarted(async () => {
       throw new Error('provisioning shop failed');
@@ -1331,11 +1230,7 @@ describe('start hooks', () => {
     expect((await blank.find(mysql.id)).failure).toBe('The start failed and gave no reason');
   });
 
-  // High tier (the wiped-volume path). Bug caught: the hooks not run on the start after a wipe, so
-  // the project's user does not come back on the fresh server and the agent cannot log in. The
-  // fake daemon cannot hold a server, so the hook provisions the suite's real Postgres, and the
-  // wipe's loss of the role is done by hand.
-  test('a wiped instance comes back with the hook-provisioned user', async () => {
+  test("High: a wiped instance comes back with the hook-provisioned user (bug: the hooks not run on the start after a wipe, so the project's user does not come back on the fresh server and the agent cannot log in. The fake daemon cannot hold a server, so the hook provisions the suite's real Postgres, and the wipe's loss of the role is done by hand)", async () => {
     const { postgres } = await import('../modules/services/definitions/postgres');
     const config = serverConfig();
     const admin: AdminTarget = { ...config, version: '16' };
@@ -1381,10 +1276,7 @@ describe('start hooks', () => {
     expect(await login()).toBe(true);
   });
 
-  // High tier. Bug caught: a container that restarted without the hub (a daemon restart, its
-  // restart policy) taken as still set up, so Dragonfly's in-memory project user stays gone and
-  // the agent gets auth errors; or the hooks run again on every call though nothing restarted.
-  test('a container restarted behind the hub runs its hooks again, through the door and reconcile', async () => {
+  test("High: a container restarted behind the hub runs its hooks again, through the door and reconcile (bug: a container that restarted without the hub (a daemon restart, its restart policy) taken as still set up, so Dragonfly's in-memory project user stays gone and the agent gets auth errors; or the hooks run again on every call though nothing restarted)", async () => {
     let ran = 0;
     const hook: StartHook = async () => {
       ran += 1;
@@ -1413,11 +1305,7 @@ describe('start hooks', () => {
 });
 
 describe('stops, leases, the idle timer, wipe and reconcile', () => {
-  // High tier (state machine, liveness). Bug caught: a stop of an instance whose container never
-  // existed (a failed pull) stuck in stopping on the daemon's 404, after which every Stop and Wipe
-  // fails; a stop that died part-way never retried; a wipe of a stopped instance not recording
-  // `wipedAt` (the Settings row would tell the owner its data stays).
-  test('a stop with no container, and one left stopping, both end stopped', async () => {
+  test("High: a stop with no container, and one left stopping, both end stopped (bug: a stop of an instance whose container never existed (a failed pull) stuck in stopping on the daemon's 404, after which every Stop and Wipe fails; a stop that died part-way never retried; a wipe of a stopped instance not recording `wipedAt` (the Settings row would tell the owner its data stays))", async () => {
     const instances = make();
     fake.behaviour.pullError = 'manifest unknown';
     fake.images.clear();
@@ -1435,11 +1323,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect([wiped.state, wiped.wipedAt !== null]).toEqual(['stopped', true]);
   });
 
-  // High tier (lease expiry and the idle timer). Bug caught: an instance stopped under a live lease,
-  // a lease that lives longer or shorter than its 90 s from the last heartbeat, an idle timer that
-  // never starts after the last lease ends or counts from another moment than that end, or one that
-  // a new lease does not cancel.
-  test('the idle timer stops an instance only once no lease holds it', async () => {
+  test('High: the idle timer stops an instance only once no lease holds it (bug: an instance stopped under a live lease, a lease that lives longer or shorter than its 90 s from the last heartbeat, an idle timer that never starts after the last lease ends or counts from another moment than that end, or one that a new lease does not cancel)', async () => {
     const clock = fakeClock();
     const instances = make({ clock });
     const instance = await instances.findOrCreate(postgres18());
@@ -1476,10 +1360,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect(onlyContainer().status).toBe('exited');
   });
 
-  // High tier (a removal is all or nothing). Bug caught: an instance removed while a lease holds it
-  // (its data deleted under a running session), or one whose daemon refused the removal losing its
-  // row anyway (a container and volume nothing tracks, and its port handed out again).
-  test('remove is refused under a lease, and keeps the row when the daemon refuses', async () => {
+  test('High: remove is refused under a lease, and keeps the row when the daemon refuses (bug: an instance removed while a lease holds it (its data deleted under a running session), or one whose daemon refused the removal losing its row anyway (a container and volume nothing tracks, and its port handed out again))', async () => {
     const instances = make();
     const instance = await instances.findOrCreate(postgres18());
     await instances.ensureRunning(instance.id);
@@ -1502,11 +1383,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect(await modules.model.count({ where: { id: instance.id } })).toBe(0);
   });
 
-  // High tier (a lease held through a long wait). Bug caught: a launch's lease beaten only once its
-  // start returns, so a start longer than the lease's 90 s (an image pull) lets it expire and the
-  // idle timer stop the database under the agent; and a lease found expired at a beat left expired
-  // for the rest of the run instead of taken again.
-  test('held leases outlive a long wait, and one found expired is taken again', async () => {
+  test("High: held leases outlive a long wait, and one found expired is taken again (bug: a launch's lease beaten only once its start returns, so a start longer than the lease's 90 s (an image pull) lets it expire and the idle timer stop the database under the agent; and a lease found expired at a beat left expired for the rest of the run instead of taken again)", async () => {
     const clock = fakeClock();
     const instances = make({ clock });
     const instance = await instances.findOrCreate(postgres18());
@@ -1534,10 +1411,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect(instances.leaseHolders(instance.id)).toEqual([]);
   });
 
-  // High tier (the idle timer against a start). Bug caught: an idle timer that ran out while a start
-  // held the instance's lock stopping, once the lock was free, the instance that start had just
-  // brought up and armed a fresh timer for (the owner pressing Start as the idle timeout expired).
-  test('an idle stop that waited behind a start leaves the started instance running', async () => {
+  test("High: an idle stop that waited behind a start leaves the started instance running (bug: an idle timer that ran out while a start held the instance's lock stopping, once the lock was free, the instance that start had just brought up and armed a fresh timer for (the owner pressing Start as the idle timeout expired))", async () => {
     const clock = fakeClock();
     const instances = make({ clock });
     const instance = await instances.findOrCreate(postgres18());
@@ -1564,10 +1438,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     ]).toEqual(['running', new Date(60 * 60_000).toISOString(), 0]);
   });
 
-  // High tier. Bug caught: the idle timer armed on a failed instance when a lease ends, whose stop
-  // half an hour later erases the failed start's log lines; a Stop of a failed instance clearing
-  // them before its container has stopped.
-  test('a failed instance gets no idle timer, and keeps its failure until it has stopped', async () => {
+  test("High: a failed instance gets no idle timer, and keeps its failure until it has stopped (bug: the idle timer armed on a failed instance when a lease ends, whose stop half an hour later erases the failed start's log lines; a Stop of a failed instance clearing them before its container has stopped)", async () => {
     const clock = fakeClock();
     const instances = make({ clock });
     fake.behaviour.health = 'unhealthy';
@@ -1592,9 +1463,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect([(await done).state, (await done).failure]).toEqual(['stopped', null]);
   });
 
-  // High tier. Bug caught: the idle timeout's settings row unreadable (missing) failing a start
-  // whose container is already up, instead of the timer falling back to the default.
-  test('an unreadable idle timeout leaves the start up, timed by the default', async () => {
+  test("High: an unreadable idle timeout leaves the start up, timed by the default (bug: the idle timeout's settings row unreadable (missing) failing a start whose container is already up, instead of the timer falling back to the default)", async () => {
     const clock = fakeClock();
     const instances = make({ clock });
     const { default: ServicesSettings } = await import('../database/models/ServicesSettings');
@@ -1616,13 +1485,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     }
   });
 
-  // High tier (data loss). Bug caught: a wipe under a running session's lease, or one that refuses
-  // but has already removed something; a wipe that keeps the volume, so the next start finds the
-  // old data; a wipe of a running instance that leaves it, because the removal was sent without
-  // force and the daemon refuses to remove a running container; the row (its view and its push are
-  // one) not saying the data was wiped (the Settings row would tell the owner the data stays), on a running instance or
-  // a stopped one, or still saying so once a start has put a fresh volume in use.
-  test('a wipe is refused under a lease, and removes the container and its volume', async () => {
+  test("High: a wipe is refused under a lease, and removes the container and its volume (bug: a wipe under a running session's lease, or one that refuses but has already removed something; a wipe that keeps the volume, so the next start finds the old data; a wipe of a running instance that leaves it, because the removal was sent without force and the daemon refuses to remove a running container; the row (its view and its push are one) not saying the data was wiped (the Settings row would tell the owner the data stays), on a running instance or a stopped one, or still saying so once a start has put a fresh volume in use)", async () => {
     const instances = make();
     const instance = await instances.findOrCreate(volumeBacked());
     await instances.ensureRunning(instance.id);
@@ -1655,13 +1518,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect([fake.containers.size, fake.volumes.size]).toEqual([1, 1]);
   });
 
-  // High tier. Bug caught: a hub restart that leaves rows saying running for containers that are
-  // gone, misses a container still running (no idle timer, so it never stops), leaves a container
-  // that is up but not healthy yet unmanaged instead of waiting for it, or, with the daemon down,
-  // keeps rows reading running, or stores (and so answers clients) a failure naming the socket's
-  // file path; a retired shared instance (a row with no project, migration 96) left running with
-  // its data volume, or its row kept once both are gone.
-  test('reconcile adopts running containers, waits for unhealthy ones, marks lost ones stopped, retires shared ones, and fails all when the daemon is down', async () => {
+  test("High: reconcile adopts running containers, waits for unhealthy ones, marks lost ones stopped, retires shared ones, and fails all when the daemon is down (bug: a hub restart that leaves rows saying running for containers that are gone, misses a container still running (no idle timer, so it never stops), leaves a container that is up but not healthy yet unmanaged instead of waiting for it, or, with the daemon down, keeps rows reading running, or stores (and so answers clients) a failure naming the socket's file path; a retired shared instance (a row with no project, migration 96) left running with its data volume, or its row kept once both are gone)", async () => {
     await modules.settings.updateServiceSettings(
       'mysql',
       { allowedVersions: ['9.7', '8.4'] },
@@ -1748,9 +1605,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     ]);
   });
 
-  // High tier (reconcile's liveness). Bug caught: one row whose inspect the daemon refuses ending
-  // reconcile, so the rows after it are never judged and a running one gets no idle timer.
-  test('reconcile judges every row when one row fails', async () => {
+  test('High: reconcile judges every row when one row fails (bug: one row whose inspect the daemon refuses ending reconcile, so the rows after it are never judged and a running one gets no idle timer)', async () => {
     const before = make();
     const first = await before.findOrCreate(postgres18());
     const second = await before.findOrCreate({
@@ -1784,10 +1639,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     }
   });
 
-  // High tier. Bug caught: the module closing (the hub shutting down) while reconcile waits for
-  // the daemon taken as a daemon that never answered, so every instance that was up is written
-  // failed on the way down.
-  test('a close while reconcile waits for the daemon writes nothing', async () => {
+  test('High: a close while reconcile waits for the daemon writes nothing (bug: the module closing (the hub shutting down) while reconcile waits for the daemon taken as a daemon that never answered, so every instance that was up is written failed on the way down)', async () => {
     const instance = await make().findOrCreate(postgres18());
     await modules.model.update({ state: 'running' }, { where: { id: instance.id } });
     const instances = make({ socket: '/nowhere/docker.sock', reconcileRetryMs: [60_000] });
@@ -1803,9 +1655,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect([view.state, view.failure]).toEqual(['running', null]);
   });
 
-  // High tier. Bug caught: a daemon a moment slower to start than the hub (both start together)
-  // taken as down at once, every running instance marked failed and its container left unmanaged.
-  test('reconcile waits for a daemon that answers late', async () => {
+  test('High: reconcile waits for a daemon that answers late (bug: a daemon a moment slower to start than the hub (both start together) taken as down at once, every running instance marked failed and its container left unmanaged)', async () => {
     const temp = tempDirs();
     const dir = await temp.make('late-daemon-');
     const socket = join(dir, 'docker.sock');

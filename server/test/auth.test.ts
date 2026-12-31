@@ -119,10 +119,7 @@ const waitingOnALock = async (): Promise<number> => {
 };
 
 describe('signing up, in and out', () => {
-  // Bug caught: any step of the round trip broken (no cookie set, a cookie the hook does not
-  // honour, a user with no Claude account so every session fails, logout that leaves the session
-  // alive or the cookie in the browser).
-  test('signup, login and /me all name the user, and after logout /me is 401', async () => {
+  test('High: signup, login and /me all name the user, and after logout /me is 401 (bug: any step of the round trip broken (no cookie set, a cookie the hook does not honour, a user with no Claude account so every session fails, logout that leaves the session alive or the cookie in the browser))', async () => {
     const email = newEmail();
     const signup = await send('POST', '/auth/signup', {
       body: { name: '  Ann Lee ', email, password: PASSWORD },
@@ -153,9 +150,7 @@ describe('signing up, in and out', () => {
     expect((await send('GET', '/auth/me', { cookie: cookieOf(signup) })).status).toBe(200);
   });
 
-  // Bug caught: an answer that tells an unknown email from a wrong password (status or text), which
-  // lets anyone list who has an account.
-  test('a wrong password and an unknown email get the same 401', async () => {
+  test('High: a wrong password and an unknown email get the same 401 (bug: an answer that tells an unknown email from a wrong password (status or text), which lets anyone list who has an account)', async () => {
     const { email } = await signUp();
     const wrongPassword = await send('POST', '/auth/login', {
       body: { email, password: 'not the password' },
@@ -170,9 +165,7 @@ describe('signing up, in and out', () => {
     }
   });
 
-  // Bug caught: the case-sensitive unique index letting `Ann@X` and `ann@x` be two accounts, an
-  // email stored with its case or spaces so its owner cannot sign in typing it differently.
-  test('an email is one account whatever its case and spacing', async () => {
+  test('High: an email is one account whatever its case and spacing (bug: the case-sensitive unique index letting `Ann@X` and `ann@x` be two accounts, an email stored with its case or spaces so its owner cannot sign in typing it differently)', async () => {
     const email = newEmail();
     await signUp(` ${email.toUpperCase()} `);
     const again = await send('POST', '/auth/signup', {
@@ -186,9 +179,7 @@ describe('signing up, in and out', () => {
     ).toBe(200);
   });
 
-  // Bug caught: two sign-ups racing for one email both passing a check-then-insert, or the loser
-  // answered 500 instead of 409, or a user left without its account by a half-done transaction.
-  test('concurrent sign-ups for one email end in one 201 and the rest 409', async () => {
+  test('High: concurrent sign-ups for one email end in one 201 and the rest 409 (bug: two sign-ups racing for one email both passing a check-then-insert, or the loser answered 500 instead of 409, or a user left without its account by a half-done transaction)', async () => {
     const email = newEmail();
     const answers = await Promise.all(
       Array.from({ length: 4 }, async () =>
@@ -207,9 +198,6 @@ describe('signing up, in and out', () => {
 });
 
 describe('the fields', () => {
-  // Bug caught: a field let through at its edge (a blank or 101-character name, a 7-character
-  // password, an address that is no email or is over 254 characters), or refused with a message
-  // other than the one the sign-in page shows, or two messages for one field.
   const long = (length: number): string =>
     `${'a'.repeat(length - '@test.local'.length)}@test.local`;
   test.each([
@@ -243,15 +231,16 @@ describe('the fields', () => {
     ],
     ['login', { email: 'ann', password: PASSWORD }, 'email', 'Enter a valid email.'],
     ['login', { email: newEmail(), password: '' }, 'password', 'Enter your password.'],
-  ] as const)('%s with %p: %s says %p', async (route, body, path, message) => {
-    const answer = await send('POST', `/auth/${route}`, { body });
-    expect(answer.status).toBe(400);
-    expect(answer.json).toEqual({ error: 'Invalid input', issues: [{ path, message }] });
-  });
+  ] as const)(
+    'High: %s with %p: %s says %p (bug: a field let through at its edge (a blank or 101-character name, a 7-character password, an address that is no email or is over 254 characters), or refused with a message other than the one the sign-in page shows, or two messages for one field)',
+    async (route, body, path, message) => {
+      const answer = await send('POST', `/auth/${route}`, { body });
+      expect(answer.status).toBe(400);
+      expect(answer.json).toEqual({ error: 'Invalid input', issues: [{ path, message }] });
+    },
+  );
 
-  // Bug caught: a field refused at its edge (a 100-character name, a 254-character email or an
-  // 8-character password), so a valid sign-up is turned away. High tier (untrusted input).
-  test('a 100-character name, a 254-character email and an 8-character password are accepted', async () => {
+  test('High: a 100-character name, a 254-character email and an 8-character password are accepted (bug: a field refused at its edge (a 100-character name, a 254-character email or an 8-character password), so a valid sign-up is turned away)', async () => {
     const answer = await send('POST', '/auth/signup', {
       body: { name: 'n'.repeat(100), email: long(254), password: '12345678' },
     });
@@ -260,9 +249,7 @@ describe('the fields', () => {
 });
 
 describe('sessions', () => {
-  // Bug caught: an expired session still honoured (the lookup ignoring expiresAt) or brought back
-  // by a renewal, or expired rows never cleared, so the table grows with every sign-in forever.
-  test('an expired session is 401 and not renewed, and the next login deletes it', async () => {
+  test('High: an expired session is 401 and not renewed, and the next login deletes it (bug: an expired session still honoured (the lookup ignoring expiresAt) or brought back by a renewal, or expired rows never cleared, so the table grows with every sign-in forever)', async () => {
     const { email, cookie, id } = await signUp();
     await exec(
       `UPDATE "authSessions" SET "expiresAt" = now() - interval '1 second' WHERE "userId" = $1`,
@@ -284,43 +271,40 @@ describe('sessions', () => {
     ).toEqual([{ live: true }]);
   });
 
-  // Bug caught: a session that ends hard under an open page because use never renews it, a renewal
-  // that writes on every request (none due) or never refreshes the cookie (the browser drops it
-  // first), or one that passes the 90-day cap counted from sign-in. High tier (authentication).
   test.each([
     ['20 days left renews to 30', 10, 20, 30],
     ['29.5 days left is not due', 1, 29.5, null],
     ['5 days left, signed in 80 days ago, renews only to the cap', 80, 5, 10],
     ['already at the cap is not renewed', 85, 5, null],
-  ] as const)('%s', async (_case, signedInDaysAgo, daysLeft, renewedDaysLeft) => {
-    const { cookie, id } = await signUp();
-    await exec(
-      `UPDATE "authSessions" SET "createdAt" = now() - $2 * interval '1 day',
+  ] as const)(
+    'High: %s (bug: a session that ends hard under an open page because use never renews it, a renewal that writes on every request (none due) or never refreshes the cookie (the browser drops it first), or one that passes the 90-day cap counted from sign-in)',
+    async (_case, signedInDaysAgo, daysLeft, renewedDaysLeft) => {
+      const { cookie, id } = await signUp();
+      await exec(
+        `UPDATE "authSessions" SET "createdAt" = now() - $2 * interval '1 day',
               "expiresAt" = now() + $3 * interval '1 day' WHERE "userId" = $1`,
-      [id, signedInDaysAgo, daysLeft],
-    );
-    const answer = await send('GET', '/auth/me', { cookie });
-    expect(answer.status).toBe(200);
-    const [row] = await sql<{ expiresAt: Date }>(
-      `SELECT "expiresAt" FROM "authSessions" WHERE "userId" = $1`,
-      [id],
-    );
-    const left = ((row?.expiresAt.getTime() ?? 0) - Date.now()) / 1000;
-    expect(Math.abs(left - (renewedDaysLeft ?? daysLeft) * DAY)).toBeLessThan(60);
-    if (renewedDaysLeft === null) {
-      expect(answer.setCookie).toEqual([]);
-      return;
-    }
-    const [line] = answer.setCookie;
-    expect(line?.startsWith(`${cookie}; Max-Age=`)).toBe(true);
-    const maxAge = Number(/Max-Age=(\d+)/.exec(line ?? '')?.[1]);
-    expect(Math.abs(maxAge - renewedDaysLeft * DAY)).toBeLessThan(60);
-  });
+        [id, signedInDaysAgo, daysLeft],
+      );
+      const answer = await send('GET', '/auth/me', { cookie });
+      expect(answer.status).toBe(200);
+      const [row] = await sql<{ expiresAt: Date }>(
+        `SELECT "expiresAt" FROM "authSessions" WHERE "userId" = $1`,
+        [id],
+      );
+      const left = ((row?.expiresAt.getTime() ?? 0) - Date.now()) / 1000;
+      expect(Math.abs(left - (renewedDaysLeft ?? daysLeft) * DAY)).toBeLessThan(60);
+      if (renewedDaysLeft === null) {
+        expect(answer.setCookie).toEqual([]);
+        return;
+      }
+      const [line] = answer.setCookie;
+      expect(line?.startsWith(`${cookie}; Max-Age=`)).toBe(true);
+      const maxAge = Number(/Max-Age=(\d+)/.exec(line ?? '')?.[1]);
+      expect(Math.abs(maxAge - renewedDaysLeft * DAY)).toBeLessThan(60);
+    },
+  );
 
-  // Bug caught: a renewal that fails (the database refusing the write) failing the request of a
-  // session that is still valid, instead of answering it and leaving the cookie alone. High tier
-  // (authentication). The failure is the database's own: a trigger refuses this user's update.
-  test('a renewal the database refuses still answers 200 and sets no cookie', async () => {
+  test("High: a renewal the database refuses still answers 200 and sets no cookie (bug: a renewal that fails (the database refusing the write) failing the request of a session that is still valid, instead of answering it and leaving the cookie alone. The failure is the database's own: a trigger refuses this user's update)", async () => {
     const { cookie, id } = await signUp();
     await exec(
       `UPDATE "authSessions" SET "expiresAt" = now() + interval '1 day' WHERE "userId" = $1`,
@@ -343,9 +327,6 @@ describe('sessions', () => {
     }
   });
 
-  // Bug caught: a session found by something weaker than its exact token (a prefix, a case-folded
-  // match, a token made up in the right shape), or a malformed value reaching the query and
-  // failing the request with a 500 instead of a 401.
   test.each([
     [
       'one character changed',
@@ -354,21 +335,20 @@ describe('sessions', () => {
     ['upper-cased', (token: string) => token.toUpperCase()],
     ['made up in the right shape', () => Buffer.alloc(32, 7).toString('base64url')],
     ['empty', () => ''],
-  ])('a token %s is 401', async (_case, forge) => {
-    const { cookie } = await signUp();
-    const forged = `hub_session=${forge(tokenOf(cookie))}`;
-    expect(await send('GET', '/auth/me', { cookie: forged })).toEqual({
-      status: 401,
-      json: { error: 'Not signed in' },
-      setCookie: [],
-    });
-  });
+  ])(
+    'High: a token %s is 401 (bug: a session found by something weaker than its exact token (a prefix, a case-folded match, a token made up in the right shape), or a malformed value reaching the query and failing the request with a 500 instead of a 401)',
+    async (_case, forge) => {
+      const { cookie } = await signUp();
+      const forged = `hub_session=${forge(tokenOf(cookie))}`;
+      expect(await send('GET', '/auth/me', { cookie: forged })).toEqual({
+        status: 401,
+        json: { error: 'Not signed in' },
+        setCookie: [],
+      });
+    },
+  );
 
-  // Bug caught: the module's default cost lowered (a password stored at less than cost 12), the
-  // session token itself stored, so a read of the database is a working sign-in, or a session's
-  // lifetime off by a factor of 1000 (a dropped or doubled `* 1000`). It proves what signUp does
-  // when given no cost; that the app passes it no cost is the next test's.
-  test('signUp with no cost stores a cost-12 hash, a 32-byte token hash and a 30-day expiry', async () => {
+  test("High: signUp with no cost stores a cost-12 hash, a 32-byte token hash and a 30-day expiry (bug: the module's default cost lowered (a password stored at less than cost 12), the session token itself stored, so a read of the database is a working sign-in, or a session's lifetime off by a factor of 1000 (a dropped or doubled `* 1000`). It proves what signUp does when given no cost; that the app passes it no cost is the next test's)", async () => {
     const { signUp: signUpDirect } = await import('../modules/auth/users');
     const { user, token } = await signUpDirect({
       name: 'Ann',
@@ -390,11 +370,7 @@ describe('sessions', () => {
     expect(Math.abs((session?.expiresAt.getTime() ?? 0) - thirtyDays)).toBeLessThan(60_000);
   });
 
-  // Bug caught: the app built with no options (as server.ts builds it) hashing below production's
-  // cost 12, because a test's lower cost became the app's default; or sign-up open on that app, so
-  // anyone who reaches the hub makes an account. A second app on a port of its own; building it
-  // points the hub's push publishers at it, which nothing in this file uses.
-  test('an app built with no options hashes passwords at cost 12 and refuses sign-up', async () => {
+  test("High: an app built with no options hashes passwords at cost 12 and refuses sign-up (bug: the app built with no options (as server.ts builds it) hashing below production's cost 12, because a test's lower cost became the app's default; or sign-up open on that app, so anyone who reaches the hub makes an account. A second app on a port of its own; building it points the hub's push publishers at it, which nothing in this file uses)", async () => {
     const { createApp } = await import('../transport/app');
     const { signUp: signUpDirect } = await import('../modules/auth/users');
     const app = await createApp();
@@ -437,11 +413,6 @@ describe('sessions', () => {
 });
 
 describe('the cookie', () => {
-  // Bug caught: the cookie readable by scripts, sent cross-site, given a Domain that reaches the
-  // editors' hosts, living past its session, its Secure flag wrong either way (off behind a TLS
-  // proxy, the public Host; on for the plain-http stack on this machine, where Safari drops it), or
-  // its name wrong: plain `hub_session` behind the proxy, where a sibling host can plant one, or
-  // `__Host-` on loopback, which a browser refuses over http.
   test.each([
     ['localhost:3200', false],
     ['127.0.0.1:3200', false],
@@ -452,48 +423,52 @@ describe('the cookie', () => {
     ['localhost.example.com', true],
     ['evillocalhost', true],
     ['127.0.0.1.nip.io', true],
-  ] as const)('Host %s: Secure and __Host- %p', async (host, secure) => {
-    const { email } = await signUp();
-    const login = await send('POST', '/auth/login', { body: { email, password: PASSWORD }, host });
-    const name = secure ? '__Host-hub_session' : 'hub_session';
-    expect(login.setCookie).toEqual([
-      `${name}=${tokenOf(cookieOf(login))}; Max-Age=2592000; Path=/; ${secure ? 'Secure; ' : ''}HttpOnly; SameSite=Strict`,
-    ]);
-    expect(tokenOf(cookieOf(login))).toMatch(/^[A-Za-z0-9_-]{43}$/);
-  });
+  ] as const)(
+    "High: Host %s: Secure and __Host- %p (bug: the cookie readable by scripts, sent cross-site, given a Domain that reaches the editors' hosts, living past its session, its Secure flag wrong either way (off behind a TLS proxy, the public Host; on for the plain-http stack on this machine, where Safari drops it), or its name wrong: plain `hub_session` behind the proxy, where a sibling host can plant one, or `__Host-` on loopback, which a browser refuses over http)",
+    async (host, secure) => {
+      const { email } = await signUp();
+      const login = await send('POST', '/auth/login', {
+        body: { email, password: PASSWORD },
+        host,
+      });
+      const name = secure ? '__Host-hub_session' : 'hub_session';
+      expect(login.setCookie).toEqual([
+        `${name}=${tokenOf(cookieOf(login))}; Max-Age=2592000; Path=/; ${secure ? 'Secure; ' : ''}HttpOnly; SameSite=Strict`,
+      ]);
+      expect(tokenOf(cookieOf(login))).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    },
+  );
 
-  // Bug caught: session fixation from an editor page. On the LAN an editor's host shares the hub's
-  // registrable domain and can plant `hub_session; Domain=<that domain>`, which the browser sends
-  // to the hub: read there, it signs the victim's browser in as the planter. So behind the proxy
-  // only `__Host-hub_session` counts, on loopback only `hub_session` does, and logout behind the
-  // proxy expires the `__Host-` name (with Secure, or the browser ignores it). High tier
-  // (authentication).
   test.each([
     ['hub.example.com', '__Host-hub_session', 'hub_session'],
     ['localhost:3200', 'hub_session', '__Host-hub_session'],
-  ] as const)('Host %s reads only %s', async (host, read, ignored) => {
-    const { email } = await signUp();
-    const login = await send('POST', '/auth/login', { body: { email, password: PASSWORD }, host });
-    const token = tokenOf(cookieOf(login));
-    expect((await send('GET', '/auth/me', { cookie: `${ignored}=${token}`, host })).status).toBe(
-      401,
-    );
-    expect(
-      (await send('GET', '/auth/me', { cookie: `${ignored}=${token}; ${read}=${token}`, host }))
-        .status,
-    ).toBe(200);
-    const logout = await send('POST', '/auth/logout', { cookie: `${read}=${token}`, host });
-    expect(logout.status).toBe(204);
-    expect(logout.setCookie).toEqual([
-      `${read}=; Max-Age=0; Path=/; ${read.startsWith('__Host-') ? 'Secure; ' : ''}HttpOnly; SameSite=Strict`,
-    ]);
-  });
+  ] as const)(
+    "High: Host %s reads only %s (bug: session fixation from an editor page. On the LAN an editor's host shares the hub's registrable domain and can plant `hub_session; Domain=<that domain>`, which the browser sends to the hub: read there, it signs the victim's browser in as the planter. So behind the proxy only `__Host-hub_session` counts, on loopback only `hub_session` does, and logout behind the proxy expires the `__Host-` name (with Secure, or the browser ignores it))",
+    async (host, read, ignored) => {
+      const { email } = await signUp();
+      const login = await send('POST', '/auth/login', {
+        body: { email, password: PASSWORD },
+        host,
+      });
+      const token = tokenOf(cookieOf(login));
+      expect((await send('GET', '/auth/me', { cookie: `${ignored}=${token}`, host })).status).toBe(
+        401,
+      );
+      expect(
+        (await send('GET', '/auth/me', { cookie: `${ignored}=${token}; ${read}=${token}`, host }))
+          .status,
+      ).toBe(200);
+      const logout = await send('POST', '/auth/logout', { cookie: `${read}=${token}`, host });
+      expect(logout.status).toBe(204);
+      expect(logout.setCookie).toEqual([
+        `${read}=; Max-Age=0; Path=/; ${read.startsWith('__Host-') ? 'Secure; ' : ''}HttpOnly; SameSite=Strict`,
+      ]);
+    },
+  );
 });
 
 describe('the cross-site check', () => {
-  // Bug caught: a page on another site able to sign a visitor in or out, or change anything, by
-  // posting to the hub; or the check refusing the hub's own page or a client that sends no Origin.
-  test('a write from a foreign origin is 403 and changes nothing; the hub page and no Origin pass', async () => {
+  test("High: a write from a foreign origin is 403 and changes nothing; the hub page and no Origin pass (bug: a page on another site able to sign a visitor in or out, or change anything, by posting to the hub; or the check refusing the hub's own page or a client that sends no Origin)", async () => {
     const { email, cookie } = await signUp();
     const foreign = { body: { email, password: PASSWORD }, origin: 'https://evil.example' };
     expect(await send('POST', '/auth/login', foreign)).toEqual({
@@ -520,8 +495,7 @@ describe('the cross-site check', () => {
 });
 
 describe('what needs a session', () => {
-  // Bug caught: a route answered without a session, or a session cookie the hook does not read.
-  test('a protected route is 401 with no cookie and answers with one', async () => {
+  test('High: a protected route is 401 with no cookie and answers with one (bug: a route answered without a session, or a session cookie the hook does not read)', async () => {
     const { cookie } = await signUp();
     expect(await send('GET', '/sessions')).toEqual({
       status: 401,
@@ -531,38 +505,35 @@ describe('what needs a session', () => {
     expect((await send('GET', '/sessions?topLevel=true', { cookie })).status).toBe(200);
   });
 
-  // Bug caught: the websocket upgrade not reading the session the hook found (every browser
-  // refused), accepting an upgrade with no session, or one from a foreign page that carries the
-  // visitor's cookie (cross-site websocket hijacking).
   test.each([
     ['a session from the hub page', 101, true, TEST_ORIGIN],
     ['no session', 401, false, TEST_ORIGIN],
     ['a session from a foreign page', 403, true, 'https://evil.example'],
-  ] as const)('an upgrade with %s is %p', async (_case, status, signedIn, origin) => {
-    const headers: Record<string, string> = { origin };
-    if (signedIn) headers['cookie'] = (await signUp()).cookie;
-    expect(await upgradeStatus(`${h.baseUrl.replace('http', 'ws')}/api/v1/ws`, headers)).toBe(
-      status,
-    );
-  });
+  ] as const)(
+    "High: an upgrade with %s is %p (bug: the websocket upgrade not reading the session the hook found (every browser refused), accepting an upgrade with no session, or one from a foreign page that carries the visitor's cookie (cross-site websocket hijacking))",
+    async (_case, status, signedIn, origin) => {
+      const headers: Record<string, string> = { origin };
+      if (signedIn) headers['cookie'] = (await signUp()).cookie;
+      expect(await upgradeStatus(`${h.baseUrl.replace('http', 'ws')}/api/v1/ws`, headers)).toBe(
+        status,
+      );
+    },
+  );
 
-  // Bug caught: the expiry timer handed a delay past setTimeout's limit (which fires at once and
-  // closes every socket as it opens), or a past end read as a wait instead of "over". High tier
-  // (authentication).
   test.each([
     ['already past', -5, 0],
     ['now', 0, 0],
     ['a second away', 1000, 1000],
     ['exactly the clamp', 2 ** 31 - 1, 2 ** 31 - 1],
     ['30 days away', 30 * DAY * 1000, 2 ** 31 - 1],
-  ] as const)('the next session check for an end %s', (_case, fromNow, wait) => {
-    const now = 1_700_000_000_000;
-    expect(msUntilCheck(new Date(now + fromNow), now)).toBe(wait);
-  });
+  ] as const)(
+    'High: the next session check for an end %s (bug: the expiry timer handed a delay past setTimeout\'s limit (which fires at once and closes every socket as it opens), or a past end read as a wait instead of "over")',
+    (_case, fromNow, wait) => {
+      const now = 1_700_000_000_000;
+      expect(msUntilCheck(new Date(now + fromNow), now)).toBe(wait);
+    },
+  );
 
-  // Bug caught: a socket closed at the end its session had when it opened although a request
-  // renewed it since, one kept open after its session's row is gone, or one kept open past its end
-  // because the database stopped answering (fails open). High tier (authentication).
   const at = 1_700_000_000_000;
   const live = (endsIn: number): { session: SignInSession } => ({
     session: {
@@ -604,14 +575,14 @@ describe('what needs a session', () => {
       DAY * 1000,
       { kind: 'retry', wait: 60_000 },
     ],
-  ] as const)('when the expiry timer fires, %s', (_case, read, knownEndsIn, step) => {
-    expect(afterSessionRead(read, new Date(at + knownEndsIn), at)).toEqual(step);
-  });
+  ] as const)(
+    "High: when the expiry timer fires, %s (bug: a socket closed at the end its session had when it opened although a request renewed it since, one kept open after its session's row is gone, or one kept open past its end because the database stopped answering (fails open))",
+    (_case, read, knownEndsIn, step) => {
+      expect(afterSessionRead(read, new Date(at + knownEndsIn), at)).toEqual(step);
+    },
+  );
 
-  // Bug caught: a websocket that outlives its session, so a signed-out tab keeps receiving pushes
-  // and sending turns on the owner's token; a logout that closes the user's other sessions'
-  // sockets too.
-  test('logout closes the websockets on that session, and one on another session stays open', async () => {
+  test("High: logout closes the websockets on that session, and one on another session stays open (bug: a websocket that outlives its session, so a signed-out tab keeps receiving pushes and sending turns on the owner's token; a logout that closes the user's other sessions' sockets too)", async () => {
     const { email, cookie } = await signUp();
     const otherCookie = cookieOf(
       await send('POST', '/auth/login', { body: { email, password: PASSWORD } }),
@@ -641,12 +612,7 @@ describe('what needs a session', () => {
     await stays.close();
   });
 
-  // Bug caught: a websocket whose upgrade read its session just before a sign-out (or a password
-  // change) committed, and that opened just after the route's closeSessionSockets ran, living on
-  // the deleted session until its expiry timer, up to about 25 days. High tier (authentication).
-  // This app's one hook signs the upgrade in as requireUser does and then ends that session, row
-  // and sockets, as the logout route does, so the end lands between the upgrade's read and `open`.
-  test('a websocket whose session ends while its upgrade is under way is closed 1008 when it opens', async () => {
+  test("High: a websocket whose session ends while its upgrade is under way is closed 1008 when it opens (bug: a websocket whose upgrade read its session just before a sign-out (or a password change) committed, and that opened just after the route's closeSessionSockets ran, living on the deleted session until its expiry timer, up to about 25 days. This app's one hook signs the upgrade in as requireUser does and then ends that session, row and sockets, as the logout route does, so the end lands between the upgrade's read and `open`)", async () => {
     const { closeSessionSockets, registerWsRoute } = await import('../transport/ws/register');
     const { deleteSession, findSession } = await import('../modules/auth/sessions');
     const { cookie } = await signUp();
@@ -689,11 +655,6 @@ describe('changing a password', () => {
   const loginStatus = async (email: string, password: string): Promise<number> =>
     (await send('POST', '/auth/login', { body: { email, password } })).status;
 
-  // Bug caught: a password changed without the right current one (anyone at an unlocked browser
-  // takes the account), a refusal that changes it anyway or signs the other browsers out, a short
-  // new password let through, a refusal not under its field (the form cannot show it), a wrong
-  // current answered 401 (the client reads that as a lost session), or the route open with no
-  // session. High tier (authentication).
   test.each([
     [
       'a wrong current password',
@@ -749,28 +710,26 @@ describe('changing a password', () => {
       401,
       { error: 'Not signed in' },
     ],
-  ] as const)('%s is refused and changes nothing', async (_case, body, status, json) => {
-    const { email, cookie } = await signUp();
-    const other = cookieOf(
-      await send('POST', '/auth/login', { body: { email, password: PASSWORD } }),
-    );
-    const answer = await send('POST', '/auth/password', {
-      body,
-      ...(status === 401 ? {} : { cookie }),
-    });
-    expect(answer).toEqual({ status, json, setCookie: [] });
-    expect(await loginStatus(email, PASSWORD)).toBe(200);
-    expect((await send('GET', '/auth/me', { cookie: other })).status).toBe(200);
-    // a refusal never signs the caller out of its own browser
-    expect((await send('GET', '/auth/me', { cookie })).status).toBe(200);
-  });
+  ] as const)(
+    'High: %s is refused and changes nothing (bug: a password changed without the right current one (anyone at an unlocked browser takes the account), a refusal that changes it anyway or signs the other browsers out, a short new password let through, a refusal not under its field (the form cannot show it), a wrong current answered 401 (the client reads that as a lost session), or the route open with no session)',
+    async (_case, body, status, json) => {
+      const { email, cookie } = await signUp();
+      const other = cookieOf(
+        await send('POST', '/auth/login', { body: { email, password: PASSWORD } }),
+      );
+      const answer = await send('POST', '/auth/password', {
+        body,
+        ...(status === 401 ? {} : { cookie }),
+      });
+      expect(answer).toEqual({ status, json, setCookie: [] });
+      expect(await loginStatus(email, PASSWORD)).toBe(200);
+      expect((await send('GET', '/auth/me', { cookie: other })).status).toBe(200);
+      // a refusal never signs the caller out of its own browser
+      expect((await send('GET', '/auth/me', { cookie })).status).toBe(200);
+    },
+  );
 
-  // Bug caught: the old password still signing in after a change, the new one not, the caller
-  // signed out of its own browser (its cookie cleared or its session deleted), another browser of
-  // the same user left signed in, its websocket left open or its editor sign-in still honoured
-  // (the route not calling endHubSession, so the editor's cached read keeps it for seconds), or
-  // another user's sessions ended too. High tier (authentication).
-  test('a change signs in with the new password only, ends the other sessions, their sockets and editors, and keeps this one', async () => {
+  test("High: a change signs in with the new password only, ends the other sessions, their sockets and editors, and keeps this one (bug: the old password still signing in after a change, the new one not, the caller signed out of its own browser (its cookie cleared or its session deleted), another browser of the same user left signed in, its websocket left open or its editor sign-in still honoured (the route not calling endHubSession, so the editor's cached read keeps it for seconds), or another user's sessions ended too)", async () => {
     const { email, cookie, id } = await signUp();
     const otherCookie = cookieOf(
       await send('POST', '/auth/login', { body: { email, password: PASSWORD } }),
@@ -823,12 +782,7 @@ describe('changing a password', () => {
     expect(await loginStatus(email, NEW_PASSWORD)).toBe(200);
   });
 
-  // Bug caught: two changes from two browsers of one user racing, both checked against the old
-  // password, each deleting the other's session (the user signed out everywhere), the stored hash
-  // being the one whose answer was a refusal, or the loser answered anything but signed out (a 500,
-  // or "Current password is wrong." to a browser whose session the winner ended). High tier (data
-  // integrity).
-  test('two changes racing from two browsers: one succeeds and its password and session stand', async () => {
+  test('High: two changes racing from two browsers: one succeeds and its password and session stand (bug: two changes from two browsers of one user racing, both checked against the old password, each deleting the other\'s session (the user signed out everywhere), the stored hash being the one whose answer was a refusal, or the loser answered anything but signed out (a 500, or "Current password is wrong." to a browser whose session the winner ended))', async () => {
     const { email, cookie } = await signUp();
     const otherCookie = cookieOf(
       await send('POST', '/auth/login', { body: { email, password: PASSWORD } }),
@@ -862,8 +816,7 @@ describe('changing a password', () => {
     ).toBe(401);
   });
 
-  // Bug caught: the change storing the new password below production's cost 12 when given no cost.
-  test('changePassword with no cost stores a cost-12 hash', async () => {
+  test("High: changePassword with no cost stores a cost-12 hash (bug: the change storing the new password below production's cost 12 when given no cost)", async () => {
     const { changePassword } = await import('../modules/auth/users');
     const { id } = await signUp();
     const [session] = await sql<{ id: number }>(
@@ -881,11 +834,7 @@ describe('changing a password', () => {
     expect(stored?.password.startsWith('$2b$12$')).toBe(true);
   });
 
-  // Bug caught: a caller whose session has already ended (signed out elsewhere, or ended by another
-  // browser's change) told "Current password is wrong." instead of signed out, or the change going
-  // through on an ended session. High tier (authentication). Through the module: the route's
-  // sign-in hook would refuse an ended session before the change ever ran.
-  test('a change from a session that has ended is refused as signed out, whatever the password, and changes nothing', async () => {
+  test('High: a change from a session that has ended is refused as signed out, whatever the password, and changes nothing (bug: a caller whose session has already ended (signed out elsewhere, or ended by another browser\'s change) told "Current password is wrong." instead of signed out, or the change going through on an ended session. Through the module: the route\'s sign-in hook would refuse an ended session before the change ever ran)', async () => {
     const { changePassword } = await import('../modules/auth/users');
     const { findSession } = await import('../modules/auth/sessions');
     const { toErrorResponse } = await import('../transport/errors');
@@ -904,12 +853,7 @@ describe('changing a password', () => {
     expect(await loginStatus(email, PASSWORD)).toBe(200);
   });
 
-  // Bug caught: a sign-in with the old password that a change overtakes (checked before the change
-  // commits, its session made after) leaving a session the change never ended, so whoever knew the
-  // old password keeps the account. High tier (authentication). The change is held open by hand:
-  // its transaction holds the user's row, has written the new hash and ended the sessions, and
-  // commits only once the sign-in is seen waiting on the row, so the order is fixed, not timed.
-  test('a sign-in checked against the old password while a change commits makes no session', async () => {
+  test("High: a sign-in checked against the old password while a change commits makes no session (bug: a sign-in with the old password that a change overtakes (checked before the change commits, its session made after) leaving a session the change never ended, so whoever knew the old password keeps the account. The change is held open by hand: its transaction holds the user's row, has written the new hash and ended the sessions, and commits only once the sign-in is seen waiting on the row, so the order is fixed, not timed)", async () => {
     const { logIn } = await import('../modules/auth/users');
     const { email, id } = await signUp();
     const newHash = await Bun.password.hash(NEW_PASSWORD, { algorithm: 'bcrypt', cost: 4 });
@@ -946,9 +890,7 @@ describe('changing a password', () => {
 });
 
 describe('the error log', () => {
-  // Bug caught: a failed query's bind values (a new password's hash, a secret) written to the
-  // error log with the error, which prints every property Sequelize put on it. High tier (secrets).
-  test('a failed query logged through the transport logger prints its SQL but not its bind values', async () => {
+  test("High: a failed query logged through the transport logger prints its SQL but not its bind values (bug: a failed query's bind values (a new password's hash, a secret) written to the error log with the error, which prints every property Sequelize put on it)", async () => {
     const { log } = await import('../transport/log');
     const secret = `$2b$12$${crypto.randomUUID()}`;
     const failed: unknown = await sequelize

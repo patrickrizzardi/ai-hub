@@ -108,11 +108,6 @@ const runWith = async (
 };
 
 describe('Efficiency', () => {
-  /*
-   * Bug caught, one per case: a hit rate of 0 shown as no figure (or a division by zero) when the
-   * runs read and wrote no cache; a figure shown when nothing ran; reads not counted over input,
-   * reads and writes.
-   */
   const hits: Array<{ name: string; usage: Array<Spend>; want: number | null }> = [
     { name: 'nothing ran: no rate', usage: [], want: null },
     { name: 'no cache reads and no writes: 0', usage: [{ input: 100 }], want: 0 },
@@ -123,7 +118,7 @@ describe('Efficiency', () => {
     },
   ];
   for (const c of hits) {
-    test(`cache hit: ${c.name}`, async () => {
+    test(`High: cache hit: ${c.name} (bug: a hit rate of 0 shown as no figure (or a division by zero) when the runs read and wrote no cache; a figure shown when nothing ran; reads not counted over input, reads and writes)`, async () => {
       const world = await newWorld();
       const agent = await h.newAgent(world.userId, { name: 'coder' });
       if (c.usage.length > 0) {
@@ -135,16 +130,12 @@ describe('Efficiency', () => {
     });
   }
 
-  /*
-   * Bug caught: thinking over output divided by zero (or shown as 0) for runs that wrote nothing,
-   * or thinking added to output (it is inside it) so the share reads low.
-   */
   const thinking: Array<{ name: string; usage: Spend; want: number | null }> = [
     { name: 'no output: no share', usage: { input: 5 }, want: null },
     { name: 'thinking is part of output', usage: { output: 100, thinking: 25 }, want: 0.25 },
   ];
   for (const c of thinking) {
-    test(`thinking share: ${c.name}`, async () => {
+    test(`High: thinking share: ${c.name} (bug: thinking over output divided by zero (or shown as 0) for runs that wrote nothing, or thinking added to output (it is inside it) so the share reads low)`, async () => {
       const world = await newWorld();
       const agent = await h.newAgent(world.userId, { name: 'coder' });
       await runWith(world, await newSession(world, agent), before(NOW, HOUR), [c.usage]);
@@ -152,14 +143,7 @@ describe('Efficiency', () => {
     });
   }
 
-  /*
-   * One run with an expected miss that wrote nothing again, one with an expected miss, a first
-   * request (nothing to compare with, so its cache write is the miss) and an unexpected one. Bug
-   * caught: an expected miss counted as unexpected or the other way, a miss that wrote nothing
-   * counted, a first request's miss lost because its missTokens is null, the share taken over the
-   * wrong whole, or the miss shown without where it happened.
-   */
-  test('expected and unexpected misses', async () => {
+  test("High: expected and unexpected misses (bug: an expected miss counted as unexpected or the other way, a miss that wrote nothing counted, a first request's miss lost because its missTokens is null, the share taken over the wrong whole, or the miss shown without where it happened)", async () => {
     const world = await newWorld();
     const agent = await h.newAgent(world.userId, { name: 'coder' });
     const session = await newSession(world, agent, { title: 'Inbox' });
@@ -215,12 +199,7 @@ describe('Efficiency', () => {
     ]);
   });
 
-  /*
-   * Runs with 1, 2, 3 and 4 requests (an even count) for one agent and a single run for another.
-   * Bug caught: an interpolated median (2.5 for the even count) instead of the nearest rank, a 95th
-   * percentile short of the largest of four, or a spread of one run that is not that run.
-   */
-  test('percentiles of one run and of an even count, by nearest rank', async () => {
+  test('High: percentiles of one run and of an even count, by nearest rank (bug: an interpolated median (2.5 for the even count) instead of the nearest rank, a 95th percentile short of the largest of four, or a spread of one run that is not that run)', async () => {
     const world = await newWorld();
     const many = await h.newAgent(world.userId, { name: 'many' });
     const one = await h.newAgent(world.userId, { name: 'one' });
@@ -255,13 +234,7 @@ describe('Efficiency', () => {
     expect(rows['many']?.firstTokenMs).toBeNull();
   });
 
-  /*
-   * A run whose result used opus and haiku: one result, two usage rows that both carry its time.
-   * Bug caught: the result's wall time counted once per model row (here doubling it) on any tab,
-   * the Spend tab included; a model with tokens but no run of its own dropped from the per-model
-   * view or given a run.
-   */
-  test('a result on two models counts its time once, and a model with no runs keeps its tokens', async () => {
+  test("High: a result on two models counts its time once, and a model with no runs keeps its tokens (bug: the result's wall time counted once per model row (here doubling it) on any tab, the Spend tab included; a model with tokens but no run of its own dropped from the per-model view or given a run)", async () => {
     const world = await newWorld();
     const agent = await h.newAgent(world.userId, { name: 'coder' });
     const resultUuid = crypto.randomUUID();
@@ -287,13 +260,7 @@ describe('Efficiency', () => {
     expect(byModel.noAgent).toBeNull();
   });
 
-  /*
-   * One session ran on the default account, then on the second, with a request in each run; a
-   * session of no agent ran on the default. Bug caught: a request counted on the account its session
-   * ran on last instead of its run's, an account counting the other's usage, or the agent rows and
-   * noAgent not adding up to the account's Tokens tile.
-   */
-  test('each account counts its own runs, and the rows add up to its Tokens tile', async () => {
+  test("High: each account counts its own runs, and the rows add up to its Tokens tile (bug: a request counted on the account its session ran on last instead of its run's, an account counting the other's usage, or the agent rows and noAgent not adding up to the account's Tokens tile)", async () => {
     const first = await newWorld();
     const second: World = { userId: first.userId, accountId: await h.newAccount(first.userId) };
     const agent = await h.newAgent(first.userId, { name: 'coder' });
@@ -326,13 +293,7 @@ describe('Efficiency', () => {
 });
 
 describe('Reliability', () => {
-  /*
-   * One run of each outcome and one still open, for one agent, and a run of no agent. Bug caught:
-   * an open run counted as ended or in the run times, stalled left out of the error rate or
-   * interrupted out of the stop rate, outcomes that do not add up to ended plus running, a run with
-   * no result given a terminal reason, or an error kind with the wrong meaning.
-   */
-  test('how runs ended, with a run still open', async () => {
+  test('High: how runs ended, with a run still open (bug: an open run counted as ended or in the run times, stalled left out of the error rate or interrupted out of the stop rate, outcomes that do not add up to ended plus running, a run with no result given a terminal reason, or an error kind with the wrong meaning)', async () => {
     const world = await newWorld();
     const agent = await h.newAgent(world.userId, { name: 'coder' });
     const start = before(NOW, 5 * HOUR);
@@ -411,13 +372,7 @@ describe('Reliability', () => {
     ]);
   });
 
-  /*
-   * A session that ran on the default account (usage there), then on the second (usage there), then
-   * failed before any result while its last account is the second. Bug caught: a run counted on the
-   * account its session ran on last instead of where its usage went, or a run with no usage counted
-   * on no account at all.
-   */
-  test('a run counts on the account its usage went to', async () => {
+  test('High: a run counts on the account its usage went to (bug: a run counted on the account its session ran on last instead of where its usage went, or a run with no usage counted on no account at all)', async () => {
     const first = await newWorld();
     const second: World = { userId: first.userId, accountId: await h.newAccount(first.userId) };
     const agent = await h.newAgent(first.userId, { name: 'coder' });
@@ -439,14 +394,7 @@ describe('Reliability', () => {
 });
 
 describe('Trends', () => {
-  /*
-   * London leaves summer time at 02:00 on Sunday 25 October 2026, so its 25th is 25 hours long.
-   * Seven days to Wednesday the 28th at noon UTC. Bug caught: buckets cut at UTC midnight (the row
-   * at 23:30 UTC on the 24th is the 25th in London), days stepped 24 hours from the first (the row
-   * at 23:30 UTC on the 25th falls in the 26th), or a week earlier taken as 168 hours rather than the
-   * same local day (the row at 23:30 UTC on 20 October is 00:30 on the 21st in London).
-   */
-  test('a day is midnight to midnight in the zone, across a clock change', async () => {
+  test('High: a day is midnight to midnight in the zone, across a clock change (bug: buckets cut at UTC midnight (the row at 23:30 UTC on the 24th is the 25th in London), days stepped 24 hours from the first (the row at 23:30 UTC on the 25th falls in the 26th), or a week earlier taken as 168 hours rather than the same local day (the row at 23:30 UTC on 20 October is 00:30 on the 21st in London))', async () => {
     const world = await newWorld();
     const session = await newSession(world, null);
     await spend(world, session, at('2026-10-01T12:00:00.000Z'), 1);
@@ -474,13 +422,6 @@ describe('Trends', () => {
     });
   });
 
-  /*
-   * Two agents and a session of no agent, on two models, this week and last, with a reviewer's
-   * findings; and the same user's second account, which must count in none of it. Bug caught, one
-   * per metric: buckets, rows and noAgent that do not add up to the range's total, a total that
-   * differs from the Spend tab's tile (now and in the range before), or the other account's rows
-   * counted.
-   */
   const metrics: Array<{ metric: TrendMetric; tile: 'tokens' | 'secs' | 'runs' | 'findings' }> = [
     { metric: 'tokens', tile: 'tokens' },
     { metric: 'time', tile: 'secs' },
@@ -517,7 +458,7 @@ describe('Trends', () => {
     }
   });
   for (const { metric, tile } of metrics) {
-    test(`${metric} adds up to the Spend tab`, async () => {
+    test(`High: ${metric} adds up to the Spend tab (bug: buckets, rows and noAgent that do not add up to the range's total, a total that differs from the Spend tab's tile (now and in the range before), or the other account's rows counted)`, async () => {
       const summary = await summaryOf(world, 'week');
       for (const split of ['agent', 'model'] as const) {
         const answer = await trends(world, metric, split, 'week');
@@ -544,13 +485,7 @@ describe('Trends', () => {
   }
 });
 
-/*
- * Another user's runs, requests, usage, sessions, agents and verifications, in the same hours as the
- * caller's own run. Bug caught: a query of Efficiency, Reliability or Trends joining a table without
- * the caller's user, so another user's figures, agent names or error text join the caller's (a
- * stranger with no data, as the endpoint tests seed, proves only the 404).
- */
-test("another user's data reaches none of Efficiency, Reliability and Trends", async () => {
+test("High: another user's data reaches none of Efficiency, Reliability and Trends (bug: a query of Efficiency, Reliability or Trends joining a table without the caller's user, so another user's figures, agent names or error text join the caller's (a stranger with no data, as the endpoint tests seed, proves only the 404))", async () => {
   const world = await newWorld();
   const agent = await h.newAgent(world.userId, { name: 'coder' });
   const session = await newSession(world, agent);
@@ -590,13 +525,8 @@ describe('the endpoints', () => {
     },
   ] as const;
 
-  /*
-   * Medium tier, one per tab. Bug caught: the route not reached or not counting the default account
-   * when the read names none, a bad view, range or metric answered with anything but a 400 on its
-   * field, or another user's account readable (and told apart from a missing one).
-   */
   for (const { tab, query, bad, field } of tabs) {
-    test(`${tab}: the default account, a bad value and another user's account`, async () => {
+    test(`Medium: ${tab}: the default account, a bad value and another user's account (bug: the route not reached or not counting the default account when the read names none, a bad view, range or metric answered with anything but a 400 on its field, or another user's account readable (and told apart from a missing one))`, async () => {
       const mine = await newWorld();
       const stranger = await newWorld();
       const agent = await h.newAgent(mine.userId, { name: 'coder' });

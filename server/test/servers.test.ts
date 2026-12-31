@@ -63,10 +63,7 @@ const switchSsh = async (user: number, sshEnabled: boolean): Promise<void> => {
 };
 
 describe('a server', () => {
-  // Medium tier. Bug caught: a write that does not answer the full row (the client would need a
-  // refetch), a default that is not applied, or an edit that keeps a host key confirmed for the old
-  // address.
-  test('is created, read, listed, edited and deleted, each write answering the full row', async () => {
+  test('Medium: is created, read, listed, edited and deleted, each write answering the full row (bug: a write that does not answer the full row (the client would need a refetch), a default that is not applied, or an edit that keeps a host key confirmed for the old address)', async () => {
     const user = await harness.newUser();
     const created = view(
       await harness.api(user, 'POST', `${api}/servers`, {
@@ -136,9 +133,6 @@ describe('a server', () => {
     expect((await harness.api(user, 'GET', `${api}/servers/${created.id}`)).status).toBe(404);
   });
 
-  // High tier (a changed login target must be confirmed again). Bug caught: an edit of the host or
-  // the SSH user (not only the port) that keeps the host key confirmed, and the login uid tested,
-  // for the old target; or an edit that changes nothing wiping them.
   test.each([
     ['host', { host: 'other.example.com' }, true],
     ['sshUser', { sshUser: 'ops' }, true],
@@ -149,31 +143,32 @@ describe('a server', () => {
       false,
     ],
     ['the name only', { name: 'Renamed' }, false],
-  ] as const)('an edit of %s settles its confirmed host key', async (_, change, clears) => {
-    const user = await harness.newUser();
-    const server = await addServer(user);
-    const { default: Server } = await import('../database/models/Server');
-    await Server.update(
-      {
-        hostKey: 'ssh-ed25519 AAAA',
-        hostKeyConfirmedAt: new Date(),
-        loginUid: 1000,
-        loginUidCheckedAt: new Date(),
-      },
-      { where: { id: server.id } },
-    );
-    const edited = view(await harness.api(user, 'PATCH', `${api}/servers/${server.id}`, change));
-    expect([
-      edited.hostKey,
-      edited.hostKeyConfirmedAt === null,
-      edited.loginUid,
-      edited.loginUidCheckedAt === null,
-    ]).toEqual(clears ? [null, true, null, true] : ['ssh-ed25519 AAAA', false, 1000, false]);
-  });
+  ] as const)(
+    'High: an edit of %s settles its confirmed host key (bug: an edit of the host or the SSH user (not only the port) that keeps the host key confirmed, and the login uid tested, for the old target; or an edit that changes nothing wiping them)',
+    async (_, change, clears) => {
+      const user = await harness.newUser();
+      const server = await addServer(user);
+      const { default: Server } = await import('../database/models/Server');
+      await Server.update(
+        {
+          hostKey: 'ssh-ed25519 AAAA',
+          hostKeyConfirmedAt: new Date(),
+          loginUid: 1000,
+          loginUidCheckedAt: new Date(),
+        },
+        { where: { id: server.id } },
+      );
+      const edited = view(await harness.api(user, 'PATCH', `${api}/servers/${server.id}`, change));
+      expect([
+        edited.hostKey,
+        edited.hostKeyConfirmedAt === null,
+        edited.loginUid,
+        edited.loginUidCheckedAt === null,
+      ]).toEqual(clears ? [null, true, null, true] : ['ssh-ed25519 AAAA', false, 1000, false]);
+    },
+  );
 
-  // High tier (untrusted input), edges at the boundary. Bug caught: a value ssh would read as an
-  // option or another address saved, an error that names no field, a second server of one name.
-  test('refuses a bad host, port, user or name by field, and a taken name', async () => {
+  test('High: refuses a bad host, port, user or name by field, and a taken name (bug: a value ssh would read as an option or another address saved, an error that names no field, a second server of one name)', async () => {
     const user = await harness.newUser();
     const first = await addServer(user, { name: 'Taken' });
     const base = { name: 'Fresh', host: 'build.example.com', sshUser: 'deploy' };
@@ -216,9 +211,7 @@ describe('a server', () => {
 });
 
 describe('the per-user cap', () => {
-  // High tier (a limit that must hold under concurrency). Bug caught: a count-then-insert race that
-  // lets simultaneous creates pass the cap together; the cap counted across users, or never freed.
-  test('holds at 100 servers under concurrent creates, per user, and frees on delete', async () => {
+  test('High: holds at 100 servers under concurrent creates, per user, and frees on delete (bug: a count-then-insert race that lets simultaneous creates pass the cap together; the cap counted across users, or never freed)', async () => {
     const user = await harness.newUser();
     const other = await harness.newUser();
     const { default: Server } = await import('../database/models/Server');
@@ -259,10 +252,7 @@ describe('the per-user cap', () => {
 });
 
 describe("another user's servers", () => {
-  // High tier (authz), one negative per resource type. Bug caught: user B reading, changing,
-  // deleting, setting or clearing the key of, or listing user A's server, or a secret of A's key
-  // reached through the secrets routes.
-  test('are invisible and untouchable, the key included', async () => {
+  test("High: are invisible and untouchable, the key included (bug: user B reading, changing, deleting, setting or clearing the key of, or listing user A's server, or a secret of A's key reached through the secrets routes)", async () => {
     const owner = await harness.newUser();
     const stranger = await harness.newUser();
     const server = await addServer(owner);
@@ -300,12 +290,7 @@ describe("another user's servers", () => {
 });
 
 describe("a server's key", () => {
-  // High tier. Bug caught: the key, its body or its ciphertext in any answer (set, replace, list,
-  // get, error, secrets list, change log), in a pushed websocket row or in a log line; a key
-  // stored as anything but a sealed secret of kind server; a second call leaving two secrets; the
-  // key missing from the scrub set; a key a user can read back through the secrets store's
-  // generic reader.
-  test('is write-only: no answer, push, log line or audit row carries it, and it is scrubbed', async () => {
+  test("High: is write-only: no answer, push, log line or audit row carries it, and it is scrubbed (bug: the key, its body or its ciphertext in any answer (set, replace, list, get, error, secrets list, change log), in a pushed websocket row or in a log line; a key stored as anything but a sealed secret of kind server; a second call leaving two secrets; the key missing from the scrub set; a key a user can read back through the secrets store's generic reader)", async () => {
     const user = await harness.newUser();
     const key = newKey();
     const marker = markerOf(key);
@@ -432,9 +417,7 @@ describe("a server's key", () => {
     }
   });
 
-  // High tier (untrusted input). Bug caught: a key stored that ssh cannot use unattended, and the
-  // failure named wrongly or not at all.
-  test('is refused by name when it is not an unencrypted private key of a supported type', async () => {
+  test('High: is refused by name when it is not an unencrypted private key of a supported type (bug: a key stored that ssh cannot use unattended, and the failure named wrongly or not at all)', async () => {
     const user = await harness.newUser();
     const server = await addServer(user);
     const tries: Array<[string, ServersErrorCode]> = [
@@ -461,9 +444,7 @@ describe("a server's key", () => {
     expect(view(await harness.api(user, 'GET', `${api}/servers/${server.id}`)).hasKey).toBe(false);
   });
 
-  // Bug caught: a delete (of the key or the server) that leaves the sealed secret behind, a key
-  // clear that is not repeatable.
-  test('goes with the server, or alone when cleared', async () => {
+  test('High: goes with the server, or alone when cleared (bug: a delete (of the key or the server) that leaves the sealed secret behind, a key clear that is not repeatable)', async () => {
     const user = await harness.newUser();
     const { default: Secret } = await import('../database/models/Secret');
     const server = await addServer(user);
@@ -482,8 +463,7 @@ describe("a server's key", () => {
 });
 
 describe('the SSH switch', () => {
-  // Medium tier. Bug caught: the switch not stored per user, or on by default.
-  test('is off by default, stored per user and returned in full', async () => {
+  test('Medium: is off by default, stored per user and returned in full (bug: the switch not stored per user, or on by default)', async () => {
     const user = await harness.newUser();
     const other = await harness.newUser();
     const off = v.parse(
@@ -516,10 +496,7 @@ describe('the SSH switch', () => {
 });
 
 describe('targetOf', () => {
-  // High tier (authorization, secrets). Bug caught: a server used with the switch off, before the
-  // risk is acknowledged or with no key; the target built from anything but the stored row; the
-  // key given to the wrong user.
-  test('gives the target and the opened key only when the switch and the key allow it', async () => {
+  test('High: gives the target and the opened key only when the switch and the key allow it (bug: a server used with the switch off, before the risk is acknowledged or with no key; the target built from anything but the stored row; the key given to the wrong user)', async () => {
     const user = await harness.newUser();
     const server = await addServer(user, {
       name: 'Gate',

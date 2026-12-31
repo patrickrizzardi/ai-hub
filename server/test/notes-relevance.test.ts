@@ -225,11 +225,7 @@ describe('one picker call per kind', () => {
     return { ...w, ruleId: rule.json.id as number, noteId: note.id as number };
   };
 
-  // Medium tier. Bug caught (card #1695): rules and notes asked in one call again (the notes index
-  // crowding rules out of the pick), a call made for a kind the agent has none of, or an agent
-  // with notes only that is never asked. Bug caught (card #2517): a call made without the session's
-  // project name, so a VPM-only note is picked in a Talo session.
-  test('is a rules call and a notes call, each only for a kind the agent has', async () => {
+  test("Medium: is a rules call and a notes call, each only for a kind the agent has (bug: rules and notes asked in one call again (the notes index crowding rules out of the pick), a call made for a kind the agent has none of, or an agent with notes only that is never asked; a call made without the session's project name, so a VPM-only note is picked in a Talo session (card #1695))", async () => {
     const w = await world();
     const rulesOnly = await h.newAgent(w.user, { name: 'RulesOnly', projectIds: [w.home] });
     const bare = await h.newAgent(w.user, { name: 'Bare', projectIds: [w.home] });
@@ -293,10 +289,7 @@ describe('one picker call per kind', () => {
     }
   });
 
-  // Medium tier. Bug caught (card #1695): the two calls run one after the other (the second waits
-  // for the first), or a record that makes one call's usage row carry the other kind's figures. Each
-  // fake call waits until both are in flight, so a serial run never finishes and times out.
-  test('run at the same time, and each is recorded as a row of its own', async () => {
+  test("Medium: run at the same time, and each is recorded as a row of its own (bug: the two calls run one after the other (the second waits for the first), or a record that makes one call's usage row carry the other kind's figures. Each fake call waits until both are in flight, so a serial run never finishes and times out (card #1695))", async () => {
     const w = await withRuleAndNote();
     const socket = h.connect(w.user);
     await socket.opened;
@@ -341,45 +334,47 @@ describe('one picker call per kind', () => {
     }
   });
 
-  // High tier (what is injected into an agent). Bug caught (card #1695): one call failing or timing
-  // out dropping the other kind's picks, in either direction.
   test.each([
     ['notes call fails', 'notes'],
     ['rules call fails', 'rules'],
-  ] as const)('the other kind is still sent when the %s', async (_case, failing) => {
-    const w = await withRuleAndNote();
-    const socket = h.connect(w.user);
-    await socket.opened;
-    try {
-      answer = async (call) => {
-        if ((failing === 'notes') === call.notes.length > 0) throw new Error('this call is down');
-        return {
-          ruleIds: [w.ruleId],
-          noteIds: [w.noteId],
-          model: 'claude-haiku-test',
-          usage: null,
+  ] as const)(
+    "High: the other kind is still sent when the %s (bug: one call failing or timing out dropping the other kind's picks, in either direction (card #1695))",
+    async (_case, failing) => {
+      const w = await withRuleAndNote();
+      const socket = h.connect(w.user);
+      await socket.opened;
+      try {
+        answer = async (call) => {
+          if ((failing === 'notes') === call.notes.length > 0) throw new Error('this call is down');
+          return {
+            ruleIds: [w.ruleId],
+            noteIds: [w.noteId],
+            model: 'claude-haiku-test',
+            usage: null,
+          };
         };
-      };
-      const sessionId = await send(socket, { agentId: w.agent, projectId: w.home }, 'add logging');
-      const [received] = receivedBy(sessionId);
-      expect(received?.includes('Log JSON.')).toBe(failing === 'notes');
-      expect(received?.includes('<notes>')).toBe(failing === 'rules');
-      const rows = await usageRowsAfter(sessionId, 2);
-      const failed = rows.find(
-        (row) => row.purpose === (failing === 'notes' ? 'relevance-notes' : 'relevance'),
-      );
-      expect(failed).toMatchObject({ outcome: 'error', pickedRuleIds: [], pickedNoteIds: [] });
-    } finally {
-      await socket.close();
-    }
-  });
+        const sessionId = await send(
+          socket,
+          { agentId: w.agent, projectId: w.home },
+          'add logging',
+        );
+        const [received] = receivedBy(sessionId);
+        expect(received?.includes('Log JSON.')).toBe(failing === 'notes');
+        expect(received?.includes('<notes>')).toBe(failing === 'rules');
+        const rows = await usageRowsAfter(sessionId, 2);
+        const failed = rows.find(
+          (row) => row.purpose === (failing === 'notes' ? 'relevance-notes' : 'relevance'),
+        );
+        expect(failed).toMatchObject({ outcome: 'error', pickedRuleIds: [], pickedNoteIds: [] });
+      } finally {
+        await socket.close();
+      }
+    },
+  );
 });
 
 describe('the notes the picker is offered', () => {
-  // High tier (audience). Bug caught: a note of another agent, project or user, an archived one or
-  // an always-on one offered to the picker, which would then send its body to the wrong agent; or
-  // the title and reading condition missing from what it is shown.
-  test("are the session's audience's RELEVANCE notes only, by title and reading condition", async () => {
+  test("High: are the session's audience's RELEVANCE notes only, by title and reading condition (bug: a note of another agent, project or user, an archived one or an always-on one offered to the picker, which would then send its body to the wrong agent; or the title and reading condition missing from what it is shown)", async () => {
     const w = await world();
     const own = await noteFor(w.user, w.agent, { title: 'Own private' });
     const everyone = await noteFor(w.user, w.peer, { share: 'all', title: 'Peer to all' });
@@ -461,11 +456,7 @@ describe('the notes of a set of projects offered to the picker', () => {
 });
 
 describe('a picked note', () => {
-  // High tier (what reaches an agent's conversation, once). Bug caught: a picked note never sent,
-  // sent again on a later message, sent with its body cut or in the wrong block, before the rules
-  // block, in the system prompt, a body that closes its block, the usage row without the note ids,
-  // or a note id from the picker that the agent never had sent.
-  test('is appended once per session in its block after the rules, and recorded', async () => {
+  test('High: is appended once per session in its block after the rules, and recorded (bug: a picked note never sent, sent again on a later message, sent with its body cut or in the wrong block, before the rules block, in the system prompt, a body that closes its block, the usage row without the note ids, or a note id from the picker that the agent never had sent)', async () => {
     const w = await world();
     const privateNote = await noteFor(w.user, w.agent, {
       title: 'Webhook retries',
@@ -514,10 +505,7 @@ describe('a picked note', () => {
     }
   });
 
-  // Medium tier. Bug caught: a global note never offered to the picker, or never sent once picked,
-  // in a session with no project, for an agent that holds no rule and no project (the shape of the
-  // plan #14 exit test, where the note did not arrive), on a new session and on a continued one.
-  test('reaches an agent in a session with no project, on its first message and a later one', async () => {
+  test('Medium: reaches an agent in a session with no project, on its first message and a later one (bug: a global note never offered to the picker, or never sent once picked, in a session with no project, for an agent that holds no rule and no project (the shape of the plan #14 exit test, where the note did not arrive), on a new session and on a continued one)', async () => {
     const w = await world();
     const lone = await h.newAgent(w.user, { name: 'Lone' });
     const note = await noteFor(w.user, lone, { title: 'Kettle', body: 'BLUE-HERON-42' });
@@ -549,9 +537,7 @@ describe('a picked note', () => {
     }
   });
 
-  // Bug caught: the notes block placed before the rules block, or a rule and a note sharing an id
-  // taken for each other.
-  test('comes after the rules block when a rule is picked too', async () => {
+  test('Medium: comes after the rules block when a rule is picked too (bug: the notes block placed before the rules block, or a rule and a note sharing an id taken for each other)', async () => {
     const w = await world();
     const rule = await h.api(w.user, 'POST', '/api/v1/rules', {
       name: 'Logging',
@@ -580,9 +566,7 @@ describe('a picked note', () => {
     }
   });
 
-  // Bug caught (Fail Fast): a failed pick injecting a note anyway, or a note recorded as sent that
-  // never was.
-  test('is not sent when the picker fails, and is sent by the next message that picks it', async () => {
+  test('High: is not sent when the picker fails, and is sent by the next message that picks it (bug: a failed pick injecting a note anyway, or a note recorded as sent that never was (Fail Fast))', async () => {
     const w = await world();
     const note = await noteFor(w.user, w.agent, { title: 'Alpha' });
     const socket = h.connect(w.user);
@@ -608,9 +592,7 @@ describe('a picked note', () => {
 });
 
 describe('recording a note as sent', () => {
-  // High tier (data integrity). Bug caught: two messages racing for the same note in one session
-  // both being told to send it, so the agent gets it twice.
-  test('answers each note to exactly one of two racing calls', async () => {
+  test('High: answers each note to exactly one of two racing calls (bug: two messages racing for the same note in one session both being told to send it, so the agent gets it twice)', async () => {
     const w = await world();
     const note = await noteFor(w.user, w.agent);
     const socket = h.connect(w.user);
@@ -630,8 +612,7 @@ describe('recording a note as sent', () => {
     }
   });
 
-  // Bug caught: a database error thrown past the module's boundary.
-  test('answers a refusal as a value when the database refuses', async () => {
+  test("Medium: answers a refusal as a value when the database refuses (bug: a database error thrown past the module's boundary)", async () => {
     const refused = await recordNoteInjections('not-a-uuid', [{ id: 1, userId: 1 }]);
     expect(refused.ok).toBe(false);
   });

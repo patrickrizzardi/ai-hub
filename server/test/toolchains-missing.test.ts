@@ -32,9 +32,7 @@ const missingOf = async (project: number, user = owner): Promise<Array<string>> 
 };
 
 describe('the toolchains a project needs and lacks', () => {
-  // Bug caught: a root file read as the wrong toolchain, a picked toolchain still warned about, or a
-  // file below the root counted.
-  test('root files name the toolchains, picks clear them, and only the root counts', async () => {
+  test('Medium: root files name the toolchains, picks clear them, and only the root counts (bug: a root file read as the wrong toolchain, a picked toolchain still warned about, or a file below the root counted)', async () => {
     const { id: project } = await h.newHubProject(owner, 'polyglot');
     await commitToBranch(repoPath(project), 'main', {
       'Cargo.toml': '[package]\n',
@@ -59,8 +57,7 @@ describe('the toolchains a project needs and lacks', () => {
     expect(await missingOf(project)).toEqual(['python']);
   });
 
-  // Bug caught: a Bun-only repo warned about node, or a repo that says it needs Node did not.
-  test('a package.json asks for node unless the repo is Bun-only', async () => {
+  test('Medium: a package.json asks for node unless the repo is Bun-only (bug: a Bun-only repo warned about node, or a repo that says it needs Node did not)', async () => {
     const { id: bunOnly } = await h.newHubProject(owner, 'bun-only');
     await commitToBranch(repoPath(bunOnly), 'main', {
       'package.json': '{"name":"x"}',
@@ -84,9 +81,7 @@ describe('the toolchains a project needs and lacks', () => {
     expect(await missingOf(nvmrc)).toEqual(['node']);
   });
 
-  // Bug caught: an empty list standing in for a repo the hub could not read, which would hide the
-  // warning, or another user's project being readable.
-  test('an unreadable repo is refused by name; another user never sees the project', async () => {
+  test("High: an unreadable repo is refused by name; another user never sees the project (bug: an empty list standing in for a repo the hub could not read, which would hide the warning, or another user's project being readable)", async () => {
     const folderOnly = await h.newProject(owner, 'folder-only');
     const refused = await h.api(owner, 'GET', `/api/v1/projects/${folderOnly}/toolchains/missing`);
     expect(refused.status).toBe(409);

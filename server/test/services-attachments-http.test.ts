@@ -46,10 +46,7 @@ afterAll(async () => {
 });
 
 describe('attaching through the routes', () => {
-  // Medium tier. Bug caught: a preview or an attach answering less than its shape, a refusal with no
-  // code or field for the dialog, the owner's clients never told, another user reading a project's
-  // attachments, an edit answering the old row.
-  test('preview, attach, refuse, list, edit, and another user is not let in', async () => {
+  test("Medium: preview, attach, refuse, list, edit, and another user is not let in (bug: a preview or an attach answering less than its shape, a refusal with no code or field for the dialog, the owner's clients never told, another user reading a project's attachments, an edit answering the old row)", async () => {
     const project = await h.newProject(owner, 'Storefront');
     const preview = await h.api(
       owner,
@@ -136,55 +133,49 @@ describe('attaching through the routes', () => {
 });
 
 describe('an attach whose service does not start', () => {
-  // Medium tier (the two error states the attach dialog shows apart). Bug caught: the refusal of a
-  // first attach whose instance fails to start losing the container's last log lines from its body
-  // once the attach removes the instance it made, so the dialog has nothing to show; that instance
-  // left behind; the body not saying whether the instance is still there, so the dialog points the
-  // owner at a Settings row that is gone, or hides the one that is (the project's own instance a
-  // crash left with no attachment, which stays failed).
   test.each([
     ['its first, which goes with it', 'postgres', false],
     ['one a crash left, which stays', 'mysql', true],
-  ] as const)('on an instance that is %s', async (_case, service, kept) => {
-    const project = await h.newProject(owner, `Cold Start ${service}`);
-    if (kept) {
-      await h.api(owner, 'PATCH', `/api/v1/services/${service}`, { enabled: true });
-      const { serviceInstances } = await import('../modules/services/services');
-      await serviceInstances().findOrCreate({ service, version: '9.7', projectId: project });
-    }
-    fake.behaviour.health = 'unhealthy';
-    fake.behaviour.logs = ['FATAL: data directory has wrong ownership'];
-    try {
-      const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
-        service,
-        databases: ['cold'],
-      });
-      expect([made.status, made.json.code, made.json.reasons, made.json.instanceKept]).toEqual([
-        409,
-        'startFailed',
-        ['FATAL: data directory has wrong ownership'],
-        kept,
-      ]);
-      expect(made.json.error).toEndWith('Nothing was attached.');
-    } finally {
-      fake.behaviour.health = 'healthy';
-      fake.behaviour.logs = [];
-    }
-    const instances = await h.api(owner, 'GET', '/api/v1/service-instances');
-    expect(
-      instances.json.filter(
-        (row: { service: string; projectId: number }) =>
-          row.service === service && row.projectId === project,
-      ).length,
-    ).toBe(kept ? 1 : 0);
-  });
+  ] as const)(
+    "Medium: on an instance that is %s (bug: the refusal of a first attach whose instance fails to start losing the container's last log lines from its body once the attach removes the instance it made, so the dialog has nothing to show; that instance left behind; the body not saying whether the instance is still there, so the dialog points the owner at a Settings row that is gone, or hides the one that is (the project's own instance a crash left with no attachment, which stays failed))",
+    async (_case, service, kept) => {
+      const project = await h.newProject(owner, `Cold Start ${service}`);
+      if (kept) {
+        await h.api(owner, 'PATCH', `/api/v1/services/${service}`, { enabled: true });
+        const { serviceInstances } = await import('../modules/services/services');
+        await serviceInstances().findOrCreate({ service, version: '9.7', projectId: project });
+      }
+      fake.behaviour.health = 'unhealthy';
+      fake.behaviour.logs = ['FATAL: data directory has wrong ownership'];
+      try {
+        const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
+          service,
+          databases: ['cold'],
+        });
+        expect([made.status, made.json.code, made.json.reasons, made.json.instanceKept]).toEqual([
+          409,
+          'startFailed',
+          ['FATAL: data directory has wrong ownership'],
+          kept,
+        ]);
+        expect(made.json.error).toEndWith('Nothing was attached.');
+      } finally {
+        fake.behaviour.health = 'healthy';
+        fake.behaviour.logs = [];
+      }
+      const instances = await h.api(owner, 'GET', '/api/v1/service-instances');
+      expect(
+        instances.json.filter(
+          (row: { service: string; projectId: number }) =>
+            row.service === service && row.projectId === project,
+        ).length,
+      ).toBe(kept ? 1 : 0);
+    },
+  );
 });
 
 describe('the variables on the Secrets page', () => {
-  // Medium tier. Bug caught: a service variable missing from the project's variables, one offered as
-  // a typed secret to edit, the generated password's secret listed among the typed ones, or a typed
-  // secret taking a service variable's name by a save or by an import.
-  test('lists service variables apart and never the service secret', async () => {
+  test("Medium: lists service variables apart and never the service secret (bug: a service variable missing from the project's variables, one offered as a typed secret to edit, the generated password's secret listed among the typed ones, or a typed secret taking a service variable's name by a save or by an import)", async () => {
     const project = await h.newProject(owner, 'Notes');
     const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
       service: 'dragonfly',
@@ -242,10 +233,7 @@ describe('the variables on the Secrets page', () => {
     ]);
   });
 
-  // High tier (the generated password stays the attachment's). Bug caught: the typed-secret routes
-  // renaming, replacing or deleting a service secret by its id, leaving an attachment whose user
-  // logs in with a password the hub no longer holds.
-  test("refuses the typed-secret routes on an attachment's password", async () => {
+  test("High: refuses the typed-secret routes on an attachment's password (bug: the typed-secret routes renaming, replacing or deleting a service secret by its id, leaving an attachment whose user logs in with a password the hub no longer holds)", async () => {
     const project = await h.newProject(owner, 'Ledgers');
     const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
       service: 'dragonfly',
@@ -269,9 +257,7 @@ describe('the variables on the Secrets page', () => {
 });
 
 describe('removing', () => {
-  // Medium tier. Bug caught: a removal answering without what it dropped, its clients never told, or
-  // a project's delete that leaves its attachments, their instance or their container behind.
-  test('detach answers what went, and a project delete takes its attachments with it', async () => {
+  test("Medium: detach answers what went, and a project delete takes its attachments with it (bug: a removal answering without what it dropped, its clients never told, or a project's delete that leaves its attachments, their instance or their container behind)", async () => {
     const project = await h.newProject(owner, 'Ledger');
     const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
       service: 'postgres',
@@ -314,15 +300,7 @@ describe('removing', () => {
 });
 
 describe('the admin variables', () => {
-  /*
-   * High tier (credentials handed to an agent). Bug caught: a launch of an attached project missing
-   * DB_ADMIN_USER or DB_ADMIN_PASSWORD, or carrying a password other than the one its own instance's
-   * container was made with; the admin password left out of the launch's redactor, so a transcript
-   * or a log keeps it; the admin password in any answer of the routes (an attachment, the list, a
-   * preview, the Secrets page's variables, the instances); a wipe, which makes a new container and
-   * password, leaving the next launch the old one.
-   */
-  test("a launch carries its own instance's admin, redacted, and no route answers it", async () => {
+  test("High: a launch carries its own instance's admin, redacted, and no route answers it (bug: a launch of an attached project missing DB_ADMIN_USER or DB_ADMIN_PASSWORD, or carrying a password other than the one its own instance's container was made with; the admin password left out of the launch's redactor, so a transcript or a log keeps it; the admin password in any answer of the routes (an attachment, the list, a preview, the Secrets page's variables, the instances); a wipe, which makes a new container and password, leaving the next launch the old one)", async () => {
     const { serviceRuntime } = await import('../modules/services/services');
     const { default: ServiceInstance } = await import('../database/models/ServiceInstance');
     const { containerName } = await import('../modules/services/containers');

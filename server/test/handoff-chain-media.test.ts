@@ -27,12 +27,7 @@ afterAll(async () => {
 });
 
 describe('images and files across a hand-off chain', () => {
-  // Bug caught: a successor's Images list and Files list showing only its own session's items, so
-  // what the owner sent before a hand-off is out of reach; the walk also leaking a lead's
-  // sub-agent's items, an unrelated session's, or another user's; the Files list leaving out the
-  // files an agent shared (videos), or listing an agent's file inside a message or an upload the
-  // owner has not sent.
-  test('list every session of the chain at any depth, never a sub-agent, a stranger or another user', async () => {
+  test("Medium: list every session of the chain at any depth, never a sub-agent, a stranger or another user (bug: a successor's Images list and Files list showing only its own session's items, so what the owner sent before a hand-off is out of reach; the walk also leaking a lead's sub-agent's items, an unrelated session's, or another user's; the Files list leaving out the files an agent shared (videos), or listing an agent's file inside a message or an upload the owner has not sent)", async () => {
     const [{ default: Session }, { sequelize }] = await Promise.all([
       import('../database/models/Session'),
       import('../database/models'),

@@ -97,10 +97,7 @@ const countRows = async (table: string): Promise<number> => {
 };
 
 describe('the size cap', () => {
-  // High tier (untrusted input). Bug caught: a cap that is off by one at 50 MB, a refusal that does
-  // not say the cap (the driver cannot tell the user why), or a refused recording that still leaves
-  // a file or a row behind.
-  test('High: a video of 50 MB is stored and one byte more is refused naming the cap, leaving nothing', async () => {
+  test('High: a video of 50 MB is stored and one byte more is refused naming the cap, leaving nothing (bug: a cap that is off by one at 50 MB, a refusal that does not say the cap (the driver cannot tell the user why), or a refused recording that still leaves a file or a row behind)', async () => {
     const { recordProof } = await import('../modules/artifacts/proof/record');
     const artifactsBefore = await countRows('artifacts');
     const filesBefore = (await mediaFiles()).length;
@@ -170,10 +167,7 @@ describe('no agent path', () => {
     };
   };
 
-  // High tier (authorization: proof must not be fakeable). Bug caught: an agent creating a "video"
-  // or "screenshot" frame, or replacing, editing or removing a recorded one, so a PR's proof could
-  // be faked or erased by the agent whose work it judges.
-  test('High: artifact_create, artifact_update and artifact_read cannot make, change or remove a video or screenshot frame', async () => {
+  test('High: artifact_create, artifact_update and artifact_read cannot make, change or remove a video or screenshot frame (bug: an agent creating a "video" or "screenshot" frame, or replacing, editing or removing a recorded one, so a PR\'s proof could be faked or erased by the agent whose work it judges)', async () => {
     const sessionId = await newSession();
     const proof = await record({ sessionId });
     const [videoFrame, shotFrame] = proof.frames.map((frame) => frame.id);
@@ -257,10 +251,7 @@ describe('an agent reading a proof artifact', () => {
     };
   };
 
-  // Medium tier. Bug caught: a verifier that cannot see the screenshots or the route log of the
-  // proof it must judge (#2253), so a UI change is judged from code. Also: an image over the cap or
-  // past the total silently dropped, so a partial view is read as a full pass.
-  test('Medium: each screenshot arrives as an image block with the drive route log; frames left out are named', async () => {
+  test('Medium: each screenshot arrives as an image block with the drive route log; frames left out are named (bug: a verifier that cannot see the screenshots or the route log of the proof it must judge (#2253), so a UI change is judged from code. Also: an image over the cap or past the total silently dropped, so a partial view is read as a full pass)', async () => {
     const { insertOpenDrive, appendRoute, finishDrive } =
       await import('../modules/browserDriver/driveLog');
     const { MAX_SCREENSHOT_RETURNED_BYTES } = await import('../modules/browserDriver/limits');
@@ -308,8 +299,7 @@ describe('an agent reading a proof artifact', () => {
     expect(read.text).not.toContain('"1. Home" (' + proof.frames[1]?.id + '): ');
   });
 
-  // High tier (authorization). Bug caught: reading another user's proof media through artifact_read.
-  test('High: another user cannot read an artifact or its screenshots', async () => {
+  test("High: another user cannot read an artifact or its screenshots (bug: reading another user's proof media through artifact_read)", async () => {
     const sessionId = await newSession();
     const proof = await record({ sessionId });
     const stranger = await h.newUser();
@@ -329,9 +319,7 @@ describe('an agent reading a proof artifact', () => {
 });
 
 describe('what a recording carries', () => {
-  // Medium tier. Bug caught: a recording stored without the session, time or head SHA the reviewer
-  // judges it by, or with the SHA of another recording, or a file whose bytes are not the ones sent.
-  test('session id, time recorded and head SHA (when given) are stored and read back over HTTP', async () => {
+  test('Medium: session id, time recorded and head SHA (when given) are stored and read back over HTTP (bug: a recording stored without the session, time or head SHA the reviewer judges it by, or with the SHA of another recording, or a file whose bytes are not the ones sent)', async () => {
     const sessionId = await newSession();
     const before = Date.now();
     const withSha = await record({ sessionId, prNumber: 41, prHeadSha: SHA });
@@ -379,10 +367,7 @@ describe('retention', () => {
     return new Set(rows.map((row) => row.artifactId));
   };
 
-  // High tier (data integrity). Bug caught: older proofs of a PR piling up (the disk fills), a
-  // newer proof deleting another PR's or another user's proof, or rows deleted while their files
-  // stay on disk.
-  test('High: a newer proof for a PR deletes the older one’s rows and files, and no other proof', async () => {
+  test("High: a newer proof for a PR deletes the older one’s rows and files, and no other proof (bug: older proofs of a PR piling up (the disk fills), a newer proof deleting another PR's or another user's proof, or rows deleted while their files stay on disk)", async () => {
     const first = await record({ prNumber: 100, prHeadSha: SHA });
     const otherPr = await record({ prNumber: 101 });
     const noPr = await record({});
@@ -438,10 +423,7 @@ describe('retention', () => {
     }
   });
 
-  // High tier (data integrity). Bug caught: a proof deleted while its PR is still open or closed
-  // under 30 days, a closed PR's proof that never goes, a recording with no PR that stays forever,
-  // GitHub read once per proof or again after the close is known, and files left on disk.
-  test('High: the cleanup run deletes proof 30 days after the PR closed, or after recording when there is no PR, files included', async () => {
+  test("High: the cleanup run deletes proof 30 days after the PR closed, or after recording when there is no PR, files included (bug: a proof deleted while its PR is still open or closed under 30 days, a closed PR's proof that never goes, a recording with no PR that stays forever, GitHub read once per proof or again after the close is known, and files left on disk)", async () => {
     const { cleanupProof } = await import('../modules/artifacts/proof/cleanup');
     const { sequelize } = await import('../database/models');
     const now = new Date();
@@ -498,10 +480,7 @@ describe('retention', () => {
     expect(await mediaFiles()).not.toContain(closedRecently.media[0]?.id ?? '');
   });
 
-  // High tier (data integrity). Bug caught: the sweep deleting a file recordProof has written but
-  // whose transaction has not committed yet (the recording then has rows and no file), or temp
-  // files from a crashed recording that never go.
-  test('High: the sweep keeps a temp file younger than 1 hour, removes an older one and a file no row names', async () => {
+  test('High: the sweep keeps a temp file younger than 1 hour, removes an older one and a file no row names (bug: the sweep deleting a file recordProof has written but whose transaction has not committed yet (the recording then has rows and no file), or temp files from a crashed recording that never go)', async () => {
     const { sweepProofFiles, writeTempFile, promoteTempFile } =
       await import('../modules/artifacts/proof/files');
     const fresh = await writeTempFile(bytesOf(4));
@@ -552,10 +531,7 @@ describe('serving a recording', () => {
       },
     });
 
-  // High tier (authorization). Bug caught: another user's recording served (an IDOR), a Range
-  // request that returns the whole file or the wrong bytes (the player cannot seek), a write verb
-  // that stores or replaces a recording.
-  test('High: only the owner gets the bytes, whole or by range; another user gets 404 and no verb writes', async () => {
+  test("High: only the owner gets the bytes, whole or by range; another user gets 404 and no verb writes (bug: another user's recording served (an IDOR), a Range request that returns the whole file or the wrong bytes (the player cannot seek), a write verb that stores or replaces a recording)", async () => {
     const data = Uint8Array.from({ length: 300 }, (_, index) => index % 251);
     const recorded = await record({
       frames: [{ label: 'V', kind: 'video', mime: 'video/webm', data }],

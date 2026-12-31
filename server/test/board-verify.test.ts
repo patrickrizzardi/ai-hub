@@ -417,9 +417,7 @@ describe('a round with no lead session', () => {
     expect(patched.status).toBe(200);
   };
 
-  // Bug caught: the owner's lens field ending the round at once with no verdict and blocking the
-  // card, because the round had no session to be a child of.
-  test('the owner setting lenses on a card with no worker session runs the verifier under the hub, and a pass finishes the card', async () => {
+  test("Medium: the owner setting lenses on a card with no worker session runs the verifier under the hub, and a pass finishes the card (bug: the owner's lens field ending the round at once with no verdict and blocking the card, because the round had no session to be a child of)", async () => {
     const card = await needsReviewCard('Stuck, no lead');
     await setLenses(card);
     const [verifier] = await verifierRuns(card, 1);
@@ -431,9 +429,7 @@ describe('a round with no lead session', () => {
     expect((await cardOf(card)).status).toBe('done');
   });
 
-  // Bug caught: ending Pause all with no held message and no run to close changed no count, so a
-  // verifier launch it was holding waited for a 30 s timer. The end of the hold is the event.
-  test('ending Pause all starts a verifier launch it was holding, with no sweep', async () => {
+  test('Medium: ending Pause all starts a verifier launch it was holding, with no sweep (bug: ending Pause all with no held message and no run to close changed no count, so a verifier launch it was holding waited for a 30 s timer. The end of the hold is the event)', async () => {
     const card = await needsReviewCard('Held by Pause all');
     holdAllDeliveries(w.user);
     await setLenses(card);
@@ -448,9 +444,7 @@ describe('a round with no lead session', () => {
     );
   });
 
-  // Bug caught: the round's lead taken only from the finishing move's session, so a round the
-  // owner started got the hub as lead although a session had finished the card.
-  test("the owner setting lenses on a card a session accepted makes that session the verifier's lead", async () => {
+  test("Medium: the owner setting lenses on a card a session accepted makes that session the verifier's lead (bug: the round's lead taken only from the finishing move's session, so a round the owner started got the hub as lead although a session had finished the card)", async () => {
     const accepting = await startOwn(w.workerId, 'GATE nl-w finished it');
     const card = await needsReviewCard('Stuck, finished by a session', accepting.sessionId);
     await setLenses(card);
@@ -511,15 +505,11 @@ describe('a new card decides its lenses', () => {
 });
 
 describe('verification on finish', () => {
-  // Bug caught: a finish with verifiers going straight to done, the verifiers not launched, or seeing
-  // the worker's run instead of the card and its claims; all passing not moving the card to done.
-  test('every verifier passing moves the card to done', async () => {
+  test("Medium: every verifier passing moves the card to done (bug: a finish with verifiers going straight to done, the verifiers not launched, or seeing the worker's run instead of the card and its claims; all passing not moving the card to done; verifier sessions had no parent, so the lead's agent tree never listed them and no hold from above reached them (Chief, 2026-12-11))", async () => {
     const card = await queuedCard('All pass', { verifyLenses: ['security', 'code'] });
     const { lead } = await finishedBy('ap', card);
     expect((await cardOf(card)).status).toBe('needsReview');
     const verifiers = await verifierRuns(card, 2);
-    // Bug caught: verifier sessions had no parent, so the lead's agent tree never listed them and no
-    // hold from above reached them (Chief, 2026-12-11)
     const tree = (await h.api(w.user, 'GET', `/api/v1/sessions/${lead.sessionId}/tree`))
       .json as Array<{
       id: string;
@@ -573,10 +563,7 @@ describe('verification on finish', () => {
   const hasSession = async (sessionId: string): Promise<boolean> =>
     (await Session.count({ where: { id: sessionId } })) > 0;
 
-  // Bug caught (Chief, 2026-12-11): verifier sessions ignored the hub-wide running-agents limit, and
-  // the first fix refused a launch at the limit, which blocked the card for its lead on every busy
-  // moment. High tier (a limit on one user's spend): the launch waits and starts when a place frees.
-  test('a verifier waits for a free place under the running-agents limit, then starts and lands its verdict', async () =>
+  test('High: a verifier waits for a free place under the running-agents limit, then starts and lands its verdict (bug: verifier sessions ignored the hub-wide running-agents limit, and the first fix refused a launch at the limit, which blocked the card for its lead on every busy moment)', async () =>
     withLimit(2, async () => {
       const card = await queuedCard('Capped verifiers', { verifyLenses: ['security'] });
       const { lead, worker } = await finishedBy('cp', card);
@@ -596,10 +583,7 @@ describe('verification on finish', () => {
       expect((await cardOf(card)).status).toBe('done');
     }));
 
-  // Bug caught: a waiting launch kept only in memory, lost by a hub restart, so its card waited on a
-  // verifier nothing would ever start. The queue is the database row: a pass after the restart (the
-  // boot and periodic sweep, with no run opening or closing) starts it.
-  test('a waiting verifier is started by a sweep pass that reads only the database', async () =>
+  test('Medium: a waiting verifier is started by a sweep pass that reads only the database (bug: a waiting launch kept only in memory, lost by a hub restart, so its card waited on a verifier nothing would ever start. The queue is the database row: a pass after the restart (the boot and periodic sweep, with no run opening or closing) starts it)', async () =>
     withLimit(2, async () => {
       const card = await queuedCard('Swept verifiers', { verifyLenses: ['security'] });
       await finishedBy('sw', card);
@@ -610,9 +594,7 @@ describe('verification on finish', () => {
       expect(await hasSession(row.sessionId)).toBe(true);
     }));
 
-  // Bug caught: a waiting verifier launch whose only wake was a 30 s timer when the owner raised the
-  // running-agents limit. The write to the hub settings now starts it; nothing here calls a sweep.
-  test('raising the running-agents limit starts a waiting verifier with no sweep and no run closing', async () =>
+  test('Medium: raising the running-agents limit starts a waiting verifier with no sweep and no run closing (bug: a waiting verifier launch whose only wake was a 30 s timer when the owner raised the running-agents limit. The write to the hub settings now starts it; nothing here calls a sweep)', async () =>
     withLimit(2, async () => {
       const card = await queuedCard('Raised limit', { verifyLenses: ['security'] });
       await finishedBy('rl', card);
@@ -622,11 +604,7 @@ describe('verification on finish', () => {
       await until(async () => ((await hasSession(row.sessionId)) ? true : undefined));
     }));
 
-  // Bug caught: a settings write that landed while the first start pass of a queued launch was still
-  // running woke nobody, because the user was recorded as having a waiting launch only after that
-  // pass; the launch then waited for an unrelated run to open or close. The pass is held here right
-  // after it read the old limit, the limit is raised, and only then does the pass finish.
-  test('a limit raised while the first start pass is still running starts the waiting verifier', async () =>
+  test('Medium: a limit raised while the first start pass is still running starts the waiting verifier (bug: a settings write that landed while the first start pass of a queued launch was still running woke nobody, because the user was recorded as having a waiting launch only after that pass; the launch then waited for an unrelated run to open or close. The pass is held here right after it read the old limit, the limit is raised, and only then does the pass finish)', async () =>
     withLimit(2, async () => {
       const card = await queuedCard('Raised during the pass', { verifyLenses: ['security'] });
       const read = Promise.withResolvers<undefined>();
@@ -661,11 +639,7 @@ describe('verification on finish', () => {
       }
     }));
 
-  // Bug caught (Chief, 2026-12-11): Pause, Stop and Kill did not reach the card's verifiers, and a
-  // held verifier recorded as ending without a verdict at once, so Resume could never finish the
-  // round. The owner's per-session buttons now act on one session (Chief, card #3801): the verifier's
-  // own Stop holds it, and a Stop on the lead leaves a running verifier going.
-  test('a Stop on a running verifier holds it, and Resume lets it finish the round', async () => {
+  test("Medium: a Stop on a running verifier holds it, and Resume lets it finish the round (bug: Pause, Stop and Kill did not reach the card's verifiers, and a held verifier recorded as ending without a verdict at once, so Resume could never finish the round. The owner's per-session buttons now act on one session (Chief, card #3801): the verifier's own Stop holds it, and a Stop on the lead leaves a running verifier going (Chief, 2026-12-11))", async () => {
     const card = await queuedCard('Stop on the verifier', { verifyLenses: ['security'] });
     await finishedBy('sv', card);
     const [verifier] = await verifierRuns(card, 1);
@@ -722,10 +696,7 @@ describe('verification on finish', () => {
       expect((await cardOf(card)).status).toBe('done');
     }));
 
-  // Bug caught (Chief, 2026-12-11): a killed verifier left its card in needsReview for good. A launch
-  // still waiting under the limit outlived a Kill of its lead, so the card waited for a verifier
-  // nothing would ever start.
-  test('a Kill of a running verifier ends it and leaves the card blocked on the lead', async () => {
+  test('Medium: a Kill of a running verifier ends it and leaves the card blocked on the lead (bug: a killed verifier left its card in needsReview for good. A launch still waiting under the limit outlived a Kill of its lead, so the card waited for a verifier nothing would ever start (Chief, 2026-12-11))', async () => {
     const card = await queuedCard('Kill the verifier', { verifyLenses: ['security'] });
     await finishedBy('kv', card);
     const [verifier] = await verifierRuns(card, 1);
@@ -754,10 +725,7 @@ describe('verification on finish', () => {
       expect(await hasSession(row.sessionId)).toBe(false);
     }));
 
-  // Bug caught (org change 2545): leads lost their org lines to the fixers, so a lead's pause_agent,
-  // stop_agent, kill_agent and resume_agent on its card's verifier were refused as "No such session".
-  // High tier (authorization): the reach is the hub verifiers a lead leads, and no other session.
-  test("a lead's pause, resume and kill reach the verifier of its card, and no other lead's", async () => {
+  test("High: a lead's pause, resume and kill reach the verifier of its card, and no other lead's (bug: leads lost their org lines to the fixers, so a lead's pause_agent, stop_agent, kill_agent and resume_agent on its card's verifier were refused as \"No such session\")", async () => {
     const card = await queuedCard('Lead holds', { verifyLenses: ['security'] });
     const other = await queuedCard('Another lead', { verifyLenses: ['security'] });
     const { lead } = await finishedBy('lh', card);
@@ -786,9 +754,7 @@ describe('verification on finish', () => {
     expect(blocked.blockedBy).toBe('lead');
   });
 
-  // Bug caught: a failing verifier letting the card through, its findings not reaching the leader,
-  // or a verifier that ended without a verdict holding the round open forever.
-  test('a fail sends the card to its leader with every finding', async () => {
+  test('Medium: a fail sends the card to its leader with every finding (bug: a failing verifier letting the card through, its findings not reaching the leader, or a verifier that ended without a verdict holding the round open forever)', async () => {
     const card = await queuedCard('One fails', { verifyLenses: ['security', 'code'] });
     const { lead } = await finishedBy('of', card);
     const [first, second] = await verifierRuns(card, 2);
@@ -811,9 +777,7 @@ describe('verification on finish', () => {
     expect(woke).toContain('ended without a verdict');
   });
 
-  // Bug caught (card #3851): a worker finishing a lens-none card with needsReview left it there for
-  // good, as no verifier round starts for it and nothing else moves it.
-  test('a lens-none card finished to needsReview lands on done at once, and a lensed one still waits for its verifiers', async () => {
+  test('Medium: a lens-none card finished to needsReview lands on done at once, and a lensed one still waits for its verifiers (bug: a worker finishing a lens-none card with needsReview left it there for good, as no verifier round starts for it and nothing else moves it (card #3851))', async () => {
     const none = await queuedCard('Finish none', { verifyLenses: ['none'] });
     await finishedBy('fn', none, undefined, undefined, 'needsReview');
     expect((await cardOf(none)).status).toBe('done');
@@ -844,9 +808,7 @@ describe('verification on finish', () => {
     await verifierRuns(card, 2);
   });
 
-  // Bug caught: any session holding the tool (a verifier agent's other session) able to settle a
-  // card it was not launched to check.
-  test('submit_verdict is refused from a session not launched for the card', async () => {
+  test("High: submit_verdict is refused from a session not launched for the card (bug: any session holding the tool (a verifier agent's other session) able to settle a card it was not launched to check)", async () => {
     const card = await queuedCard('Guarded', { verifyLenses: ['security'] });
     await finishedBy('gd', card);
     await verifierRuns(card, 1);
@@ -857,12 +819,7 @@ describe('verification on finish', () => {
     expect((await cardOf(card)).status).toBe('needsReview');
   });
 
-  // Bug caught (card #574): a verifier session answered "Card not found" for the card it was
-  // launched to check, so claims citing its history went unchecked, and had no way to read the
-  // pull request's checks; and (fixer round 1) the reads granted per agent, widening the lens
-  // agent's normal sessions. High tier (authorization): the reach must stay that one card, for that
-  // session, and the grant must hold no write tool.
-  test('a verifier session reads its own card and the checks, and no other card', async () => {
+  test('High: a verifier session reads its own card and the checks, and no other card (bug: a verifier session answered "Card not found" for the card it was launched to check, so claims citing its history went unchecked, and had no way to read the pull request\'s checks; and (fixer round 1) the reads granted per agent, widening the lens agent\'s normal sessions)', async () => {
     const card = await queuedCard('Reader checks', { verifyLenses: ['reader'] });
     const other = await queuedCard('Not for the reader');
     await finishedBy('rd', card);
@@ -899,9 +856,7 @@ describe('verification on finish', () => {
     for (const read of ['read_task', 'pr_checks', 'ci_logs']) expect(ownNames).not.toContain(read);
   });
 
-  // Bug caught: the third fail still letting the leader send the card back; an escalation not
-  // reaching the leader's own lead, or stopping short of the owner at the top of the chain.
-  test('the third fail stops send-back, and escalation climbs to the owner', async () => {
+  test("High: the third fail stops send-back, and escalation climbs to the owner (bug: the third fail still letting the leader send the card back; an escalation not reaching the leader's own lead, or stopping short of the owner at the top of the chain)", async () => {
     const card = await queuedCard('Third fail', {
       verifyLenses: ['security'],
       failedVerifications: 2,
@@ -967,11 +922,7 @@ describe('the verification round follows each definition', () => {
       return found.length >= count ? found : undefined;
     });
 
-  // Bug caught: a verifier given no worktree and so unable to commit a fix; a reviewer-only
-  // definition given the worker's worktree; two fixers running in one worktree at once; the
-  // worktree taken from a fixer still mid-turn at settle, so the worker and the fixer write at once;
-  // the worktree left with a verifier after its run, so the worker's next send-back finds it gone.
-  test("a fixing definition takes the worker's worktree one at a time, a reviewing one gets none, and the worker gets it back when the round settles", async () => {
+  test("Medium: a fixing definition takes the worker's worktree one at a time, a reviewing one gets none, and the worker gets it back when the round settles (bug: a verifier given no worktree and so unable to commit a fix; a reviewer-only definition given the worker's worktree; two fixers running in one worktree at once; the worktree taken from a fixer still mid-turn at settle, so the worker and the fixer write at once; the worktree left with a verifier after its run, so the worker's next send-back finds it gone)", async () => {
     const [fixerA, fixerB] = w.fixerIds;
     if (fixerA === undefined || fixerB === undefined) throw new Error('two fixers');
     await setVerifiers([fixerA, fixerB, w.codeId]);
@@ -1034,10 +985,7 @@ describe('the verification round follows each definition', () => {
     }
   });
 
-  // Bug caught: the hand-back kept only in memory, so a hub restart between a round settling and
-  // its fixer's run ending left the worktree with the verifier session and the worker without its
-  // branch. Nothing here fires the settle event: the stored round and holder alone must do it.
-  test('a settled round whose worktree a verifier still holds is handed back to the worker with no settle event', async () => {
+  test("Medium: a settled round whose worktree a verifier still holds is handed back to the worker with no settle event (bug: the hand-back kept only in memory, so a hub restart between a round settling and its fixer's run ending left the worktree with the verifier session and the worker without its branch. Nothing here fires the settle event: the stored round and holder alone must do it)", async () => {
     const [fixer] = w.fixerIds;
     if (fixer === undefined) throw new Error('a fixer');
     const worker = await startOwn(w.workerId, 'GATE rs-w work');
@@ -1088,10 +1036,7 @@ describe('the verification round follows each definition', () => {
     expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(worker.sessionId);
   });
 
-  // Bug caught: a settled round whose verifier holds a worktree while its worker already holds
-  // another live one retried the write the unique worktrees_session_live_key index refuses on every
-  // trigger (30-46 error logs a minute live), and never ended in a defined state.
-  test('High: a hand-back to a worker that already holds a live worktree writes nothing and logs no error, then happens once the worker is free', async () => {
+  test('High: a hand-back to a worker that already holds a live worktree writes nothing and logs no error, then happens once the worker is free (bug: a settled round whose verifier holds a worktree while its worker already holds another live one retried the write the unique worktrees_session_live_key index refuses on every trigger (30-46 error logs a minute live), and never ended in a defined state)', async () => {
     const [fixer] = w.fixerIds;
     if (fixer === undefined) throw new Error('a fixer');
     const worker = await startOwn(w.workerId, 'GATE hc-w work');
@@ -1167,9 +1112,7 @@ describe('the verification round follows each definition', () => {
     }
   });
 
-  // Bug caught: steering text in the launch ("Do not fix anything") overriding a definition that
-  // fixes; the card's exit test, claims or branch missing from the first message.
-  test('the first message holds the card, the exit test and the claims, and tells the verifier to follow its definition', async () => {
+  test('Medium: the first message holds the card, the exit test and the claims, and tells the verifier to follow its definition (bug: steering text in the launch ("Do not fix anything") overriding a definition that fixes; the card\'s exit test, claims or branch missing from the first message)', async () => {
     const card = await queuedCard('Brief', { verifyLenses: ['code'] });
     await finishedBy('br', card);
     const [verifier] = await verifierRuns(card, 1);
@@ -1218,8 +1161,7 @@ describe("a project's verification round limit", () => {
     }
   };
 
-  // Bug caught: the cap still fixed at 3 whatever the project says.
-  test('a limit of 2 stops send-back at the second fail', async () => {
+  test('Medium: a limit of 2 stops send-back at the second fail (bug: the cap still fixed at 3 whatever the project says)', async () => {
     await withLimit(2, async () => {
       const { card, lead } = await failOnce('lim2', 1);
       expect((await cardOf(card)).failedVerifications).toBe(2);
@@ -1229,9 +1171,7 @@ describe("a project's verification round limit", () => {
     });
   });
 
-  // Bug caught: a project with no limit (Neutrino) still refused send-back after 3 fails, or the
-  // note telling the lead the project has no limit missing.
-  test('no limit never refuses send-back, however many rounds failed', async () => {
+  test('Medium: no limit never refuses send-back, however many rounds failed (bug: a project with no limit (Neutrino) still refused send-back after 3 fails, or the note telling the lead the project has no limit missing)', async () => {
     await withLimit(null, async () => {
       const { card, lead } = await failOnce('limnone', 5);
       expect((await cardOf(card)).failedVerifications).toBe(6);
@@ -1249,9 +1189,7 @@ describe("a project's verification round limit", () => {
 });
 
 describe('the spike time box', () => {
-  // Bug caught: no wake when the box runs out, a wake without the fallback, or a wake for a spike
-  // that already left inProgress; a deadline kept only in memory (it is read from tasks.timeBoxAt).
-  test('wakes the accepting session once the box runs out, and nobody once the card moved on', async () => {
+  test('Medium: wakes the accepting session once the box runs out, and nobody once the card moved on (bug: no wake when the box runs out, a wake without the fallback, or a wake for a spike that already left inProgress; a deadline kept only in memory (it is read from tasks.timeBoxAt))', async () => {
     const notes = `${predictedLine('yes')}\n${timeBoxLine(5, 'fake the data')}`;
     const [ticking, left] = [
       await queuedCard('Spike ticking', { notes }),

@@ -181,11 +181,7 @@ const noSecret = (said: Array<string>, secrets: Array<string>): void => {
 };
 
 describe('Connect', () => {
-  // High tier (secrets, untrusted input). Bug caught: the settings not reaching the authorize
-  // address (Google's access_type=offline, prompt=consent), PKCE or state missing from it, the code
-  // exchanged without the verifier or client secret, tokens not stored, or a secret in an answer,
-  // a push or a log line.
-  test('signs a server in with the client the owner entered, extra parameters included, and keeps every secret out', async () => {
+  test("High: signs a server in with the client the owner entered, extra parameters included, and keeps every secret out (bug: the settings not reaching the authorize address (Google's access_type=offline, prompt=consent), PKCE or state missing from it, the code exchanged without the verifier or client secret, tokens not stored, or a secret in an answer, a push or a log line)", async () => {
     logged = [];
     const scene = await setup();
     const settings = {
@@ -277,9 +273,7 @@ describe('Connect', () => {
     }
   });
 
-  // High tier. Bug caught: a server that only offers dynamic registration being unusable, or the
-  // registered client sent a secret it does not have, or the registration kept before the code works.
-  test('registers a client with a server that offers dynamic registration, when no client ID is entered', async () => {
+  test('High: registers a client with a server that offers dynamic registration, when no client ID is entered (bug: a server that only offers dynamic registration being unusable, or the registered client sent a secret it does not have, or the registration kept before the code works)', async () => {
     const scene = await setup({ presetClient: null, registration: true });
     const authorizeUrl = await start(scene, {});
     expect(scene.provider.registrations).toHaveLength(1);
@@ -309,10 +303,7 @@ describe('Connect', () => {
     expect(refused.text).toContain('offers no dynamic client registration');
   });
 
-  // High tier. Bug caught: a typed Registration URL being ignored when no client ID is entered, so
-  // start fails with "offers no dynamic client registration" for a server that does register but does
-  // not advertise it, whether the addresses are typed (nothing published) or discovered.
-  test('registers through the entered Registration URL when no client ID is entered, with or without published metadata', async () => {
+  test('High: registers through the entered Registration URL when no client ID is entered, with or without published metadata (bug: a typed Registration URL being ignored when no client ID is entered, so start fails with "offers no dynamic client registration" for a server that does register but does not advertise it, whether the addresses are typed (nothing published) or discovered)', async () => {
     const registrationUrl = `https://provider.test.invalid/oauth/register`;
     const typed = {
       scope: null,
@@ -354,10 +345,7 @@ describe('Connect', () => {
     expect(without.provider.registrations).toHaveLength(0);
   });
 
-  // High tier. Bug caught: Slack's nested token answer failing the exchange, a never-expiring token
-  // refused or renewed, and a server that publishes no metadata having no way to renew (the typed
-  // token address lost).
-  test('connects through typed addresses and a nested token answer, keeping a token that never expires', async () => {
+  test("High: connects through typed addresses and a nested token answer, keeping a token that never expires (bug: Slack's nested token answer failing the exchange, a never-expiring token refused or renewed, and a server that publishes no metadata having no way to renew (the typed token address lost))", async () => {
     const scene = await setup({ publishMetadata: false, shape: 'neverExpires' });
     const settings = {
       scope: 'chat:write',
@@ -411,10 +399,7 @@ describe('Connect', () => {
     });
   });
 
-  // High tier (an unauthenticated route that signs an owner in). Bug caught: a state that works
-  // twice, works from a stranger, or for a request with no owner; a Connect started from a name the
-  // hub is not reached at; an extra parameter that overrides one of the flow's own.
-  test('refuses a replayed, unknown or foreign state, a host the hub is not set up for, and an extra parameter that overrides the flow', async () => {
+  test("High: refuses a replayed, unknown or foreign state, a host the hub is not set up for, and an extra parameter that overrides the flow (bug: a state that works twice, works from a stranger, or for a request with no owner; a Connect started from a name the hub is not reached at; an extra parameter that overrides one of the flow's own)", async () => {
     const scene = await setup({}, { apiKey: 'working-key-123' });
     const startPath = `${api}/mcp-servers/${scene.server.id}/oauth/start`;
     const stranger = await harness.newUser();
@@ -458,10 +443,7 @@ describe('Connect', () => {
     expect(await viewOf(scene)).toMatchObject({ auth: 'oauth', hasKey: false });
   });
 
-  // High tier (an unauthenticated route that signs an owner in). Bug caught: an answer from the
-  // wrong authorization server (RFC 9207 mix-up), or with no `iss` where the provider promises one,
-  // being exchanged or stored.
-  test('refuses a redirect from another issuer', async () => {
+  test('High: refuses a redirect from another issuer (bug: an answer from the wrong authorization server (RFC 9207 mix-up), or with no `iss` where the provider promises one, being exchanged or stored)', async () => {
     const withIssuer = async (iss: string | null, strict: boolean): Promise<string> => {
       const scene = await setup({ issuerParameterRequired: strict });
       const back = new URL(scene.provider.authorize(await start(scene)));
@@ -481,9 +463,7 @@ describe('Connect', () => {
     expect(await withIssuer(null, false)).toContain('oauth=connected');
   });
 
-  // High tier. Bug caught: a redirect with no code being exchanged or stored; a server whose address
-  // was edited after the Connect began receiving the sign-in that was made for the old address.
-  test('refuses a redirect with no code, and a server edited since the Connect began', async () => {
+  test('High: refuses a redirect with no code, and a server edited since the Connect began (bug: a redirect with no code being exchanged or stored; a server whose address was edited after the Connect began receiving the sign-in that was made for the old address)', async () => {
     const empty = await setup();
     // the provider's answer carries no code
     const noCode = new URL(empty.provider.authorize(await start(empty)));
@@ -511,10 +491,7 @@ describe('Connect', () => {
     });
   });
 
-  // High tier (data shown from a sealed secret). Bug caught: the secret-held, expiry and renewable
-  // facts read from the last Connect's result or a stale column instead of the stored sign-in, an
-  // expiry that does not follow the stored token, or the sealed values leaking into the view.
-  test('shows what the stored sign-in holds: client secret, expiry and whether it renews', async () => {
+  test("High: shows what the stored sign-in holds: client secret, expiry and whether it renews (bug: the secret-held, expiry and renewable facts read from the last Connect's result or a stale column instead of the stored sign-in, an expiry that does not follow the stored token, or the sealed values leaking into the view)", async () => {
     const none = await setup();
     expect(await viewOf(none)).toMatchObject({
       oauthClientSecretHeld: false,
@@ -581,9 +558,7 @@ describe('Connect', () => {
     });
   });
 
-  // High tier. Bug caught: oauthConnectResult keeping "connected" after the sign-in it described was
-  // removed, replaced by a pasted token or swapped for an API key, so the view showed a wrong state.
-  test('drops the last Connect result with the sign-in it was about', async () => {
+  test('High: drops the last Connect result with the sign-in it was about (bug: oauthConnectResult keeping "connected" after the sign-in it described was removed, replaced by a pasted token or swapped for an API key, so the view showed a wrong state)', async () => {
     const scene = await setup();
     const connect = async (): Promise<void> => {
       expect(await approve(scene, await start(scene))).toContain('oauth=connected');
@@ -621,10 +596,7 @@ describe('Connect', () => {
     ).toMatchObject({ auth: 'oauth', oauthConnectResult: { ok: true } });
   });
 
-  // High tier. Bug caught: a Connect that fails (refused on the provider's page, a token that
-  // expires with no refresh token, a state past its ten minutes) replacing or clearing the working
-  // sign-in, or leaving the other tab with no word of why; a failure's text carrying a secret.
-  test('keeps the working sign-in and tells the owner why when a Connect fails', async () => {
+  test("High: keeps the working sign-in and tells the owner why when a Connect fails (bug: a Connect that fails (refused on the provider's page, a token that expires with no refresh token, a state past its ten minutes) replacing or clearing the working sign-in, or leaving the other tab with no word of why; a failure's text carrying a secret)", async () => {
     logged = [];
     const scene = await setup({ shape: 'noRefresh' }, { apiKey: 'working-key-123' });
     const socket = harness.connect(scene.user);
@@ -685,9 +657,7 @@ describe('Connect', () => {
     }
   });
 
-  // Bug caught: a provider's form-encoded error text ("+" for a space) stored undecoded, so the
-  // owner read "The+user+denied+the+request".
-  test("stores the provider's error text with its spaces and %-escapes decoded", async () => {
+  test('High: stores the provider\'s error text with its spaces and %-escapes decoded (bug: a provider\'s form-encoded error text ("+" for a space) stored undecoded, so the owner read "The+user+denied+the+request")', async () => {
     const scene = await setup({ shape: 'noRefresh' });
     const denied = new URL(
       scene.provider.authorize(await start(scene), {

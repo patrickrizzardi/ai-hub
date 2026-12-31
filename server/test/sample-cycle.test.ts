@@ -94,11 +94,7 @@ const advance = (world: World, seconds: number): void => {
 };
 
 describe('takeSample', () => {
-  // Bug caught: a rate that counts a process's whole life instead of the interval, drops the CPU of a
-  // short command that ended between two cycles (it reaches the parent as waited-for time), goes
-  // negative when a pid is reused, or reads a first cycle as a burst; a machine rate off by the
-  // core count; a container's CPU taken from the wrong counter; memory counted with the page cache.
-  test('CPU is the change between cycles, short commands included, never negative', async () => {
+  test("High: CPU is the change between cycles, short commands included, never negative (bug: a rate that counts a process's whole life instead of the interval, drops the CPU of a short command that ended between two cycles (it reaches the parent as waited-for time), goes negative when a pid is reused, or reads a first cycle as a burst; a machine rate off by the core count; a container's CPU taken from the wrong counter; memory counted with the page cache)", async () => {
     const world = worldOver();
     await proc.set({ pid: 10, parentPid: 1, name: 'bwrap', utime: 100, rssPages: 100 });
     await proc.set({ pid: 12, parentPid: 10, name: 'claude', utime: 500, rssPages: 300 });
@@ -188,11 +184,7 @@ describe('takeSample', () => {
     expect(third.sample.services[0]?.cpuCores).toBe(0);
   });
 
-  // Bug caught: a daemon that is down (or a container that fails) taking the sessions, or the whole
-  // cycle, with it; a failure with no message the Machine tab can show; /proc unreadable failing
-  // the cycle instead of leaving the machine out; a session whose run ended before the walk, or
-  // whose row is gone, counted.
-  test('a source that fails costs only its figures and is named', async () => {
+  test('High: a source that fails costs only its figures and is named (bug: a daemon that is down (or a container that fails) taking the sessions, or the whole cycle, with it; a failure with no message the Machine tab can show; /proc unreadable failing the cycle instead of leaving the machine out; a session whose run ended before the walk, or whose row is gone, counted)', async () => {
     const endedRun = crypto.randomUUID();
     const rowless = crypto.randomUUID();
     const world = worldOver({

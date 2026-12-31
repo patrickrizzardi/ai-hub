@@ -192,9 +192,7 @@ describe('context window backfill', () => {
     expect(await storedPeak(open)).toEqual({ tokens: 120_000, window: 200_000 });
   });
 
-  // Bug caught (High, data integrity): guessing a peak session writes another session's window
-  // onto a run.
-  test('a run whose peak session is ambiguous, gone, or has no judgeable transcript is listed and left alone', async () => {
+  test("High: a run whose peak session is ambiguous, gone, or has no judgeable transcript is listed and left alone (bug: guessing a peak session writes another session's window onto a run)", async () => {
     const ambiguousRoot = await newSession(210_000);
     await addEntry(ambiguousRoot, HAIKU_5_5);
     const twin = await newSession(210_000, ambiguousRoot);
@@ -225,9 +223,7 @@ describe('context window backfill', () => {
     }
   });
 
-  // Bug caught (High, data integrity): peakContextAgentName is a snapshot, so requiring it to match
-  // skips a run whose agent was renamed since it settled; it only narrows twins.
-  test('a run whose peak agent was renamed is still corrected, and the name picks between twins', async () => {
+  test('High: a run whose peak agent was renamed is still corrected, and the name picks between twins (bug: peakContextAgentName is a snapshot, so requiring it to match skips a run whose agent was renamed since it settled; it only narrows twins)', async () => {
     const { default: Agent } = await import('../database/models/Agent');
     const { default: Session } = await import('../database/models/Session');
     const renamed = await Agent.create({

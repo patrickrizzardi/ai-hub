@@ -129,10 +129,7 @@ const storedState = async (scene: Scene): Promise<Record<string, unknown>> => {
 };
 
 describe('an MCP server that signs in with OAuth', () => {
-  // High tier (secrets). Bug caught: a view or push carrying the secret, refresh token or access
-  // token; the sign-in not sealed as a secret of its own kind; a first connection that sends no
-  // token or the wrong one; the client secret sent anywhere but the token endpoint's POST body.
-  test('is shown by its client ID only, connects with a token fresh from the endpoint, and keeps the sign-in sealed', async () => {
+  test("High: is shown by its client ID only, connects with a token fresh from the endpoint, and keeps the sign-in sealed (bug: a view or push carrying the secret, refresh token or access token; the sign-in not sealed as a secret of its own kind; a first connection that sends no token or the wrong one; the client secret sent anywhere but the token endpoint's POST body)", async () => {
     logged = [];
     const scene = await setup();
     expect(scene.server).toMatchObject({
@@ -198,11 +195,7 @@ describe('an MCP server that signs in with OAuth', () => {
     );
   });
 
-  // High tier (concurrency over a rotating credential). Bug caught: a refresh that keeps the old
-  // refresh token (the next refresh then fails for good), a token reused after it expires, or one
-  // renewed too late. Slack kills the old refresh token the moment the new one is issued, and the
-  // fake does too, so the second renewal succeeds only on the saved rotated token.
-  test('renews a token that is about to expire, and saves the rotated refresh token with it', async () => {
+  test('High: renews a token that is about to expire, and saves the rotated refresh token with it (bug: a refresh that keeps the old refresh token (the next refresh then fails for good), a token reused after it expires, or one renewed too late. Slack kills the old refresh token the moment the new one is issued, and the fake does too, so the second renewal succeeds only on the saved rotated token)', async () => {
     const scene = await setup({ expiresIn: 60 });
     expect((await test_(scene)).ok).toBe(true);
     const first = await storedState(scene);
@@ -219,9 +212,7 @@ describe('an MCP server that signs in with OAuth', () => {
     expect((await storedState(scene))['refreshToken']).toBe(scene.oauth.currentRefreshToken());
   });
 
-  // High tier. Bug caught: a 401 that fails the connection although a renewal would cure it, a retry
-  // that loops, or a renewal that does not replace the refused token.
-  test('on a 401 renews once and connects once more', async () => {
+  test('High: on a 401 renews once and connects once more (bug: a 401 that fails the connection although a renewal would cure it, a retry that loops, or a renewal that does not replace the refused token)', async () => {
     const scene = await setup();
     expect((await test_(scene)).ok).toBe(true);
     const refused = scene.mcp.authorizations.at(-1);
@@ -245,9 +236,7 @@ describe('an MCP server that signs in with OAuth', () => {
     expect(failed.error).toContain('server_error');
   });
 
-  // High tier. Bug caught: a connect that renews and retries in a loop against a server that
-  // refuses even the token it was just issued, or that reports it as a server with no tools.
-  test('on a 401 for the fresh token too, renews once, retries once and fails naming the 401', async () => {
+  test('High: on a 401 for the fresh token too, renews once, retries once and fails naming the 401 (bug: a connect that renews and retries in a loop against a server that refuses even the token it was just issued, or that reports it as a server with no tools)', async () => {
     const scene = await setup();
     scene.accepting.issuedTokens = false;
     scene.mcp.acceptOnly('revoked');
@@ -259,10 +248,7 @@ describe('an MCP server that signs in with OAuth', () => {
     expect(scene.mcp.authorizations).toHaveLength(2);
   });
 
-  // High tier (concurrency). Bug caught: two connections refreshing with the same refresh token at
-  // once, which makes one fail and can kill the link; a waiter that renews again instead of using
-  // the token the first one just made, whether the token was missing or refused.
-  test('makes one call to the token endpoint for connections that start together', async () => {
+  test('High: makes one call to the token endpoint for connections that start together (bug: two connections refreshing with the same refresh token at once, which makes one fail and can kill the link; a waiter that renews again instead of using the token the first one just made, whether the token was missing or refused)', async () => {
     const scene = await setup({ delayMs: 150 });
     const { default: McpServer } = await import('../database/models/McpServer');
     const { connectServer } = await import('../modules/mcp/connectServer');
@@ -288,10 +274,7 @@ describe('an MCP server that signs in with OAuth', () => {
     expect(scene.oauth.tokenRequests[1]?.refreshToken).not.toBe(scene.firstRefreshToken);
   });
 
-  // High tier (concurrency over a rotating credential). Bug caught: a token that dies inside a
-  // turn (the hourly job connects, runs minutes, then sends its message) failing the tool call
-  // instead of renewing; calls that 401 together each renewing.
-  test('renews and retries a tool call the server refuses with a 401, once', async () => {
+  test('High: renews and retries a tool call the server refuses with a 401, once (bug: a token that dies inside a turn (the hourly job connects, runs minutes, then sends its message) failing the tool call instead of renewing; calls that 401 together each renewing)', async () => {
     logged = [];
     const scene = await setup({ delayMs: 100 });
     const { default: McpServer } = await import('../database/models/McpServer');
@@ -331,9 +314,7 @@ describe('an MCP server that signs in with OAuth', () => {
     }
   });
 
-  // High tier. Bug caught: a retried tool call that is refused again (the server accepts the token
-  // to connect and refuses the call) retried once more, or returned as a success.
-  test('on a 401 mid-turn, a retried call refused again is the tool error, after one retry', async () => {
+  test('High: on a 401 mid-turn, a retried call refused again is the tool error, after one retry (bug: a retried tool call that is refused again (the server accepts the token to connect and refuses the call) retried once more, or returned as a success)', async () => {
     logged = [];
     const scene = await setup();
     const { default: McpServer } = await import('../database/models/McpServer');
@@ -355,8 +336,6 @@ describe('an MCP server that signs in with OAuth', () => {
     }
   });
 
-  // High tier. Bug caught: a retry that loops on a server that keeps refusing, and a failed renewal
-  // reported as a success or as the bare 401 with no word on what to do.
   test.each([
     ['a second 401 is the tool error', false, '401'],
     [
@@ -364,67 +343,68 @@ describe('an MCP server that signs in with OAuth', () => {
       true,
       GONE_MESSAGE('invalid_grant'),
     ],
-  ])('on a 401 mid-turn, %s', async (_what, refuseRenewal, expected) => {
-    logged = [];
-    const scene = await setup();
-    const { default: McpServer } = await import('../database/models/McpServer');
-    const { connectServer } = await import('../modules/mcp/connectServer');
-    const row = await McpServer.findByPk(scene.server.id);
-    if (row === null) throw new Error('the server is missing');
-    const connected = await connectServer(row);
-    if (!connected.ok) throw new Error(connected.error);
-    try {
-      scene.mcp.acceptOnly('revoked');
-      scene.accepting.issuedTokens = false;
-      if (refuseRenewal) scene.oauth.refuseWith('invalid_grant');
-      const authorizationsBefore = scene.mcp.authorizations.length;
-      const result = await connected.connection.call('make_model', { prompt: 'a cat' });
-      const text = JSON.stringify(result.content);
-      expect(result.isError).toBe(true);
-      expect(text).toContain(expected);
-      // one renewal attempt, and no retry loop: the refused call and at most one retried call
-      expect(scene.oauth.tokenRequests).toHaveLength(2);
-      expect(scene.mcp.authorizations.length - authorizationsBefore).toBeLessThanOrEqual(
-        refuseRenewal ? 1 : 4,
-      );
-      expectNoSecret([text, ...logged], scene.secrets());
-    } finally {
-      await connected.connection.close();
-    }
-  });
+  ])(
+    'High: on a 401 mid-turn, %s (bug: a retry that loops on a server that keeps refusing, and a failed renewal reported as a success or as the bare 401 with no word on what to do)',
+    async (_what, refuseRenewal, expected) => {
+      logged = [];
+      const scene = await setup();
+      const { default: McpServer } = await import('../database/models/McpServer');
+      const { connectServer } = await import('../modules/mcp/connectServer');
+      const row = await McpServer.findByPk(scene.server.id);
+      if (row === null) throw new Error('the server is missing');
+      const connected = await connectServer(row);
+      if (!connected.ok) throw new Error(connected.error);
+      try {
+        scene.mcp.acceptOnly('revoked');
+        scene.accepting.issuedTokens = false;
+        if (refuseRenewal) scene.oauth.refuseWith('invalid_grant');
+        const authorizationsBefore = scene.mcp.authorizations.length;
+        const result = await connected.connection.call('make_model', { prompt: 'a cat' });
+        const text = JSON.stringify(result.content);
+        expect(result.isError).toBe(true);
+        expect(text).toContain(expected);
+        // one renewal attempt, and no retry loop: the refused call and at most one retried call
+        expect(scene.oauth.tokenRequests).toHaveLength(2);
+        expect(scene.mcp.authorizations.length - authorizationsBefore).toBeLessThanOrEqual(
+          refuseRenewal ? 1 : 4,
+        );
+        expectNoSecret([text, ...logged], scene.secrets());
+      } finally {
+        await connected.connection.close();
+      }
+    },
+  );
 
-  // High tier (untrusted input). Bug caught: a refused refresh that is a server with no tools, a
-  // message that does not say what to do, Slack's 200-with-ok:false read as a success or as noise,
-  // and the secrets echoed back by the endpoint's own words.
   test.each([
     ['an OAuth invalid_grant', { slackStyle: false }, 'invalid_grant'],
     ["Slack's 200 ok:false", { slackStyle: true }, 'invalid_refresh_token'],
-  ])('shows %s as a failed server that says to sign in again', async (_what, options, code) => {
-    logged = [];
-    const scene = await setup(options);
-    scene.oauth.refuseWith(code, `no good: ${scene.clientSecret} ${scene.firstRefreshToken}`);
-    const result = await test_(scene);
-    expect(result).toEqual({ ok: false, tools: [], error: GONE_MESSAGE(code) });
-    const stored = view((await harness.api(scene.user, 'GET', `${api}/mcp-servers`)).json[0]);
-    expect(stored.testResult).toEqual(result);
-    expectNoSecret([JSON.stringify(result), ...logged], scene.secrets());
+  ])(
+    "High: shows %s as a failed server that says to sign in again (bug: a refused refresh that is a server with no tools, a message that does not say what to do, Slack's 200-with-ok:false read as a success or as noise, and the secrets echoed back by the endpoint's own words)",
+    async (_what, options, code) => {
+      logged = [];
+      const scene = await setup(options);
+      scene.oauth.refuseWith(code, `no good: ${scene.clientSecret} ${scene.firstRefreshToken}`);
+      const result = await test_(scene);
+      expect(result).toEqual({ ok: false, tools: [], error: GONE_MESSAGE(code) });
+      const stored = view((await harness.api(scene.user, 'GET', `${api}/mcp-servers`)).json[0]);
+      expect(stored.testResult).toEqual(result);
+      expectNoSecret([JSON.stringify(result), ...logged], scene.secrets());
 
-    // a turn tells the agent the server could not be reached, with the same words
-    const { default: McpServer } = await import('../database/models/McpServer');
-    const { connectTurnServers } = await import('../modules/mcp/turnServers');
-    const row = await McpServer.findByPk(scene.server.id);
-    if (row === null) throw new Error('the server is missing');
-    const turn = await connectTurnServers(
-      [{ ...row.toJSON(), database: null }],
-      new AbortController().signal,
-    );
-    expect(turn.toolNames).toEqual([]);
-    expect(turn.failures.join('\n')).toContain(GONE_MESSAGE(code));
-  });
+      // a turn tells the agent the server could not be reached, with the same words
+      const { default: McpServer } = await import('../database/models/McpServer');
+      const { connectTurnServers } = await import('../modules/mcp/turnServers');
+      const row = await McpServer.findByPk(scene.server.id);
+      if (row === null) throw new Error('the server is missing');
+      const turn = await connectTurnServers(
+        [{ ...row.toJSON(), database: null }],
+        new AbortController().signal,
+      );
+      expect(turn.toolNames).toEqual([]);
+      expect(turn.failures.join('\n')).toContain(GONE_MESSAGE(code));
+    },
+  );
 
-  // High tier (untrusted input). Bug caught: an answer from the token endpoint that is not a token
-  // (no access token, HTTP error page echoing the request) taken as a sign-in, or leaking it.
-  test('does not echo the sign-in when the token endpoint answers with garbage', async () => {
+  test('High: does not echo the sign-in when the token endpoint answers with garbage (bug: an answer from the token endpoint that is not a token (no access token, HTTP error page echoing the request) taken as a sign-in, or leaking it)', async () => {
     logged = [];
     const scene = await setup();
     remote.useRemoteFetch(async (input, init) => {
@@ -452,8 +432,6 @@ describe('the oauth field of an MCP server', () => {
       ...fields,
     });
 
-  // High tier (untrusted input). Bug caught: a half-filled, empty, mistyped or both-ways sign-in
-  // stored, or a refusal that does not name the field, or quotes the secret back.
   test.each([
     ['no clientId', { clientSecret: 'cs', refreshToken: 'rt' }, 'oauth.clientId'],
     ['no clientSecret', { clientId: 'id', refreshToken: 'rt' }, 'oauth.clientSecret'],
@@ -463,29 +441,29 @@ describe('the oauth field of an MCP server', () => {
     ['a number refreshToken', { ...good, refreshToken: 12_345 }, 'oauth.refreshToken'],
     ['a refresh token with a space', { ...good, refreshToken: 'two words' }, 'oauth.refreshToken'],
     ['an unknown field', { ...good, scope: 'x' }, 'oauth.scope'],
-  ])('refuses %s, naming the field', async (_what, oauth, path) => {
-    const user = await harness.newUser();
-    const refused = await create(user, { oauth });
-    expect(refused.status).toBe(400);
-    expect((refused.json.issues as Array<{ path: string }>).map((issue) => issue.path)).toContain(
-      path,
-    );
-    expect(refused.text).not.toContain('two words');
-    const patched = await harness.api(
-      user,
-      'PATCH',
-      `${api}/mcp-servers/${(await create(user, {})).json.id}`,
-      {
-        oauth,
-      },
-    );
-    expect(patched.status).toBe(400);
-  });
+  ])(
+    'High: refuses %s, naming the field (bug: a half-filled, empty, mistyped or both-ways sign-in stored, or a refusal that does not name the field, or quotes the secret back)',
+    async (_what, oauth, path) => {
+      const user = await harness.newUser();
+      const refused = await create(user, { oauth });
+      expect(refused.status).toBe(400);
+      expect((refused.json.issues as Array<{ path: string }>).map((issue) => issue.path)).toContain(
+        path,
+      );
+      expect(refused.text).not.toContain('two words');
+      const patched = await harness.api(
+        user,
+        'PATCH',
+        `${api}/mcp-servers/${(await create(user, {})).json.id}`,
+        {
+          oauth,
+        },
+      );
+      expect(patched.status).toBe(400);
+    },
+  );
 
-  // High tier (data integrity). Bug caught: a server with a key and an OAuth sign-in at once (the
-  // database refuses it with a 500 instead of the 400), the refusal not naming both fields, a switch
-  // that leaves the old secret behind, or a left-out field that clears what is stored.
-  test('is refused with an apiKey, and setting one way of signing in clears the other', async () => {
+  test('High: is refused with an apiKey, and setting one way of signing in clears the other (bug: a server with a key and an OAuth sign-in at once (the database refuses it with a 500 instead of the 400), the refusal not naming both fields, a switch that leaves the old secret behind, or a left-out field that clears what is stored)', async () => {
     const user = await harness.newUser();
     const both = await create(user, { apiKey: 'key_one', oauth: good });
     expect(both.status).toBe(400);
@@ -533,10 +511,7 @@ describe('the oauth field of an MCP server', () => {
     expect((await harness.api(user, 'DELETE', url)).status).toBe(204);
     expect(await Secret.count({ where: { userId: user, kind: 'mcp' } })).toBe(0);
   });
-  // High tier (secrets, authorization, an owner's write over a sealed value). Bug caught: the secret
-  // not removed, or the refresh token and client ID lost with it, the row not pushed, a stranger or
-  // an anonymous caller touching it, a damaged sign-in rewritten, or a secret in an answer or log.
-  test('forgets the client secret on request, keeping the client ID and refresh token, for the owner only', async () => {
+  test('High: forgets the client secret on request, keeping the client ID and refresh token, for the owner only (bug: the secret not removed, or the refresh token and client ID lost with it, the row not pushed, a stranger or an anonymous caller touching it, a damaged sign-in rewritten, or a secret in an answer or log)', async () => {
     logged = [];
     const scene = await setup();
     const url = `${api}/mcp-servers/${scene.server.id}/oauth/client-secret`;

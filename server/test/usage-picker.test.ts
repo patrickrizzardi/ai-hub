@@ -95,11 +95,6 @@ const rangeOf = async (range: UsageRangeName, tz: string, now: Date) => {
 };
 
 describe('the picker', () => {
-  /*
-   * Latency over every call, timeouts included, as a spread. Bug caught: a percentile that
-   * interpolates or picks the wrong rank (the 95th of one call must be that call; the median of an
-   * even count is the lower middle value, nearest rank), or timeouts left out of the latency.
-   */
   const spreads: Array<{
     name: string;
     calls: Array<CallFields>;
@@ -123,23 +118,21 @@ describe('the picker', () => {
       p95: 4000,
     },
   ];
-  test.each(spreads)('latency of $name', async ({ calls, avg, median, p95 }) => {
-    const userId = await h.newUser();
-    const agent = await h.newAgent(userId, { name: 'worker' });
-    for (const fields of calls) await call(userId, { ...fields, agent });
-    const answer = await tab(userId);
-    expect(answer.panel.latencyMs).toEqual({ average: avg, p95 });
-    expect(answer.tiles.latencyMs.average.value).toBe(avg);
-    expect(answer.tiles.latencyMs.p95.value).toBe(p95);
-    expect(answer.agents[0]?.latencyMs).toEqual({ avg, median, p95 });
-  });
+  test.each(spreads)(
+    'High: latency of $name (bug: a percentile that interpolates or picks the wrong rank (the 95th of one call must be that call; the median of an even count is the lower middle value, nearest rank), or timeouts left out of the latency)',
+    async ({ calls, avg, median, p95 }) => {
+      const userId = await h.newUser();
+      const agent = await h.newAgent(userId, { name: 'worker' });
+      for (const fields of calls) await call(userId, { ...fields, agent });
+      const answer = await tab(userId);
+      expect(answer.panel.latencyMs).toEqual({ average: avg, p95 });
+      expect(answer.tiles.latencyMs.average.value).toBe(avg);
+      expect(answer.tiles.latencyMs.p95.value).toBe(p95);
+      expect(answer.agents[0]?.latencyMs).toEqual({ avg, median, p95 });
+    },
+  );
 
-  /*
-   * Answered, timed out and errored are told apart, and add up. Bug caught: an errored call counted
-   * as answered or as a timeout, or a deleted agent's calls (agentId nulled) dropped from the agent
-   * rows so they stop adding up to the tile.
-   */
-  test('answered, timed out and errored add up to the calls, and the agents add up to the tile', async () => {
+  test("High: answered, timed out and errored add up to the calls, and the agents add up to the tile (bug: an errored call counted as answered or as a timeout, or a deleted agent's calls (agentId nulled) dropped from the agent rows so they stop adding up to the tile)", async () => {
     const userId = await h.newUser();
     const a = await h.newAgent(userId, { name: 'alpha' });
     const b = await h.newAgent(userId, { name: 'beta' });
@@ -163,12 +156,7 @@ describe('the picker', () => {
     expect(answer.agents.reduce((sum, row) => sum + row.calls, 0)).toBe(answer.tiles.calls.value);
   });
 
-  /*
-   * Two caps in one range. Bug caught: one blended timeout rate hiding that the 4 s cap times out
-   * far less than the 2.5 s one, or a cap change read from a hard-coded date, or marked on the wrong
-   * bucket.
-   */
-  test('two caps in force in one range: a rate for each, and the change marked', async () => {
+  test('High: two caps in force in one range: a rate for each, and the change marked (bug: one blended timeout rate hiding that the 4 s cap times out far less than the 2.5 s one, or a cap change read from a hard-coded date, or marked on the wrong bucket)', async () => {
     const userId = await h.newUser();
     const days = [4, 3, 2, 1];
     await call(userId, { cap: 2500, outcome: 'timeout', at: ago(days[0]! * DAY) });
@@ -191,11 +179,7 @@ describe('the picker', () => {
     expect(single.tiles.timedOut.caps).toEqual([]);
   });
 
-  /*
-   * Bug caught: a change at the first call of the range going unmarked because the comparison call
-   * is before the range (a lag taken over the range's own rows).
-   */
-  test('a cap change at the first call of the range is compared with the call before it', async () => {
+  test("High: a cap change at the first call of the range is compared with the call before it (bug: a change at the first call of the range going unmarked because the comparison call is before the range (a lag taken over the range's own rows))", async () => {
     const userId = await h.newUser();
     await call(userId, { cap: 2500, at: ago(2 * DAY) });
     await call(userId, { cap: 4000, at: ago(HOUR) });
@@ -206,12 +190,7 @@ describe('the picker', () => {
     expect(today.panel.caps).toEqual([{ timeoutMs: 4000, calls: 1, timedOut: 0, timeoutRate: 0 }]);
   });
 
-  /*
-   * Bug caught: picks per call averaged over every call (so timeouts, which pick none, dilute it),
-   * or a call that picked none left out of the share that picked none, or a call offered no rule
-   * adding to the offered rules and so lowering the share picked.
-   */
-  test('picks per call with a call that picked none, and offered rules picked with a call offered none', async () => {
+  test('High: picks per call with a call that picked none, and offered rules picked with a call offered none (bug: picks per call averaged over every call (so timeouts, which pick none, dilute it), or a call that picked none left out of the share that picked none, or a call offered no rule adding to the offered rules and so lowering the share picked)', async () => {
     const userId = await h.newUser();
     await call(userId, { offered: 4, picked: [1, 2] });
     await call(userId, { offered: 4, picked: [] });
@@ -229,12 +208,7 @@ describe('the picker', () => {
     expect(none).toEqual({ picked: 0, offered: 0, rate: null });
   });
 
-  /*
-   * Tokens by kind over every call, per answered call, and dollars. Bug caught: a call that
-   * reported no usage (a timeout) counted as a null that turns a sum into null, or the per-call
-   * average divided by every call.
-   */
-  test('tokens and estimated dollars', async () => {
+  test('High: tokens and estimated dollars (bug: a call that reported no usage (a timeout) counted as a null that turns a sum into null, or the per-call average divided by every call)', async () => {
     const userId = await h.newUser();
     await call(userId, { tokens: [10, 20, 30, 40], usd: 0.5 });
     await call(userId, { tokens: [30, 0, 10, 20], usd: 0.25 });
@@ -259,11 +233,7 @@ describe('the picker', () => {
     expect(agents?.tokens).toEqual({ avg: 80, median: 60, p95: 100 });
   });
 
-  /*
-   * Buckets in a time zone across a clock change. Bug caught: days cut at UTC midnight, or the
-   * 25-hour day of the fall back split or shifted so a call lands in the wrong day.
-   */
-  test('buckets are local days, and the day of a clock change is 25 hours', async () => {
+  test('High: buckets are local days, and the day of a clock change is 25 hours (bug: days cut at UTC midnight, or the 25-hour day of the fall back split or shifted so a call lands in the wrong day)', async () => {
     const userId = await h.newUser();
     // New York fell back on 1 November 2026: local days start 04:00Z on the 31st, 04:00Z on the
     // 1st (25 hours long), then 05:00Z on the 2nd
@@ -286,10 +256,6 @@ describe('the picker', () => {
     expect((await tab(userId, 'today', 'America/New_York')).size).toBe('hour');
   });
 
-  /*
-   * Bug caught: the calendar week cut at UTC Monday for a caller whose Monday started earlier, or
-   * `last` found by subtracting 168 hours, which is an hour off after a clock change.
-   */
   test.each([
     {
       name: 'Auckland, ahead of UTC',
@@ -312,13 +278,16 @@ describe('the picker', () => {
       week: '2026-11-02T05:00:00.000Z',
       last: ['2026-10-26T04:00:00.000Z', '2026-11-02T05:00:00.000Z'],
     },
-  ])('the week starts on Monday 00:00 in $name', async ({ tz, now, week, last }) => {
-    const thisWeek = await rangeOf('week', tz, now);
-    expect([thisWeek.from, thisWeek.to]).toEqual([week, now.toISOString()]);
-    expect(thisWeek.previous?.from).toBe(last[0]);
-    const lastWeek = await rangeOf('last', tz, now);
-    expect([lastWeek.from, lastWeek.to]).toEqual([last[0], last[1]]);
-  });
+  ])(
+    'High: the week starts on Monday 00:00 in $name (bug: the calendar week cut at UTC Monday for a caller whose Monday started earlier, or `last` found by subtracting 168 hours, which is an hour off after a clock change)',
+    async ({ tz, now, week, last }) => {
+      const thisWeek = await rangeOf('week', tz, now);
+      expect([thisWeek.from, thisWeek.to]).toEqual([week, now.toISOString()]);
+      expect(thisWeek.previous?.from).toBe(last[0]);
+      const lastWeek = await rangeOf('last', tz, now);
+      expect([lastWeek.from, lastWeek.to]).toEqual([last[0], last[1]]);
+    },
+  );
 
   test('a call at 01:00 Monday in Auckland is this week there and last week in UTC', async () => {
     const userId = await h.newUser();
@@ -333,10 +302,7 @@ describe('the picker', () => {
     expect(utc.map((a) => a.panel.calls)).toEqual([0, 2]);
   });
 
-  /*
-   * Bug caught: another user's calls, agents, rules or injections reaching this user's sums.
-   */
-  test("another user's calls and rules are never counted", async () => {
+  test("High: another user's calls and rules are never counted (bug: another user's calls, agents, rules or injections reaching this user's sums)", async () => {
     const mine = await h.newUser();
     const theirs = await h.newUser();
     const their = await h.newAgent(theirs, { name: 'theirs' });
@@ -359,12 +325,7 @@ describe('the endpoint', () => {
   const path = (query: Record<string, string>): string =>
     `/api/v1/usage/tabs/rules?${new URLSearchParams({ range: 'all', tz: 'UTC', ...query }).toString()}`;
 
-  /*
-   * Medium tier. Bug caught: the route not reached, an answer that does not match its contract, a
-   * purpose left out not defaulting to relevance, or a bad range or purpose answered with
-   * anything but a 400 on its field.
-   */
-  test('the answer, the default purpose and a bad range or purpose', async () => {
+  test('Medium: the answer, the default purpose and a bad range or purpose (bug: the route not reached, an answer that does not match its contract, a purpose left out not defaulting to relevance, or a bad range or purpose answered with anything but a 400 on its field)', async () => {
     const userId = await h.newUser();
     const agent = await h.newAgent(userId, { name: 'worker' });
     const rule = await h.newRule(userId, {
@@ -391,12 +352,7 @@ describe('the endpoint', () => {
     }
   });
 
-  /*
-   * Medium tier. Bug caught: the session-naming Haiku calls (purpose session-title) missing from
-   * the Usage figures or counted with the relevance picker's, so the owner cannot see what naming
-   * costs. The same endpoint answers for each purpose with that purpose's calls and tokens only.
-   */
-  test('session-title calls are counted under their own purpose and not under relevance', async () => {
+  test("Medium: session-title calls are counted under their own purpose and not under relevance (bug: the session-naming Haiku calls (purpose session-title) missing from the Usage figures or counted with the relevance picker's, so the owner cannot see what naming costs. The same endpoint answers for each purpose with that purpose's calls and tokens only)", async () => {
     const userId = await h.newUser();
     await call(userId, { tokens: [100, 0, 0, 10] });
     await call(userId, { purpose: 'session-title', tokens: [20, 0, 0, 5] });

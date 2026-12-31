@@ -5,10 +5,7 @@ import { CONSTRUCTION_ONLY_PORT, listenOnFreePort } from './harness';
 const SERVERS_AT_ONCE = 12;
 
 describe('the harness port handout', () => {
-  // Medium tier. Bug caught: two servers started at once handed the same port (a port probed free,
-  // released, then bound later), so one test file's requests reach another file's server or fail
-  // with EADDRINUSE. The kernel assigns the port at the server's own bind, so none is released first.
-  test('servers started at once each get a port of their own and answer on it', async () => {
+  test("Medium: servers started at once each get a port of their own and answer on it (bug: two servers started at once handed the same port (a port probed free, released, then bound later), so one test file's requests reach another file's server or fail with EADDRINUSE. The kernel assigns the port at the server's own bind, so none is released first)", async () => {
     const apps = Array.from({ length: SERVERS_AT_ONCE }, (_, index) => {
       const app = new YinzerFlow({ port: CONSTRUCTION_ONLY_PORT, host: '127.0.0.1' });
       app.get('/who', () => ({ index }));

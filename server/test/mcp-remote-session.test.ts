@@ -31,10 +31,7 @@ const connect = async (): Promise<RemoteConnection> => {
 };
 
 describe('a remote MCP server that lost its session', () => {
-  // High tier (failure handling). Bug caught: several calls that all find the session lost each
-  // making a new one and ending the one another call is using, so calls fail or run on a session
-  // that is closed under them; the fix is one replacement session that the calls share.
-  test('gets one replacement session, which the calls that found it lost all use', async () => {
+  test('High: gets one replacement session, which the calls that found it lost all use (bug: several calls that all find the session lost each making a new one and ending the one another call is using, so calls fail or run on a session that is closed under them; the fix is one replacement session that the calls share)', async () => {
     const connection = await connect();
     service.restart();
     const startedBefore = service.sessionsStarted();

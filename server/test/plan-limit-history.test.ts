@@ -115,14 +115,6 @@ const currentWeek = async (accountId: number): Promise<WeekReport | null> => {
 };
 
 describe('currentWeekReport', () => {
-  /*
-   * Bug caught, one per case: a week invented from nothing; an older report used while a newer one
-   * exists (pooling, or the first one read); a new report not replacing the old one's percent and
-   * tokens; a report's tokens counted from another start or end than its own week; thinking tokens
-   * added twice; another account's usage counted; a report read after `now` used; a report with no
-   * reset placed in a week; a report of a week that has reset used for the new week; a week with
-   * no usage handed back, which every share would be divided by.
-   */
   const cases: Array<{
     name: string;
     build: (account: { id: number; sessionId: string }) => Promise<void>;
@@ -210,7 +202,7 @@ describe('currentWeekReport', () => {
   ];
 
   for (const { name, build, answer } of cases) {
-    test(name, async () => {
+    test(`High: ${name} (bug: a week invented from nothing; an older report used while a newer one exists (pooling, or the first one read); a new report not replacing the old one's percent and tokens; a report's tokens counted from another start or end than its own week; thinking tokens added twice; another account's usage counted; a report read after \`now\` used; a report with no reset placed in a week; a report of a week that has reset used for the new week; a week with no usage handed back, which every share would be divided by)`, async () => {
       const account = await newAccount();
       await build(account);
       const week = await currentWeek(account.id);
@@ -234,12 +226,6 @@ const WEEK_RESET = 1_793_869_200; // 2026-11-05T09:00:00Z
 const FIVE_RESET = 1_793_534_400; // 2026-11-01T12:00:00Z
 
 describe('the recorder', () => {
-  /*
-   * Bug caught, one per case: a window missing from the first report's history; a row per API
-   * request instead of per change (an unchanged report written again); a percent change, or a new
-   * week whose percent happens to match, not recorded; a row invented for a window the report did
-   * not name; a report with two windows writing a row per window each time it is sent again; reports landing out of the order they were noted.
-   */
   const cases: Array<{
     name: string;
     reports: Array<Record<string, unknown>>;
@@ -323,7 +309,7 @@ describe('the recorder', () => {
   ];
 
   for (const { name, reports, stored } of cases) {
-    test(name, async () => {
+    test(`High: ${name} (bug: a window missing from the first report's history; a row per API request instead of per change (an unchanged report written again); a percent change, or a new week whose percent happens to match, not recorded; a row invented for a window the report did not name; a report with two windows writing a row per window each time it is sent again; reports landing out of the order they were noted)`, async () => {
       const { notePlanLimits, planLimitsSettled } = await import('../modules/claude/planLimits');
       const { listReports } = await import('../modules/claude/planLimitHistory');
       const { id } = await newAccount();
@@ -337,10 +323,7 @@ describe('the recorder', () => {
   }
 });
 
-// Bug caught: a listed report's tokens counted from a different start than the current week's (so
-// the list and the shares disagree), a report with no reset given tokens it cannot place, a report
-// read after now listed, or a 0% report divided by.
-test('the listed weekly reports carry the tokens the current week counts', async () => {
+test("High: the listed weekly reports carry the tokens the current week counts (bug: a listed report's tokens counted from a different start than the current week's (so the list and the shares disagree), a report with no reset given tokens it cannot place, a report read after now listed, or a 0% report divided by)", async () => {
   const { listWeeklyReports } = await import('../modules/claude/planLimitHistory');
   const account = await newAccount();
   await weekly(account.id, after(START, 0.5), 2);

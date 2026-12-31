@@ -152,11 +152,7 @@ const readRunning = async (
   return { id: view.id, status: view.status, output: view.output };
 };
 
-// High tier (secrets, data shown to the owner). Bugs caught: output that reaches the owner only
-// when the command ends; a secret split across two reads that is sent in two halves, each too short
-// to match, so a part of it leaks live; pieces out of order or at wrong offsets, which a client
-// appending them would show as scrambled text; a running row missing from the log.
-test('a running command is in the log and its scrubbed output arrives in order before it ends', async () => {
+test('High: a running command is in the log and its scrubbed output arrives in order before it ends (bug: output that reaches the owner only when the command ends; a secret split across two reads that is sent in two halves, each too short to match, so a part of it leaks live; pieces out of order or at wrong offsets, which a client appending them would show as scrambled text; a running row missing from the log)', async () => {
   const w = made;
   const firstHalf = w.keyLine.slice(0, 20);
   const secondHalf = w.keyLine.slice(20);

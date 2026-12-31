@@ -44,15 +44,11 @@ const rowAfterSandboxWrites = async (fileText: string): Promise<unknown> => {
   return (await EditorSettings.findByPk(userId))?.settings;
 };
 
-// High tier (data integrity; untrusted input). Bug caught: code in one project's sandbox writing
-// `{}` to the machine settings file and deleting every stored setting of the owner, in every project.
-test('a sandbox emptying its settings file leaves the stored row as it was', async () => {
+test("High: a sandbox emptying its settings file leaves the stored row as it was (bug: code in one project's sandbox writing `{}` to the machine settings file and deleting every stored setting of the owner, in every project)", async () => {
   expect(await rowAfterSandboxWrites('{}')).toEqual(STORED);
 });
 
-// High tier (untrusted input). Bug caught: a sandbox's unchecked theme name, switched-off chat flag
-// or out-of-range number reaching the row, with its one valid change kept.
-test('a sandbox write stores its valid change and none of its hostile values', async () => {
+test("High: a sandbox write stores its valid change and none of its hostile values (bug: a sandbox's unchecked theme name, switched-off chat flag or out-of-range number reaching the row, with its one valid change kept)", async () => {
   const row = await rowAfterSandboxWrites(
     JSON.stringify({
       ...STORED,
@@ -66,10 +62,7 @@ test('a sandbox write stores its valid change and none of its hostile values', a
   expect(row).toEqual({ ...STORED, 'editor.tabSize': 4 });
 });
 
-// Medium tier. Bug caught: a change the owner made in the editor reaching his stored row only at the
-// next 60 s tick, or only when the editor stops. The write to the settings file is the event; the
-// test stops the sync (finish) only after the row has the change.
-test('a write to the settings file is saved while the editor runs, with no timer tick', async () => {
+test('Medium: a write to the settings file is saved while the editor runs, with no timer tick (bug: a change the owner made in the editor reaching his stored row only at the next 60 s tick, or only when the editor stops. The write to the settings file is the event; the test stops the sync (finish) only after the row has the change)', async () => {
   const { default: EditorSettings } = await import('../database/models/EditorSettings');
   const { seedSettings } = await import('../modules/editor/settings');
   const userId = await h.newUser();

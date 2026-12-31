@@ -144,9 +144,7 @@ describe('GET /rule-sync/conflicts', () => {
     await moveCard(owner, await cardOf(ownerSide, 'cancelled'), { to: 'cancelled' });
   });
 
-  // Bug caught: the Inbox diff showing text from the card's notes (cut at 20,000 characters) instead
-  // of the whole texts, or listing a conflict that is decided or cancelled and so has nothing to ask.
-  test('lists only the open conflict, with both texts whole', async () => {
+  test("Medium: lists only the open conflict, with both texts whole (bug: the Inbox diff showing text from the card's notes (cut at 20,000 characters) instead of the whole texts, or listing a conflict that is decided or cancelled and so has nothing to ask)", async () => {
     const answer = await h.api(owner, 'GET', '/api/v1/rule-sync/conflicts');
     expect(answer.status).toBe(200);
     expect(answer.json).toEqual({
@@ -163,8 +161,7 @@ describe('GET /rule-sync/conflicts', () => {
     expect(HUB_LONG.length).toBeGreaterThan(20_000);
   });
 
-  // Bug caught (authorization): another user's conflict, with their rule text, listed to the caller.
-  test('lists only the caller’s own conflicts', async () => {
+  test("High: lists only the caller’s own conflicts (bug: another user's conflict, with their rule text, listed to the caller)", async () => {
     const theirs = await h.api(stranger, 'GET', '/api/v1/rule-sync/conflicts');
     expect(theirs.status).toBe(200);
     const strangerConflicts = theirs.json.conflicts as Array<{
@@ -177,10 +174,7 @@ describe('GET /rule-sync/conflicts', () => {
     expect(JSON.stringify(mine.json)).not.toContain('secret');
   });
 
-  // Bug caught: a conflict that vanishes from the Inbox when its project is not in a readable git
-  // state (the list must read the record, not the repository). The state is set after the sync pass
-  // filed the card: a pass cannot file a conflict on a project it cannot read.
-  test('an open conflict is still listed when its project has failed', async () => {
+  test('Medium: an open conflict is still listed when its project has failed (bug: a conflict that vanishes from the Inbox when its project is not in a readable git state (the list must read the record, not the repository). The state is set after the sync pass filed the card: a pass cannot file a conflict on a project it cannot read)', async () => {
     const row = await Project.findByPk(ownerSide.projectId);
     await row?.update({ status: 'failed', failure: 'The clone failed' });
     const answer = await h.api(owner, 'GET', '/api/v1/rule-sync/conflicts');

@@ -123,9 +123,7 @@ const ask = async (requests: Array<Record<string, unknown>>, projectId?: number)
   textOf(await w.recon('recon', { requests, ...(projectId === undefined ? {} : { projectId }) }));
 
 describe('recon', () => {
-  // Bug caught: a citation off by one line, a missing or wrong commit sha (so a worker trusts lines
-  // that moved), or a cut excerpt that does not say it was cut and how to read on.
-  test('a file is read as numbered lines at the project commit, capped, and cited', async () => {
+  test('Medium: a file is read as numbered lines at the project commit, capped, and cited (bug: a citation off by one line, a missing or wrong commit sha (so a worker trusts lines that moved), or a cut excerpt that does not say it was cut and how to read on)', async () => {
     const first = await ask([{ path: 'src/long.ts' }]);
     expect(first).toContain(`read at commit ${w.sha}`);
     expect(first).toContain('src/long.ts lines 1-200 of 250:');
@@ -144,9 +142,7 @@ describe('recon', () => {
     ).toBe(true);
   });
 
-  // Bug caught: a path that climbs out of the repository (or an absolute one) reading something it
-  // must not, or a refusal that gives no reason and still lists a citation.
-  test('a path outside the repository is refused with the reason and cited as nothing', async () => {
+  test('Medium: a path outside the repository is refused with the reason and cited as nothing (bug: a path that climbs out of the repository (or an absolute one) reading something it must not, or a refusal that gives no reason and still lists a citation)', async () => {
     const text = await ask([
       { path: '../../etc/passwd' },
       { path: '/etc/passwd' },
@@ -159,9 +155,7 @@ describe('recon', () => {
     expect(text).not.toContain('root:');
   });
 
-  // Bug caught: a grep flooding the answer with every hit, hits without a path and line, a hit
-  // cited at the wrong place, or `in` searching the whole repository anyway.
-  test('grep hits are capped at 50, cited per line, and narrowed by in', async () => {
+  test('Medium: grep hits are capped at 50, cited per line, and narrowed by in (bug: a grep flooding the answer with every hit, hits without a path and line, a hit cited at the wrong place, or `in` searching the whole repository anyway)', async () => {
     const all = await ask([{ grep: 'needle' }]);
     expect(all).toContain('grep "needle": 50 matches, the first 50 of more');
     expect(
@@ -174,9 +168,7 @@ describe('recon', () => {
     expect(narrow).toContain('refused. git cannot use "(" as an extended regular expression');
   });
 
-  // Bug caught: a project the hub holds no repository of throwing or answering with a sha and
-  // citations that name nothing, instead of the one line saying nothing was read.
-  test('a project with no repository the hub reads answers one line, no sha, no citations', async () => {
+  test('Medium: a project with no repository the hub reads answers one line, no sha, no citations (bug: a project the hub holds no repository of throwing or answering with a sha and citations that name nothing, instead of the one line saying nothing was read)', async () => {
     const text = await ask([{ path: 'src/a.ts' }], w.legacy);
     expect(text).toBe(
       'Recon read nothing: The hub has no repository of project legacy that it can read (the project is not on the hub layout yet), so there is no commit to cite.\ncitations: none',

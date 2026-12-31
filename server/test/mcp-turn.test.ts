@@ -144,10 +144,7 @@ const instanceOf = (name: string): McpSdkServerConfigWithInstance => {
 };
 
 describe('a work turn with an MCP server attached', () => {
-  // High tier (secrets, forwarding). Bug caught: tools missing from the run's list or allowed list,
-  // a schema changed on the way to the model, a call without the owner's key or with a changed
-  // result, the key reaching the agent's process (environment, arguments, prompt) or a log line.
-  test('gives the run the remote tools, forwards its calls with the key and keeps the key out of the process', async () => {
+  test("High: gives the run the remote tools, forwards its calls with the key and keeps the key out of the process (bug: tools missing from the run's list or allowed list, a schema changed on the way to the model, a call without the owner's key or with a changed result, the key reaching the agent's process (environment, arguments, prompt) or a log line)", async () => {
     logged = [];
     const options = await turnOptions([{ name: 'meshy', apiKey: KEY }]);
     let seenTools: Array<{ name: string; inputSchema: unknown; _meta?: unknown }> = [];
@@ -188,9 +185,7 @@ describe('a work turn with an MCP server attached', () => {
     expect(logged.join('\n')).not.toContain(KEY);
   });
 
-  // High tier (authorization). Bug caught: a consultant, which holds only read tools, being handed
-  // an agent's remote servers.
-  test('gives a consult session none', async () => {
+  test("High: gives a consult session none (bug: a consultant, which holds only read tools, being handed an agent's remote servers)", async () => {
     const options = await turnOptions([{ name: 'meshy_two', apiKey: KEY }], 'consult');
     expect(options.remoteMcp).toBeUndefined();
     await turn(options);
@@ -198,9 +193,7 @@ describe('a work turn with an MCP server attached', () => {
     expect(Object.keys((started['mcpServers'] as object | undefined) ?? {})).toEqual([]);
   });
 
-  // High tier (failure handling). Bug caught: a server that refuses the key stopping the turn, or its
-  // tools dropped with the agent never told, or the refusal's text leaking the key.
-  test('still runs when a server refuses its key, and tells the agent which one and why', async () => {
+  test("High: still runs when a server refuses its key, and tells the agent which one and why (bug: a server that refuses the key stopping the turn, or its tools dropped with the agent never told, or the refusal's text leaking the key)", async () => {
     logged = [];
     const wrongKey = `${KEY}_wrong`;
     const options = await turnOptions([
@@ -225,9 +218,7 @@ describe('a work turn with an MCP server attached', () => {
     expect(logged.join('\n')).not.toContain(wrongKey);
   });
 
-  // High tier (failure handling). Bug caught: a failed call throwing past the turn, or answering with
-  // text that does not name the server or the failure.
-  test('answers a call that fails as an error result naming the server', async () => {
+  test('High: answers a call that fails as an error result naming the server (bug: a failed call throwing past the turn, or answering with text that does not name the server or the failure)', async () => {
     const options = await turnOptions([{ name: 'meshy_calls', apiKey: KEY }]);
     let called: Awaited<ReturnType<Client['callTool']>> | null = null;
     whileOpen = async () => {

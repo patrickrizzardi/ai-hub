@@ -157,10 +157,7 @@ const storedPaused = async (sessionId: string): Promise<boolean> =>
   (await Session.findByPk(sessionId, { attributes: ['paused'] }))?.paused === true;
 
 describe('held messages across a restart', () => {
-  // Bug caught: a file attached to a held message lost, a PDF not read back as its base64 bytes or
-  // another kind not as its text (the model would get the wrong content after a restart), or its
-  // links dropped.
-  test('a held message keeps its files, a PDF as bytes and the rest as text', async () => {
+  test('High: a held message keeps its files, a PDF as bytes and the rest as text (bug: a file attached to a held message lost, a PDF not read back as its base64 bytes or another kind not as its text (the model would get the wrong content after a restart), or its links dropped)', async () => {
     const sessionId = await seedSession(userId, accountId);
     const pdfId = crypto.randomUUID();
     const csvId = crypto.randomUUID();
@@ -234,14 +231,7 @@ describe('held messages across a restart', () => {
     });
   });
 
-  // Bug caught (#850, Chief: "after the restart when i hit resume all they all didnt resume"): a
-  // restart dropped every held message, so Resume all freed sessions with nothing to start a run
-  // with. Pause all with a session cut at its tool call (its carry-on message held), one the owner
-  // paused with an owner message and a dispatcher message held, one an agent paused, and an idle one
-  // that holds nothing; after the restart each is still paused with the same messages in the same
-  // order, Resume all starts exactly one run for each session that held something, the agent's pause
-  // included (Chief, 2026-12-24), and a second restart delivers nothing again.
-  test('Pause all, owner pause and agent pause keep their messages; Resume all starts each once', async () => {
+  test('High: Pause all, owner pause and agent pause keep their messages; Resume all starts each once (bug: "after the restart when i hit resume all they all didnt resume"; a restart dropped every held message, so Resume all freed sessions with nothing to start a run with. Pause all with a session cut at its tool call (its carry-on message held), one the owner paused with an owner message and a dispatcher message held, one an agent paused, and an idle one that holds nothing; after the restart each is still paused with the same messages in the same order, Resume all starts exactly one run for each session that held something, the agent\'s pause included (Chief, 2026-12-24), and a second restart delivers nothing again (#850, Chief))', async () => {
     const cut = await seedSession(userId, accountId);
     const ownerPaused = await seedSession(userId, accountId);
     const agentPaused = await seedSession(userId, accountId);
@@ -316,10 +306,7 @@ describe('held messages across a restart', () => {
     expect(again.get(agentPaused)?.prompts).toEqual([]);
   });
 
-  // Bug caught: a hub that died after a resume reached the database but before its messages were
-  // handed over, which left them stored for a session nothing held (never delivered), or delivered
-  // twice. They are handed over once, when the app is up.
-  test('messages stored for a session nothing holds are handed over once at start', async () => {
+  test('High: messages stored for a session nothing holds are handed over once at start (bug: a hub that died after a resume reached the database but before its messages were handed over, which left them stored for a session nothing held (never delivered), or delivered twice. They are handed over once, when the app is up)', async () => {
     const sessionId = await seedSession(userId, accountId);
     await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
     deliverTo(sessionId, 'stuck one', recorder().start);
@@ -339,9 +326,7 @@ describe('held messages across a restart', () => {
     expect(await storedCount(sessionId)).toBe(0);
   });
 
-  // Bug caught: Resume all stopped by one session whose agent is gone (its starter cannot be
-  // built), or that session's messages deleted. The others resume; its messages stay stored.
-  test('Resume all skips a session that cannot start and keeps its stored messages', async () => {
+  test("High: Resume all skips a session that cannot start and keeps its stored messages (bug: Resume all stopped by one session whose agent is gone (its starter cannot be built), or that session's messages deleted. The others resume; its messages stay stored)", async () => {
     const broken = await seedSession(userId, accountId);
     const fine = await seedSession(userId, accountId);
     for (const sessionId of [broken, fine]) {
@@ -364,10 +349,7 @@ describe('held messages across a restart', () => {
     expect(await storedCount(broken)).toBe(3);
   });
 
-  // Bug caught (found in review of #850): Resume all after a restart handed the sessions over in
-  // UUID order, not the order each was first held, so the owner's pauses were resumed in a shuffled
-  // order. The ids are chosen so that their sort order is the reverse of the order they were held.
-  test('after a restart Resume all hands sessions over in the order each was first held', async () => {
+  test("High: after a restart Resume all hands sessions over in the order each was first held (bug: Resume all after a restart handed the sessions over in UUID order, not the order each was first held, so the owner's pauses were resumed in a shuffled order. The ids are chosen so that their sort order is the reverse of the order they were held (found in review of #850))", async () => {
     const [low, middle, high] = [
       crypto.randomUUID(),
       crypto.randomUUID(),
@@ -405,10 +387,7 @@ describe('held messages across a restart', () => {
     expect(startedOrder).toEqual(heldOrder);
   });
 
-  // Bug caught (found in review of #850): a write that failed twice for a message nobody waited on
-  // (a hub nudge) was kept and then made the next, unrelated sender's flushed() reject, telling it
-  // its message was held in memory only when it was stored. A later hold must be reported as stored.
-  test('a held write that failed earlier does not fail a later sender', async () => {
+  test("High: a held write that failed earlier does not fail a later sender (bug: a write that failed twice for a message nobody waited on (a hub nudge) was kept and then made the next, unrelated sender's flushed() reject, telling it its message was held in memory only when it was stored. A later hold must be reported as stored (found in review of #850))", async () => {
     const sessionId = await seedSession(userId, accountId);
     await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
     const realQuery = sequelize.query.bind(sequelize) as (...args: Array<unknown>) => unknown;
@@ -432,9 +411,7 @@ describe('held messages across a restart', () => {
     expect(await storedCount(sessionId)).toBe(1);
   });
 
-  // Bug caught (found in review of #850): an insert that committed but whose answer was lost was tried
-  // again, hit the primary key and was reported as "could not be stored" for a message that is stored.
-  test('an insert that committed but lost its answer is not reported as a failed store', async () => {
+  test('High: an insert that committed but lost its answer is not reported as a failed store (bug: an insert that committed but whose answer was lost was tried again, hit the primary key and was reported as "could not be stored" for a message that is stored (found in review of #850))', async () => {
     const sessionId = await seedSession(userId, accountId);
     await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
     const realQuery = sequelize.query.bind(sequelize) as (
@@ -460,9 +437,7 @@ describe('held messages across a restart', () => {
     expect(await storedCount(sessionId)).toBe(1);
   });
 
-  // Bug caught: a kill that leaves its dropped messages stored, so the next restart brings back what
-  // the owner killed; and kill_agent's kept messages (a session the owner still holds) deleted.
-  test("a kill deletes the stored messages it drops; a lead's kill keeps the ones the owner holds", async () => {
+  test("High: a kill deletes the stored messages it drops; a lead's kill keeps the ones the owner holds (bug: a kill that leaves its dropped messages stored, so the next restart brings back what the owner killed; and kill_agent's kept messages (a session the owner still holds) deleted)", async () => {
     const killed = await seedSession(userId, accountId);
     const kept = await seedSession(userId, accountId);
     await pauseModule.pauseSession(userId, killed, { by: 'agent', agentId: 1 });
@@ -477,9 +452,7 @@ describe('held messages across a restart', () => {
     expect([await storedCount(killed), await storedCount(kept)]).toEqual([0, 1]);
   });
 
-  // Bug caught: an image attached to a held message lost or its bytes not read back, and a held
-  // message restored out of its stored order (an interrupt's follow-up is held ahead of the rest).
-  test('a held message keeps its image, its sender and its place ahead of the others', async () => {
+  test("High: a held message keeps its image, its sender and its place ahead of the others (bug: an image attached to a held message lost or its bytes not read back, and a held message restored out of its stored order (an interrupt's follow-up is held ahead of the rest))", async () => {
     const sessionId = await seedSession(userId, accountId);
     const imageId = crypto.randomUUID();
     const bytes = Buffer.from('not really a png');
@@ -515,12 +488,7 @@ describe('held messages across a restart', () => {
     expect(run.carried[0]?.[0]).toBe('earlier-id');
   });
 
-  // Bug caught (#850, Chief: "when i hit resume all they all didnt resume"): a session still pausing
-  // (its run open, waiting for a tool call) when the hub restarts holds nothing, so Resume all had
-  // nothing to start it with and it never continued. Held at restore with its run cut, it gets the
-  // carry-on message and Resume all starts one run with it, once; a second release starts nothing.
-  // A session of another user that nothing holds is left as it is, run cut or not.
-  test('a held session whose run the restart cut is resumed with a carry-on message, once', async () => {
+  test('High: a held session whose run the restart cut is resumed with a carry-on message, once (bug: "when i hit resume all they all didnt resume"; a session still pausing (its run open, waiting for a tool call) when the hub restarts holds nothing, so Resume all had nothing to start it with and it never continued. Held at restore with its run cut, it gets the carry-on message and Resume all starts one run with it, once; a second release starts nothing. A session of another user that nothing holds is left as it is, run cut or not (#850, Chief))', async () => {
     const pausing = await seedSession(userId, accountId);
     const other = await (
       await import('../database/models/User')
