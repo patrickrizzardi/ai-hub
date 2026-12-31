@@ -9,7 +9,11 @@ import type { DiscussTool } from './ownerQuestionOps';
 const NO_WORDS = 'null';
 
 export const discussFirstField = (stops: string): z.ZodOptional<z.ZodNullable<z.ZodString>> =>
-  z.string().max(DISCUSS_FIRST_MAX).nullish().describe(`${stops} ${OWNER_READS}`);
+  z
+    .string()
+    .max(DISCUSS_FIRST_MAX)
+    .nullish()
+    .describe(`Leave it out to ask normally. ${stops} ${OWNER_READS}`);
 
 export const discussWordsOf = (discussFirst: string | null | undefined): string | null => {
   const trimmed = discussFirst?.trim() ?? '';
