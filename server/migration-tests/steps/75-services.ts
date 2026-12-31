@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -43,11 +43,7 @@ const setting = async (q: Queries, service: string, versions: unknown): Promise<
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.project = await db.id(
-      `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-       VALUES ($1, 'Shop', $2, now(), now())`,
-      [fixture.user, `/workspaces/${crypto.randomUUID()}`],
-    );
+    fixture.project = await newProject(db, fixture.user, 'Shop');
   },
 
   // Bug caught: no settings row (every read of the idle timeout fails) or a second one; a second
