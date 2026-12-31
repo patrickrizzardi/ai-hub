@@ -24,11 +24,6 @@ const right: SplitSpec = {
   step: 24,
 };
 
-// High tier (pure size arithmetic). Catches: a pane dragged or keyed past its limits (the agent
-// list swallowing the stream, the sidebar crushing the chat), a key that grows the wrong way, an
-// arrow across the bar's axis that moves it, and a column too narrow for both panes giving the
-// pane less than its minimum. Past eight cases because three functions share the limits: each
-// boundary is checked once, on the function that reaches it first.
 test.each([
   ['clamp inside the limits keeps the size, in whole pixels', clampSplit(260.4, below.limits), 260],
   ['clamp below the minimum gives the minimum', clampSplit(20, below.limits), 150],
@@ -42,9 +37,12 @@ test.each([
   ['an arrow across the axis is left alone', keySplit('ArrowLeft', 200, below), null],
   ['a drag down grows a pane above the bar', dragSplit(200, 37, below), 237],
   ['a drag left past the limit stops at it', dragSplit(480, -900, right), 640],
-])('%s', (_name, actual, expected) => {
-  expect(actual).toBe(expected);
-});
+])(
+  "High: %s (bug: a pane dragged or keyed past its limits (the agent list swallowing the stream, the sidebar crushing the chat), a key that grows the wrong way, an arrow across the bar's axis that moves it, and a column too narrow for both panes giving the pane less than its minimum. Past eight cases because three functions share the limits: each boundary is checked once, on the function that reaches it first)",
+  (_name, actual, expected) => {
+    expect(actual).toBe(expected);
+  },
+);
 
 const Harness = (): ReactElement => {
   const [size, setSize] = useState(480);
@@ -61,10 +59,7 @@ const Harness = (): ReactElement => {
   );
 };
 
-// Medium tier (the keyboard path of the one shared splitter). Catches: a bar that cannot be
-// reached or moved from the keyboard, a screen reader told a stale or out-of-range size, and a
-// double-click that does not put the default back.
-test('the bar moves by keyboard, reports its size, and a double-click resets it', async () => {
+test('Medium: the bar moves by keyboard, reports its size, and a double-click resets it (bug: a bar that cannot be reached or moved from the keyboard, a screen reader told a stale or out-of-range size, and a double-click that does not put the default back)', async () => {
   const user = userEvent.setup({ delay: null });
   render(<Harness />);
   const bar = screen.getByRole('separator', { name: 'Resize the Activity list' });

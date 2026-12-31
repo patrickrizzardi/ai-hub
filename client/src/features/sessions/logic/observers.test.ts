@@ -24,9 +24,7 @@ const observer = (over: Partial<ObserverView> = {}): ObserverView => ({
 const minutesLater = (minutes: number): number =>
   Date.parse('2026-12-12T10:00:00.000Z') + minutes * 60_000;
 
-// Bug: an observer's marks land on the wrong rows, so Chief reads who watches whom wrongly: the
-// watched agent's second session left unmarked, or an unwatched agent marked. Tier: Low.
-test('an observer marks every session of each agent it watches and no other', () => {
+test("Low: an observer marks every session of each agent it watches and no other (bug: an observer's marks land on the wrong rows, so Chief reads who watches whom wrongly: the watched agent's second session left unmarked, or an unwatched agent marked)", () => {
   const tree: Array<SessionTreeEntry> = [
     sessionEntry('11111111-1111-4111-8111-111111111111', { agentId: 1 }),
     sessionEntry('22222222-2222-4222-8222-222222222222', { agentId: 2 }),
@@ -40,9 +38,7 @@ test('an observer marks every session of each agent it watches and no other', ()
   expect(watchedSessionIds(tree, observer({ watches: [] })).size).toBe(0);
 });
 
-// Bug: the strip says "looking" for an observer that failed or is paused, or hides from Running
-// while it is looking, so Chief cannot tell whether it is working. Tier: Low.
-test('the strip reads looking, between looks, paused, failed and finished, and shows under the filter that fits', () => {
+test('Low: the strip reads looking, between looks, paused, failed and finished, and shows under the filter that fits (bug: the strip says "looking" for an observer that failed or is paused, or hides from Running while it is looking, so Chief cannot tell whether it is working)', () => {
   const names = ['Backend Engineer'];
   const at = minutesLater(4);
   expect(observerLine(observer({ state: 'running' }), names, at, false).tone).toBe('looking');
@@ -81,9 +77,7 @@ const call = (id: string, targetId: string): ToolCall => ({
   over: true,
 });
 
-// Bug: with suggestions to two sessions interleaved, a block shows the words that went to the
-// other session. Tier: Low.
-test('each suggest call takes the nth words its target received, even when calls to two targets interleave', () => {
+test('Low: each suggest call takes the nth words its target received, even when calls to two targets interleave (bug: with suggestions to two sessions interleaved, a block shows the words that went to the other session)', () => {
   const infos = suggestionsOfCalls(
     [call('c1', 'T1'), call('c2', 'T2'), call('c3', 'T1')],
     new Map([

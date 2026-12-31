@@ -114,11 +114,6 @@
       "count": 10
     }
   },
-  "client/src/components/ui/Checkbox.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/Checkbox.tsx": {
     "local/no-prose-comments": {
       "count": 5
@@ -139,19 +134,9 @@
       "count": 17
     }
   },
-  "client/src/components/ui/Combobox.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/Combobox.tsx": {
     "local/no-prose-comments": {
       "count": 18
-    }
-  },
-  "client/src/components/ui/Composer.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/components/ui/Composer.tsx": {
@@ -244,11 +229,6 @@
       "count": 6
     }
   },
-  "client/src/components/ui/ItemId.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/ItemId.tsx": {
     "local/no-prose-comments": {
       "count": 9
@@ -279,11 +259,6 @@
       "count": 4
     }
   },
-  "client/src/components/ui/ListItem.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/ListItem.tsx": {
     "local/no-prose-comments": {
       "count": 25
@@ -296,7 +271,7 @@
   },
   "client/src/components/ui/Markdown.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 3
     }
   },
   "client/src/components/ui/Markdown.tsx": {
@@ -374,11 +349,6 @@
       "count": 13
     }
   },
-  "client/src/components/ui/SortableTableHeader.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/SortableTableHeader.tsx": {
     "local/no-prose-comments": {
       "count": 8
@@ -387,11 +357,6 @@
   "client/src/components/ui/Spinner.tsx": {
     "local/no-prose-comments": {
       "count": 4
-    }
-  },
-  "client/src/components/ui/Splitter.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
     }
   },
   "client/src/components/ui/Splitter.tsx": {
@@ -412,11 +377,6 @@
   "client/src/components/ui/Tabs.tsx": {
     "local/no-prose-comments": {
       "count": 7
-    }
-  },
-  "client/src/components/ui/TextArea.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/components/ui/TextArea.tsx": {
@@ -581,7 +541,7 @@
   },
   "client/src/features/artifacts/ProofFrames.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 1
     }
   },
   "client/src/features/artifacts/api/cache.ts": {
@@ -766,7 +726,7 @@
   },
   "client/src/features/auth/Account.test.tsx": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 2
     }
   },
   "client/src/features/auth/AccountPage.tsx": {
@@ -781,7 +741,7 @@
   },
   "client/src/features/auth/SignIn.test.tsx": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 2
     }
   },
   "client/src/features/auth/SignInPage.tsx": {
@@ -836,7 +796,7 @@
   },
   "client/src/features/backup/BackupPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 2
     }
   },
   "client/src/features/backup/BackupPage.tsx": {
@@ -861,7 +821,7 @@
   },
   "client/src/features/backup/banner/BackupBanner.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 9
     }
   },
   "client/src/features/backup/banner/BackupBanner.tsx": {
@@ -911,7 +871,7 @@
   },
   "client/src/features/board/BoardPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 66
+      "count": 23
     }
   },
   "client/src/features/board/BoardPage.tsx": {
@@ -921,7 +881,7 @@
   },
   "client/src/features/board/ProjectBoard.test.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 4
     }
   },
   "client/src/features/board/ProjectBoard.tsx": {
@@ -1101,7 +1061,7 @@
   },
   "client/src/features/board/useCardDrafts.test.tsx": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "client/src/features/board/useCardDrafts.ts": {
@@ -1136,12 +1096,12 @@
   },
   "client/src/features/editor/MixingDesk.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 5
     }
   },
   "client/src/features/editor/ProjectEditor.test.tsx": {
     "local/no-prose-comments": {
-      "count": 28
+      "count": 10
     }
   },
   "client/src/features/editor/ProjectEditor.tsx": {
@@ -1151,7 +1111,7 @@
   },
   "client/src/features/editor/PublishFlow.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 1
     }
   },
   "client/src/features/editor/api/cache.ts": {
@@ -1346,7 +1306,7 @@
   },
   "client/src/features/hostAccess/KeyConnect.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 1
     }
   },
   "client/src/features/hostAccess/api/cache.ts": {
@@ -1396,7 +1356,7 @@
   },
   "client/src/features/hostAccess/components/CommandOutput.test.tsx": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "client/src/features/hostAccess/components/CommandOutput.tsx": {
@@ -1486,7 +1446,7 @@
   },
   "client/src/features/hostAccess/components/SshGrantGroup.test.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "client/src/features/hostAccess/components/SshGrantGroup.tsx": {
@@ -1566,17 +1526,17 @@
   },
   "client/src/features/inbox/InboxAccessEdit.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 6
     }
   },
   "client/src/features/inbox/InboxApprovals.test.tsx": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 9
     }
   },
   "client/src/features/inbox/InboxPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 65
+      "count": 20
     }
   },
   "client/src/features/inbox/InboxPage.tsx": {
@@ -1586,7 +1546,7 @@
   },
   "client/src/features/inbox/InboxRuleCards.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 8
     }
   },
   "client/src/features/inbox/InboxRuleConflicts.test.tsx": {
@@ -1861,7 +1821,7 @@
   },
   "client/src/features/lessons/HubSuggestions.test.tsx": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 9
     }
   },
   "client/src/features/lessons/api/suggestionCache.ts": {
@@ -1914,14 +1874,9 @@
       "count": 6
     }
   },
-  "client/src/features/library/AgentGroupItems.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/features/library/BoardAdmin.test.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/library/LibraryPage.test.tsx": {
@@ -1966,7 +1921,7 @@
   },
   "client/src/features/library/agent/McpTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 3
     }
   },
   "client/src/features/library/agent/McpTab.tsx": {
@@ -1981,7 +1936,7 @@
   },
   "client/src/features/library/agent/ProjectsTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 2
     }
   },
   "client/src/features/library/agent/ProjectsTab.tsx": {
@@ -2036,7 +1991,7 @@
   },
   "client/src/features/library/api/useLibrarySocket.test.tsx": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 3
     }
   },
   "client/src/features/library/api/useReconnectingSocket.ts": {
@@ -2186,12 +2141,12 @@
   },
   "client/src/features/mcpServers/McpOauthConnect.test.tsx": {
     "local/no-prose-comments": {
-      "count": 54
+      "count": 15
     }
   },
   "client/src/features/mcpServers/McpServersPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 21
+      "count": 2
     }
   },
   "client/src/features/mcpServers/McpServersPage.tsx": {
@@ -2336,17 +2291,17 @@
   },
   "client/src/features/notes/BudgetTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 9
     }
   },
   "client/src/features/notes/NoteCleanup.test.tsx": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 6
     }
   },
   "client/src/features/notes/NotesPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 17
+      "count": 7
     }
   },
   "client/src/features/notes/NotesPage.tsx": {
@@ -2541,7 +2496,7 @@
   },
   "client/src/features/org/OrgPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "client/src/features/org/OrgPage.tsx": {
@@ -2581,7 +2536,7 @@
   },
   "client/src/features/org/design/DesignView.test.tsx": {
     "local/no-prose-comments": {
-      "count": 60
+      "count": 30
     }
   },
   "client/src/features/org/design/DesignView.tsx": {
@@ -2706,7 +2661,7 @@
   },
   "client/src/features/org/running/RunningView.test.tsx": {
     "local/no-prose-comments": {
-      "count": 18
+      "count": 8
     }
   },
   "client/src/features/org/running/RunningView.tsx": {
@@ -2776,7 +2731,7 @@
   },
   "client/src/features/org/verifiers/VerifiersView.test.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 2
     }
   },
   "client/src/features/org/verifiers/VerifiersView.tsx": {
@@ -2796,7 +2751,7 @@
   },
   "client/src/features/pauseAll/components/PauseAllBar.test.tsx": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 3
     }
   },
   "client/src/features/pauseAll/components/PauseAllBar.tsx": {
@@ -2826,7 +2781,7 @@
   },
   "client/src/features/plan/PlanTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 2
     }
   },
   "client/src/features/plan/PlanTab.tsx": {
@@ -2909,14 +2864,9 @@
       "count": 2
     }
   },
-  "client/src/features/projects/EditorRail.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/features/projects/NeedsYou.test.tsx": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 4
     }
   },
   "client/src/features/projects/NewProjectDialog.tsx": {
@@ -2926,7 +2876,7 @@
   },
   "client/src/features/projects/NewProjectGroups.test.tsx": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 3
     }
   },
   "client/src/features/projects/PlansRail.tsx": {
@@ -2934,14 +2884,9 @@
       "count": 3
     }
   },
-  "client/src/features/projects/ProjectArtifacts.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 5
-    }
-  },
   "client/src/features/projects/ProjectCredentials.test.tsx": {
     "local/no-prose-comments": {
-      "count": 13
+      "count": 5
     }
   },
   "client/src/features/projects/ProjectCredentials.tsx": {
@@ -2961,7 +2906,7 @@
   },
   "client/src/features/projects/ProjectLibrary.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 5
     }
   },
   "client/src/features/projects/ProjectLibrary.tsx": {
@@ -2971,7 +2916,7 @@
   },
   "client/src/features/projects/ProjectOverview.test.tsx": {
     "local/no-prose-comments": {
-      "count": 26
+      "count": 7
     }
   },
   "client/src/features/projects/ProjectOverview.tsx": {
@@ -2996,7 +2941,7 @@
   },
   "client/src/features/projects/RailTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 2
     }
   },
   "client/src/features/projects/RailTab.tsx": {
@@ -3044,11 +2989,6 @@
       "count": 17
     }
   },
-  "client/src/features/projects/readiness/ReadinessLine.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/features/projects/sections.ts": {
     "local/no-prose-comments": {
       "count": 4
@@ -3066,12 +3006,12 @@
   },
   "client/src/features/pulls/PrProofPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 2
     }
   },
   "client/src/features/pulls/PullVerdictPush.test.tsx": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 2
     }
   },
   "client/src/features/pulls/api/pullListQueries.ts": {
@@ -3101,7 +3041,7 @@
   },
   "client/src/features/scheduler/SchedulerFlow.test.tsx": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 7
     }
   },
   "client/src/features/scheduler/SchedulerPage.tsx": {
@@ -3130,11 +3070,6 @@
     }
   },
   "client/src/features/scheduler/components/ContextShare.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
-  "client/src/features/scheduler/components/DeleteJobDialog.test.tsx": {
     "local/no-prose-comments": {
       "count": 1
     }
@@ -3261,17 +3196,17 @@
   },
   "client/src/features/secrets/AccountDialog.test.tsx": {
     "local/no-prose-comments": {
-      "count": 34
+      "count": 11
     }
   },
   "client/src/features/secrets/ImportDialog.test.tsx": {
     "local/no-prose-comments": {
-      "count": 17
+      "count": 4
     }
   },
   "client/src/features/secrets/SecretsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 60
+      "count": 21
     }
   },
   "client/src/features/secrets/SecretsPage.tsx": {
@@ -3281,7 +3216,7 @@
   },
   "client/src/features/secrets/ServiceVariables.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 3
     }
   },
   "client/src/features/secrets/api/cache.ts": {
@@ -3406,12 +3341,12 @@
   },
   "client/src/features/services/ProjectServices.test.tsx": {
     "local/no-prose-comments": {
-      "count": 65
+      "count": 26
     }
   },
   "client/src/features/services/ServicesPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 45
+      "count": 10
     }
   },
   "client/src/features/services/ServicesPage.tsx": {
@@ -3436,7 +3371,7 @@
   },
   "client/src/features/services/api/startLogs.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 1
     }
   },
   "client/src/features/services/api/startLogs.ts": {
@@ -3596,7 +3531,7 @@
   },
   "client/src/features/sessions/AgentPaneFilter.test.tsx": {
     "local/no-prose-comments": {
-      "count": 24
+      "count": 18
     }
   },
   "client/src/features/sessions/AgentPaneObservers.test.tsx": {
@@ -3606,72 +3541,57 @@
   },
   "client/src/features/sessions/HandOff.test.tsx": {
     "local/no-prose-comments": {
-      "count": 5
-    }
-  },
-  "client/src/features/sessions/PausingChip.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
-  "client/src/features/sessions/QueuedForceSend.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
+      "count": 4
     }
   },
   "client/src/features/sessions/SessionAccount.test.tsx": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 2
     }
   },
   "client/src/features/sessions/SessionArtifacts.test.tsx": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "client/src/features/sessions/SessionFiles.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 5
     }
   },
   "client/src/features/sessions/SessionImages.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
-    }
-  },
-  "client/src/features/sessions/SessionListDots.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/sessions/SessionListLive.test.tsx": {
     "local/no-prose-comments": {
-      "count": 2
+      "count": 1
     }
   },
   "client/src/features/sessions/SessionQuestion.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 5
     }
   },
   "client/src/features/sessions/SessionResort.test.tsx": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 3
     }
   },
   "client/src/features/sessions/SessionStream.test.tsx": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 13
     }
   },
   "client/src/features/sessions/SessionsListRoots.test.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "client/src/features/sessions/SessionsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 64
+      "count": 45
     }
   },
   "client/src/features/sessions/SessionsPage.tsx": {
@@ -3716,7 +3636,7 @@
   },
   "client/src/features/sessions/api/useSessionSocket.test.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/sessions/api/useSessionSocket.ts": {
@@ -3841,7 +3761,7 @@
   },
   "client/src/features/sessions/contents/Contents.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 6
     }
   },
   "client/src/features/sessions/contents/ContentsMenu.tsx": {
@@ -4066,7 +3986,7 @@
   },
   "client/src/features/settings/SettingsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 5
     }
   },
   "client/src/features/settings/SettingsPage.tsx": {
@@ -4126,17 +4046,17 @@
   },
   "client/src/features/toolchains/MissingToolchainStrip.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 3
     }
   },
   "client/src/features/toolchains/ProjectToolchains.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 7
     }
   },
   "client/src/features/toolchains/ToolchainsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 9
     }
   },
   "client/src/features/toolchains/ToolchainsPage.tsx": {

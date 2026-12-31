@@ -17,9 +17,7 @@ import {
   unlockCount,
 } from './model';
 
-// Bug: a status lands in the wrong column, or a card waiting on the owner sinks below the rest of
-// its status where he would miss it. Tier: High (the grouping every column renders from).
-test('the nine statuses fold into six columns, with the cards waiting on the owner first', () => {
+test('High: the nine statuses fold into six columns, with the cards waiting on the owner first (bug: a status lands in the wrong column, or a card waiting on the owner sinks below the rest of its status where he would miss it)', () => {
   const statuses: Array<TaskStatus> = [
     'backlog',
     'queued',
@@ -49,9 +47,6 @@ test('the nine statuses fold into six columns, with the cards waiting on the own
   expect(blocked?.cards.map((card) => card.id)).toEqual([21, 6, 20]);
 });
 
-// Bug: Ready shows on a card that cannot start, or a card is blocked by something that already
-// satisfies the gate; the gate setting moves what counts as done enough. Tier: High (Ready and
-// "Blocked by" decide which card the user starts).
 test.each<[DependencyGate, TaskStatus, boolean]>([
   ['done', 'done', true],
   ['done', 'inReview', false],
@@ -61,18 +56,18 @@ test.each<[DependencyGate, TaskStatus, boolean]>([
   ['done', 'blocked', false],
   ['needsReview', 'parked', false],
   ['done', 'cancelled', false],
-])('under the %s gate a dependency at %s satisfies it: %p', (gate, status, satisfied) => {
-  const tasks = [makeTask(1, { status }), makeTask(2, { status: 'queued', dependsOn: [1] })];
-  const cards = indexOf(tasks);
-  const second = tasks[1]!;
-  expect(openDependencies(second, cards, gate)).toHaveLength(satisfied ? 0 : 1);
-  expect(isReady(second, cards, gate)).toBe(satisfied);
-});
+])(
+  'High: under the %s gate a dependency at %s satisfies it: %p (bug: Ready shows on a card that cannot start, or a card is blocked by something that already satisfies the gate; the gate setting moves what counts as done enough)',
+  (gate, status, satisfied) => {
+    const tasks = [makeTask(1, { status }), makeTask(2, { status: 'queued', dependsOn: [1] })];
+    const cards = indexOf(tasks);
+    const second = tasks[1]!;
+    expect(openDependencies(second, cards, gate)).toHaveLength(satisfied ? 0 : 1);
+    expect(isReady(second, cards, gate)).toBe(satisfied);
+  },
+);
 
-// Bug: a card waiting on a card another project's board does not hold is shown as blocked by
-// something that is not there, or as Ready when the hub would refuse it. Tier: High (Ready and
-// "Blocked by" decide which card the user starts).
-test('a dependency this board does not hold is left to the hub, and only queued cards are Ready', () => {
+test("High: a dependency this board does not hold is left to the hub, and only queued cards are Ready (bug: a card waiting on a card another project's board does not hold is shown as blocked by something that is not there, or as Ready when the hub would refuse it)", () => {
   const tasks = [
     makeTask(2, { status: 'queued', dependsOn: [99] }),
     makeTask(3, { status: 'backlog' }),
@@ -82,9 +77,7 @@ test('a dependency this board does not hold is left to the hub, and only queued 
   expect(isReady(tasks[1]!, cards, 'done')).toBe(false);
 });
 
-// Bug: "unlocks N" counts cards that are already finished, so the number never reaches zero.
-// Tier: High (the count on every card).
-test('unlocks counts the dependents still open', () => {
+test('High: unlocks counts the dependents still open (bug: "unlocks N" counts cards that are already finished, so the number never reaches zero)', () => {
   const tasks = [
     makeTask(1, { status: 'inProgress' }),
     makeTask(2, { dependsOn: [1] }),
@@ -94,9 +87,7 @@ test('unlocks counts the dependents still open', () => {
   expect(unlockCount(tasks[0]!, tasks)).toBe(1);
 });
 
-// Bug: the chain highlight stops at the first link, misses a branch, or never ends on bad data.
-// Tier: High (the highlight and the panel's Sequence read it).
-test('the chain walks every card upstream and downstream, and ends on a loop', () => {
+test('High: the chain walks every card upstream and downstream, and ends on a loop (bug: the chain highlight stops at the first link, misses a branch, or never ends on bad data)', () => {
   const tasks = [
     makeTask(1),
     makeTask(2, { dependsOn: [1] }),
@@ -116,18 +107,14 @@ test('the chain walks every card upstream and downstream, and ends on a loop', (
   expect([...around.down]).toEqual([2]);
 });
 
-// Bug: a dependency that closes a loop is sent to the hub as if it were fine, or the loop is named
-// wrongly. Tier: High (the check behind the refusal's wording).
-test('a dependency that would close a loop names the way round', () => {
+test('High: a dependency that would close a loop names the way round (bug: a dependency that closes a loop is sent to the hub as if it were fine, or the loop is named wrongly)', () => {
   const tasks = [makeTask(1), makeTask(2, { dependsOn: [1] }), makeTask(3, { dependsOn: [2] })];
   // making 1 wait on 3 closes 1 <- 2 <- 3 into a loop
   expect(loopPath(3, 1, tasks)).toEqual([3, 2, 1]);
   expect(loopPath(2, 3, tasks)).toBeNull();
 });
 
-// Bug: the closed list is not newest first, or the global board loses its No project lane.
-// Tier: High (ordering and lanes the user reads the board by).
-test('closed cards list newest first, and lanes end with the cards that have no project', () => {
+test('High: closed cards list newest first, and lanes end with the cards that have no project (bug: the closed list is not newest first, or the global board loses its No project lane)', () => {
   const closed = [
     makeTask(1, { status: 'done', statusChangedAt: '2026-10-30T10:00:00.000Z' }),
     makeTask(2, { status: 'cancelled', statusChangedAt: '2026-11-01T10:00:00.000Z' }),
@@ -151,9 +138,7 @@ test('closed cards list newest first, and lanes end with the cards that have no 
   ]);
 });
 
-// Bug: a parked card whose trigger is a date or a file change shows an empty trigger box (the board
-// only knew a sentence and a card). Tier: Medium (what a parked card says brings it back).
-test('a date and a file-change trigger read as sentences under their kind', () => {
+test('Medium: a date and a file-change trigger read as sentences under their kind (bug: a parked card whose trigger is a date or a file change shows an empty trigger box (the board only knew a sentence and a card))', () => {
   const date = makeTask(1, {
     status: 'parked',
     triggerKind: 'date',

@@ -80,8 +80,7 @@ const receive = (socket: SocketLike, data: string): void =>
   socket.onmessage?.({ data } as MessageEvent);
 const drop = (socket: SocketLike): void => socket.onclose?.({ code: 1006 } as CloseEvent);
 
-// Bug: every live hook opened its own /api/v1/ws, about 11 per page load, tripping the per-IP rate limit on fast navigation. Tier: Medium (the transport of every live page).
-test('hooks of one page share one socket, a late hook is told it is open, and the last to leave closes it', async () => {
+test('Medium: hooks of one page share one socket, a late hook is told it is open, and the last to leave closes it (bug: every live hook opened its own /api/v1/ws, about 11 per page load, tripping the per-IP rate limit on fast navigation)', async () => {
   const page = newPage();
   const early = recorder();
   const late = recorder();
@@ -105,8 +104,7 @@ test('hooks of one page share one socket, a late hook is told it is open, and th
   expect(page.sockets[0]?.closed).toBe(true);
 });
 
-// Bug: React's dev double-run of an effect (unsubscribe, then subscribe in the same tick) closed the page's socket while it was still connecting and opened a second one. Tier: Medium (page load).
-test('a hook that leaves and is replaced in the same tick keeps the socket', async () => {
+test("Medium: a hook that leaves and is replaced in the same tick keeps the socket (bug: React's dev double-run of an effect (unsubscribe, then subscribe in the same tick) closed the page's socket while it was still connecting and opened a second one)", async () => {
   const page = newPage();
   const pool = poolFor(page.opener);
   const first = pool.subscribe(recorder(), undefined);
@@ -121,8 +119,7 @@ test('a hook that leaves and is replaced in the same tick keeps the socket', asy
   expect(replacement.opens).toEqual([false]);
 });
 
-// Bug: with one socket for the page, the reply to a send reached every hook, so a second hook took another page's refusal as its own. Tier: Medium (the chat's send path).
-test('a sent or error reply goes to the hook that sent, in order, and every other frame to all hooks', () => {
+test("Medium: a sent or error reply goes to the hook that sent, in order, and every other frame to all hooks (bug: with one socket for the page, the reply to a send reached every hook, so a second hook took another page's refusal as its own)", () => {
   const page = newPage();
   const chat = recorder();
   const dock = recorder();
@@ -145,8 +142,7 @@ test('a sent or error reply goes to the hook that sent, in order, and every othe
   expect(watcher.frames).toEqual(['{"type":"rowUpdated"}']);
 });
 
-// Bug: a drop must reach every hook once, so each re-reads over GET on the one reconnect (the transport rule). Tier: Medium (reconnect of every live page).
-test('a drop reaches every hook once and the one reconnect tells each it follows a gap', () => {
+test('Medium: a drop reaches every hook once and the one reconnect tells each it follows a gap (bug: a drop must reach every hook once, so each re-reads over GET on the one reconnect (the transport rule))', () => {
   const page = newPage();
   const one = recorder();
   const two = recorder();
@@ -166,8 +162,7 @@ test('a drop reaches every hook once and the one reconnect tells each it follows
   ]);
 });
 
-// Bug: after several quick drops the reconnect waited up to 30 s, and all of a page's sockets retried on the same second. Tier: Medium (reconnect of every live page).
-test('the retry delay doubles to a 10 s cap with up to 50% jitter, never past the cap, and restarts after 5 s open', () => {
+test("Medium: the retry delay doubles to a 10 s cap with up to 50% jitter, never past the cap, and restarts after 5 s open (bug: after several quick drops the reconnect waited up to 30 s, and all of a page's sockets retried on the same second)", () => {
   const page = newPage();
   poolFor(page.opener).subscribe(recorder(), undefined);
   const start = new Date('2026-12-21T12:00:00.000Z');
@@ -195,8 +190,7 @@ test('the retry delay doubles to a 10 s cap with up to 50% jitter, never past th
   expect(delays.at(-1)).toBe(1_000);
 });
 
-// Bug: a laptop waking, or a tab coming back, waited out the rest of its backoff before the page went live again. Tier: Medium (recovery of every live page).
-test('coming back online or to the foreground reconnects at once instead of waiting out the delay', () => {
+test('Medium: coming back online or to the foreground reconnects at once instead of waiting out the delay (bug: a laptop waking, or a tab coming back, waited out the rest of its backoff before the page went live again)', () => {
   const page = newPage();
   poolFor(page.opener).subscribe(recorder(), undefined);
   drop(page.sockets[0] as SocketLike);

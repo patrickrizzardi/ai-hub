@@ -9,12 +9,7 @@ import { addFile } from './files';
 
 const fileId = (nth: number): string => `88888888-8888-4888-8888-${String(nth).padStart(12, '0')}`;
 
-// Bug: a `fileAdded` event is lost (the sent message shows its files only after a reload), is added
-// twice (a row twice in the bubble), keeps the stale copy that has no messageId, or fills a list
-// that was never read (a later read would then miss every older file), or leaves out a file an agent
-// shared (share_file), so the Media viewer's Video and Files lists miss it until a reload.
-// Tier: Medium (the socket's file cache).
-test('a file the hub announces joins its session list once, replacing the copy it held', () => {
+test("Medium: a file the hub announces joins its session list once, replacing the copy it held (bug: a `fileAdded` event is lost (the sent message shows its files only after a reload), is added twice (a row twice in the bubble), keeps the stale copy that has no messageId, or fills a list that was never read (a later read would then miss every older file), or leaves out a file an agent shared (share_file), so the Media viewer's Video and Files lists miss it until a reload)", () => {
   const client = new QueryClient();
   const key = sessionKeys.files(rootId);
   const waiting = sessionFile(fileId(1));

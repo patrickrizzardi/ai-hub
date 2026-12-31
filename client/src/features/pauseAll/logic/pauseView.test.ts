@@ -28,16 +28,12 @@ const paused: PauseAllState = {
   ],
 };
 
-// Bug: the bar and the pane header counting a session that is still stopping as held, or promising to
-// start an agent with nothing waiting on Resume all. Tier: Low (display counts), named by the card.
-test('counts stopping, held and starting agents from the session list', () => {
+test('Low: counts stopping, held and starting agents from the session list (bug: the bar and the pane header counting a session that is still stopping as held, or promising to start an agent with nothing waiting on Resume all. , named by the card)', () => {
   expect(pauseCountsOf(paused)).toEqual({ stopping: 1, held: 2, starting: 1 });
   expect(pauseCountsOf(undefined)).toEqual({ stopping: 0, held: 0, starting: 0 });
 });
 
-// Bug: a row reading "step stopped at" for a session whose step was never cut, or a held row left
-// behind after Resume all.
-test('reads a row from the list: stopped time only when its step was cut, nothing once resumed', () => {
+test('Medium: reads a row from the list: stopped time only when its step was cut, nothing once resumed (bug: a row reading "step stopped at" for a session whose step was never cut, or a held row left behind after Resume all)', () => {
   expect(rowPauseOf(paused, first)).toEqual({
     own: false,
     stopping: false,
@@ -48,16 +44,13 @@ test('reads a row from the list: stopped time only when its step was cut, nothin
   expect(rowPauseOf({ ...paused, allPaused: false, sessions: [] }, first)).toBeNull();
 });
 
-// Bug: the row of a session the owner paused on its own reading as held by Pause all (so it looks
-// like Resume all will start it), or losing its own Resume once Pause all ends.
-test('reads a session paused on its own as its own, with or without Pause all', () => {
+test('Medium: reads a session paused on its own as its own, with or without Pause all (bug: the row of a session the owner paused on its own reading as held by Pause all (so it looks like Resume all will start it), or losing its own Resume once Pause all ends)', () => {
   const own = { own: true, stopping: false, waiting: 1, stoppedAt: null };
   expect(rowPauseOf(paused, fourth)).toEqual(own);
   expect(rowPauseOf({ ...paused, allPaused: false, sessions: [] }, fourth)).toEqual(own);
 });
 
-// Bug: the bar counting a stopped hold as paused, or a hold an agent set as a hold of the owner.
-test('barCountsOf splits paused from stopped and counts waiting messages', () => {
+test('Medium: barCountsOf splits paused from stopped and counts waiting messages (bug: the bar counting a stopped hold as paused, or a hold an agent set as a hold of the owner)', () => {
   const state: PauseAllState = {
     ...paused,
     allPaused: false,
@@ -91,8 +84,7 @@ test('barCountsOf splits paused from stopped and counts waiting messages', () =>
   });
 });
 
-// Bug class: leads and agents counted apart from the total, so the three could disagree on the bar.
-test('barCountsOf: leads plus agents is always the running total, a lead that stopped running drops out', () => {
+test('Medium: barCountsOf: leads plus agents is always the running total, a lead that stopped running drops out (bug: leads and agents counted apart from the total, so the three could disagree on the bar)', () => {
   const state: PauseAllState = {
     ...paused,
     running: 3,

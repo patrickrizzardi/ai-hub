@@ -78,10 +78,7 @@ const runningStatus = (
     lastSuccessDurationMs,
   });
 
-// Bug: the admin sees nothing while a backup runs (the banner is not on the shell), the byte count
-// or clock stands still, the finished banner stays up for good or goes while the pointer is on it,
-// or anyone but the admin gets a banner. Tier: Medium (the banner's contract with the backup push).
-test('the admin sees a run go from running to finished and clear itself; a non-admin sees no banner', async () => {
+test('Medium: the admin sees a run go from running to finished and clear itself; a non-admin sees no banner (bug: the admin sees nothing while a backup runs (the banner is not on the shell), the byte count or clock stands still, the finished banner stays up for good or goes while the pointer is on it, or anyone but the admin gets a banner)', async () => {
   jest.useFakeTimers({ now: PINNED_WHOLE_SECOND_RUN_STARTED_AT_MS });
   const hub = fakeBackupHub(backupView(configured));
   render(<BackupHarness transport={hub.transport} path="/sessions" />);
@@ -137,10 +134,7 @@ test('the admin sees a run go from running to finished and clear itself; a non-a
   await expectNoBannerOnLoad(fakeBackupHub(backupView(configured), { admin: false }));
 });
 
-// Bug: a failed backup (no safe copy for the day) clears itself like a success, is lost on reload,
-// or comes back after Dismiss; or a later failure stays hidden because an earlier one was dismissed.
-// Tier: Medium (the failure the admin must act on).
-test('a failed run stays until dismissed, survives a reload, and a later failure shows again', async () => {
+test('Medium: a failed run stays until dismissed, survives a reload, and a later failure shows again (bug: a failed backup (no safe copy for the day) clears itself like a success, is lost on reload, or comes back after Dismiss; or a later failure stays hidden because an earlier one was dismissed)', async () => {
   jest.useFakeTimers();
   const failedStatus = (startedAt: string): BackupStatus =>
     status({

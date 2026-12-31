@@ -8,9 +8,7 @@ const label = (agentId: number): string => `Planner #${agentId}`;
 const own: SessionHold = { owner: true, agentId: null, agentHold: false, stopped: false };
 const byAgent: SessionHold = { owner: false, agentId: 31, agentHold: true, stopped: false };
 
-// Bug: a hold reading as the owner's when an agent set it, so the owner is told "its lead can't
-// resume it" while the lead can.
-test('setterOf reads "you" for the owner, the agent from its own record, else "an agent"', () => {
+test('High: setterOf reads "you" for the owner, the agent from its own record, else "an agent" (bug: a hold reading as the owner\'s when an agent set it, so the owner is told "its lead can\'t resume it" while the lead can)', () => {
   expect(setterOf(own, label)).toBe('you');
   expect(setterOf(byAgent, label)).toBe('Planner #31');
   expect(setterOf({ ...byAgent, agentId: null }, label)).toBe('an agent');

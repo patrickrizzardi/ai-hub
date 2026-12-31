@@ -5,9 +5,6 @@ import type { Entry, Part } from '../logic/transcript';
 import { listRows } from './listRows';
 import { contentsPoints, headingsOf } from './points';
 
-// Bug: a "heading" the agent wrote inside a code block (a shell comment, a markdown sample) shows in the
-// contents and jumps to a place with no heading; or a real heading is missed or shown with its markup.
-// Tier: High (a parser of untrusted text).
 test.each([
   { name: 'h1 and h2', text: '# One\ntext\n## Two', want: ['1:One', '2:Two'] },
   { name: 'h3 and deeper are not read', text: '### Three\n#### Four', want: [] },
@@ -45,9 +42,14 @@ test.each([
   },
   { name: 'a hash inside the words stays', text: '# C# and F#', want: ['1:C# and F#'] },
   { name: 'an empty heading is skipped', text: '#\n# \n## Fine', want: ['2:Fine'] },
-])('headings of $name', ({ text, want }) => {
-  expect(headingsOf(text).map(({ level, text: words }) => `${level}:${words}`)).toEqual([...want]);
-});
+])(
+  'High: headings of $name (bug: a "heading" the agent wrote inside a code block (a shell comment, a markdown sample) shows in the contents and jumps to a place with no heading; or a real heading is missed or shown with its markup)',
+  ({ text, want }) => {
+    expect(headingsOf(text).map(({ level, text: words }) => `${level}:${words}`)).toEqual([
+      ...want,
+    ]);
+  },
+);
 
 const userRow = (key: string, who: string, text: string, sentAt?: number): Row => {
   const entry: Extract<Entry, { kind: 'user' }> = {
@@ -86,10 +88,7 @@ const partRow = (part: Part): Row => ({
   part,
 });
 
-// Bug: the contents lists another agent's or the hub's message as if you wrote it, lists headings from
-// thinking or tool output, or files a heading under the wrong turn.
-// Tier: High (decides what the table of contents holds).
-test('the contents hold your messages and the h1/h2 of the agent text, each under the turn it follows', () => {
+test("High: the contents hold your messages and the h1/h2 of the agent text, each under the turn it follows (bug: the contents lists another agent's or the hub's message as if you wrote it, lists headings from thinking or tool output, or files a heading under the wrong turn)", () => {
   const rows: ReadonlyArray<Row> = [
     partRow({ kind: 'interim', key: 'a0', text: '## Before you spoke' }),
     userRow('u1', 'You', 'First   question\nover two lines'),
@@ -112,10 +111,7 @@ test('the contents hold your messages and the h1/h2 of the agent text, each unde
   ]);
 });
 
-// Bug: the menu's turn lines show "Turn N" when the message carries its own time, or show a time for a
-// message the server has not stored yet (a live one has none).
-// Tier: Medium (what a reader sees on the menu's group lines).
-test('a turn line leads with the time your message was stored, and reads "Turn N" without one', () => {
+test('Medium: a turn line leads with the time your message was stored, and reads "Turn N" without one (bug: the menu\'s turn lines show "Turn N" when the message carries its own time, or show a time for a message the server has not stored yet (a live one has none))', () => {
   const rows: ReadonlyArray<Row> = [
     userRow('u1', 'You', 'Stored', Date.parse('2026-11-30T13:58:00')),
     partRow({ kind: 'final', key: 'f1', text: '## Detail' }),
@@ -127,9 +123,7 @@ test('a turn line leads with the time your message was stored, and reads "Turn N
   expect(lines).toEqual(['13:58 · turn 1 · you are here', 'Turn 2']);
 });
 
-// Bug: a reaction bubble is listed in the contents as a message you wrote, with the hub's wording.
-// Tier: Low-medium (what the contents hold).
-test('a reaction is not a point of the contents', () => {
+test("Low: a reaction is not a point of the contents (bug: a reaction bubble is listed in the contents as a message you wrote, with the hub's wording. -medium (what the contents hold))", () => {
   const rows: ReadonlyArray<Row> = [
     userRow('u1', 'You', 'Question'),
     partRow({ kind: 'final', key: 'f1', text: 'Done' }),

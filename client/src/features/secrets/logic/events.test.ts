@@ -21,9 +21,6 @@ const project = (id: number | null): string => (id === 1 ? 'Storefront' : 'Game 
 const text = (events: ReadonlyArray<SecretEventView>): Array<string> =>
   logLines(events, project).map((line) => line.parts.map((part) => part.text).join(''));
 
-// Bug: one import of three variables shows as three lines, two imports made at different moments
-// (or into different projects) merge into one, or a line names the wrong project or account.
-// Tier: High (a formatter whose grouping decides what the change log says happened).
 test.each<[string, ReadonlyArray<SecretEventView>, ReadonlyArray<string>]>([
   [
     'an import is one line',
@@ -68,9 +65,7 @@ test.each<[string, ReadonlyArray<SecretEventView>, ReadonlyArray<string>]>([
     ],
   ],
   [
-    // Bug: a service password read "You added the token for Dragonfly 1.38.0 password (attachment
-    // 2)": the owner added nothing, and the row id means nothing to them
-    'a service password the hub made and removed',
+    'a service password the hub made and removed (bug: a service password read "You added the token for Dragonfly 1.38.0 password (attachment 2)": the owner added nothing, and the row id means nothing to them)',
     [
       event(2, {
         kind: 'service',
@@ -123,6 +118,9 @@ test.each<[string, ReadonlyArray<SecretEventView>, ReadonlyArray<string>]>([
     ],
     ['You replaced the GitHub token', 'You replaced the token for Claude · Work'],
   ],
-])('logLines: %s', (_label, events, lines) => {
-  expect(text(events)).toEqual([...lines]);
-});
+])(
+  'High: logLines: %s (bug: one import of three variables shows as three lines, two imports made at different moments (or into different projects) merge into one, or a line names the wrong project or account)',
+  (_label, events, lines) => {
+    expect(text(events)).toEqual([...lines]);
+  },
+);

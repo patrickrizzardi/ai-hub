@@ -19,10 +19,7 @@ const savedMcpServerIds = (requests: ReturnType<typeof fakeMcpHub>['requests']):
       ?.body as { mcpServerIds?: unknown } | undefined
   )?.mcpServerIds;
 
-// Bug: a tick on the MCP tab is not part of the save (the body leaves mcpServerIds out, so nothing
-// attaches), is lost on reload, an untick does not detach, or a broken server looks like a healthy
-// one. Tier: Medium (user flow).
-test('a server is ticked, saved, still ticked after a reload, and unticked', async () => {
+test('Medium: a server is ticked, saved, still ticked after a reload, and unticked (bug: a tick on the MCP tab is not part of the save (the body leaves mcpServerIds out, so nothing attaches), is lost on reload, an untick does not detach, or a broken server looks like a healthy one)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub([
     mcpServerView(1, { name: 'meshy' }),
@@ -56,11 +53,7 @@ test('a server is ticked, saved, still ticked after a reload, and unticked', asy
   expect(savedMcpServerIds(hub.requests)).toEqual([]);
 });
 
-// Bug: the hub does not push a delete nor the agents the server was attached to, so a server
-// deleted in the MCP servers window stays on an open agent's tab (and in its saved list, so the
-// next Save sends an id the hub no longer has). Tier: Medium (the cache swap the contract leaves to
-// the client).
-test('deleting a server removes it from an open agent’s tab without a reload', async () => {
+test("Medium: deleting a server removes it from an open agent’s tab without a reload (bug: the hub does not push a delete nor the agents the server was attached to, so a server deleted in the MCP servers window stays on an open agent's tab (and in its saved list, so the next Save sends an id the hub no longer has))", async () => {
   const user = userEvent.setup({ delay: null });
   const library = makeLibrary();
   const attached = library.agents.find((row) => row.id === 1);

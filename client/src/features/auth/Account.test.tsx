@@ -32,8 +32,7 @@ const passwordFields = (card: HTMLElement): PasswordFields => ({
 const valuesOf = ({ current, next, confirm }: PasswordFields): Array<string> =>
   [current, next, confirm].map((input) => (input as HTMLInputElement).value);
 
-// Bug: a short or mistyped new password sent to the hub, one of two problems hidden, a wrong current password left in its field or the cursor elsewhere, the new password lost on a refusal, an unreachable hub swallowed, the form live while the change waits, the typed passwords kept in the fields or the mutation cache after a change, focus left on the page after a change (the fieldset held the focused field), the success banner mounted with its live region (screen readers skip it) or never going. Tier: Medium (the change-password user flow; the checks themselves are passwordChange.test.ts).
-test('change password: checks before sending, a wrong current password, an unreachable hub, then the change', async () => {
+test('Medium: change password: checks before sending, a wrong current password, an unreachable hub, then the change (bug: a short or mistyped new password sent to the hub, one of two problems hidden, a wrong current password left in its field or the cursor elsewhere, the new password lost on a refusal, an unreachable hub swallowed, the form live while the change waits, the typed passwords kept in the fields or the mutation cache after a change, focus left on the page after a change (the fieldset held the focused field), the success banner mounted with its live region (screen readers skip it) or never going)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeAuthServer([grace], grace.email);
   const { app, client } = renderAuthApp(server.transport, '/settings/account');
@@ -113,8 +112,7 @@ test('change password: checks before sending, a wrong current password, an unrea
   expect(status.textContent).toBe('');
 });
 
-// Bug: the avatar opens no menu from the keyboard, the cursor not on the first item, the arrows not moving or wrapping, Escape or Tab stranding focus on the page (Tab out of the menu's portal leaves the page), Account settings going nowhere, or Sign out from the menu not signing out or not saying it is under way. Tier: Medium (the account menu user flow).
-test('the account menu opens from the avatar, moves with the arrows, closes on Escape, and goes to settings or signs out', async () => {
+test("Medium: the account menu opens from the avatar, moves with the arrows, closes on Escape, and goes to settings or signs out (bug: the avatar opens no menu from the keyboard, the cursor not on the first item, the arrows not moving or wrapping, Escape or Tab stranding focus on the page (Tab out of the menu's portal leaves the page), Account settings going nowhere, or Sign out from the menu not signing out or not saying it is under way)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeAuthServer([grace], grace.email);
   const { app, router } = renderAuthApp(server.transport, '/hub');

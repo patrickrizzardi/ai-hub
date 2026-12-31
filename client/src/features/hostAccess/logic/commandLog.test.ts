@@ -29,8 +29,7 @@ const event = (overrides: Partial<HostCommandSummary>): HostCommandSummary => ({
   ...overrides,
 });
 
-// Bug: a request for a card or plan read "with no limit" in the log, since the sentence read accessHours (null for every kind but hours). Tier: Medium (state shown about a permission).
-test('a request for a card or plan says that, never "with no limit"', () => {
+test('Medium: a request for a card or plan says that, never "with no limit" (bug: a request for a card or plan read "with no limit" in the log, since the sentence read accessHours (null for every kind but hours))', () => {
   expect(eventSentence(event({ accessUntil: { kind: 'task', taskId: 12 } }), 'Ada').rest).toBe(
     ' for SSH admin access until card #12 is done',
   );

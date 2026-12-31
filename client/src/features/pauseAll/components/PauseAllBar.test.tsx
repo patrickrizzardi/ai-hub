@@ -136,10 +136,7 @@ const renderBar = (shown: PauseAllState = restState, limit = 20): Rig => {
   return { user: userEvent.setup({ delay: null }), posts, watchFrames };
 };
 
-// Medium tier (card #699, user flow): the network mocked at the HTTP boundary. Catches: Stop all that
-// ignores "Let this finish" or sends it for the wrong agent, a dialog that never subscribes to the
-// live list, and Kill that opens on its confirm button instead of Cancel.
-test('Stop all sends the ticked agent as letFinish, and Kill opens with focus on Cancel', async () => {
+test('Medium: Stop all sends the ticked agent as letFinish, and Kill opens with focus on Cancel (bug: the network mocked at the HTTP boundary. Catches: Stop all that ignores "Let this finish" or sends it for the wrong agent, a dialog that never subscribes to the live list, and Kill that opens on its confirm button instead of Cancel)', async () => {
   const { user, posts, watchFrames } = renderBar();
 
   // Stop all stays disabled until the bar has read that agents are running

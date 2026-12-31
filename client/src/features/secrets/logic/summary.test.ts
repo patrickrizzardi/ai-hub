@@ -26,9 +26,6 @@ const project = (
 
 const gap = { text: 'Required', warn: true };
 
-// Bug: the project's Credentials tab says nothing while its sessions cannot run (no account at all,
-// an account with no token, a GitHub project with no git token), or counts an expiring secret of
-// another project. Tier: High (it decides whether the owner is told something stops working).
 test.each<
   [
     string,
@@ -71,13 +68,13 @@ test.each<
     [ready],
     { text: '1', warn: false },
   ],
-])('credentialsCount: %s', (_label, held, secrets, accounts, expected) => {
-  expect(credentialsCount(held, secrets, accounts)).toEqual(expected);
-});
+])(
+  "High: credentialsCount: %s (bug: the project's Credentials tab says nothing while its sessions cannot run (no account at all, an account with no token, a GitHub project with no git token), or counts an expiring secret of another project)",
+  (_label, held, secrets, accounts, expected) => {
+    expect(credentialsCount(held, secrets, accounts)).toEqual(expected);
+  },
+);
 
-// Bug: the count beside Settings > Secrets leaves out a gap the page itself shows (no account, an
-// account with no token, no git token), or counts a Claude account's token as a project secret due.
-// Tier: High (what the owner is told needs them).
 test.each<
   [
     string,
@@ -99,27 +96,27 @@ test.each<
     [ready],
     { required: 0, expiring: 2, saved: 5 },
   ],
-])('secretsSummary: %s', (_label, secrets, accounts, expected) => {
-  expect(secretsSummary(secrets, accounts)).toEqual(expected);
-});
+])(
+  "High: secretsSummary: %s (bug: the count beside Settings > Secrets leaves out a gap the page itself shows (no account, an account with no token, no git token), or counts a Claude account's token as a project secret due)",
+  (_label, secrets, accounts, expected) => {
+    expect(secretsSummary(secrets, accounts)).toEqual(expected);
+  },
+);
 
-// Bug: the remove-token confirm and the account dialog name sessions as running that are not (idle,
-// retired, another account's), or leave one that is. Tier: High (it tells the owner who a removed
-// token stops).
 test.each<[string, Parameters<typeof sessionEntry>[1], boolean]>([
   ['running on it', { accountId: 2, state: 'running' }, true],
   ['waiting on it', { accountId: 2, state: 'waiting' }, true],
   ['idle on it', { accountId: 2, state: 'idle' }, false],
   ['running but retired', { accountId: 2, state: 'running', retired: true }, false],
   ['running on another account', { accountId: 1, state: 'running' }, false],
-])('liveSessionsOn: a session %s', (_label, over, live) => {
-  const found = liveSessionsOn([sessionEntry('55555555-5555-4555-8555-555555555555', over)], 2);
-  expect(found.length === 1).toBe(live);
-});
+])(
+  "High: liveSessionsOn: a session %s (bug: the remove-token confirm and the account dialog name sessions as running that are not (idle, retired, another account's), or leave one that is)",
+  (_label, over, live) => {
+    const found = liveSessionsOn([sessionEntry('55555555-5555-4555-8555-555555555555', over)], 2);
+    expect(found.length === 1).toBe(live);
+  },
+);
 
-// Bug: one static "remove its token instead" under every refusal, which for the default account or
-// one projects run on would make every session fail, and meant nothing on an account with no token.
-// Tier: High (advice the owner acts on against a token that every session on the account uses).
 test.each<[string, string, boolean, string | null]>([
   ['the default', 'It is the default. Make another account the default first.', true, null],
   [
@@ -148,21 +145,22 @@ test.each<[string, string, boolean, string | null]>([
     true,
     'remove its token instead',
   ],
-])('deleteAdvice: %s', (_label, reason, hasToken, expected) => {
-  const advice = deleteAdvice(reason, hasToken);
-  if (expected === null) {
-    expect(advice).toBeNull();
-  } else {
-    expect(advice).toContain(expected);
-  }
-  // an account with no token is never told to remove one
-  if (!hasToken) {
-    expect(advice ?? '').not.toContain('remove its token');
-  }
-});
+])(
+  'High: deleteAdvice: %s (bug: one static "remove its token instead" under every refusal, which for the default account or one projects run on would make every session fail, and meant nothing on an account with no token)',
+  (_label, reason, hasToken, expected) => {
+    const advice = deleteAdvice(reason, hasToken);
+    if (expected === null) {
+      expect(advice).toBeNull();
+    } else {
+      expect(advice).toContain(expected);
+    }
+    // an account with no token is never told to remove one
+    if (!hasToken) {
+      expect(advice ?? '').not.toContain('remove its token');
+    }
+  },
+);
 
-// Bug: a refused token reads as fine in the picker and on the Credentials card, so a session starts
-// on an account whose next turn fails. Tier: High (decides the warning on the money path).
 test.each<[string, AccountView, ReturnType<typeof tokenProblem>]>([
   ['no token', tokenless, 'noToken'],
   [
@@ -176,6 +174,9 @@ test.each<[string, AccountView, ReturnType<typeof tokenProblem>]>([
     null,
   ],
   ['an untested token', ready, null],
-])('tokenProblem: %s', (_label, account, expected) => {
-  expect(tokenProblem(account)).toBe(expected);
-});
+])(
+  'High: tokenProblem: %s (bug: a refused token reads as fine in the picker and on the Credentials card, so a session starts on an account whose next turn fails)',
+  (_label, account, expected) => {
+    expect(tokenProblem(account)).toBe(expected);
+  },
+);

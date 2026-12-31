@@ -9,11 +9,7 @@ afterEach(cleanup);
 const postgres = async (): Promise<HTMLElement> =>
   screen.findByRole('article', { name: 'Postgres' });
 
-// Bug: the hub's refusal to switch off a service projects attach is swallowed (the switch looks off
-// though the service still runs, or nothing says which projects hold it), or a typed tag naming
-// another image is sent to the hub, or an added version lands after the old default so new
-// attachments keep the older one. Tier: Medium (the catalog card's flow, with its two refusals).
-test('the switch shows the refusal naming the projects, Add version refuses another image then adds the newest first, and the last version has no Remove', async () => {
+test("Medium: the switch shows the refusal naming the projects, Add version refuses another image then adds the newest first, and the last version has no Remove (bug: the hub's refusal to switch off a service projects attach is swallowed (the switch looks off though the service still runs, or nothing says which projects hold it), or a typed tag naming another image is sent to the hub, or an added version lands after the old default so new attachments keep the older one)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer();
   render(<ServicesHarness transport={server.transport} />);
@@ -59,11 +55,7 @@ test('the switch shows the refusal naming the projects, Add version refuses anot
   expect(within(card).queryByRole('button', { name: 'Remove 16' })).toBeNull();
 });
 
-// Bug: Wipe data is offered on an instance two sessions are using (losing their data mid-turn) or
-// is blocked with no reason, Stop is blocked under a lease, the wipe confirm does not say which
-// databases go, a start's end pushed over the socket never reaches the row, or the action's answer
-// is not swapped in. Tier: Medium (the instance row's flow, with the blocked wipe).
-test('a held instance can stop but not wipe, a free one wipes after a confirm naming its databases, and a pushed end lands on the row', async () => {
+test("Medium: a held instance can stop but not wipe, a free one wipes after a confirm naming its databases, and a pushed end lands on the row (bug: Wipe data is offered on an instance two sessions are using (losing their data mid-turn) or is blocked with no reason, Stop is blocked under a lease, the wipe confirm does not say which databases go, a start's end pushed over the socket never reaches the row, or the action's answer is not swapped in)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer();
   render(<ServicesHarness transport={server.transport} />);
@@ -115,12 +107,7 @@ test('a held instance can stop but not wipe, a free one wipes after a confirm na
   );
 });
 
-// Bug: a start past its window never shows as Recovering, its log never opens or shows each push's
-// ten lines again instead of adding the new ones, Pause does not hold the view or loses count of
-// what came since, Stop stays blocked while it recovers (the hub would wait out the cap), or a start
-// that failed at the limit loses the lines it had and offers no Start. Tier: Medium (the recovering
-// row's flow, through the real socket and cache code).
-test('a recovering start opens its log, pauses and resumes with the new lines counted, and keeps its lines when it fails at the limit', async () => {
+test("Medium: a recovering start opens its log, pauses and resumes with the new lines counted, and keeps its lines when it fails at the limit (bug: a start past its window never shows as Recovering, its log never opens or shows each push's ten lines again instead of adding the new ones, Pause does not hold the view or loses count of what came since, Stop stays blocked while it recovers (the hub would wait out the cap), or a start that failed at the limit loses the lines it had and offers no Start)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer();
   render(<ServicesHarness transport={server.transport} />);
@@ -216,12 +203,7 @@ const addVersion = async (user: ReturnType<typeof userEvent.setup>): Promise<HTM
   return screen.getByRole('dialog', { name: 'Add a Postgres version' });
 };
 
-// Bug: the dialog says a tag is on the registry before or without asking, lets a tag the registry
-// lacks be added (its first start fails minutes later), blocks a tag the registry could not be asked
-// about (a registry down stops the owner), names no registry, or loses the hub's versionNotFound
-// when the save's lookup finds a tag the check could not ask about. Tier: Medium (the Add version
-// dialog's lookup states, through the real HTTP calls).
-test('Add version says a tag is on Docker Hub, refuses one it lacks, and allows one it could not ask about', async () => {
+test("Medium: Add version says a tag is on Docker Hub, refuses one it lacks, and allows one it could not ask about (bug: the dialog says a tag is on the registry before or without asking, lets a tag the registry lacks be added (its first start fails minutes later), blocks a tag the registry could not be asked about (a registry down stops the owner), names no registry, or loses the hub's versionNotFound when the save's lookup finds a tag the check could not ask about)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer();
   render(<ServicesHarness transport={server.transport} />);
@@ -267,10 +249,7 @@ test('Add version says a tag is on Docker Hub, refuses one it lacks, and allows 
   expect(field.getAttribute('aria-invalid')).toBe('true');
 });
 
-// Bug: a late answer for a tag typed earlier replaces the line for the tag in the field (a missing
-// tag shown as there, or the reverse), or a tag the field refuses is sent to the hub. Tier: Medium
-// (the lookup's ordering and its client-side gate).
-test('Add version ignores a late answer for an earlier tag, and never sends a tag the field refuses', async () => {
+test('Medium: Add version ignores a late answer for an earlier tag, and never sends a tag the field refuses (bug: a late answer for a tag typed earlier replaces the line for the tag in the field (a missing tag shown as there, or the reverse), or a tag the field refuses is sent to the hub)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer();
   render(<ServicesHarness transport={server.transport} />);
@@ -314,11 +293,7 @@ const tick = async (ms: number): Promise<void> => {
   });
 };
 
-// Bug: an answer for a tag typed before the field held still shows under the tag typed after it (a
-// tag the registry lacks shown as there), since the lookup for the newer tag has not been asked yet.
-// With the test delay at 0 the newer tag is asked at once, so only the real 400 ms pause shows it.
-// Tier: Medium (the lookup's ordering, on a fake clock).
-test('Add version shows no answer under a tag the field has not held still on yet', async () => {
+test('Medium: Add version shows no answer under a tag the field has not held still on yet (bug: an answer for a tag typed before the field held still shows under the tag typed after it (a tag the registry lacks shown as there), since the lookup for the newer tag has not been asked yet. With the test delay at 0 the newer tag is asked at once, so only the real 400 ms pause shows it)', async () => {
   jest.useFakeTimers();
   try {
     const server = fakeServicesServer();
@@ -346,9 +321,7 @@ test('Add version shows no answer under a tag the field has not held still on ye
   }
 });
 
-// Bug: the wipe confirm lets the owner wipe before it knows which databases go, or says nothing
-// while the list of attachments is loading. Tier: Medium (the wipe confirm's gate).
-test('the wipe confirm holds Wipe until the list of databases is in, then names them', async () => {
+test('Medium: the wipe confirm holds Wipe until the list of databases is in, then names them (bug: the wipe confirm lets the owner wipe before it knows which databases go, or says nothing while the list of attachments is loading)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer();
   const release = server.holdAttachments();
@@ -369,9 +342,7 @@ test('the wipe confirm holds Wipe until the list of databases is in, then names 
   expect([spoken(confirm), wipe.getAttribute('aria-disabled')]).toEqual(['', 'false']);
 });
 
-// Bug: a list of attachments that could not be read leaves the wipe confirm naming no databases, or
-// lets Wipe go without saying why it waits. Tier: Medium (the wipe confirm's failed read).
-test('the wipe confirm says when the list of databases could not be read, and keeps Wipe held', async () => {
+test('Medium: the wipe confirm says when the list of databases could not be read, and keeps Wipe held (bug: a list of attachments that could not be read leaves the wipe confirm naming no databases, or lets Wipe go without saying why it waits)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer({ attachmentsFail: true });
   render(<ServicesHarness transport={server.transport} />);
@@ -385,10 +356,7 @@ test('the wipe confirm says when the list of databases could not be read, and ke
   expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);
 });
 
-// Bug: a Settings › Services link to an instance's row (an attachment's See why, the Attach wait)
-// lands at the top of the page: nothing scrolls to the hash once the page has loaded, or the row it
-// names carries no anchor because it is not failed. Tier: Medium (the links into this page).
-test('a #service-instance link scrolls to its row once the page has loaded, failed or not', async () => {
+test("Medium: a #service-instance link scrolls to its row once the page has loaded, failed or not (bug: a Settings › Services link to an instance's row (an attachment's See why, the Attach wait) lands at the top of the page: nothing scrolls to the hash once the page has loaded, or the row it names carries no anchor because it is not failed)", async () => {
   const scrolled: Array<string> = [];
   const original = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = function scrollIntoView(this: Element): void {
@@ -411,10 +379,7 @@ test('a #service-instance link scrolls to its row once the page has loaded, fail
   }
 });
 
-// Bug: focus falls to the page at a swap: the idle timeout's Edit opens a strip without focusing its
-// field, its Cancel closes it with focus nowhere, and a pressed Stop is disabled under the focus.
-// Tier: Medium (keyboard flow of the Settings rows).
-test('the idle editor takes focus and gives it back to Edit, and a pressed Stop keeps it', async () => {
+test("Medium: the idle editor takes focus and gives it back to Edit, and a pressed Stop keeps it (bug: focus falls to the page at a swap: the idle timeout's Edit opens a strip without focusing its field, its Cancel closes it with focus nowhere, and a pressed Stop is disabled under the focus)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer();
   render(<ServicesHarness transport={server.transport} />);

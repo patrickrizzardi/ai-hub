@@ -7,11 +7,7 @@ import { fakeProjectsServer, ProjectsHarness } from '../projects/testServer';
 
 afterEach(cleanup);
 
-// Medium tier (the Plan section's flow), the network mocked at the HTTP boundary. Catches: the Plan
-// tab missing or not reading the project's plan tree; a picked step that does not write its whole
-// chain (step, card, child plan in its parent) to the trail, marks another row as the one viewed,
-// or leaves the pane on something else.
-test('opening the Plan tab and picking a step writes its chain to the trail and marks its row', async () => {
+test("Medium: opening the Plan tab and picking a step writes its chain to the trail and marks its row (bug: the Plan tab missing or not reading the project's plan tree; a picked step that does not write its whole chain (step, card, child plan in its parent) to the trail, marks another row as the one viewed, or leaves the pane on something else)", async () => {
   const server = fakeProjectsServer({
     plans: [
       makePlan(1, { title: 'Big', level: 'strategic', style: 'okr' }),
@@ -60,13 +56,7 @@ test('opening the Plan tab and picking a step writes its chain to the trail and 
   ).toBe('Save the measures');
 });
 
-// Bug: switching a plan to its own verifier list starts it empty (the plan silently loses the org's
-// verifiers), a tick sends a partial list or a stale version, an agent outside the plan's project
-// is offered without saying it would fail to start, or a card left with no allowed agent for its
-// lens finishes unchecked without the pane saying so, or the planner's reading of the intent shows
-// its markdown as literal marks. Tier: Medium (the Plan tab's one write, PATCH /plans/:id
-// verifierAgentIds, through its user flow).
-test("a plan's own verifier list starts from the org's, saves each tick, and says when a card goes unchecked", async () => {
+test("Medium: a plan's own verifier list starts from the org's, saves each tick, and says when a card goes unchecked (bug: switching a plan to its own verifier list starts it empty (the plan silently loses the org's verifiers), a tick sends a partial list or a stale version, an agent outside the plan's project is offered without saying it would fail to start, or a card left with no allowed agent for its lens finishes unchecked without the pane saying so, or the planner's reading of the intent shows its markdown as literal marks)", async () => {
   const server = fakeProjectsServer({
     library: (library) => {
       // executor checks code in the project; planner checks security but is not in the project
@@ -110,10 +100,7 @@ test("a plan's own verifier list starts from the org's, saves each tick, and say
   ]);
 });
 
-// Bug: a cancelled plan still crowding the tree, a live plan under a cancelled parent vanishing with
-// it (orphaned), or no way to see the cancelled plans again. Tier: Medium (the Plan tab's hide
-// cancelled flow).
-test('cancelled plans stay out of the tree, their live children move up, and Show cancelled brings them back', async () => {
+test('Medium: cancelled plans stay out of the tree, their live children move up, and Show cancelled brings them back (bug: a cancelled plan still crowding the tree, a live plan under a cancelled parent vanishing with it (orphaned), or no way to see the cancelled plans again)', async () => {
   const server = fakeProjectsServer({
     plans: [
       makePlan(1, { title: 'Big', status: 'cancelled' }),

@@ -22,7 +22,6 @@ const entry = (id: number, parent: number | null, state: Partial<Fields> = {}): 
   ...state,
 });
 
-// Every state the tree can show, and which filter lists it. Tier: High (the predicate that decides which rows the user sees).
 const states: ReadonlyArray<readonly [string, Partial<Fields>, AgentFilter | 'all-only']> = [
   ['running', { state: 'running', lastOutcome: null }, 'running'],
   ['waiting on its agents', { state: 'waiting', lastOutcome: null }, 'running'],
@@ -43,7 +42,7 @@ const states: ReadonlyArray<readonly [string, Partial<Fields>, AgentFilter | 'al
   ['never run', { lastOutcome: null }, 'all-only'],
 ];
 
-test.each(states)('filterTree: %s', (_, state, listedUnder) => {
+test.each(states)('High: filterTree: %s', (_, state, listedUnder) => {
   // the root is a finished session, so the child's own role is the only thing that varies
   const tree = [entry(1, null, { lastOutcome: 'finished' }), entry(2, 1, state)];
   const childRole = (filter: AgentFilter): string | undefined =>
@@ -125,7 +124,6 @@ test('visibleNodes drops hidden rows and flags context rows', () => {
   ]);
 });
 
-// Bug class: a stored value that is missing or unknown must not break the panel. Tier: High (parses stored input).
 test.each([
   ['missing', null, 'all'],
   ['unknown', 'everything', 'all'],
@@ -133,13 +131,16 @@ test.each([
   ['all', 'all', 'all'],
   ['running', 'running', 'running'],
   ['done', 'done', 'done'],
-])('readFilter: %s', (_, stored, filter) => {
-  window.localStorage.clear();
-  if (stored !== null) {
-    window.localStorage.setItem('agentPane.filter', stored);
-  }
-  expect(readFilter()).toBe(filter as AgentFilter);
-});
+])(
+  'High: readFilter: %s (bug: a stored value that is missing or unknown must not break the panel)',
+  (_, stored, filter) => {
+    window.localStorage.clear();
+    if (stored !== null) {
+      window.localStorage.setItem('agentPane.filter', stored);
+    }
+    expect(readFilter()).toBe(filter as AgentFilter);
+  },
+);
 
 test('writeFilter stores the choice under agentPane.filter, and readFilter reads it back', () => {
   window.localStorage.clear();

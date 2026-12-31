@@ -14,9 +14,6 @@ const group = (id: number, name: string): OrgGroup => ({
 });
 const groups = [group(1, 'Research'), group(2, 'Empty')];
 
-// Bug: the box is the wrong size or place for its seats, does not follow a dragged seat, or an
-// ungrouped seat or an empty group draws a box. Tier: Low (presentation), but it is pure math the
-// whole feature's look rests on, so it is checked as one table.
 test.each([
   {
     name: 'one seat: the seat plus padding, with the label strip on top',
@@ -68,6 +65,9 @@ test.each([
     ],
   },
   { name: 'no seat in any group: no box, an empty group draws nothing', seats: [], expected: [] },
-])('$name', ({ seats, expected }) => {
-  expect(groupBoxes(groups, seats)).toEqual(expected);
-});
+])(
+  "Low: $name (bug: the box is the wrong size or place for its seats, does not follow a dragged seat, or an ungrouped seat or an empty group draws a box. , but it is pure math the whole feature's look rests on, so it is checked as one table)",
+  ({ seats, expected }) => {
+    expect(groupBoxes(groups, seats)).toEqual(expected);
+  },
+);

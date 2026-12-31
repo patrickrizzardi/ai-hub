@@ -2,8 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { reasonPreview } from './reasonPreview';
 
-// Bug: a markdown reason in a one-line place (a card on the board, a blocked note) shows its raw
-// `**`, `-` and `1.` marks, so the line reads as noise. Tier: High (a formatter in frontend code).
 test.each([
   [
     'a plain question is left as written',
@@ -27,6 +25,9 @@ test.each([
     'Set max_retries to 3 for $34 * 2',
     'Set max_retries to 3 for $34 * 2',
   ],
-])('%s', (_name, input, expected) => {
-  expect(reasonPreview(input)).toBe(expected);
-});
+])(
+  'High: %s (bug: a markdown reason in a one-line place (a card on the board, a blocked note) shows its raw `**`, `-` and `1.` marks, so the line reads as noise)',
+  (_name, input, expected) => {
+    expect(reasonPreview(input)).toBe(expected);
+  },
+);

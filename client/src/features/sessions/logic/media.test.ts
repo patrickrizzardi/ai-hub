@@ -75,18 +75,12 @@ const shape = (kind: KindFilter, from: FromFilter): Array<Array<string>> =>
     group.items.map((held) => `${held.item.id}${held.lightboxIndex ?? '-'}`),
   );
 
-// Bug: a file sorts apart from the images of its own message, or a tie in time reorders on every
-// load, so a message's picture and its PDF split under two headings. Tier: High (the merge and the
-// grouping feed the viewer's index).
-test('images and files of one message sit under one heading, in send order', () => {
+test("High: images and files of one message sit under one heading, in send order (bug: a file sorts apart from the images of its own message, or a tie in time reorders on every load, so a message's picture and its PDF split under two headings)", () => {
   expect(mergeMedia(images, files).map((item) => item.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
   expect(shape('all', 'all')).toEqual([['a0', 'b1', 'c-'], ['d2', 'e3'], ['f-']]);
 });
 
-// Bug: a tile opens the wrong item once a kind filter hides some (the index must stay the
-// session-wide place among images and videos), or a file is given a place in the lightbox.
-// Tier: High (the grouping feeds the viewer's index).
-test('a kind or sender filter keeps each item’s place among every image and video of the session', () => {
+test('High: a kind or sender filter keeps each item’s place among every image and video of the session (bug: a tile opens the wrong item once a kind filter hides some (the index must stay the session-wide place among images and videos), or a file is given a place in the lightbox)', () => {
   expect(lightboxItems(mergeMedia(images, files)).map((item) => item.id)).toEqual([
     'a',
     'b',
@@ -99,11 +93,7 @@ test('a kind or sender filter keeps each item’s place among every image and vi
   expect(shape('all', 'you')).toEqual([['a0', 'b1', 'c-']]);
 });
 
-// Bug: a forwarded file or image is filed under You or the session's own agent, an agent's file
-// from an earlier session of the hand-off chain is named for the current agent or joined to the
-// current agent's heading, or the counts ignore the From choice so a segment says 3 and shows 0.
-// Tier: High (counts and grouping decide what the viewer shows).
-test('a forward belongs to Agents, a chain agent is named by its own session; counts follow the From choice', () => {
+test("High: a forward belongs to Agents, a chain agent is named by its own session; counts follow the From choice (bug: a forwarded file or image is filed under You or the session's own agent, an agent's file from an earlier session of the hand-off chain is named for the current agent or joined to the current agent's heading, or the counts ignore the From choice so a segment says 3 and shows 0)", () => {
   const earlierShare: SessionFile = {
     ...file('g', 'pdf', 'agent', null, '2026-11-08T21:50:30Z'),
     sessionId: earlierSessionId,
@@ -134,9 +124,7 @@ test('a forward belongs to Agents, a chain agent is named by its own session; co
   });
 });
 
-// Bug: a kind filter hiding the picture between two files of one message split them under two
-// headings, so the sender and time repeated. Tier: High (the grouping feeds the viewer's index).
-test('a filter hiding an item between two of one message keeps them under one heading', () => {
+test('High: a filter hiding an item between two of one message keeps them under one heading (bug: a kind filter hiding the picture between two files of one message split them under two headings, so the sender and time repeated)', () => {
   const sent = [
     image('p', 'user', 'm1', '2026-11-08T21:40:00Z'),
     image('r', 'user', 'm1', '2026-11-08T21:40:02Z'),

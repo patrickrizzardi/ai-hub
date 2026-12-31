@@ -22,10 +22,7 @@ const heldState = (client: QueryClient): ToolchainView['versions'][number]['stat
     .getQueryData<ToolchainsView>(toolchainKeys.view)
     ?.toolchains.find(({ toolchain }) => toolchain === 'go')?.versions[0]?.state;
 
-// Bug: an install's "installing" answer lands after the push that said the install failed, and
-// both rows carry the same settings time (installs do not move it), so the page showed a failed
-// install as installing forever. Tier: Medium (a cache contract).
-test('swapToolchain: an installing row older than the held failed row leaves it failed', () => {
+test('Medium: swapToolchain: an installing row older than the held failed row leaves it failed (bug: an install\'s "installing" answer lands after the push that said the install failed, and both rows carry the same settings time (installs do not move it), so the page showed a failed install as installing forever)', () => {
   const client = new QueryClient();
   const failed = goRow('failed', 1_000_005);
   client.setQueryData<ToolchainsView>(toolchainKeys.view, {

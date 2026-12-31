@@ -35,11 +35,7 @@ const pasted = [
 const statusOf = (table: HTMLElement, envName: string): string | null =>
   within(table).getByText(envName).closest('[role="row"]')?.textContent ?? null;
 
-// Bug: the preview marks a variable the project holds as new (so the hub rejects the create), ticks
-// an empty, reserved or port-like one, sends rows that were left unticked or a new row without the
-// name typed for it, or hides which items the hub rejected and why. Tier: Medium (the import flow,
-// parse to per-item results).
-test('an import sorts each variable, sends only the ticked ones with their names, and shows what the hub did with each', async () => {
+test('Medium: an import sorts each variable, sends only the ticked ones with their names, and shows what the hub did with each (bug: the preview marks a variable the project holds as new (so the hub rejects the create), ticks an empty, reserved or port-like one, sends rows that were left unticked or a new row without the name typed for it, or hides which items the hub rejected and why)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     {
@@ -118,10 +114,7 @@ test('an import sorts each variable, sends only the ticked ones with their names
   );
 });
 
-// Bug: a partial refusal wipes the pasted text and the ticks so the rejected rows cannot be
-// retried, the retry sends the saved rows again, or nothing a screen reader can hear says the answer
-// arrived. Tier: Medium (the import's partial-refusal state, which a caller handles differently).
-test('a refused row stays ticked with the text for a retry that sends only it, and the answer is announced', async () => {
+test('Medium: a refused row stays ticked with the text for a retry that sends only it, and the answer is announced (bug: a partial refusal wipes the pasted text and the ticks so the rejected rows cannot be retried, the retry sends the saved rows again, or nothing a screen reader can hear says the answer arrived)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     {
@@ -166,9 +159,7 @@ test('a refused row stays ticked with the text for a retry that sends only it, a
   });
 });
 
-// Bug: a body the hub refuses shows nowhere (the dim count line swallowed it) or the pasted text is
-// lost with it. Tier: Medium (the import's refusal, which a caller handles differently).
-test('an import the hub refuses shows why as an alert and keeps the text', async () => {
+test('Medium: an import the hub refuses shows why as an alert and keeps the text (bug: a body the hub refuses shows nowhere (the dim count line swallowed it) or the pasted text is lost with it)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     { accounts: [accountView(1, 'Claude · Personal', { isDefault: true })] },
@@ -194,11 +185,7 @@ test('an import the hub refuses shows why as an alert and keeps the text', async
   expect(within(dialog).getByLabelText<HTMLTextAreaElement>('The file').value).toBe('ONE=1');
 });
 
-// Bug: every row of an import goes out with one shared kind (or one guessed from its name or
-// value), so marking REGION plain makes LOG_LEVEL plain too or leaves REGION a secret; or an
-// untouched replace row sends plain: false and quietly turns a stored plain variable back into a
-// secret. Tier: Medium (the import's per-row kind, which decides what agents' output hides).
-test('an import with one row marked Plain sends plain for that row only, and an untouched replace row sends none', async () => {
+test('Medium: an import with one row marked Plain sends plain for that row only, and an untouched replace row sends none (bug: every row of an import goes out with one shared kind (or one guessed from its name or value), so marking REGION plain makes LOG_LEVEL plain too or leaves REGION a secret; or an untouched replace row sends plain: false and quietly turns a stored plain variable back into a secret)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     {

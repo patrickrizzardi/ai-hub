@@ -6,9 +6,7 @@ import { Markdown } from './Markdown';
 
 afterEach(cleanup);
 
-// Bug: agent-written HTML (a script, an onerror image, a styled div) is injected into the page
-// instead of shown as text. Tier: High (untrusted input).
-test('HTML an agent writes is shown as code and never becomes an element', () => {
+test('High: HTML an agent writes is shown as code and never becomes an element (bug: agent-written HTML (a script, an onerror image, a styled div) is injected into the page instead of shown as text)', () => {
   const { container } = render(
     <Markdown
       source={[
@@ -35,9 +33,7 @@ test('HTML an agent writes is shown as code and never becomes an element', () =>
   expect(screen.getAllByText('html')).toHaveLength(2);
 });
 
-// Bug: a javascript: link or a remote image in agent markdown runs code or phones home the moment
-// the answer renders. Tier: High (untrusted input).
-test('a javascript: link has no address and an image is never loaded', () => {
+test('High: a javascript: link has no address and an image is never loaded (bug: a javascript: link or a remote image in agent markdown runs code or phones home the moment the answer renders)', () => {
   const { container } = render(
     <Markdown
       source={[
@@ -58,8 +54,7 @@ test('a javascript: link has no address and an image is never loaded', () => {
   expect(docs.getAttribute('rel')).toContain('noopener');
 });
 
-// Bug: an agent's prompt marked into sections with bare tags (`<role>` … `</role>`) renders as a dozen html code blocks with its text and lists trapped inside them. Tier: High (the HTML-as-text path for untrusted input).
-test('a section tag on its own line is a tag label and the text between tags reads as markdown', () => {
+test("High: a section tag on its own line is a tag label and the text between tags reads as markdown (bug: an agent's prompt marked into sections with bare tags (`<role>` … `</role>`) renders as a dozen html code blocks with its text and lists trapped inside them)", () => {
   const { container } = render(
     <Markdown
       source={[
@@ -100,9 +95,7 @@ test('a section tag on its own line is a tag label and the text between tags rea
   ]);
 });
 
-// Bug: a ```diff block an agent writes in chat shows as flat text, so the reader cannot tell removed
-// from added lines the way the Inbox diff shows them. Tier: Medium (user flow).
-test('a diff block marks removed and added lines and leaves other blocks as written', () => {
+test('Medium: a diff block marks removed and added lines and leaves other blocks as written (bug: a ```diff block an agent writes in chat shows as flat text, so the reader cannot tell removed from added lines the way the Inbox diff shows them)', () => {
   render(
     <Markdown
       source={[
@@ -125,9 +118,7 @@ test('a diff block marks removed and added lines and leaves other blocks as writ
   expect(screen.getByText('-not a diff').tagName).toBe('CODE');
 });
 
-// Bug: an agent's bare hub path (/projects/3/pulls/251) in chat is dead text, so Chief cannot click
-// to a proof page. Tier: Medium (user flow).
-test('a bare hub path is a link to that page, and code and other paths are left as written', () => {
+test("Medium: a bare hub path is a link to that page, and code and other paths are left as written (bug: an agent's bare hub path (/projects/3/pulls/251) in chat is dead text, so Chief cannot click to a proof page)", () => {
   const artifactId = '0b1c2d3e-4f50-4617-8899-aabbccddeeff';
   const { container } = render(
     <Markdown
@@ -160,10 +151,7 @@ test('a bare hub path is a link to that page, and code and other paths are left 
   expect(container.querySelectorAll('code a, pre a')).toHaveLength(0);
 });
 
-// Bug: a pull request's proof page or an artifact opens over the conversation and loses it, a
-// board link opens in a new tab instead of inside the app, or a `//host` link is taken for a hub
-// page. Tier: Medium (user flow).
-test('a PR or artifact link opens a new tab, another hub link moves inside the app, and a //host link opens a new tab', () => {
+test("Medium: a PR or artifact link opens a new tab, another hub link moves inside the app, and a //host link opens a new tab (bug: a pull request's proof page or an artifact opens over the conversation and loses it, a board link opens in a new tab instead of inside the app, or a `//host` link is taken for a hub page)", () => {
   render(
     <MemoryRouter initialEntries={['/sessions/1']}>
       <Routes>

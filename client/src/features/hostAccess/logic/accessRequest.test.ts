@@ -32,8 +32,7 @@ const base = (hours: number | null): SshAccessStanding['base'] => ({
   level: 'admin',
 });
 
-// Bug: the card says "returns to X" when X ends first, or hides what the agent holds now, so the owner approves blind. Tier: Medium (state shown before a permission decision).
-test('over no access there is nothing to return to, and approving is more access', () => {
+test('Medium: over no access there is nothing to return to, and approving is more access (bug: the card says "returns to X" when X ends first, or hides what the agent holds now, so the owner approves blind)', () => {
   const swap = accessSwap(standing(nothing, nothing), until(4), now);
   expect(swap).toMatchObject({
     direction: 'more',
@@ -84,8 +83,7 @@ test('the solid button names the exact grant', () => {
   expect(approveLabel(until(null), 'observe')).toBe('Approve: SSH observe access, no limit');
 });
 
-// Bug: a request that asks for access until a card or plan is done is shown as an hours or no-limit grant, so the owner approves the wrong end. Tier: Medium (state shown before a permission decision).
-test('a request until a card or plan is done reads as that, over no access and over a timer', () => {
+test('Medium: a request until a card or plan is done reads as that, over no access and over a timer (bug: a request that asks for access until a card or plan is done is shown as an hours or no-limit grant, so the owner approves the wrong end)', () => {
   const card: SshUntil = { kind: 'task', taskId: 12 };
   const plan: SshUntil = { kind: 'plan', planId: 7 };
   expect(approveLabel(card, 'admin')).toBe('Approve: SSH admin access until card #12 is done');
@@ -104,8 +102,7 @@ test('a request until a card or plan is done reads as that, over no access and o
   expect(accessSwap(standing(base(null), base(null)), card, now).direction).toBe('less');
 });
 
-// Bug: a request's "Now" read "no limit" from expiresAt === null, so a card- or plan-timed grant showed as standing access. Tier: Medium (state shown before a permission decision).
-test('holdingOf reads how a snapshot lasts from its until, not from expiresAt', () => {
+test('Medium: holdingOf reads how a snapshot lasts from its until, not from expiresAt (bug: a request\'s "Now" read "no limit" from expiresAt === null, so a card- or plan-timed grant showed as standing access)', () => {
   const card: SshUntil = { kind: 'task', taskId: 12 };
   const plan: SshUntil = { kind: 'plan', planId: 7 };
   expect(holdingOf({ kind: 'layer', expiresAt: null, until: card, level: 'observe' }, now)).toEqual(
@@ -173,8 +170,7 @@ test('a layer on a card returns to a timed base without calling the base ended f
   expect(swap).toMatchObject({ nowIsTemporary: true, nowReturns: { kind: 'base' } });
 });
 
-// Bug: a decided request showed what was asked, not what the owner changed it to. Tier: Low (display).
-test('a decided request reads what was granted, and what was asked when the owner changed it', () => {
+test('Low: a decided request reads what was granted, and what was asked when the owner changed it (bug: a decided request showed what was asked, not what the owner changed it to)', () => {
   const proposed = { until: until(4) } as SshAccessChangeFields;
   expect(grantedUntilOf(proposed)).toEqual(until(4));
   expect(askedInsteadWords(proposed)).toBeNull();

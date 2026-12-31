@@ -205,9 +205,7 @@ const Harness = ({
   </QueryClientProvider>
 );
 
-// Bug: the verdict shows without why, an undriven path reads as covered, a drive that never
-// finished counts as proof, a passed CI lists every check by name, or the page grows a merge control.
-test('the newest head shows the door verdict, the touched paths, the drive video and a collapsed CI', async () => {
+test('Medium: the newest head shows the door verdict, the touched paths, the drive video and a collapsed CI (bug: the verdict shows without why, an undriven path reads as covered, a drive that never finished counts as proof, a passed CI lists every check by name, or the page grows a merge control)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeHub([verdictOf({})]);
   render(<Harness transport={hub.transport} />);
@@ -247,8 +245,7 @@ test('the newest head shows the door verdict, the touched paths, the drive video
   expect(within(coverage).queryByText('visited by D2')).toBeNull();
 });
 
-// Bug: an older head is shown as if it were the newest, hiding that the proof is for code the PR has left.
-test('an older head is marked and links to the newest', async () => {
+test('Medium: an older head is marked and links to the newest (bug: an older head is shown as if it were the newest, hiding that the proof is for code the PR has left)', async () => {
   const hub = fakeHub([
     verdictOf({}),
     verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof', drives: [] }),
@@ -265,8 +262,7 @@ test('an older head is marked and links to the newest', async () => {
   expect(await screen.findByText('No drives on 4b71e0d yet')).toBeDefined();
 });
 
-// Bug: opening the page with no stored verdict shows nothing, or computes again on every render.
-test('with no stored verdict the page computes one once, and a failed compute can be tried again', async () => {
+test('Medium: with no stored verdict the page computes one once, and a failed compute can be tried again (bug: opening the page with no stored verdict shows nothing, or computes again on every render)', async () => {
   const user = userEvent.setup({ delay: null });
   const failing = fakeHub([]);
   render(<Harness transport={failing.transport} />);
@@ -291,9 +287,7 @@ const listHolding = (headSha: string): QueryClient => {
   return client;
 };
 
-// Bug: opening a PR whose stored verdict is for a head it has since left shows the old head's
-// verdict as the PR's, or recomputes one that is already current.
-test('opening a PR whose newest stored verdict is for an older head computes the current one, and a current one is left alone, even opened by its own address with no list cached', async () => {
+test("Medium: opening a PR whose newest stored verdict is for an older head computes the current one, and a current one is left alone, even opened by its own address with no list cached (bug: opening a PR whose stored verdict is for a head it has since left shows the old head's verdict as the PR's, or recomputes one that is already current)", async () => {
   const stale = fakeHub(
     [verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof' })],
     verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }),
@@ -350,8 +344,7 @@ test('Medium: a waived kind read as passed or n/a is shown with its reason as wa
   expect(waived.textContent).toContain('typecheck waived: no Windows runner');
 });
 
-// Bug: a missing feature map reads as "nothing touched", so a PR with no way to be driven looks harmless.
-test('a missing feature map shows the hub’s reason where the touched paths would be', async () => {
+test('Medium: a missing feature map shows the hub’s reason where the touched paths would be (bug: a missing feature map reads as "nothing touched", so a PR with no way to be driven looks harmless)', async () => {
   const hub = fakeHub([
     verdictOf({
       verdict: 'noProof',
@@ -367,9 +360,7 @@ test('a missing feature map shows the hub’s reason where the touched paths wou
   expect(within(coverage).queryByText('No feature-map path is touched by this PR.')).toBeNull();
 });
 
-// Bug: a server-only PR, which no drive can prove, shows an empty drive panel and a CI line that
-// reads like a failure, so the owner has nothing to judge it by.
-test('a PR touching no feature-map path shows its summary, testing and files, and says why there is no CI', async () => {
+test('Medium: a PR touching no feature-map path shows its summary, testing and files, and says why there is no CI (bug: a server-only PR, which no drive can prove, shows an empty drive panel and a CI line that reads like a failure, so the owner has nothing to judge it by)', async () => {
   const hub = fakeHub([
     verdictOf({
       verdict: 'noProof',
@@ -401,8 +392,7 @@ test('a PR touching no feature-map path shows its summary, testing and files, an
   ).toBeDefined();
 });
 
-// Bug: the PR-content panel replaces the drive panel for a PR that does touch a feature-map path.
-test('a PR touching a feature-map path still shows the drive panel and no no-drive-needed line', async () => {
+test('Medium: a PR touching a feature-map path still shows the drive panel and no no-drive-needed line (bug: the PR-content panel replaces the drive panel for a PR that does touch a feature-map path)', async () => {
   const hub = fakeHub([verdictOf({ drives: [] })]);
   render(<Harness transport={hub.transport} />);
   expect(await screen.findByText('No drives on 9f3c2a1 yet')).toBeDefined();

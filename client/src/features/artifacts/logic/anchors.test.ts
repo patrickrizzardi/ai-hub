@@ -12,9 +12,7 @@ const circle = {
 };
 const anchored = { ...circle, anchor: { x: 100, y: 50 } };
 
-// Bug: a centred page moves under a mark drawn at another window width, so the mark floats off its
-// target. Tier: High (a mark's place is how the owner's feedback is read).
-describe('shiftShape', () => {
+describe('High: shiftShape (bug: a centred page moves under a mark drawn at another window width, so the mark floats off its target)', () => {
   it('moves every point by how far the element moved and keeps the new place as the anchor', () => {
     expect(shiftShape(anchored, { x: 40, y: 70 })).toEqual({
       type: 'circle',

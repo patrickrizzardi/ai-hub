@@ -112,10 +112,7 @@ const setTheKey = async (hub: Hub): Promise<HTMLElement> => {
   return dialog;
 };
 
-// Bug: Set key saves the key but the dialog closes on it, or shows no login result, or leaves a
-// second "Test connection" click to find out; the result names the wrong user or uid.
-// Tier: Medium (the flow of the Set key dialog).
-test('with the host key confirmed, Set key shows the login in the same dialog', async () => {
+test('Medium: with the host key confirmed, Set key shows the login in the same dialog (bug: Set key saves the key but the dialog closes on it, or shows no login result, or leaves a second "Test connection" click to find out; the result names the wrong user or uid)', async () => {
   const hub = fakeHub({
     keySet: { connection: { ok: true, uid: 1001, root: false }, offered: false },
   });
@@ -131,10 +128,7 @@ test('with the host key confirmed, Set key shows the login in the same dialog', 
   expect(hub.requests[0]?.body).toEqual({ privateKey: privateKeyText });
 });
 
-// Bug: the offered host key is pinned without the user's click (or the click does not send the
-// fingerprint that was shown), or the result of the login after it is never shown.
-// Tier: Medium.
-test('without a confirmed host key, Set key offers it and Confirm and connect pins it and logs in', async () => {
+test("Medium: without a confirmed host key, Set key offers it and Confirm and connect pins it and logs in (bug: the offered host key is pinned without the user's click (or the click does not send the fingerprint that was shown), or the result of the login after it is never shown)", async () => {
   const hub = fakeHub({
     keySet: { connection: null, offered: true },
     confirm: { ok: true, uid: 1001, root: false },
@@ -158,9 +152,7 @@ test('without a confirmed host key, Set key offers it and Confirm and connect pi
   });
 });
 
-// Bug: a failed login is shown as a thrown error (or not at all), or hides that the key was saved.
-// Tier: Medium.
-test('a failed login is named in words and the key still shows as saved', async () => {
+test('Medium: a failed login is named in words and the key still shows as saved (bug: a failed login is shown as a thrown error (or not at all), or hides that the key was saved)', async () => {
   const hub = fakeHub({
     keySet: {
       connection: {
@@ -180,9 +172,7 @@ test('a failed login is named in words and the key still shows as saved', async 
   expect(within(dialog).queryByText(/Connected as/)).toBeNull();
 });
 
-// Bug: a uid 0 login blocks, or passes without the root advice.
-// Tier: Medium.
-test('a root login shows the non-root advice and the connection stands', async () => {
+test('Medium: a root login shows the non-root advice and the connection stands (bug: a uid 0 login blocks, or passes without the root advice)', async () => {
   const hub = fakeHub({
     keySet: { connection: { ok: true, uid: 0, root: true }, offered: false },
   });

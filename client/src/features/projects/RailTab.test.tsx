@@ -44,8 +44,7 @@ const draw = (open: boolean, needYou = 0): HTMLElement => {
   return screen.getByRole('button');
 };
 
-// Bug: pressing the tab does nothing, or the state is not announced. Tier: Medium (user flow).
-test('a click toggles, and the tab says whether the rail is open', () => {
+test('Medium: a click toggles, and the tab says whether the rail is open (bug: pressing the tab does nothing, or the state is not announced)', () => {
   const tab = draw(false, 1);
   expect(tab.getAttribute('aria-expanded')).toBe('false');
   expect(tab.getAttribute('aria-controls')).toBe('project-rail');
@@ -63,8 +62,7 @@ test('open, the tab says Hide projects and carries no badge', () => {
   expect(screen.queryByText('!2')).toBeNull();
 });
 
-// Bug: letting go of a drag also opens the rail, or a 4px wobble moves it instead of clicking.
-test('a press that moves under 4px is a click; 4px or more is a drag that moves and never toggles', () => {
+test('Medium: a press that moves under 4px is a click; 4px or more is a drag that moves and never toggles (bug: letting go of a drag also opens the rail, or a 4px wobble moves it instead of clicking)', () => {
   const tab = draw(false);
   fireEvent.pointerDown(tab, { button: 0, clientY: 500, pointerId: 1 });
   fireEvent.pointerMove(tab, { clientY: 503, pointerId: 1 });
@@ -100,8 +98,7 @@ test('a drag cannot pass the limits', () => {
   expect(calls.moves).toEqual([0]);
 });
 
-// Bug: keyboard users cannot move the tab out of the way.
-test('focused, arrow keys, Shift+arrow, Home and End move the tab', () => {
+test('Medium: focused, arrow keys, Shift+arrow, Home and End move the tab (bug: keyboard users cannot move the tab out of the way)', () => {
   const tab = draw(false);
   fireEvent.keyDown(tab, { key: 'ArrowUp' });
   fireEvent.keyDown(tab, { key: 'ArrowDown', shiftKey: true });

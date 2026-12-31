@@ -61,8 +61,7 @@ const sameAsStored = (): McpDraft =>
     extraParams: [{ rowId: 1, name: 'prompt', value: 'consent' }],
   });
 
-// Bug: an untouched OAuth server re-sends its settings on every save, or a change is dropped.
-test('an edit sends only what changed, and nothing when nothing did', () => {
+test('Medium: an edit sends only what changed, and nothing when nothing did (bug: an untouched OAuth server re-sends its settings on every save, or a change is dropped)', () => {
   expect(patchBodyOf(stored(), sameAsStored(), true)).toBeNull();
   expect(patchBodyOf(stored(), { ...sameAsStored(), scopes: ['read'] }, true)).toEqual({
     oauthSettings: {
@@ -76,8 +75,7 @@ test('an edit sends only what changed, and nothing when nothing did', () => {
   });
 });
 
-// Bug: the Advanced values, or the typed sign-in addresses, are lost or sent while discovery found them.
-test('the settings carry token path and registration URL, and addresses only while asked for', () => {
+test('Medium: the settings carry token path and registration URL, and addresses only while asked for (bug: the Advanced values, or the typed sign-in addresses, are lost or sent while discovery found them)', () => {
   const typed = draft({
     authorizeUrl: ' https://auth.example.com/authorize ',
     tokenUrl: 'https://auth.example.com/token',
@@ -107,9 +105,7 @@ const emptySettings = {
   tokenPath: null,
 };
 
-// Bug: an OAuth server saved before it is connected loses the OAuth choice (its card reads "no
-// key", and the dialog reopens on No key), or a row with no name is sent.
-test('an empty OAuth draft still saves its (empty) settings, and a row with no name is dropped', () => {
+test('Medium: an empty OAuth draft still saves its (empty) settings, and a row with no name is dropped (bug: an OAuth server saved before it is connected loses the OAuth choice (its card reads "no key", and the dialog reopens on No key), or a row with no name is sent)', () => {
   expect(createBodyOf(draft(), true)).toEqual({
     name: 'linear',
     url: 'https://mcp.linear.app/mcp',
@@ -122,8 +118,7 @@ test('an empty OAuth draft still saves its (empty) settings, and a row with no n
   expect(blankRow?.oauthSettings).toEqual(emptySettings);
 });
 
-// Bug: choosing OAuth on a saved server that has no sign-in yet is not remembered by Save.
-test('choosing OAuth on a server the hub does not know as OAuth saves the choice, once', () => {
+test('Medium: choosing OAuth on a server the hub does not know as OAuth saves the choice, once (bug: choosing OAuth on a saved server that has no sign-in yet is not remembered by Save)', () => {
   const plain = stored({ auth: 'none', oauthClientId: null, oauthSettings: null });
   expect(patchBodyOf(plain, draft({ auth: 'oauth' }), true)).toEqual({
     oauthSettings: emptySettings,
@@ -132,8 +127,7 @@ test('choosing OAuth on a server the hub does not know as OAuth saves the choice
   expect(patchBodyOf(remembered, draft({ auth: 'oauth' }), true)).toBeNull();
 });
 
-// Bug: choosing OAuth drops the working key before the Connect succeeds; "No key" leaves OAuth.
-test('the sign-in switch sends oauth null for No key and Disconnect, and never drops a key for OAuth', () => {
+test('Medium: the sign-in switch sends oauth null for No key and Disconnect, and never drops a key for OAuth (bug: choosing OAuth drops the working key before the Connect succeeds; "No key" leaves OAuth)', () => {
   expect(patchBodyOf(stored(), { ...sameAsStored(), auth: 'none' }, true)).toEqual({ oauth: null });
   expect(patchBodyOf(stored(), { ...sameAsStored(), disconnect: true }, true)).toEqual({
     oauth: null,
@@ -145,8 +139,7 @@ test('the sign-in switch sends oauth null for No key and Disconnect, and never d
   });
 });
 
-// Bug: the client secret leaves with a save, or a removed one is still sent for the Connect.
-test('the client goes only in the start body, and a removed secret is not held, so one typed afterwards is sent', () => {
+test('Medium: the client goes only in the start body, and a removed secret is not held, so one typed afterwards is sent (bug: the client secret leaves with a save, or a removed one is still sent for the Connect)', () => {
   expect(startBodyOf(draft())).toEqual({});
   expect(startBodyOf(draft({ clientId: ' app-1 ', clientSecret: ' cs ' }))).toEqual({
     clientId: 'app-1',
@@ -181,9 +174,7 @@ const sshStored = (over: Partial<McpServerView> = {}): McpServerView =>
     ...over,
   });
 
-// Bug: a server on an SSH server is created with an address, a key or a sign-in the hub refuses
-// (400), or with an empty field the owner has not filled. Tier: Medium (the request's shape).
-test('a new SSH server sends the place and nothing else, once every field is filled', () => {
+test('Medium: a new SSH server sends the place and nothing else, once every field is filled (bug: a server on an SSH server is created with an address, a key or a sign-in the hub refuses (400), or with an empty field the owner has not filled)', () => {
   expect(createBodyOf(sshDraft(), true)).toEqual({
     name: 'linear',
     ssh: { serverId: 4, port: 8000, path: '/mcp' },
@@ -197,9 +188,7 @@ test('a new SSH server sends the place and nothing else, once every field is fil
   expect(createBodyOf(sshDraft({ sshPath: '' }), true)).toBeNull();
 });
 
-// Bug: an edit resends an unchanged place, or leaves a change out; a port typed as text reaches the
-// hub as a string. Tier: Medium.
-test('an SSH edit sends the whole place only when a part of it changed', () => {
+test('Medium: an SSH edit sends the whole place only when a part of it changed (bug: an edit resends an unchanged place, or leaves a change out; a port typed as text reaches the hub as a string)', () => {
   expect(patchBodyOf(sshStored(), sshDraft(), true)).toBeNull();
   expect(patchBodyOf(sshStored(), sshDraft({ name: 'unreal' }), true)).toEqual({ name: 'unreal' });
   expect(patchBodyOf(sshStored(), sshDraft({ sshPort: '9000' }), true)).toEqual({
@@ -210,9 +199,7 @@ test('an SSH edit sends the whole place only when a part of it changed', () => {
   });
 });
 
-// Bug: switching hosted to SSH sends the key or OAuth settings the hub refuses with the place, and
-// switching back sends nothing because the derived address looks unchanged. Tier: Medium.
-test('switching between hosted and SSH sends the new place only', () => {
+test('Medium: switching between hosted and SSH sends the new place only (bug: switching hosted to SSH sends the key or OAuth settings the hub refuses with the place, and switching back sends nothing because the derived address looks unchanged)', () => {
   const hosted = stored({ auth: 'key', hasKey: true, oauthSettings: null, oauthClientId: null });
   expect(patchBodyOf(hosted, sshDraft({ auth: 'key' }), true)).toEqual({
     ssh: { serverId: 4, port: 8000, path: '/mcp' },

@@ -22,12 +22,7 @@ import {
 
 afterEach(cleanup);
 
-// Bug: a change an agent proposes is applied without the owner seeing what it does (no reason, no
-// diff, no warning that it widens permissions, an edited line with nothing inside it marked or an
-// unrelated replacement marked as noise), or approving does not apply and say so, or a refusal
-// from the hub (the name is taken now) is lost so the owner thinks it went through, or a rejection
-// loses the owner's note. Tier: Medium (the Inbox's decision flow over agent-proposed library changes).
-test('the owner reads a change, approves one, is refused on another and rejects it with a note', async () => {
+test("Medium: the owner reads a change, approves one, is refused on another and rejects it with a note (bug: a change an agent proposes is applied without the owner seeing what it does (no reason, no diff, no warning that it widens permissions, an edited line with nothing inside it marked or an unrelated replacement marked as noise), or approving does not apply and say so, or a refusal from the hub (the name is taken now) is lost so the owner thinks it went through, or a rejection loses the owner's note)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([agentUpdate(), runbookCreate()]);
   render(<InboxHarness transport={server.transport} />);
@@ -77,11 +72,7 @@ test('the owner reads a change, approves one, is refused on another and rejects 
   expect(within(detail).getByText('Reuse the old one.')).toBeDefined();
 });
 
-// Bug: the owner is shown a "stale" card with Reject as the only way out (so he rejects it and
-// tells the author to redo it), or a card several agents wrote to shows only the last author's
-// reason, or an approval that clashed reads "Applied". Tier: Medium (the Inbox's Library-change
-// card: every author, one Approve, and a clash going back to the authors).
-test('a card lists every author, and an approval that clashes sends it back with no button left', async () => {
+test('Medium: a card lists every author, and an approval that clashes sends it back with no button left (bug: the owner is shown a "stale" card with Reject as the only way out (so he rejects it and tells the author to redo it), or a card several agents wrote to shows only the last author\'s reason, or an approval that clashed reads "Applied")', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([foldedAgentUpdate()]);
   render(<InboxHarness transport={server.transport} />);
@@ -122,10 +113,7 @@ test('a card lists every author, and an approval that clashes sends it back with
   expect(within(waiting).getByRole('option', { name: /Being updated/ })).toBeDefined();
 });
 
-// Bug: a card returned to its authors, or its redo, never reaches an open Inbox (a push of the
-// entry is ignored), so the owner keeps a stale Approve, or a request an agent files while the page
-// is open never shows. Tier: Medium (the Inbox's live updates).
-test('a card returned to its authors and its redo arrive live, and so does a new request', async () => {
+test('Medium: a card returned to its authors and its redo arrive live, and so does a new request (bug: a card returned to its authors, or its redo, never reaches an open Inbox (a push of the entry is ignored), so the owner keeps a stale Approve, or a request an agent files while the page is open never shows)', async () => {
   const server = fakeInboxServer([agentUpdate()]);
   render(<InboxHarness transport={server.transport} />);
   const user = userEvent.setup({ delay: null });
@@ -162,10 +150,7 @@ test('a card returned to its authors and its redo arrive live, and so does a new
   expect(screen.getByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
 });
 
-// Bug: a card nobody can redo (its authors are gone, or its item is) offers Approve or a Reject that
-// asks for a note nobody reads, or Reject is the only button there is. Tier: Medium (the Inbox's
-// Library-change card when no author can be reached); an org chart change stands for every kind.
-test('a card nobody can update offers only Dismiss, which closes it with no note', async () => {
+test('Medium: a card nobody can update offers only Dismiss, which closes it with no note (bug: a card nobody can redo (its authors are gone, or its item is) offers Approve or a Reject that asks for a note nobody reads, or Reject is the only button there is. ; an org chart change stands for every kind)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([
     clashedCard({ redoable: false, beingUpdatedBy: [] }, orgChange()),
@@ -189,11 +174,7 @@ test('a card nobody can update offers only Dismiss, which closes it with no note
   expect(within(detail).queryByRole('button', { name: 'Dismiss' })).toBeNull();
 });
 
-// Bug: an org chart change is approved without the owner seeing what it does: the amber box for a
-// dispatch or consult it gains, its edits in order, a seat it leaves with no leader, the hub tools
-// that move with the lines; or its list row does not say it is an org chart change and how big.
-// Tier: High (the owner's last look before an agent's reach widens).
-test('an org chart change shows its edits and what they do, and approves whole', async () => {
+test('High: an org chart change shows its edits and what they do, and approves whole (bug: an org chart change is approved without the owner seeing what it does: the amber box for a dispatch or consult it gains, its edits in order, a seat it leaves with no leader, the hub tools that move with the lines; or its list row does not say it is an org chart change and how big)', async () => {
   const user = userEvent.setup();
   const server = fakeInboxServer([orgChange()]);
   render(<InboxHarness transport={server.transport} />);
@@ -232,11 +213,7 @@ test('an org chart change shows its edits and what they do, and approves whole',
   ).toBe(true);
 });
 
-// Bug: a delete an agent proposes is approved without the owner seeing what goes with it (a live
-// session, the rules and runbooks each agent loses with a role), or its Approve reads like an
-// update's and the list row hides that it deletes. Tier: High (the owner's last look before data is
-// destroyed).
-test('a delete shows what it takes away, and approving it is a Delete', async () => {
+test("High: a delete shows what it takes away, and approving it is a Delete (bug: a delete an agent proposes is approved without the owner seeing what goes with it (a live session, the rules and runbooks each agent loses with a role), or its Approve reads like an update's and the list row hides that it deletes)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([agentDelete(), roleDelete()]);
   render(<InboxHarness transport={server.transport} />);
@@ -259,11 +236,7 @@ test('a delete shows what it takes away, and approving it is a Delete', async ()
   ).toBe(true);
 });
 
-// Bug: a git request's pull request or issue body shown as raw text (the owner approves markdown
-// they cannot read as it will show), HTML in a body an agent wrote turned into elements on the
-// owner's page, or a merge request with no way to open the pull request it merges. Tier: Medium
-// (the Inbox's git request view, over text an agent wrote).
-test('a git request shows its body as markdown and links the pull request a merge is for', async () => {
+test("Medium: a git request shows its body as markdown and links the pull request a merge is for (bug: a git request's pull request or issue body shown as raw text (the owner approves markdown they cannot read as it will show), HTML in a body an agent wrote turned into elements on the owner's page, or a merge request with no way to open the pull request it merges)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([
     gitRequest(21, {
@@ -299,10 +272,7 @@ test('a git request shows its body as markdown and links the pull request a merg
   ]);
 });
 
-// Bug (shipped): a request the hub filed itself (a merge from the release sweep, a rules sync) has
-// no proposing agent and no session, and its reason read "Reason from Deleted agent", so the owner
-// took it for a stale item of an agent that was gone. Tier: Medium (the Inbox's git request view).
-test('a git request the hub filed itself reads as coming from the hub, not from a deleted agent', async () => {
+test('Medium: a git request the hub filed itself reads as coming from the hub, not from a deleted agent (bug: shipped: a request the hub filed itself (a merge from the release sweep, a rules sync) has no proposing agent and no session, and its reason read "Reason from Deleted agent", so the owner took it for a stale item of an agent that was gone)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([
     gitRequest(
@@ -323,11 +293,7 @@ test('a git request the hub filed itself reads as coming from the hub, not from 
   expect(screen.queryByText(/Deleted agent/)).toBeNull();
 });
 
-// Bug (shipped): the page was rebuilt for a hub that sends each request's `authors`, while the hub
-// still running was an older one that did not; the unchecked list reached the row renderer and
-// React Router showed "Unexpected Application Error!" in place of the Inbox. Tier: Medium (the
-// Inbox's read of the hub's list at the HTTP boundary).
-test('a list entry missing authors shows what is unreadable, not a crash', async () => {
+test('Medium: a list entry missing authors shows what is unreadable, not a crash (bug: shipped: the page was rebuilt for a hub that sends each request\'s `authors`, while the hub still running was an older one that did not; the unchecked list reached the row renderer and React Router showed "Unexpected Application Error!" in place of the Inbox)', async () => {
   const server = fakeInboxServer([agentUpdate()]);
   const { authors: _authors, ...olderHubEntry } = entryOfDetail(agentUpdate());
   render(
@@ -346,10 +312,7 @@ test('a list entry missing authors shows what is unreadable, not a crash', async
   expect(screen.getByText(/can't read: 0\.authors\b.*older than this page/)).toBeDefined();
 });
 
-// Bug: a pending agent request filed before agents had a default watch and a read access, which the
-// hub still sends with neither in `base` and `proposed`, is refused as unreadable, so the owner
-// cannot open it to approve it. Tier: Medium (the Inbox's read of one request at the HTTP boundary).
-test('a request filed before agents had a default watch still opens', async () => {
+test('Medium: a request filed before agents had a default watch still opens (bug: a pending agent request filed before agents had a default watch and a read access, which the hub still sends with neither in `base` and `proposed`, is refused as unreadable, so the owner cannot open it to approve it)', async () => {
   const user = userEvent.setup({ delay: null });
   const request = agentUpdate();
   if (request.kind !== 'agent' || request.base === null) {
@@ -367,10 +330,7 @@ test('a request filed before agents had a default watch still opens', async () =
   expect(within(detail).getByText('This change adds Bash')).toBeDefined();
 });
 
-// Bug: the owner reads "change 1947" or "agent 4" in an agent's message and cannot find the item
-// (the search misses an id, a "#" breaks it, a number matches a longer one), or a search with no
-// match leaves an empty list with no way out. Tier: Medium (the Inbox's search over what the list holds).
-test('searching finds an item by its own id or its target id, with or without #, and a miss says so', async () => {
+test('Medium: searching finds an item by its own id or its target id, with or without #, and a miss says so (bug: the owner reads "change 1947" or "agent 4" in an agent\'s message and cannot find the item (the search misses an id, a "#" breaks it, a number matches a longer one), or a search with no match leaves an empty list with no way out)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([agentUpdate({ targetId: 4 }), runbookCreate()]);
   render(<InboxHarness transport={server.transport} />);
@@ -408,10 +368,7 @@ test('searching finds an item by its own id or its target id, with or without #,
   expect(within(waiting()).getAllByRole('option')).toHaveLength(2);
 });
 
-// Bug: the owner cannot tell whether a rule or runbook change is global or for one project, how it
-// loads, or which agents it adds or drops, so he works scope out from the text by hand, or an update
-// that drops agents hides behind a total. Tier: Medium (the scope strip of a rule or runbook change).
-test('a new rule and a runbook moved into a project open with the scope strip, split into gains, losses and keeps', async () => {
+test('Medium: a new rule and a runbook moved into a project open with the scope strip, split into gains, losses and keeps (bug: the owner cannot tell whether a rule or runbook change is global or for one project, how it loads, or which agents it adds or drops, so he works scope out from the text by hand, or an update that drops agents hides behind a total)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([ruleCreate(), runbookMove()]);
   const engineering = { id: 10, name: 'engineering', description: '' };
@@ -475,9 +432,7 @@ test('a new rule and a runbook moved into a project open with the scope strip, s
   expect(within(reaches).getByText('Keep it (1):').parentElement?.textContent).toContain('Scout');
 });
 
-// Bug (Chief, 2026-12-10): a pending change revised after it was filed looked like an old item, so
-// the revised text went unread. Tier: Medium (the Inbox's list of waiting changes).
-test('a revised change is marked updated until the owner opens it', async () => {
+test('Medium: a revised change is marked updated until the owner opens it (bug: Chief, 2026-12-10: a pending change revised after it was filed looked like an old item, so the revised text went unread)', async () => {
   const user = userEvent.setup({ delay: null });
   const revised = { ...foldedAgentUpdate(), updated: true } as LibraryChangeDetail;
   const server = fakeInboxServer([revised, runbookCreate()]);

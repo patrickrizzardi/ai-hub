@@ -95,10 +95,7 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
 
 afterEach(cleanup);
 
-// Medium tier (the Git tab line). Catches: a project that is not ready shown as ready, a missing
-// item left out of the line, Read more that does not list every kind with its status, and a failed
-// read shown as not set up instead of "can't tell" with a way to retry.
-test('the line says ready, then names what a not-ready project is missing and expands every kind, and a failed read can be retried', async () => {
+test('Medium: the line says ready, then names what a not-ready project is missing and expands every kind, and a failed read can be retried (bug: a project that is not ready shown as ready, a missing item left out of the line, Read more that does not list every kind with its status, and a failed read shown as not set up instead of "can\'t tell" with a way to retry)', async () => {
   const user = userEvent.setup({ delay: null });
   const ready = render(<Harness transport={hubAnswering([readyView])} />);
   const status = await screen.findByRole('status');

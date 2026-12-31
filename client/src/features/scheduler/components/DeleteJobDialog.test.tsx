@@ -25,8 +25,7 @@ const dialogFor = (runs: number): void => {
   );
 };
 
-// Bug (approved frame 12): the dialog saying the runs go with the job when they stay in History.
-test('the dialog says the job’s runs stay in History', () => {
+test('Low: the dialog says the job’s runs stay in History (bug: approved frame 12: the dialog saying the runs go with the job when they stay in History)', () => {
   dialogFor(8);
   expect(screen.getByText(/Its 8 runs stay in History and their sessions stay\./)).toBeTruthy();
   expect(document.body.textContent).not.toContain('go from History');

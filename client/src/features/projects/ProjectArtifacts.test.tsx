@@ -26,10 +26,7 @@ const seeded = [
   artifactRow(hubIds.loose, 'No project notes', { projectId: null }),
 ];
 
-// Medium tier (the Projects page's Artifacts tab). Catches: the tab asking for every artifact and
-// showing another project's or a project-less one; a count on the tab that disagrees with the list;
-// a pushed artifact of this project that does not appear, or one of another project that does.
-test("the Artifacts tab lists only that project's artifacts and takes a live one of the project", async () => {
+test("Medium: the Artifacts tab lists only that project's artifacts and takes a live one of the project (bug: the tab asking for every artifact and showing another project's or a project-less one; a count on the tab that disagrees with the list; a pushed artifact of this project that does not appear, or one of another project that does)", async () => {
   const server = fakeProjectsServer({
     artifacts: seeded,
     library: (library) => {
@@ -60,9 +57,7 @@ test("the Artifacts tab lists only that project's artifacts and takes a live one
   expect(within(screen.getByRole('tab', { name: /^Artifacts/ })).getByText('3')).toBeTruthy();
 });
 
-// Medium tier. Catches: the Project column (every row there is that project) showing on the tab, or
-// the prop that hides it also hiding the column on the Artifacts page.
-test('the Project column is absent on the project tab and present on the Artifacts page', async () => {
+test('Medium: the Project column is absent on the project tab and present on the Artifacts page (bug: the Project column (every row there is that project) showing on the tab, or the prop that hides it also hiding the column on the Artifacts page)', async () => {
   const server = fakeProjectsServer({ artifacts: seeded });
   const tab = render(
     <ProjectsHarness transport={server.transport} entry="/projects/1/artifacts" />,

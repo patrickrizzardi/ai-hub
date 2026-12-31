@@ -84,10 +84,7 @@ const mixed = [
   session('idle-parent', { agentsRunning: 1, active: true, lastRunAt: stamp(8) }),
 ];
 
-// Bug: the default order puts an idle session that ran a minute ago above one that is working or
-// needs you, or breaks ties arbitrarily, or loses "newest first" among ties when reversed.
-// Tier: High (pure ordering logic).
-test('the Running sort lists open runs, then sessions needing you, then the rest, ties newest first', () => {
+test('High: the Running sort lists open runs, then sessions needing you, then the rest, ties newest first (bug: the default order puts an idle session that ran a minute ago above one that is working or needs you, or breaks ties arbitrarily, or loses "newest first" among ties when reversed)', () => {
   expect(order(mixed, 'desc')).toEqual([
     'running-new',
     'idle-parent',
