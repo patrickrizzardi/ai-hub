@@ -6,6 +6,7 @@ import { repoPath } from '../modules/worktrees/paths';
 import { projectTip } from '../modules/board/execution';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 import { textOf as messageText } from '../modules/claude/turnInput';
 
 /*
@@ -79,14 +80,8 @@ const toolsOf =
 
 const untilRun = async (
   find: (run: (typeof runs)[number]) => boolean,
-): Promise<(typeof runs)[number]> => {
-  for (let waited = 0; waited < 5000; waited += 5) {
-    const found = runs.find(find);
-    if (found !== undefined) return found;
-    await Bun.sleep(5);
-  }
-  throw new Error('the run did not start');
-};
+): Promise<(typeof runs)[number]> =>
+  untilFound(() => runs.find(find), { tries: 1000, intervalMs: 5, what: 'the run starting' });
 
 const lineCount = (n: number): string =>
   Array.from({ length: n }, (_, index) => `line ${index + 1}`).join('\n') + '\n';

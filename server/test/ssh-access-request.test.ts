@@ -7,6 +7,7 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf as messageText } from '../modules/claude/turnInput';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * An agent's request for SSH access (ssh_access_request: claude/tools/sshAccessRequest.ts, the op in
@@ -105,13 +106,8 @@ afterAll(async () => {
 });
 
 // Polls the hub's own state, never a timer standing in for it.
-const until = async <T>(find: () => Promise<T | undefined> | T | undefined): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => Promise<T | undefined> | T | undefined): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 // An owner of the test: their project, and a session of theirs that sub-agents are started from.
 interface Owner {

@@ -14,6 +14,7 @@ import { settleHubWork } from './settleHubWork';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
+import { untilFound } from './polling';
 
 /*
  * Verifiers and the spike time box (modules/board/verify.ts, sessions/verifiers.ts, the time box in
@@ -114,13 +115,8 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
 };
 
 // Polls the stub's or the database's state, never a timer standing in for it.
-const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
 

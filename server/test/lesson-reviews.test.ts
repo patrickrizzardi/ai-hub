@@ -4,6 +4,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 interface Run {
   sessionId: string;
@@ -190,13 +191,8 @@ const newLeaderSession = async (w: World, planId: number): Promise<string> => {
   return sessionId;
 };
 
-const until = async <T>(find: () => T | undefined): Promise<T> => {
-  for (;;) {
-    const found = find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => T | undefined): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 type Result = { ok: boolean; error?: string; current?: { id: number } | null };
 

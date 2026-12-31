@@ -5,6 +5,7 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { DISCUSS_META, QUESTION_META } from '../modules/claude/toolEvents';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * ask_user_question (claude/tools/askUserQuestion.ts, sessions/ownerQuestions.ts) as an agent and
@@ -80,13 +81,8 @@ afterAll(async () => {
 });
 
 // Polls the hub's own state, never a timer standing in for it.
-const until = async <T>(find: () => Promise<T | undefined>): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => Promise<T | undefined>): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 // The run's question tool, called as its CLI would call it.
 const callTool = async (

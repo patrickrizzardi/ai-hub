@@ -150,14 +150,8 @@ let seededPlan: number;
 let firstPlan: number;
 
 // Waits for the stub to record something (a run, or a message sent into one).
-const until = async <T>(find: () => T | undefined): Promise<T> => {
-  for (let waited = 0; waited < 5000; waited += 5) {
-    const found = find();
-    if (found !== undefined) return found;
-    await Bun.sleep(5);
-  }
-  throw new Error('waited for the stub in vain');
-};
+const until = async <T>(find: () => T | undefined): Promise<T> =>
+  untilFound(find, { tries: 1000, intervalMs: 5, what: 'the stub recording it' });
 
 // Starts a run of the agent from the owner's chat, in the project unless told no project, and
 // answers it as the stub saw it.
