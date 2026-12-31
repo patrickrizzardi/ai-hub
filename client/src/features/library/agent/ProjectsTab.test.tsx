@@ -25,6 +25,7 @@ const project = (id: number, name: string, extra: Partial<Project> = {}): Projec
   gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
+  pinPosition: null,
   createdAt: stamp,
   updatedAt: stamp,
   ...extra,

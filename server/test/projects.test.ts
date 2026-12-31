@@ -534,6 +534,82 @@ describe('verification round limit', () => {
   });
 });
 
+describe('pinned projects', () => {
+  test("High: PUT /projects/pins replaces the owner list instead of appending, never pins or half-applies another user's project, and a deleted project holds no position", async () => {
+    const user = await h.newUser();
+    const stranger = await h.newUser();
+    const [alpha, bravo, charlie] = [
+      await createProject(user, { name: 'Alpha' }),
+      await createProject(user, { name: 'Bravo' }),
+      await createProject(user, { name: 'Charlie' }),
+    ];
+    const foreign = await createProject(stranger, { name: 'Foreign' });
+    const positions = async (who: number) =>
+      Object.fromEntries(
+        (
+          (await h.api(who, 'GET', '/api/v1/projects')).json as Array<{
+            name: string;
+            pinPosition: number | null;
+          }>
+        ).map((row) => [row.name, row.pinPosition]),
+      );
+    expect(await positions(user)).toEqual({ Alpha: null, Bravo: null, Charlie: null });
+
+    const pinned = await h.api(user, 'PUT', '/api/v1/projects/pins', {
+      ids: [charlie.id, alpha.id],
+    });
+    expect(pinned.status).toBe(200);
+    expect(
+      (pinned.json as Array<{ name: string; pinPosition: number | null }>).map((row) => [
+        row.name,
+        row.pinPosition,
+      ]),
+    ).toEqual([
+      ['Alpha', 1],
+      ['Bravo', null],
+      ['Charlie', 0],
+    ]);
+
+    const reordered = await h.api(user, 'PUT', '/api/v1/projects/pins', {
+      ids: [alpha.id, bravo.id, charlie.id],
+    });
+    expect(reordered.status).toBe(200);
+    expect(await positions(user)).toEqual({ Alpha: 0, Bravo: 1, Charlie: 2 });
+    expect((await h.api(user, 'PUT', '/api/v1/projects/pins', { ids: [bravo.id] })).status).toBe(
+      200,
+    );
+    expect(await positions(user)).toEqual({ Alpha: null, Bravo: 0, Charlie: null });
+
+    for (const refused of [{ ids: [alpha.id, foreign.id] }, { ids: [alpha.id, 999999999] }]) {
+      expect((await h.api(user, 'PUT', '/api/v1/projects/pins', refused)).status).toBe(404);
+    }
+    for (const invalid of [
+      { ids: [alpha.id, alpha.id] },
+      { ids: ['1'] },
+      { ids: [0] },
+      { ids: [1.5] },
+      {},
+      { ids: [], other: 1 },
+    ]) {
+      expect((await h.api(user, 'PUT', '/api/v1/projects/pins', invalid)).status).toBe(400);
+    }
+    expect(await positions(user)).toEqual({ Alpha: null, Bravo: 0, Charlie: null });
+    expect(await positions(stranger)).toEqual({ Foreign: null });
+
+    await h.api(stranger, 'PUT', '/api/v1/projects/pins', { ids: [foreign.id] });
+    expect(await positions(user)).toEqual({ Alpha: null, Bravo: 0, Charlie: null });
+
+    expect((await h.api(user, 'DELETE', `/api/v1/projects/${bravo.id}`)).status).toBe(204);
+    expect((await h.api(user, 'PUT', '/api/v1/projects/pins', { ids: [charlie.id] })).status).toBe(
+      200,
+    );
+    expect(await positions(user)).toEqual({ Alpha: null, Charlie: 0 });
+    expect((await h.api(user, 'PUT', '/api/v1/projects/pins', { ids: [] })).status).toBe(200);
+    expect(await positions(user)).toEqual({ Alpha: null, Charlie: null });
+    expect(await positions(stranger)).toEqual({ Foreign: 0 });
+  });
+});
+
 describe('attaching projects to an agent', () => {
   test('High: PUT /agents replaces the set, twice gives the same agent, and the list is required (bug: an update that appends instead of replacing (or doubles on a retry) leaves an agent permitted in projects the user removed, and one that treats a missing list as empty silently detaches everything)', async () => {
     const user = await h.newUser();

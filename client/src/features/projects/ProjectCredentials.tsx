@@ -35,7 +35,7 @@ import { defaultAccount, tokenProblem } from '../secrets/logic/accounts';
 import { expiryFlag, expiryText } from '../secrets/logic/expiry';
 import { lastUsedLabel, listNames } from '../secrets/logic/format';
 import { listedRows } from '../secrets/logic/listedRows';
-import { shortPlace } from './ProjectRail';
+import { shortPlace } from './ProjectRow';
 
 /*
  * A project's Credentials section: what it runs on and what its sessions are given. The Claude

@@ -152,6 +152,7 @@ export const ProjectSchema = v.object({
   // whether the workspace is the hub's read-only checkout of the project's hub repository
   // (migration 74; server/modules/worktrees/shared.ts); optional for the same reason
   hubCheckout: v.optional(v.boolean()),
+  pinPosition: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(0))),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -170,6 +171,7 @@ export type ProjectCreationAttributes = Optional<
   | 'gitApprovals'
   | 'verifyFailLimit'
   | 'hubCheckout'
+  | 'pinPosition'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -224,6 +226,13 @@ export const ProjectGithubSchema = v.object({ githubUrl: GithubUrlSchema });
 export const ProjectUpdateSchema = v.object({
   name: LibraryNameSchema,
   description: v.optional(OptionalDescriptionSchema),
+});
+
+export const ProjectPinsSchema = v.strictObject({
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.safeInteger('Must be a whole project id'), v.minValue(1))),
+    v.check((ids) => new Set(ids).size === ids.length, 'A project can be pinned only once'),
+  ),
 });
 
 export type ProjectInput = v.InferOutput<typeof ProjectInputSchema>;

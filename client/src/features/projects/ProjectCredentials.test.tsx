@@ -23,6 +23,7 @@ const storefront: Project = {
   gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
+  pinPosition: null,
   createdAt: '2026-10-01T09:00:00.000Z',
   updatedAt: '2026-10-01T09:00:00.000Z',
 };
@@ -40,7 +41,7 @@ const imported = (id: number, projectId: number, envName: string): SecretEventVi
 });
 
 const railRow = (name: string): HTMLElement =>
-  within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', {
+  within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', {
     name: new RegExp(name),
   });
 

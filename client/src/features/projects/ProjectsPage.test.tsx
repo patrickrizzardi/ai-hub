@@ -12,7 +12,7 @@ afterEach(cleanup);
 
 /** The rail's row for a project: its link, which carries the name and the state line. */
 const row = (name: string): HTMLElement =>
-  within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', {
+  within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', {
     name: new RegExp(name),
   });
 
@@ -167,6 +167,7 @@ test('Medium: removing a project says how many of its own rules and runbooks go 
         gitApprovals: { ...DEFAULT_GIT_APPROVALS },
         status: 'failed',
         failure: 'Could not clone that repository.',
+        pinPosition: null,
         createdAt: '2026-10-29T12:00:00.000Z',
         updatedAt: '2026-10-29T12:00:00.000Z',
       });

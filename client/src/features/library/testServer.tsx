@@ -135,6 +135,7 @@ export const makeLibrary = (): {
       gitApprovals: { ...DEFAULT_GIT_APPROVALS },
       status: 'ready',
       failure: null,
+      pinPosition: null,
       createdAt: stamp,
       updatedAt: stamp,
     },

@@ -2926,7 +2926,7 @@
   },
   "client/src/features/projects/ProjectRail.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 10
     }
   },
   "client/src/features/projects/ProjectsPage.test.tsx": {

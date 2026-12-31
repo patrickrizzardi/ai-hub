@@ -53,7 +53,7 @@ import { heldGate, later, settle, testQueryClient } from '@/test/kit';
  * plan's page, no paragraphs), GET /plans/:id/planning (no planning recorded), GET
  * /tasks/:id/history (none) and GET /org/verifiers (none). The Credentials section's secrets, accounts and PUT /projects/:id/account are the
  * secrets test hub's (features/secrets/testServer.tsx), over the same projects. A project's DELETE takes its own rules and runbooks with it, as the server's
- * cascade does, and pushes nothing for them. The Git section's PUT /projects/:id/git-approvals sets
+ * cascade does, and pushes nothing for them. PUT /projects/pins replaces the owner's ordered pins and answers every project row, as the hub's does. The Git section's PUT /projects/:id/git-approvals sets
  * the switches named and answers the full row, and GET /worktrees?status=needsAttention answers the
  * seeded kept worktrees. The Editor's routes: GET /worktrees answers the seeded live worktrees (the
  * sessions they belong to are the secrets hub's, `secrets.sessions`) and any made since, POST
@@ -361,11 +361,24 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         gitApprovals: { ...DEFAULT_GIT_APPROVALS },
         status: input.githubUrl === undefined ? 'ready' : 'cloning',
         failure: null,
+        pinPosition: null,
         createdAt: stamp,
         updatedAt: stamp,
       };
       library.projects.push(created);
       return json(created, 201);
+    }
+    if (method === 'PUT' && path === '/projects/pins') {
+      const { ids } = body as { ids: Array<number> };
+      const foreign = ids.filter((id) => !library.projects.some((project) => project.id === id));
+      if (foreign.length > 0) {
+        return json({ error: `No such project: ${foreign.join(', ')}` }, 404);
+      }
+      library.projects = library.projects.map((project) => {
+        const position = ids.indexOf(project.id);
+        return { ...project, pinPosition: position < 0 ? null : position };
+      });
+      return json(library.projects.map((project) => ({ ...project, userId: 1 })));
     }
     const approvals = /^\/projects\/(\d+)\/git-approvals$/.exec(path);
     if (method === 'PUT' && approvals !== null) {

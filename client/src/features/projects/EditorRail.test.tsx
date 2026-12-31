@@ -7,7 +7,7 @@ import { fakeProjectsServer, ProjectsHarness } from './testServer';
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
-const railList = (): HTMLElement | null => screen.queryByRole('list', { name: 'Projects' });
+const railList = (): HTMLElement | null => screen.queryByRole('region', { name: 'Projects' });
 
 test('Medium: the Editor opens with the rail closed behind its tab, the tab opens it, and the choice is kept (bug: the Editor opening with the project rail taking 248px it does not need; the tab not opening it again; the choice lost on the next visit; and another project tab losing its always-open rail)', async () => {
   const server = fakeProjectsServer();
@@ -19,7 +19,7 @@ test('Medium: the Editor opens with the rail closed behind its tab, the tab open
   expect(railList()).toBeNull();
 
   await user.click(tab);
-  expect(await screen.findByRole('list', { name: 'Projects' })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: 'Projects' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Hide projects' }).getAttribute('aria-expanded')).toBe(
     'true',
   );
@@ -34,6 +34,6 @@ test('Medium: the Editor opens with the rail closed behind its tab, the tab open
 test('the other tabs keep the always-open rail and show no tab', async () => {
   const server = fakeProjectsServer();
   render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
-  expect(await screen.findByRole('list', { name: 'Projects' })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: 'Projects' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /projects$/ })).toBeNull();
 });

@@ -21,6 +21,7 @@ const project = (id: number, name: string): Project => ({
   gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
+  pinPosition: null,
   createdAt: '2026-10-29T12:00:00.000Z',
   updatedAt: '2026-10-29T12:00:00.000Z',
 });
@@ -83,7 +84,7 @@ test("Medium: the Library section lists only the project's own items (bug: a Lib
   // a project with none, picked in the rail: still its Library, no rows from the last project, and
   // a New of its own
   await user.click(
-    within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
+    within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
   );
   expect(tab('Library').getAttribute('aria-selected')).toBe('true');
   expect(await screen.findByRole('heading', { name: 'No rules in scratch yet' })).toBeDefined();
@@ -135,7 +136,7 @@ test("Medium: the project rules page says rules sync with the repo, and the runb
   expect(screen.queryByText(/\.claude\/rules/)).toBeNull();
 
   await user.click(
-    within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
+    within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
   );
   await user.click(await screen.findByRole('radio', { name: /Rules/ }));
   expect(await screen.findByRole('heading', { name: 'No rules in scratch yet' })).toBeDefined();
