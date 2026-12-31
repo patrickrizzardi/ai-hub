@@ -9,11 +9,6 @@
       "count": 9
     }
   },
-  "client/src/components/canvas/Minimap.tsx": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
   "client/src/components/canvas/collisions.ts": {
     "local/no-prose-comments": {
       "count": 15
