@@ -43,7 +43,7 @@ const refsText = (items: Array<LibraryRef>, idName: string): Array<string> =>
 
 const roleText = (role: LibraryRoleEntry): string =>
   [
-    `${idLabel(role.name, 'role', role.id)}`,
+    idLabel(role.name, 'role', role.id),
     '',
     'Agents that hold it:',
     ...refsText(role.agents, 'agentId'),

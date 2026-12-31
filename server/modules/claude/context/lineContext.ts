@@ -15,7 +15,7 @@ import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
 import { lineBlockBody } from './lineBlockBody';
 import { promptSafeOwnerName } from './ownerName';
 import type { ContextPiece } from './piece';
-import { escapePromptText } from '../../notes/promptText';
+import { escapePromptText, idLabel } from '../../notes/promptText';
 
 /*
  * The hub's text about an agent's place in the org chart: what its own lines (modules/org/) mean
@@ -133,7 +133,7 @@ const describedLine = ({
   agentId: number;
   description: string | null;
 }): string =>
-  `- ${escapePromptText(name)} (agentId ${agentId})${description === null ? '' : `: ${escapePromptText(description)}`}`;
+  `- ${idLabel(name, 'agent', agentId)}${description === null ? '' : `: ${escapePromptText(description)}`}`;
 
 // The agents the seat may dispatch, from the same read the dispatch tool's reach check uses
 // (org/reach.ts), so the text and what is allowed cannot differ.
@@ -176,8 +176,7 @@ const chainBlock = (read: ReadOf): BlockText | null => {
     return several ? 'may dispatch you.' : 'your dispatcher. ask_agent reaches it, and only it.';
   };
   const listed = ancestors.map(
-    (above) =>
-      `- ${escapePromptText(above.name)} (agentId ${above.agentId})${about(above)}: ${labelOf(above)}`,
+    (above) => `- ${idLabel(above.name, 'agent', above.agentId)}${about(above)}: ${labelOf(above)}`,
   );
   const consulting = ancestors.filter(({ consults }) => consults.length > 0);
   return {
@@ -255,7 +254,7 @@ const askBlock = (read: ReadOf): BlockText | null => {
     text: [
       'These agents may dispatch you:',
       '',
-      ...targets.map(({ name, agentId: id }) => `- ${escapePromptText(name)} (agentId ${id})`),
+      ...targets.map(({ name, agentId: id }) => `- ${idLabel(name, 'agent', id)}`),
       '',
       'When one of them dispatched you, you can ask it a question with ask_agent: only the agent ' +
         'that dispatched you, never one above it. ask_agent blocks until that agent answers, and ' +
@@ -292,7 +291,7 @@ const approveBlock = (read: ReadOf): BlockText | null => {
       'These agents send you a back brief before they start, because their delegate line from ' +
         'your seat asks for one:',
       '',
-      ...targets.map(({ name, agentId: id }) => `- ${escapePromptText(name)} (agentId ${id})`),
+      ...targets.map(({ name, agentId: id }) => `- ${idLabel(name, 'agent', id)}`),
       '',
       'When you dispatch one of them as a new agent, its first run restates the task and how it ' +
         'will carry it out, and does not start the work: until you approve, it can only read ' +
@@ -316,7 +315,7 @@ const backBriefBlock = (read: ReadOf): BlockText | null => {
     text: [
       'When one of these agents dispatches you, your first run is a back brief:',
       '',
-      ...targets.map(({ name, agentId: id }) => `- ${escapePromptText(name)} (agentId ${id})`),
+      ...targets.map(({ name, agentId: id }) => `- ${idLabel(name, 'agent', id)}`),
       '',
       'Restate the task in your own words, say how you will carry it out and what you will ' +
         'check, and list your assumptions and any questions. Do not start the work: until the ' +
@@ -338,7 +337,7 @@ const debriefBlock = (read: ReadOf): BlockText | null => {
     text: [
       'When one of these agents dispatched you, your closing reply goes to that agent:',
       '',
-      ...targets.map(({ name, agentId: id }) => `- ${escapePromptText(name)} (agentId ${id})`),
+      ...targets.map(({ name, agentId: id }) => `- ${idLabel(name, 'agent', id)}`),
       '',
       'When you finish the work, end your closing reply with a short checklist: the items you ' +
         'have done and the items you have not done. Put anything you found that is outside your ' +

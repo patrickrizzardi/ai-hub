@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { taskStatuses } from '../../../../shared/validation/Board';
 import type { BoardPlanPageView, BoardPlanView } from '../../../../shared/validation/Board';
 import type { AgentBoard, AgentTaskDetail } from '../../board/agentReads';
-import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
+import { escapePromptText, idLabel, neutralizePromptTags } from '../../notes/promptText';
 import { cardHeader, cardLine, claimLines, refText, statusLegend } from './boardText';
 import { failure, toolText, runTool, readOnly } from './contract';
 import type { HubOps } from './contract';
@@ -96,10 +96,7 @@ const detailText = ({ task, dependencies, todos, history }: AgentTaskDetail): st
     'Checklist:',
     ...(todos.length === 0
       ? ['- none']
-      : todos.map(
-          (todo) =>
-            `- [${todo.done ? 'x' : ' '}] ${escapePromptText(todo.text)} (stepId ${todo.id})`,
-        )),
+      : todos.map((todo) => `- [${todo.done ? 'x' : ' '}] ${idLabel(todo.text, 'step', todo.id)}`)),
     '',
     ...claimLines(task),
     'History:',
