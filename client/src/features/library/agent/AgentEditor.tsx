@@ -11,6 +11,7 @@ import { SaveState } from '@/components/ui/SaveState';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { inBackground } from '@/lib/background';
+import { failureText } from '@/lib/failure';
 import { byName } from '@/lib/sort';
 
 import type { AgentDetailView, Project, Rule, Runbook } from '../api/types';
@@ -164,7 +165,7 @@ const DeleteAgent = ({
         title={`Delete the ${agent.name} agent?`}
         description={`${agent.live ? 'It is in a live session right now. ' : ''}Its roles and attachments go with it; rules and runbooks stay in the library. This cannot be undone.`}
         pending={remove.isPending}
-        error={remove.isError ? remove.error.message : null}
+        error={failureText(remove)}
         onConfirm={() => remove.mutate(agent.id)}
       />
     </>
@@ -412,7 +413,7 @@ const LoadedAgentEditor = ({
           dirty,
           canSave,
           pending: save.isPending,
-          error: save.isError ? save.error.message : null,
+          error: failureText(save),
           onDiscard: () => onDraftChange(null),
           onSave,
         })}

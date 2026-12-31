@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { useState } from 'react';
 
 import { inBackground } from '@/lib/background';
+import { failureText } from '@/lib/failure';
 
 import { useAddMark } from './api/queries';
 import type { ArtifactDetail, ArtifactFrame, MarkShape } from './api/types';
@@ -131,7 +132,7 @@ export const useMarkDraft = ({
     draft,
     nextNumber,
     saving: addMark.isPending,
-    problem: addMark.isError ? addMark.error.message : null,
+    problem: failureText(addMark),
     draw: (shape: MarkShape): void => inBackground(draw(shape)),
     anchored,
     save,

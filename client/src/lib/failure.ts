@@ -106,3 +106,6 @@ export const describeFailure = (error: unknown): Failure => {
   }
   return { kind: 'refused', unconfirmed: false, message: http.message };
 };
+
+export const failureText = (query: { readonly error: unknown }): string | null =>
+  query.error === null ? null : describeFailure(query.error).message;
