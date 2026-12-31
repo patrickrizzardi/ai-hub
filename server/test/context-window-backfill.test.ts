@@ -6,10 +6,7 @@ import { seedSession } from './seeds';
 /*
  * The context window backfill (modules/claude/contextWindowBackfill.ts, run by
  * scripts/backfill-context-window.ts) through its entry point, against a scratch database. It
- * rewrites stored windows, so High tier (data integrity). Bug caught: sessions and scheduled runs
- * showing a context past the window ("Largest context 154%") because a Haiku 5.5 session (1M) was
- * stored with 200k; and the opposite harm, a backfill that writes a window it should not, touches
- * a token count, or guesses a run's peak session.
+ * rewrites stored windows, so it is data integrity.
  */
 
 let db: ScratchDatabase;
@@ -113,7 +110,7 @@ const storedPeak = async (id: number) => {
 };
 
 describe('context window backfill', () => {
-  test('a haiku 5.5 session stored at 200k gets 1M, a haiku 4.5 one stays, tokens and updatedAt untouched', async () => {
+  test('High: a haiku 5.5 session stored at 200k gets 1M, a haiku 4.5 one stays, tokens and updatedAt untouched (bug: sessions and scheduled runs showing a context past the window ("Largest context 154%") because a Haiku 5.5 session (1M) was stored with 200k; or a backfill that writes a window it should not, or touches a token count)', async () => {
     const wrong = await newSession(308_545);
     // the last real entry decides; a later synthetic one (an interrupt notice) names no real model
     await addEntry(wrong, HAIKU_4_5);
@@ -141,7 +138,7 @@ describe('context window backfill', () => {
     expect((await Session.findByPk(wrong))?.updatedAt).toEqual(before);
   });
 
-  test('a session with no main-transcript entry, or only a subagent or synthetic one, is listed and left alone', async () => {
+  test('High: a session with no main-transcript entry, or only a subagent or synthetic one, is listed and left alone (bug: a backfill that writes a window it should not)', async () => {
     const bare = await newSession(180_000);
     const other = await newSession(180_000);
     await addEntry(other, HAIKU_5_5, { subpath: 'agent-1' });
@@ -161,7 +158,7 @@ describe('context window backfill', () => {
     }
   });
 
-  test('a settled run’s window follows its peak session, found by its tokens; its tokens stay', async () => {
+  test('High: a settled run’s window follows its peak session, found by its tokens; its tokens stay (bug: scheduled runs showing a context past the window, or a backfill that touches a token count)', async () => {
     const root = await newSession(10_000);
     await addEntry(root, HAIKU_5_5);
     const peak = await newSession(308_545, root);
@@ -260,7 +257,7 @@ describe('context window backfill', () => {
     expect(await storedPeak(renamedRun)).toEqual({ tokens: 311_111, window: 1_000_000 });
   });
 
-  test('a dry run reports the same changes and writes nothing, and apply is idempotent', async () => {
+  test('High: a dry run reports the same changes and writes nothing, and apply is idempotent (bug: a backfill that writes a window it should not)', async () => {
     const root = await newSession(250_000);
     await addEntry(root, HAIKU_5_5);
     const run = await newRun(root, 250_000);

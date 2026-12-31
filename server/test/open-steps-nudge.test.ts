@@ -9,11 +9,8 @@ import type { Harness } from './harness';
 /*
  * The nudge to tick steps (sessions/openStepsNudge.ts, wired in hubOpsElsewhere.ts): when a session
  * lands work (artifact_create, artifact_update, git_commit) and a card it holds has unticked steps,
- * its inbox gets one hub message naming the card and each open step. Medium tier, over the real
- * migrations and a real database; the artifact ops are the real ones. Bug caught: an agent that holds
- * a card with open steps landing work and never being reminded to tick; or the reminder going to a
- * session with no card, a card not inProgress, a card with every step ticked, or to the session that
- * does not hold the card; or the nudge failing or blocking the landing call.
+ * its inbox gets one hub message naming the card and each open step. Over the real migrations and
+ * a real database; the artifact ops are the real ones.
  */
 
 const LIMITS: HubToolLimits = { toolTimeoutMs: 10_000, waitMs: 7_000 };
@@ -93,7 +90,7 @@ afterAll(async () => {
 });
 
 describe('landing work while a held card has open steps', () => {
-  test('artifact_create and artifact_update each send one message naming the card and the open steps, and still succeed', async () => {
+  test('Medium: artifact_create and artifact_update each send one message naming the card and the open steps, and still succeed (bug: an agent that holds a card with open steps landing work and never being reminded to tick, or the nudge failing or blocking the landing call)', async () => {
     const { ops, sessionId, inboxed } = await session();
     const held = await card('inProgress', sessionId, [
       { text: 'draw the mockup', done: false },
@@ -113,7 +110,7 @@ describe('landing work while a held card has open steps', () => {
     expect(inboxed).toHaveLength(2);
   });
 
-  test('git_commit sends the message after the commit succeeds, and a refused commit sends none', async () => {
+  test('Medium: git_commit sends the message after the commit succeeds, and a refused commit sends none (bug: an agent that holds a card with open steps landing work and never being reminded to tick)', async () => {
     const { withOpenStepsNudge } = await import('../modules/sessions/openStepsNudge');
     const { ops, sessionId, inboxed } = await session();
     const held = await card('inProgress', sessionId, [{ text: 'implement it', done: false }]);
@@ -135,7 +132,7 @@ describe('landing work while a held card has open steps', () => {
 
   // The wrapper tested above is given a stub; this one proves hubOpsElsewhere wires it onto the real
   // git_commit, which commits in a real worktree of a project on the hub's own repository.
-  test('the real git_commit of a session with a worktree sends the message, and a commit with nothing to commit sends none', async () => {
+  test('Medium: the real git_commit of a session with a worktree sends the message, and a commit with nothing to commit sends none (bug: an agent that holds a card with open steps landing work and never being reminded to tick)', async () => {
     const { default: Session } = await import('../database/models/Session');
     const { opsMadeElsewhere } = await import('../modules/sessions/hubOpsElsewhere');
     const { setInbox } = await import('../modules/sessions/inbox');
@@ -199,12 +196,15 @@ describe('landing work while a held card has open steps', () => {
         return other;
       },
     ],
-  ])('no message when %s', async (_name, arrange) => {
-    const { ops, sessionId, inboxed } = await session();
-    const other = await arrange(sessionId);
-    const created = await ops.artifactCreate({ title: 'Quiet', frames: FRAMES });
-    expect(created.version).toBe(1);
-    expect(inboxed).toHaveLength(0);
-    if (other !== undefined && 'inboxed' in other) expect(other.inboxed).toHaveLength(0);
-  });
+  ])(
+    'Medium: no message when %s (bug: the reminder going to a session with no card, a card not inProgress, a card with every step ticked, or to the session that does not hold the card)',
+    async (_name, arrange) => {
+      const { ops, sessionId, inboxed } = await session();
+      const other = await arrange(sessionId);
+      const created = await ops.artifactCreate({ title: 'Quiet', frames: FRAMES });
+      expect(created.version).toBe(1);
+      expect(inboxed).toHaveLength(0);
+      if (other !== undefined && 'inboxed' in other) expect(other.inboxed).toHaveLength(0);
+    },
+  );
 });

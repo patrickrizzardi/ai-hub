@@ -11,13 +11,8 @@ import { until } from './polling';
  * The Editor end to end, through the real HTTP layer and the real editor proxy: an open of a
  * project's editor starts the real launch (modules/editor/launch.ts) inside the real sandbox,
  * with a stand-in in place of openvscode-server (editorStandIn.ts; the third-party server, at its
- * network boundary, the unix socket), against a scratch database. Medium tier: the contract the
- * Editor tab is built on. Bug caught: any break between the routes, the registry, the launch in the
- * sandbox, the socket and the proxy (a url not on the project's own origin, a url the proxy does
- * not route on that origin, a ticket the proxy does not trade for its cookie, a socket the sandbox
- * cannot write, a websocket that does not carry a message, a sign-out that leaves the editor's
- * window open or its cookie good, a stop that leaves the editor reachable, an agent's worktree
- * writable without an unlock, an unlock that binds nothing, another user's call that gets through).
+ * network boundary, the unix socket), against a scratch database: the contract the Editor tab is
+ * built on.
  */
 
 // the base every project's editor origin is made from; project 7's is http://p7.editor.test:3300
@@ -140,7 +135,7 @@ const accessOfRoots = (json: Record<string, unknown>): Record<number, string> =>
     ]),
   );
 
-test('an editor opens on a project, signs the browser in with a ticket, answers through the proxy, holds an agent worktree read-only until unlocked, ends with the sign-out, and stops', async () => {
+test("Medium: an editor opens on a project, signs the browser in with a ticket, answers through the proxy, holds an agent worktree read-only until unlocked, ends with the sign-out, and stops (bug: any break between the routes, the registry, the launch in the sandbox, the socket and the proxy (a url not on the project's own origin, a url the proxy does not route on that origin, a ticket the proxy does not trade for its cookie, a socket the sandbox cannot write, a websocket that does not carry a message, a sign-out that leaves the editor's window open or its cookie good, a stop that leaves the editor reachable, an agent's worktree writable without an unlock, an unlock that binds nothing, another user's call that gets through))", async () => {
   const opened = await h.api(userId, 'POST', route());
   expect(opened.status).toBe(202);
   expect(opened.json).toMatchObject({ projectId, state: 'starting', reason: null });

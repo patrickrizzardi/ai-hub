@@ -5,10 +5,8 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
- * The Send button of an artifact sends its marks with no message of its own. High tier (untrusted
- * input at the socket). Bug caught: an empty-text send naming an artifact refused by the schema, so
- * the button could never send; and an empty-text send with nothing new reaching the agent as an empty
- * message instead of being refused.
+ * The Send button of an artifact sends its marks with no message of its own: untrusted input at
+ * the socket.
  */
 
 let h: Harness;
@@ -28,11 +26,14 @@ describe('a send with no text', () => {
   test.each([
     ['names an artifact', { sessionId, text: '', artifactId }, true],
     ['names no artifact', { sessionId, text: '' }, false],
-  ])('the schema %s: accepted is %p', (_name, frame, accepted) => {
-    expect(v.safeParse(ClientMessageSchema, { type: 'send', ...frame }).success).toBe(accepted);
-  });
+  ])(
+    'High: the schema %s: accepted is %p (bug: an empty-text send naming an artifact refused by the schema, so the button could never send)',
+    (_name, frame, accepted) => {
+      expect(v.safeParse(ClientMessageSchema, { type: 'send', ...frame }).success).toBe(accepted);
+    },
+  );
 
-  test('with no new, changed or deleted mark it is refused as nothing new, and nothing is sent', async () => {
+  test('High: with no new, changed or deleted mark it is refused as nothing new, and nothing is sent (bug: an empty-text send with nothing new reaching the agent as an empty message instead of being refused)', async () => {
     const { createArtifact } = await import('../modules/artifacts/artifacts');
     const { default: Session } = await import('../database/models/Session');
     const userId = await h.newUser();

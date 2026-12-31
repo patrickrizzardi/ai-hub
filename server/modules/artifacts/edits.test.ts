@@ -5,8 +5,7 @@ import { applyFrameEdits } from './edits';
 
 /*
  * applyFrameEdits (edits.ts) wraps the shared text transform (shared/utils/textEdits.test.ts) with
- * the artifact's rules: High tier. Bug caught: a result stored empty or over 2 MB, or a refusal
- * that does not name the frame and the edit.
+ * the artifact's rules.
  */
 
 const FRAME = '11111111-1111-4111-8111-111111111111';
@@ -19,7 +18,7 @@ const apply = (content: string, edits: Array<TextEdit>) =>
   applyFrameEdits(FRAME, content, edits, 'update.0.edits');
 
 describe('applyFrameEdits', () => {
-  test('a good edit answers the new content', () => {
+  test('High: a good edit answers the new content', () => {
     expect(apply('<p>a</p>', [edit('a', 'b')])).toEqual({ ok: true, value: '<p>b</p>' });
   });
 
@@ -39,17 +38,20 @@ describe('applyFrameEdits', () => {
       [edit('a', 'b'.repeat(ARTIFACT_CONTENT_MAX_BYTES + 1))],
       'at most 2 MB',
     ],
-  ])('%s is refused naming the frame', (_name, content, edits, message) => {
-    const result = apply(content, edits);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe('invalid');
-    const [issue] = result.error.issues;
-    expect(issue?.message).toContain(FRAME);
-    expect(issue?.message).toContain(message);
-  });
+  ])(
+    'High: %s is refused naming the frame (bug: a result stored empty or over 2 MB, or a refusal that does not name the frame and the edit)',
+    (_name, content, edits, message) => {
+      const result = apply(content, edits);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error.kind).toBe('invalid');
+      const [issue] = result.error.issues;
+      expect(issue?.message).toContain(FRAME);
+      expect(issue?.message).toContain(message);
+    },
+  );
 
-  test('a refused edit names its position in the list', () => {
+  test('High: a refused edit names its position in the list (bug: a refusal that does not name the frame and the edit)', () => {
     const result = apply('a b', [edit('a', 'x'), edit('nope', 'y')]);
     expect(result.ok).toBe(false);
     if (!result.ok) {

@@ -4,10 +4,8 @@ import type { Harness } from './harness';
 
 /*
  * The owner's edit, delete and undelete of a mark through the real HTTP layer and a real database
- * (transport/http/artifacts.ts, modules/artifacts/markEdits.ts). High tier: it decides which marks
- * survive and who may change them. Bug caught: a deleted mark still listed, a number handed out
- * twice after a delete, an edit accepted on a deleted mark, a redraw with another tool, an undo
- * by someone else or after the window, another user's mark changed.
+ * (transport/http/artifacts.ts, modules/artifacts/markEdits.ts): it decides which marks survive and
+ * who may change them.
  */
 
 let h: Harness;
@@ -58,7 +56,7 @@ const setup = async () => {
 };
 
 describe('High: the owner edits, deletes and undoes a mark', () => {
-  test('an edit changes the comment and the shape, and stamps editedAt', async () => {
+  test('High: an edit changes the comment and the shape, and stamps editedAt', async () => {
     const world = await setup();
     const first = await world.mark('Bigger');
     const edited = await h.api(world.owner, 'PATCH', world.path(first.id), {
@@ -71,7 +69,7 @@ describe('High: the owner edits, deletes and undoes a mark', () => {
     expect(edited.json.editedByOwner).toBe(false);
   });
 
-  test('a redraw records the new anchor of its element', async () => {
+  test('High: a redraw records the new anchor of its element', async () => {
     const world = await setup();
     const first = await world.mark('On a button');
     const anchored = { ...MOVED_PIN, anchor: { x: 192, y: 24 } };
@@ -80,7 +78,7 @@ describe('High: the owner edits, deletes and undoes a mark', () => {
     expect(edited.json.shape).toEqual(anchored);
   });
 
-  test('a redraw with another tool, an empty change and a bad id are refused', async () => {
+  test('High: a redraw with another tool, an empty change and a bad id are refused (bug: a redraw with another tool)', async () => {
     const world = await setup();
     const first = await world.mark('Bigger');
     const circle = {
@@ -99,7 +97,7 @@ describe('High: the owner edits, deletes and undoes a mark', () => {
     ).toBe(404);
   });
 
-  test('another user cannot edit, delete or undo the mark', async () => {
+  test('High: another user cannot edit, delete or undo the mark (bug: an undo by someone else, or another user’s mark changed)', async () => {
     const world = await setup();
     const first = await world.mark('Mine');
     const stranger = await h.newUser();
@@ -110,7 +108,7 @@ describe('High: the owner edits, deletes and undoes a mark', () => {
     expect((await h.api(stranger, 'POST', `${world.path(first.id)}/undelete`)).status).toBe(404);
   });
 
-  test('a deleted mark leaves the list, keeps its number, and cannot be edited', async () => {
+  test('High: a deleted mark leaves the list, keeps its number, and cannot be edited (bug: a deleted mark still listed, a number handed out twice after a delete, or an edit accepted on a deleted mark)', async () => {
     const world = await setup();
     const first = await world.mark('Gone soon');
     const deleted = await h.api(world.owner, 'DELETE', world.path(first.id));
@@ -129,7 +127,7 @@ describe('High: the owner edits, deletes and undoes a mark', () => {
     expect(second.number).toBe(2);
   });
 
-  test('undo brings a mark back in the window, and not after it', async () => {
+  test('High: undo brings a mark back in the window, and not after it (bug: an undo after the window)', async () => {
     const world = await setup();
     const first = await world.mark('Oops');
     await h.api(world.owner, 'DELETE', world.path(first.id));
@@ -148,7 +146,7 @@ describe('High: the owner edits, deletes and undoes a mark', () => {
     expect(late.status).toBe(409);
   });
 
-  test('a mark whose deletion was sent to an agent cannot be undone', async () => {
+  test('High: a mark whose deletion was sent to an agent cannot be undone', async () => {
     const world = await setup();
     const first = await world.mark('Sent then dropped');
     const [{ withArtifactMarks }, { default: Session }] = await Promise.all([

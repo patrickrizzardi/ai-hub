@@ -3,10 +3,7 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
- * The redactor fails closed (secrets/store.ts redactionEntries, secrets/userRedactor.ts). High tier
- * (secrets). Bug caught: a stored secret that will not open (sealed with a key this hub does not
- * hold, or damaged) skipped by the scrubbing pass, so its value passed unscrubbed through every
- * caller of the redactor load: transcripts, the host command log, logs, tool outputs and titles. All
+ * The redactor fails closed (secrets/store.ts redactionEntries, secrets/userRedactor.ts). All
  * callers reach the secret through the one load, so the load refusing is shown at the load and at
  * the two callers that differ in how they report it (a thrown error, a returned one). Run with the
  * compose stack up: see harness.ts.
@@ -52,7 +49,7 @@ const userWithUnreadableSecret = async (): Promise<{ user: number; brokenId: num
 };
 
 describe('a stored secret that will not open', () => {
-  test('fails the redactor load, naming the secret and never its value', async () => {
+  test('High: fails the redactor load, naming the secret and never its value (bug: a stored secret that will not open (sealed with a key this hub does not hold, or damaged) skipped by the scrubbing pass, so its value passed unscrubbed through every caller of the redactor load: transcripts, the host command log, logs, tool outputs and titles)', async () => {
     const { loadRedaction, loadRedactor } = await import('../modules/secrets/userRedactor');
     const { user } = await userWithUnreadableSecret();
     for (const load of [loadRedaction, loadRedactor]) {
@@ -63,7 +60,7 @@ describe('a stored secret that will not open', () => {
     }
   });
 
-  test('refuses a transcript read and the host command log, and leaves other users alone', async () => {
+  test('High: refuses a transcript read and the host command log, and leaves other users alone (bug: a stored secret that will not open (sealed with a key this hub does not hold, or damaged) skipped by the scrubbing pass, so its value passed unscrubbed through every caller of the redactor load: transcripts, the host command log, logs, tool outputs and titles)', async () => {
     const { default: Session } = await import('../database/models/Session');
     const { findTranscript } = await import('../modules/sessions/transcript');
     const { beginCommand } = await import('../modules/hostAccess/audit');

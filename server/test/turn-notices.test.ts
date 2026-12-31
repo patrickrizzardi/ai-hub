@@ -535,11 +535,6 @@ describe('the messages a turn reports delivered', () => {
     },
   );
 
-  // High tier (the drain after a result is a live turn). Bug caught: Stop dead while the CLI runs a
-  // late message after the turn's result (the hub treated the turn as over, so cancel did nothing
-  // and the interrupt waited for the model to finish on its own), and a message sent meanwhile
-  // reported nowhere, or pushed to a CLI whose input has ended, or handed to a second CLI on the
-  // same session.
   describe('while the CLI runs a message pushed as the turn ended', () => {
     let released = false;
     const release = (): void => {
@@ -580,7 +575,7 @@ describe('the messages a turn reports delivered', () => {
       return { turn, began };
     };
 
-    test("High: Stop interrupts the drained turn, which ends cancelled so nothing is sent again (bug: the drain's cancelled result ignored, so the turn ended as a normal finish and what was pending was sent again after the user pressed Stop)", async () => {
+    test("High: Stop interrupts the drained turn, which ends cancelled so nothing is sent again (bug: the drain's cancelled result ignored, so the turn ended as a normal finish and what was pending was sent again after the user pressed Stop; or Stop dead while the CLI runs a late message after the turn's result (the hub treated the turn as over, so cancel did nothing and the interrupt waited for the model to finish on its own))", async () => {
       const events: Array<SessionEvent> = [];
       try {
         const { turn, began } = startDraining(events);
@@ -626,7 +621,7 @@ describe('the messages a turn reports delivered', () => {
       }
     });
 
-    test('a message sent meanwhile is kept for the next turn and never reaches the closed input', async () => {
+    test("High: a message sent meanwhile is kept for the next turn and never reaches the closed input (bug: a message sent while the CLI runs a late message after the turn's result reported nowhere, or pushed to a CLI whose input has ended, or handed to a second CLI on the same session)", async () => {
       try {
         const { turn, began } = startDraining([]);
         await began;

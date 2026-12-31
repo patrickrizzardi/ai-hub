@@ -4,9 +4,7 @@ import type { FieldKind } from './threeWayMerge';
 
 /*
  * The three-way merge decides what an owner sees on a Library change card and which requests are
- * folded or sent back to their author: High tier (pure merge logic). Bug caught: a change from one
- * side silently lost, one side's text silently winning over a clashing edit, or a clash reported
- * where the two sides edited different lines.
+ * folded or sent back to their author.
  */
 
 const lines = (...rows: Array<string>): string => rows.join('\n');
@@ -27,10 +25,13 @@ describe('mergeField scalar', () => {
       false,
     ],
     ['null against a value is a change', null, 'x', null, 'x', false],
-  ])('%s', (_name, base, ours, theirs, value, clashes) => {
-    const merged = mergeField({ field: 'f', kind: 'scalar', base, ours, theirs });
-    expect([merged.value, merged.clash !== null]).toEqual([value, clashes]);
-  });
+  ])(
+    "High: %s (bug: a change from one side silently lost, or one side's text silently winning over a clashing edit)",
+    (_name, base, ours, theirs, value, clashes) => {
+      const merged = mergeField({ field: 'f', kind: 'scalar', base, ours, theirs });
+      expect([merged.value, merged.clash !== null]).toEqual([value, clashes]);
+    },
+  );
 });
 
 describe('mergeField set', () => {
@@ -54,10 +55,13 @@ describe('mergeField set', () => {
       [1, 2, 9],
       [1, 9],
     ],
-  ])('%s', (_name, base, ours, theirs, merged) => {
-    const result = mergeField({ field: 'f', kind: 'set', base, ours, theirs });
-    expect([result.value, result.clash]).toEqual([merged, null]);
-  });
+  ])(
+    'High: %s (bug: a change from one side silently lost)',
+    (_name, base, ours, theirs, merged) => {
+      const result = mergeField({ field: 'f', kind: 'set', base, ours, theirs });
+      expect([result.value, result.clash]).toEqual([merged, null]);
+    },
+  );
 });
 
 describe('mergeField text', () => {
@@ -119,12 +123,15 @@ describe('mergeField text', () => {
       lines('A', 'two', 'three', 'four', 'five', 'F'),
       2,
     ],
-  ])('%s', (_name, ours, theirs, value, hunks) => {
-    const merged = mergeField({ field: 'content', kind: 'text', base, ours, theirs });
-    expect([merged.value, merged.clash?.hunks.length ?? 0]).toEqual([value, hunks]);
-  });
+  ])(
+    "High: %s (bug: a change from one side silently lost, one side's text silently winning over a clashing edit, or a clash reported where the two sides edited different lines)",
+    (_name, ours, theirs, value, hunks) => {
+      const merged = mergeField({ field: 'content', kind: 'text', base, ours, theirs });
+      expect([merged.value, merged.clash?.hunks.length ?? 0]).toEqual([value, hunks]);
+    },
+  );
 
-  test('a clash names the hunk by its first base line and both sides', () => {
+  test("High: a clash names the hunk by its first base line and both sides (bug: one side's text silently winning over a clashing edit)", () => {
     const merged = mergeField({
       field: 'content',
       kind: 'text',
@@ -139,7 +146,7 @@ describe('mergeField text', () => {
     ['an empty base filled by one side', '', 'text', '', 'text'],
     ['both sides emptying the text', 'text', '', '', ''],
     ['no trailing newline against one', 'a\nb', 'a\nb\n', 'a\nb', 'a\nb\n'],
-  ])('%s', (_name, from, ours, theirs, value) => {
+  ])('High: %s (bug: a change from one side silently lost)', (_name, from, ours, theirs, value) => {
     expect(mergeField({ field: 'content', kind: 'text', base: from, ours, theirs }).value).toBe(
       value,
     );
@@ -149,7 +156,7 @@ describe('mergeField text', () => {
 describe('mergeFields', () => {
   const kinds: Record<string, FieldKind> = { name: 'scalar', content: 'text', roleIds: 'set' };
 
-  test('each field merges by its kind and a clash on one leaves the others merged', () => {
+  test("High: each field merges by its kind and a clash on one leaves the others merged (bug: a change from one side silently lost, or one side's text silently winning over a clashing edit)", () => {
     const base = { name: 'n', content: 'a\nb\nc', roleIds: [1] };
     const ours = { name: 'n2', content: 'a\nb\nc', roleIds: [1, 2] };
     const theirs = { name: 'n3', content: 'a\nb\nC', roleIds: [1, 3] };
@@ -158,7 +165,7 @@ describe('mergeFields', () => {
     expect(merged.clashes.map(({ field }) => field)).toEqual(['name']);
   });
 
-  test('a create merges from an empty base: different values clash, one side filled does not', () => {
+  test("High: a create merges from an empty base: different values clash, one side filled does not (bug: a change from one side silently lost, or one side's text silently winning over a clashing edit)", () => {
     const merged = mergeFields(
       kinds,
       null,
@@ -176,7 +183,7 @@ describe('sameValue', () => {
     [{ a: 1 }, { a: 1, b: undefined }, false],
     [[1, 2], [2, 1], false],
     [null, {}, false],
-  ])('%j vs %j', (a, b, same) => {
+  ])('High: %j vs %j (bug: a change from one side silently lost)', (a, b, same) => {
     expect(sameValue(a, b)).toBe(same);
   });
 });

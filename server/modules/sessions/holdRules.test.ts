@@ -5,9 +5,7 @@ import { holdingParty, isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRu
 import type { HoldFlags, Holder, Release } from './holdRules';
 
 /*
- * Who may hold and who may release a session (holdRules.ts). High tier: they decide whether an agent
- * runs. Bug caught: an agent's resume starting a session the owner holds, a Resume all that leaves an
- * agent's hold standing (it releases both), or a Kill leaving a hold the killer may release.
+ * Who may hold and who may release a session (holdRules.ts): they decide whether an agent runs.
  */
 
 const both = { owner: true, agent: true };
@@ -39,7 +37,7 @@ describe('placeHold and releaseHold', () => {
     );
   });
 
-  test('High: a release that changes a hold it may not release, sets a hold, or releases an agent’s resume past the owner’s hold', () => {
+  test('High: a release that changes a hold it may not release, sets a hold, or releases an agent’s resume past the owner’s hold (bug: an agent’s resume starting a session the owner holds, a Resume all that leaves an agent’s hold standing (it releases both), or a Kill leaving a hold the killer may release)', () => {
     assertProperty(
       fc.property(holdFlags, release, (flags, by) => {
         const left = releaseHold(flags, by);
@@ -57,19 +55,19 @@ describe('placeHold and releaseHold', () => {
 });
 
 describe('isHeld and holdingParty', () => {
-  test('held while either hold stands', () => {
+  test('High: held while either hold stands (bug: an agent’s resume starting a session the owner holds)', () => {
     expect(isHeld(NO_HOLDS)).toBe(false);
     expect(isHeld({ owner: true, agent: false })).toBe(true);
     expect(isHeld({ owner: false, agent: true })).toBe(true);
   });
 
-  test('the owner wins, through his own hold or the owner-wide one', () => {
+  test('High: the owner wins, through his own hold or the owner-wide one (bug: an agent’s resume starting a session the owner holds)', () => {
     expect(holdingParty(both, false)).toBe('owner');
     expect(holdingParty({ owner: false, agent: true }, true)).toBe('owner');
     expect(holdingParty(NO_HOLDS, true)).toBe('owner');
   });
 
-  test('an agent holds only when the owner does not, and none when nothing does', () => {
+  test('High: an agent holds only when the owner does not, and none when nothing does', () => {
     expect(holdingParty({ owner: false, agent: true }, false)).toBe('agent');
     expect(holdingParty(NO_HOLDS, false)).toBeNull();
   });

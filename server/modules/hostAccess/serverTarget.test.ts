@@ -3,10 +3,8 @@ import { checkTarget } from './serverTarget';
 import type { ServerTarget } from './transport';
 
 /*
- * High tier (untrusted input: a user filled these fields in, and they reach ssh's argv and a
- * KnownHostsCommand's environment). Bug caught: a value that ssh takes for an option
- * (`-oProxyCommand=…`), that breaks out of a quoted line, or a half-set target running with a
- * default standing in for the missing piece.
+ * Untrusted input: a user filled these fields in, and they reach ssh's argv and a
+ * KnownHostsCommand's environment.
  */
 
 const GOOD: ServerTarget = {
@@ -22,7 +20,7 @@ const GOOD: ServerTarget = {
 };
 
 describe('checkTarget', () => {
-  test('a good target gives the pinned key, comment dropped', () => {
+  test('High: a good target gives the pinned key, comment dropped', () => {
     expect(checkTarget(GOOD)).toEqual({
       ok: true,
       value: {
@@ -50,11 +48,14 @@ describe('checkTarget', () => {
     ['a host key of the wrong type', { hostKey: 'rm AAAA' }, 'hostKey'],
     ['a host key that is not base64', { hostKey: 'ssh-ed25519 AA;id' }, 'hostKey'],
     ['a host key with a quote', { hostKey: `ssh-ed25519 AA"` }, 'hostKey'],
-  ])('%s is notConfigured, naming the field', (_name, overrides, field) => {
-    const result = checkTarget({ ...GOOD, ...overrides });
-    expect(!result.ok && result.error.kind).toBe('notConfigured');
-    expect(!result.ok && result.error.kind === 'notConfigured' && result.error.detail).toContain(
-      field,
-    );
-  });
+  ])(
+    "High: %s is notConfigured, naming the field (bug: a value that ssh takes for an option ('-oProxyCommand=…'), that breaks out of a quoted line, or a half-set target running with a default standing in for the missing piece)",
+    (_name, overrides, field) => {
+      const result = checkTarget({ ...GOOD, ...overrides });
+      expect(!result.ok && result.error.kind).toBe('notConfigured');
+      expect(!result.ok && result.error.kind === 'notConfigured' && result.error.detail).toContain(
+        field,
+      );
+    },
+  );
 });

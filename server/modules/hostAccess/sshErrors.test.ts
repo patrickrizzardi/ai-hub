@@ -3,10 +3,7 @@ import { classifySshEnd } from './sshErrors';
 import type { TransportError } from './transport';
 
 /*
- * High tier (untrusted input: a remote host's words decide which TransportError a caller acts on).
- * Bug caught: a refusal read as "unreachable" (a caller retries a denied login forever), an
- * unreachable host read as a refusal, or a command's own failure (exit 1 with "Permission denied"
- * in its stderr) reported as a transport failure.
+ * Untrusted input: a remote host's words decide which TransportError a caller acts on.
  */
 
 const KEY_FOLDER = '/tmp/hub-host-access-1000';
@@ -23,9 +20,12 @@ describe('classifySshEnd', () => {
     ['Connection closed by 10.0.0.1 port 22', 'closed', 'unreachable'],
     ['something ssh never says before', 'unknown 255', 'unreachable'],
     ['', 'silent 255', 'unreachable'],
-  ])('255 with %j (%s) is %s', (stderr, _case, kind) => {
-    expect(classifySshEnd(255, stderr)?.kind).toBe(kind);
-  });
+  ])(
+    "High: 255 with %j (%s) is %s (bug: a refusal read as 'unreachable' (a caller retries a denied login forever), or an unreachable host read as a refusal)",
+    (stderr, _case, kind) => {
+      expect(classifySshEnd(255, stderr)?.kind).toBe(kind);
+    },
+  );
 
   test('High: a changed host key names the fingerprint the server presented (bug: a changed host key reported as a plain refusal (the person is never shown the fingerprint to compare), or the wrong fingerprint taken from the message)', () => {
     const stderr = [
@@ -41,7 +41,7 @@ describe('classifySshEnd', () => {
   });
 
   test.each([0, 1, 2, 126, 127, 254])(
-    "High: exit %i is the command's own end, even with ssh words (bug: every nonzero exit read as a transport failure)",
+    "High: exit %i is the command's own end, even with ssh words (bug: every nonzero exit read as a transport failure, a command's own failure (exit 1 with 'Permission denied' in its stderr) reported as a transport failure)",
     (code) => {
       expect(classifySshEnd(code, 'Permission denied\nConnection refused')).toBeNull();
     },

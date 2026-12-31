@@ -7,8 +7,7 @@ import type { Harness } from './harness';
 /*
  * The Send button of an artifact sends only its mark changes, with no text of its own, through
  * the real websocket and database, the agent runner replaced by a stub that records what the agent
- * was sent. Medium tier (a user flow). Bug caught: a send of only a deleted or only a changed mark
- * that delivers nothing, so the agent keeps acting on a mark Chief dropped.
+ * was sent: a user flow.
  */
 
 const prompts: Array<{ sessionId: string; text: string }> = [];
@@ -122,7 +121,7 @@ const setUp = async () => {
 };
 
 describe('a send of mark changes with no text', () => {
-  test('Medium: a deleted mark alone is delivered as DELETED', async () => {
+  test('Medium: a deleted mark alone is delivered as DELETED (bug: a send of only a deleted mark that delivers nothing, so the agent keeps acting on a mark Chief dropped)', async () => {
     const world = await setUp();
     await world.marksOnlySend();
     const { deleteMark } = await import('../modules/artifacts/markEdits');
@@ -133,7 +132,7 @@ describe('a send of mark changes with no text', () => {
     await world.socket.close();
   });
 
-  test('Medium: a changed mark alone is delivered as CHANGED', async () => {
+  test('Medium: a changed mark alone is delivered as CHANGED (bug: a send of only a changed mark that delivers nothing)', async () => {
     const world = await setUp();
     await world.marksOnlySend();
     const { editMark } = await import('../modules/artifacts/markEdits');
