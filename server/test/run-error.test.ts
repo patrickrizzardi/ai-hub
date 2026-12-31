@@ -15,9 +15,9 @@ import type { RunFailure } from '../modules/claude/runError';
  *
  * It turns untrusted error shapes into stored, shown data. Every case below carries the SECRET
  * text in the place its error shape holds free text, and the test fails any detail that repeats it
- * or runs past DETAIL_MAX_LENGTH. Twenty tests, past the usual eight, because each is a separate
- * shape a different producer emits (a hub error, the SDK's three error classes, an HTTP status, the
- * result subtypes and terminal reasons); none combines.
+ * or runs past DETAIL_MAX_LENGTH. Many cases (a table of rows and one more test), past the usual
+ * eight, because each is a separate shape a different producer emits (a hub error, the SDK's three
+ * error classes, an HTTP status, the result subtypes and terminal reasons); none combines.
  */
 
 const CONVERSATION_MISSING_DETAIL =

@@ -88,11 +88,9 @@ describe('read_runbook is granted by receiving a runbook', () => {
     expect(await served(w.user, w.viaRole, null)).toContain(readRunbook);
     expect(await served(w.user, w.byHand, null)).toContain(readRunbook);
     expect(await served(w.user, w.inProject, w.project)).toContain(readRunbook);
-    // no runbook reaches these sessions
     expect(await served(w.user, w.bare, null)).not.toContain(readRunbook);
     expect(await served(w.user, w.bare, w.otherProject)).not.toContain(readRunbook);
     expect(await served(w.user, w.inProject, null)).not.toContain(readRunbook);
-    // the only runbook the agent's role brings is one the owner excluded for it
     expect(await served(w.user, w.excluded, null)).not.toContain(readRunbook);
   });
 
