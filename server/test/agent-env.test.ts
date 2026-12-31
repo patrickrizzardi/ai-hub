@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
-import { mkdtempSync } from 'node:fs';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
@@ -16,6 +14,7 @@ import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startHarness, TEST_CLAUDE_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { tempDirs } from './tempDir';
 
 /*
  * What reaches a confined agent's process (modules/claude/execute.ts, confine.ts): its project's
@@ -59,6 +58,7 @@ const ONE_CORE_SLOTS: SlotGeometry = {
   reservedDivisor: HEAVY_RESERVED_DIVISOR,
   minReservedCores: HEAVY_MIN_RESERVED_CORES,
 };
+const temp = tempDirs();
 let restoreEnv = (): void => undefined;
 let heavyLayout: ReturnType<typeof startHeavySlots>;
 
@@ -68,11 +68,7 @@ beforeAll(async () => {
     startup: async (args: Parameters<typeof sdk.startup>[0]) =>
       realStartup({ ...args, options: { ...args?.options, pathToClaudeCodeExecutable: standIn } }),
   }));
-  heavyLayout = startHeavySlots(
-    mkdtempSync(join(tmpdir(), 'heavy-slots-')),
-    undefined,
-    ONE_CORE_SLOTS,
-  );
+  heavyLayout = startHeavySlots(temp.makeSync('heavy-slots-'), undefined, ONE_CORE_SLOTS);
   fake = await startFakeDaemon();
   restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket, SERVICES_HOST: '127.0.0.1' });
   h = await startHarness();
@@ -91,6 +87,7 @@ afterAll(async () => {
   await fake.stop();
   stopHeavySlots();
   restoreEnv();
+  await temp.removeAll();
 });
 
 const PEM = '-----BEGIN KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END KEY-----\n';

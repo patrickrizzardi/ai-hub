@@ -1,17 +1,8 @@
-import {
-  chmodSync,
-  linkSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import type { Server } from 'bun';
+import { withTempDirSync } from './tempDir';
 
 // cspell:words mkfifo ustar mksquashfs noappend shentsize shnum shoff xattrs xzball hsqs unsquashfs
 
@@ -146,9 +137,8 @@ const tarBytes = (
   top: string,
   entries: Record<string, Entry>,
   rename: Record<string, string>,
-): Uint8Array<ArrayBuffer> => {
-  const work = mkdtempSync(join(tmpdir(), 'toolchain-fixture-'));
-  try {
+): Uint8Array<ArrayBuffer> =>
+  withTempDirSync('toolchain-fixture-', (work) => {
     const source = join(work, 'source');
     const modes = new Map<string, number>();
     fillTree(source, top, entries, modes);
@@ -168,10 +158,7 @@ const tarBytes = (
     const tar = new Uint8Array(readFileSync(out));
     setModes(tar, modes);
     return tar;
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-};
+  });
 
 /*
  * A .tar.gz of `entries` under the folder `top`, made with the system tar. `rename` maps a member's
@@ -229,9 +216,8 @@ const SECTION_ENTRIES = 3;
 export const appImage = (
   entries: Record<string, Entry>,
   { fault, patch }: { fault?: AppImageFault; patch?: [from: string, to: string] } = {},
-): Uint8Array => {
-  const work = mkdtempSync(join(tmpdir(), 'toolchain-fixture-'));
-  try {
+): Uint8Array =>
+  withTempDirSync('toolchain-fixture-', (work) => {
     const source = join(work, 'source');
     fillTree(source, '', entries, new Map());
     const out = join(work, 'out.squashfs');
@@ -275,10 +261,7 @@ export const appImage = (
     runtime.writeUInt16LE(SECTION_ENTRIES, 0x3c);
     if (fault === 'not-elf') runtime.write('#!/bin/sh\n', 0);
     return Buffer.concat([runtime, squashfs]);
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-};
+  });
 
 /*
  * What goes in a fixture zip, by full name in the archive (a name ending in `/` is a folder):

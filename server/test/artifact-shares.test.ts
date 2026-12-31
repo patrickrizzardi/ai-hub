@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   AUDIENCE,
@@ -18,6 +17,7 @@ import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { tempDirs, withTempDir } from './tempDir';
 
 const LIMITS: HubToolLimits = { toolTimeoutMs: 10_000, waitMs: 7_000 };
 const ORIGIN = 'https://share.example.test';
@@ -25,13 +25,14 @@ const api = '/api/v1';
 const signing = newSigningKey('key-1');
 
 let h: Harness;
+const temp = tempDirs();
 let dataDirectory = '';
 let certs: CertsServer;
 let serve: ReturnType<typeof createShareHandler>;
 const world = { owner: 0, stranger: 0, project: 0, repo: '', account: 0, agent: 0 };
 
 beforeAll(async () => {
-  dataDirectory = await mkdtemp(join(tmpdir(), 'share-data-'));
+  dataDirectory = await temp.make('share-data-');
   Bun.env['SHARE_DATA_ROOT'] = dataDirectory;
   Bun.env['SHARE_PUBLIC_ORIGIN'] = ORIGIN;
   certs = startCertsServer([signing]);
@@ -61,7 +62,7 @@ beforeAll(async () => {
 afterAll(async () => {
   certs.stop();
   await h.stop();
-  await rm(dataDirectory, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 const owner = (): number => world.owner;
@@ -302,13 +303,13 @@ describe('High: another user, bad input and unreadable frames', () => {
       { label: 'Gone', kind: 'repo', repo: { projectId: world.project, path: 'docs/note.md' } },
     ]);
     const { runGit } = await import('./harness');
-    const { mkdtemp: temporary } = await import('node:fs/promises');
-    const work = await temporary(join(tmpdir(), 'rm-'));
-    await rm(work, { recursive: true });
-    await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
-    await runGit(work, ['rm', '--quiet', 'docs/note.md']);
-    await runGit(work, ['commit', '--quiet', '-m', 'remove']);
-    await runGit(world.repo, ['worktree', 'remove', '--force', work]);
+    await withTempDir('rm-', async (parent) => {
+      const work = join(parent, 'work');
+      await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
+      await runGit(work, ['rm', '--quiet', 'docs/note.md']);
+      await runGit(work, ['commit', '--quiet', '-m', 'remove']);
+      await runGit(world.repo, ['worktree', 'remove', '--force', work]);
+    });
     const before = await readdir(dataDirectory);
     const refused = await h.api(owner(), 'POST', shares(id), { access: 'public' });
     expect(refused.status).toBe(400);
@@ -341,13 +342,13 @@ const addRepoFrame = async (id: string, label: string, path: string): Promise<vo
 
 const removeRepoFile = async (path: string): Promise<void> => {
   const { runGit } = await import('./harness');
-  const { mkdtemp: temporary } = await import('node:fs/promises');
-  const work = await temporary(join(tmpdir(), 'rm-'));
-  await rm(work, { recursive: true });
-  await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
-  await runGit(work, ['rm', '--quiet', path]);
-  await runGit(work, ['commit', '--quiet', '-m', `remove ${path}`]);
-  await runGit(world.repo, ['worktree', 'remove', '--force', work]);
+  await withTempDir('rm-', async (parent) => {
+    const work = join(parent, 'work');
+    await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
+    await runGit(work, ['rm', '--quiet', path]);
+    await runGit(work, ['commit', '--quiet', '-m', `remove ${path}`]);
+    await runGit(world.repo, ['worktree', 'remove', '--force', work]);
+  });
 };
 
 const onlyShare = async (id: string): Promise<Record<string, unknown>> =>

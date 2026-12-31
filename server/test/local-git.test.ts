@@ -10,6 +10,7 @@ import { commitFiles, commitToBranch, everyGitApproval, startHarness } from './h
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
 import { withoutFences } from './withoutFences';
+import { tempDirs } from './tempDir';
 
 /*
  * A project with no GitHub repository, whose branches live in the hub's own repository
@@ -77,6 +78,7 @@ type Tool = (typeof TOOLS)[number];
 
 let h: Harness;
 let api: FakeGithub;
+const temp = tempDirs();
 const world = { user: 0, account: 0, agent: 0, project: 0, workspace: '', name: '', repo: '' };
 
 beforeAll(async () => {
@@ -115,6 +117,7 @@ afterAll(async () => {
   warn.mockRestore();
   await h.stop();
   await api.stop();
+  await temp.removeAll();
 });
 
 interface Caller {
@@ -907,8 +910,6 @@ describe('a project made from an empty GitHub repository that gains history on G
     const { saveProject } = await import('../modules/projects/projects');
     const { default: Project } = await import('../database/models/Project');
     const { repoPath } = await import('../modules/worktrees/paths');
-    const { mkdtemp } = await import('node:fs/promises');
-    const { tmpdir } = await import('node:os');
     const name = `gains${crypto.randomUUID().slice(0, 8)}`;
     const dir = join(h.fixtureRoot, 'octo', `${name}.git`);
     await mkdir(join(h.fixtureRoot, 'octo'), { recursive: true });
@@ -931,7 +932,7 @@ describe('a project made from an empty GitHub repository that gains history on G
     const start = await git(world.repo, ['rev-parse', 'refs/heads/main']);
 
     // the owner pushes history of his own to GitHub's main
-    const elsewhere = await mkdtemp(join(tmpdir(), 'elsewhere-'));
+    const elsewhere = await temp.make('elsewhere-');
     await git(elsewhere, ['init', '--quiet', '--initial-branch=main', '.']);
     await commitFiles(elsewhere, { 'README.md': 'owner\n' });
     await git(elsewhere, ['push', '--quiet', dir, 'HEAD:refs/heads/main']);

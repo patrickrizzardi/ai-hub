@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GitError } from '../modules/git/errors';
 import { baseEnv, configEnv, run } from '../modules/git/git';
@@ -11,6 +10,7 @@ import { CONFIG_READ_CAP } from '../modules/git/repoGitRun';
 import type { Runner } from '../modules/git/repoGitRun';
 import { basicAuth, git, startGitHost } from './fakeGithub';
 import type { GitHost } from './fakeGithub';
+import { tempDirs } from './tempDir';
 
 /*
  * The hub's own git for worktrees (modules/git/repoGit.ts) against hostile repositories: it runs
@@ -35,20 +35,21 @@ const BY = { name: 'Coder', email: 'agent-1@noreply.ai-hub.invalid' };
 let host: GitHost;
 // a second git host, another origin a planted rewrite could send the push and its header to
 let elsewhere: GitHost;
+const temp = tempDirs();
 let scratch: string;
 let repoGit: RepoGit;
 
 beforeAll(async () => {
   host = await startGitHost(TOKEN);
   elsewhere = await startGitHost(TOKEN);
-  scratch = await mkdtemp(join(tmpdir(), 'hardening-'));
+  scratch = await temp.make('hardening-');
   repoGit = createRepoGit({ remoteBase: host.url, allowProtocol: 'http' });
 });
 
 afterAll(async () => {
   await host.stop();
   await elsewhere.stop();
-  await rm(scratch, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 interface World {
@@ -64,7 +65,7 @@ interface World {
 
 // A hosted repository, the hub's bare copy of it and a worktree on agent/x with one change.
 const world = async (): Promise<World> => {
-  const dir = await mkdtemp(join(scratch, 'w-'));
+  const dir = await temp.make('w-', scratch);
   const owner = `o${crypto.randomUUID().slice(0, 8)}`;
   await host.repo(owner, 'r');
   await host.repo(owner, 'evil');
@@ -654,7 +655,7 @@ describe("the token's way out", () => {
   // replaced at the process boundary: each git is recorded and run as `git --version`. Tier: High
   // (the token).
   test('the hub’s own git reaches only https://github.com/<slug>.git, the header scoped to it', async () => {
-    const dir = await mkdtemp(join(scratch, 'default-'));
+    const dir = await temp.make('default-', scratch);
     const hubGit = createRepoGit();
     await hubGit.ensureRepo(dir);
     const runs: Array<{ argv: Array<string>; env: Record<string, string> }> = [];
@@ -797,7 +798,7 @@ describe('what a push and a commit report', () => {
     expect(await push(sha)).toEqual({ state: 'pushed' });
     expect(await push(sha)).toEqual({ state: 'upToDate' });
     // someone else's commit on the branch on GitHub, then ours from the old tip
-    const other = await mkdtemp(join(scratch, 'other-'));
+    const other = await temp.make('other-', scratch);
     await git(other, [
       'clone',
       '--quiet',
@@ -869,7 +870,7 @@ describe('a git that does not stop', () => {
   // Bug caught: a git that ignores SIGTERM never sent SIGKILL, so the call (and the project's lock
   // with it) waits for it however long it runs. Tier: High (the project lock).
   test('a git that ignores SIGTERM is killed after the grace', async () => {
-    const bin = await mkdtemp(join(scratch, 'bin-'));
+    const bin = await temp.make('bin-', scratch);
     // stands in for git: ignores SIGTERM (inherited across exec) and sleeps
     await writeFile(join(bin, 'git'), "#!/bin/sh\ntrap '' TERM\nexec sleep 100\n");
     await chmod(join(bin, 'git'), 0o755);
@@ -956,7 +957,7 @@ const TIMED_OUT = {
 
 // One commit on the hosted repository's main, made beside the hub (as another contributor would).
 const pushToMain = async (w: World, file: string, content = `${file}\n`): Promise<void> => {
-  const clone = await mkdtemp(join(scratch, 'contrib-'));
+  const clone = await temp.make('contrib-', scratch);
   await git(clone, ['clone', '--quiet', join(host.root, `${w.slug}.git`), 'c']);
   await writeFile(join(clone, 'c', file), content);
   await git(join(clone, 'c'), ['add', file]);

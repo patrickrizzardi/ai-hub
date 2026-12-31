@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import { strToU8 } from 'fflate';
@@ -13,6 +12,7 @@ import { startHarness, TEST_ORIGIN } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { chainOf, settleRuns, stubRunner, textOf, toolsOf } from './turnStub';
 import type { Run } from './turnStub';
+import { withTempDir } from './tempDir';
 
 /*
  * share_file (modules/files/share.ts, claude/tools/shareFile.ts) through the real hub: the app, the
@@ -90,8 +90,7 @@ describe('share_file reads only what an owner could upload, from inside the sess
   test('accepts a PDF, a text file and a Word document, and refuses the rest with a reason (a zip must be one)', async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
-    const base = await mkdtemp(join(tmpdir(), 'share-file-'));
-    try {
+    await withTempDir('share-file-', async (base) => {
       const root = join(base, 'cwd');
       const other = join(base, 'other');
       const scratch = join(base, 'scratch');
@@ -160,9 +159,7 @@ describe('share_file reads only what an owner could upload, from inside the sess
       ]);
       // the conversion ran: the model reads the Word file as text
       expect(stored.find(({ name }) => name === 'report.docx')?.text).toContain('Quarterly report');
-    } finally {
-      await rm(base, { recursive: true, force: true });
-    }
+    });
   });
 });
 
@@ -301,8 +298,7 @@ describe('a file the agent shared', () => {
   test('is an entry of the transcript right after the result of its call, and only its own session’s', async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
-    const folder = await mkdtemp(join(tmpdir(), 'share-file-transcript-'));
-    try {
+    await withTempDir('share-file-transcript-', async (folder) => {
       await writeFile(join(folder, 'notes.csv'), NOTES);
       const own = await shareFile({ userId: user, sessionId, cwd: folder, path: 'notes.csv' });
       const stranger = await sessionOf();
@@ -366,8 +362,6 @@ describe('a file the agent shared', () => {
         [4, 'toolResult'],
         [6, 'message'],
       ]);
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
+    });
   });
 });
