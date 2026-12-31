@@ -358,18 +358,37 @@ export const resumeAll = async (userId: number): Promise<PauseAllState> =>
  * starting or ending is one push. Nothing is read while the user has no client open.
  */
 const COUNT_PUSH_DELAY_MS = 200;
-const pushScheduled = new Set<number>();
+const pushTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const pushesRunning = new Set<Promise<void>>();
+
+const pushCounts = (userId: number): void => {
+  const running: Promise<void> = publishState(userId)
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      console.error('Pushing the Pause all counts failed', error);
+    })
+    .finally(() => pushesRunning.delete(running));
+  pushesRunning.add(running);
+};
 
 onCountsChange((userId) => {
-  if (pushScheduled.has(userId) || !hasListener(userId)) return;
-  pushScheduled.add(userId);
-  setTimeout(() => {
-    pushScheduled.delete(userId);
-    publishState(userId).catch((error: unknown) => {
-      console.error('Pushing the Pause all counts failed', error);
-    });
-  }, COUNT_PUSH_DELAY_MS).unref();
+  if (pushTimers.has(userId) || !hasListener(userId)) return;
+  const timer = setTimeout(() => {
+    pushTimers.delete(userId);
+    pushCounts(userId);
+  }, COUNT_PUSH_DELAY_MS);
+  timer.unref();
+  pushTimers.set(userId, timer);
 });
+
+export const flushCountPushes = (): Array<Promise<void>> => {
+  for (const [userId, timer] of pushTimers) {
+    clearTimeout(timer);
+    pushTimers.delete(userId);
+    pushCounts(userId);
+  }
+  return [...pushesRunning];
+};
 
 // Mirrors every stored owner-wide hold, as one covering every session (see the header), before the hub
 // answers anything (main.ts, after pause.ts restorePauses).
