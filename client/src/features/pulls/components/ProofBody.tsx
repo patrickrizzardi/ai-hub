@@ -14,6 +14,7 @@ import { DrivePlayer } from './DrivePlayer';
 import { PageBar } from './ProofStates';
 import { VerdictStrip } from './VerdictStrip';
 import { WaivedKinds } from './WaivedKinds';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 const timeText = (iso: string): string =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -112,10 +113,7 @@ export const ProofBody = ({
             <span className="font-mono">{shortSha(view.headSha)}</span>, the older head. They are
             replaced when a drive on{' '}
             <span className="font-mono">{shortSha(choice.newestHeadSha)}</span> finishes.{' '}
-            <Link
-              to={`/projects/${projectId}/pulls/${prNumber}`}
-              className="text-acc underline decoration-acc-dash underline-offset-[3px]"
-            >
+            <Link to={`/projects/${projectId}/pulls/${prNumber}`} className={LINK_CLASS}>
               Show the newest head
             </Link>
           </span>

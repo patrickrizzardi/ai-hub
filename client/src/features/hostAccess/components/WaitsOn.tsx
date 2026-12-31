@@ -5,8 +5,7 @@ import { StatusPill } from '../../board/components/Atoms';
 import { useBoard } from '../../board/api/queries';
 import { planProgress } from '../logic/timerChoice';
 import type { WaitsUntil } from '../logic/until';
-
-const refLook = 'text-acc underline decoration-acc-dash underline-offset-2';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 /**
  * What a grant that ends with a card or plan waits on: "waits on card #412 Rotate staging certs" with
@@ -22,7 +21,7 @@ export const WaitsOn = ({ until }: { readonly until: WaitsUntil }): ReactElement
     return (
       <span className={textLook}>
         waits on{' '}
-        <Link to={`/board?card=${until.taskId}`} className={refLook}>
+        <Link to={`/board?card=${until.taskId}`} className={LINK_CLASS_TIGHT}>
           card #{until.taskId}
           {card === undefined ? '' : ` ${card.title}`}
         </Link>

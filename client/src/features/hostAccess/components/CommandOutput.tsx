@@ -11,6 +11,7 @@ import type { HostCommandSummary } from '@shared/validation/HostCommand';
 import { useHostCommand } from '../api/queries';
 import { startedLabel, tookLabel } from '../logic/commandLog';
 import { neutraliseTerminalText } from '../logic/terminal';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 // the hub replaces each secret value it holds with `[secret: <name>]`: marked so it reads as removed
 const redaction = /(\[secret: [^\]\n]*\])/u;
@@ -61,7 +62,7 @@ export const CommandOutput = ({
           ·{' '}
           <Link
             to={`/sessions?id=${encodeURIComponent(row.sessionId)}`}
-            className="text-acc underline decoration-acc-dash underline-offset-2"
+            className={LINK_CLASS_TIGHT}
           >
             session
           </Link>
