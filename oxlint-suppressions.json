@@ -99,11 +99,6 @@
       "count": 4
     }
   },
-  "client/src/components/ui/BulkBar.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/components/ui/Button.tsx": {
     "local/no-prose-comments": {
       "count": 10
