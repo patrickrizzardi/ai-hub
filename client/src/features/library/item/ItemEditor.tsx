@@ -13,6 +13,7 @@ import { Select } from '@/components/ui/Select';
 import { TextArea } from '@/components/ui/TextArea';
 import { TextInput } from '@/components/ui/TextInput';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { failureText } from '@/lib/failure';
 import { formatTokens } from '@/lib/tokens';
 
 import type { ItemKind, Project, Rule, Runbook } from '../api/types';
@@ -205,7 +206,7 @@ const DeleteItem = ({
         title={`Delete the ${item.name} ${kind}?`}
         description={`${usedBy(kind, item.agentCount)} This cannot be undone.`}
         pending={remove.isPending}
-        error={remove.isError ? remove.error.message : null}
+        error={failureText(remove)}
         onConfirm={() => remove.mutate(item.id)}
       />
     </>

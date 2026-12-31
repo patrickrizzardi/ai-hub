@@ -13,6 +13,7 @@ import { Icon } from '@/components/ui/Icon';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { TextInput } from '@/components/ui/TextInput';
+import { failureText } from '@/lib/failure';
 import { changeThenFocus, namedIn } from '@/lib/focus';
 
 import { FieldError, Hint } from '../../secrets/components/dialogParts';
@@ -577,10 +578,7 @@ export const AttachDialog = ({
         <b>{TESTING_ONLY.lead}</b> {TESTING_ONLY.rest}
       </Banner>
       {current === null || setting === undefined ? (
-        <NoServices
-          loading={view.data === undefined}
-          error={view.isError ? view.error.message : null}
-        />
+        <NoServices loading={view.data === undefined} error={failureText(view)} />
       ) : (
         <AttachBody
           projectName={projectName}
