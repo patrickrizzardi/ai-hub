@@ -3,20 +3,13 @@ import type { ReactElement } from 'react';
 import { Button } from './Button';
 
 interface ApprovalBoxProps {
-  /** The agent that is waiting: "security". */
   readonly agent: string;
-  /** What it wants to run, exactly as it will run. */
   readonly command: string;
-  /** Where it would run: the project's name. */
   readonly project: string;
   readonly onApprove: () => void;
   readonly onDeny: () => void;
 }
 
-/**
- * An agent stopped at a command it may not run on its own: amber box, the command, Deny and
- * Approve. It sits in the agent's stream right where the agent stopped.
- */
 export const ApprovalBox = ({
   agent,
   command,

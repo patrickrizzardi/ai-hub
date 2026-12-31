@@ -79,11 +79,6 @@
       "count": 16
     }
   },
-  "client/src/components/ui/ApprovalBox.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
   "client/src/components/ui/Avatar.tsx": {
     "local/no-prose-comments": {
       "count": 4
