@@ -10,6 +10,7 @@ import { createLiveStore } from '@/features/sessions/logic/liveStore';
 import type { LiveStore } from '@/features/sessions/logic/liveStore';
 import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
+import { prefersReducedMotion } from '@/lib/useMediaQuery';
 
 import type { RunLayout } from './layout';
 import { layoutTrees } from './layout';
@@ -149,10 +150,6 @@ const topOf = (id: string, byId: ReadonlyMap<string, SessionView>): string => {
   return current;
 };
 
-const reducedMotion = (): boolean =>
-  typeof globalThis.matchMedia === 'function' &&
-  globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 /**
  * The Running view's data: the running window over GET, kept live by the socket's pushed rows (one
  * cache, shared with the Sessions page) and its `flow` messages, grouped into one tree per project
@@ -171,7 +168,7 @@ export const useRunning = ({ followProject = null }: RunningOptions = {}): Runni
   const [flows, setFlows] = useState<ReadonlyArray<FlowItem>>([]);
 
   const addFlow = useCallback((message: FlowMessage): void => {
-    if (reducedMotion()) {
+    if (prefersReducedMotion()) {
       return;
     }
     const at = Date.now();
