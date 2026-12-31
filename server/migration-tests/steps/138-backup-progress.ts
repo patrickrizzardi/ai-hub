@@ -24,10 +24,9 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the size of a run that succeeded before this migration not carried into
-  // lastSuccessSizeBytes or lastSuccessDurationMs (the banner would have no size or time to show until a
-  // run succeeds again), a progress value present with no run going, or a negative byte count stored.
-  afterUp: async (db) => {
+  afterUp: async function highSuccessfulRunSizeNotCarriedOverOrProgressWithoutRunOrNegativeBytes(
+    db,
+  ) {
     await db.probe(async (q) => {
       expect(
         await q.one(
@@ -60,8 +59,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that fails or leaves a column behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLeavesColumnBehind(db) {
     expect(await columnsOfBackupSettings(async (sql) => db.count(sql))).toBe(0);
   },
 };

@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { AarItemRefSchema } from './Aar';
 import { MessageTextSchema } from './Socket';
+import { POSITIVE_INTEGER_PATTERN } from '../utils/patterns';
 
 /*
  * Lessons (migrations 62, 90, 144 and 2026_12_24_045338; server/modules/board/lessons.ts): what an after action review
@@ -182,7 +183,7 @@ export const LessonQuerySchema = v.object({
   plan: v.optional(
     v.pipe(
       v.string(),
-      v.regex(/^[1-9]\d*$/, 'Must be a plan id'),
+      v.regex(POSITIVE_INTEGER_PATTERN, 'Must be a plan id'),
       v.transform(Number),
       v.safeInteger(),
     ),

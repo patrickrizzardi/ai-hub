@@ -3,10 +3,7 @@ import { expect, test } from 'bun:test';
 import { ApiError } from '../../library/api/http';
 import { refusalForFoot, sshServerError } from './sshErrors';
 
-// Bug: the hub's 404 and 409 about the picked SSH server name no field, so they land in the dialog's
-// foot instead of under the server picker; or a refusal about the MCP server itself lands there.
-// Tier: Medium (which field an error belongs to).
-test('a refusal about the picked SSH server shows under the picker, not in the foot', () => {
+test("Medium: a refusal about the picked SSH server shows under the picker, not in the foot (bug: the hub's 404 and 409 about the picked SSH server name no field, so they land in the dialog's foot instead of under the server picker; or a refusal about the MCP server itself lands there)", () => {
   const noKey = new ApiError(409, 'Server "box" has no private key yet');
   const unknown = new ApiError(404, 'No such server');
   const mcpGone = new ApiError(404, 'No such MCP server');

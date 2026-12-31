@@ -39,6 +39,7 @@ import type { Diagnosis, FieldPatch } from './ruleDiagnosis';
 import { baseOf, withinSyncPass } from './sync';
 import type { SyncBase } from './publish';
 import { syncProjectNow } from './trigger';
+import { findOwned } from '../findOwned';
 
 /*
  * The owner's answers to an unimportable-file card (conflicts.ts unimportableCard; card #519): say
@@ -79,8 +80,7 @@ const cardOf = async (userId: number, taskId: number): Promise<OpenedCard> => {
 };
 
 const projectRowOf = async (userId: number, projectId: number): Promise<Project> => {
-  const row = await Project.findOne({ where: { id: projectId, userId } });
-  if (row === null) throw notACard();
+  const row = await findOwned(Project, { id: projectId, userId }, notACard);
   return row;
 };
 
@@ -344,8 +344,7 @@ const fixWithin = async (
       `Rules sync of project ${project.id} could not send the owner's fix of ${record.path} (${error instanceof Error ? error.message : 'unexpected error'})`,
     );
   }
-  const closed = await Task.findOne({ where: { id: taskId, userId } });
-  if (closed === null) throw notACard();
+  const closed = await findOwned(Task, { id: taskId, userId }, notACard);
   return {
     task: await viewOfTask(userId, closed),
     ruleId: saved.id,
@@ -442,8 +441,7 @@ export const dismissUnimportable = async (
       await closeFiled(write, taskId, 'Dismissed by the owner', 'cancelled');
       await current.record.update({ conflictWithdrawn: true }, { transaction: write.transaction });
     });
-    const closed = await Task.findOne({ where: { id: taskId, userId } });
-    if (closed === null) throw notACard();
+    const closed = await findOwned(Task, { id: taskId, userId }, notACard);
     return { task: await viewOfTask(userId, closed) };
   });
 };

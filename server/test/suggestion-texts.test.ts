@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sequelize } from '../database/models';
-import Session from '../database/models/Session';
 import { noteSender, sessionStore } from '../modules/claude/sessionStore';
 import { findTranscript } from '../modules/sessions/transcript';
-import { suggestionMessage } from '../modules/sessions/hubMessage';
+import { suggestionMessage } from '../modules/sessions/hubMessageObserver';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -28,13 +27,7 @@ afterAll(async () => {
 });
 
 const newSession = async (owner = userId): Promise<string> => {
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId: owner === userId ? accountId : await harness.newAccount(owner),
-    userId: owner,
-  });
-  return id;
+  return harness.newSession(owner, owner === userId ? accountId : await harness.newAccount(owner));
 };
 
 const userEntry = (content: unknown): Record<string, unknown> => ({

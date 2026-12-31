@@ -69,10 +69,7 @@ describe('scrubbing a text', () => {
     expect(redactor.text(input)).toBe(expected);
   });
 
-  // Bug caught: a value inside a tool result's nested blocks (or an array of them) stored as it is;
-  // an object with nothing to scrub copied anyway, or changed in place, which would rewrite the
-  // CLI's own message under it.
-  test('reaches every string in a tool result, and leaves clean input untouched', () => {
+  test("High: reaches every string in a tool result, and leaves clean input untouched (bug: a value inside a tool result's nested blocks (or an array of them) stored as it is; an object with nothing to scrub copied anyway, or changed in place, which would rewrite the CLI's own message under it)", () => {
     const result = {
       type: 'user',
       message: {
@@ -91,17 +88,17 @@ describe('scrubbing a text', () => {
 });
 
 describe('the length floor', () => {
-  // Bug caught: the floor moved (a 7-character value scrubbed out of every log, or an 8-character
-  // token left in place), or measured before trimming, so a short value padded with spaces is
-  // scrubbed, or a value saved with a leading space never matches the text it appears in.
   test.each([
     ['a 7-character value is kept', 'abcdefg', 'key abcdefg here', 'key abcdefg here'],
     ['an 8-character value is scrubbed', 'abcdefgh', 'key abcdefgh here', 'key [secret: V] here'],
     ['a value under 8 only after trimming is kept', '  abcdefg \n', 'key abcdefg', 'key abcdefg'],
     ['leading whitespace is trimmed off', '\t abcdefgh', 'key abcdefgh', 'key [secret: V]'],
-  ])('%s', (_case, value, input, expected) => {
-    expect(createRedactor([{ label: 'V', value }]).text(input)).toBe(expected);
-  });
+  ])(
+    'High: %s (bug: the floor moved (a 7-character value scrubbed out of every log, or an 8-character token left in place), or measured before trimming, so a short value padded with spaces is scrubbed, or a value saved with a leading space never matches the text it appears in)',
+    (_case, value, input, expected) => {
+      expect(createRedactor([{ label: 'V', value }]).text(input)).toBe(expected);
+    },
+  );
 });
 
 describe('scrubbing a stream', () => {
@@ -129,9 +126,6 @@ describe('scrubbing a stream', () => {
     expect(streamed(chunks).join('')).not.toContain(API_KEY);
   });
 
-  // Bug caught: a value that is the start of a longer one sent scrubbed as the shorter as soon as
-  // it is whole, so the rest of the longer value streams out after its marker; or a whole value
-  // that runs across the held start of another sent in part.
   const short = { label: 'SHORT', value: 'abcdefgh' };
   const nested = createRedactor([short, { label: 'LONG', value: 'abcdefghijkl' }]);
   const overlapping = createRedactor([short, { label: 'TAIL', value: 'ghijklmnop' }]);
@@ -150,12 +144,15 @@ describe('scrubbing a stream', () => {
       ['x abcdefghij', 'q'],
       'x [secret: SHORT]ijq',
     ],
-  ])('%s', (_case, redactor, chunks, expected) => {
-    const stream = redactor.stream();
-    const sent = [...chunks.map((chunk) => stream.push(chunk)), stream.flush()];
-    expect(sent.join('')).toBe(expected);
-    for (const part of sent) expect(part).not.toMatch(/ijkl|abcdef/);
-  });
+  ])(
+    'High: %s (bug: a value that is the start of a longer one sent scrubbed as the shorter as soon as it is whole, so the rest of the longer value streams out after its marker; or a whole value that runs across the held start of another sent in part)',
+    (_case, redactor, chunks, expected) => {
+      const stream = redactor.stream();
+      const sent = [...chunks.map((chunk) => stream.push(chunk)), stream.flush()];
+      expect(sent.join('')).toBe(expected);
+      for (const part of sent) expect(part).not.toMatch(/ijkl|abcdef/);
+    },
+  );
 });
 
 describe('cutting a text short', () => {
@@ -163,11 +160,6 @@ describe('cutting a text short', () => {
   const one = createRedactor([key]);
   // a longer value sets how far past the cut the window reaches
   const two = createRedactor([key, { label: 'L', value: 'z'.repeat(36) }]);
-  // Bug caught: a text cut before it is scrubbed, so a value the cut splits no longer matches and
-  // its first part goes out; a value just past the cut kept in part; the start of a value at the
-  // window's edge shown once an earlier value's shorter marker pulls it inside the cut; a short
-  // text cut differently; and the reload, which hands over only max + reach + 1 characters,
-  // cutting differently from the live event, which has the whole text.
   test.each([
     [
       'a value across the cut',
@@ -185,8 +177,11 @@ describe('cutting a text short', () => {
       `[secret: K]${'a'.repeat(18)}`,
     ],
     ['a text shorter than the cut', one, 'echo sk-0123456789', 20, 'echo [secret: K]'],
-  ])('%s', (_case, redactor, input, max, expected) => {
-    expect(redactor.cut(input, max)).toBe(expected);
-    expect(redactor.cut(input.slice(0, max + redactor.reach + 1), max)).toBe(expected);
-  });
+  ])(
+    "High: %s (bug: a text cut before it is scrubbed, so a value the cut splits no longer matches and its first part goes out; a value just past the cut kept in part; the start of a value at the window's edge shown once an earlier value's shorter marker pulls it inside the cut; a short text cut differently; and the reload, which hands over only max + reach + 1 characters, cutting differently from the live event, which has the whole text)",
+    (_case, redactor, input, max, expected) => {
+      expect(redactor.cut(input, max)).toBe(expected);
+      expect(redactor.cut(input.slice(0, max + redactor.reach + 1), max)).toBe(expected);
+    },
+  );
 });

@@ -52,9 +52,7 @@ const provide = (options: Partial<ConnectProviderOptions>): void => {
 };
 
 describe('OAuth discovery preview', () => {
-  // Bug caught: the preview's answer differing from what start finds (so the form promises endpoints
-  // start then does not use), a missing registration flag, or scopes lost.
-  test('answers what start would find, for a server not saved yet', async () => {
+  test("Medium: answers what start would find, for a server not saved yet (bug: the preview's answer differing from what start finds (so the form promises endpoints start then does not use), a missing registration flag, or scopes lost)", async () => {
     const user = await harness.newUser();
     provide({ registration: true });
     const withRegistration = await harness.api(user, 'POST', discoverPath, { url: FAKE_MCP_URL });
@@ -72,10 +70,7 @@ describe('OAuth discovery preview', () => {
     expect(await harness.api(user, 'GET', '/api/v1/mcp-servers')).toMatchObject({ json: [] });
   });
 
-  // Bug caught: a server with no OAuth metadata being an error (the owner could then not type the
-  // addresses), or a network failure, a 5xx or a timeout reading as "found: false", which tells the
-  // owner the server has no OAuth when nothing is known of it.
-  test('says found false only when the server answered with no metadata; a failure to ask is an error', async () => {
+  test('Medium: says found false only when the server answered with no metadata; a failure to ask is an error (bug: a server with no OAuth metadata being an error (the owner could then not type the addresses), or a network failure, a 5xx or a timeout reading as "found: false", which tells the owner the server has no OAuth when nothing is known of it)', async () => {
     const user = await harness.newUser();
     provide({ publishMetadata: false });
     const none = await harness.api(user, 'POST', discoverPath, { url: FAKE_MCP_URL });
@@ -97,9 +92,7 @@ describe('OAuth discovery preview', () => {
     expect(serverError.json).not.toHaveProperty('found');
   });
 
-  // Bug caught: an address that is not https, or a body with more than the url, reaching the fetch,
-  // and the route answering a caller who is not signed in.
-  test('takes only an https address, from a signed-in user', async () => {
+  test('Medium: takes only an https address, from a signed-in user (bug: an address that is not https, or a body with more than the url, reaching the fetch, and the route answering a caller who is not signed in)', async () => {
     const user = await harness.newUser();
     provide({});
     expect(
@@ -117,10 +110,7 @@ describe('OAuth discovery preview', () => {
     expect(anonymous.status).toBe(401);
   });
 
-  // Bug caught: the preview fetching a loopback or link-local address the owner typed (SSRF against
-  // the hub host), and a refusal made by the network boundary mid-discovery (a metadata address
-  // that resolves or redirects there) reading as a 502 "unreachable" instead of a clear 400.
-  test('High: refuses an address on the hub host itself, typed or reached mid-discovery, with a 400', async () => {
+  test('High: refuses an address on the hub host itself, typed or reached mid-discovery, with a 400 (bug: the preview fetching a loopback or link-local address the owner typed (SSRF against the hub host), and a refusal made by the network boundary mid-discovery (a metadata address that resolves or redirects there) reading as a 502 "unreachable" instead of a clear 400)', async () => {
     const user = await harness.newUser();
     let asked = 0;
     remote.useRemoteFetch(async () => {

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -118,7 +119,7 @@ const UsedBy = ({
     });
   };
   return (
-    <PanelSection heading={`Used by · ${using.size} agent${using.size === 1 ? '' : 's'}`}>
+    <PanelSection heading={`Used by · ${plural(using.size, 'agent')}`}>
       {agents.isPending || users.isPending ? (
         <Spinner size={14} label="Loading its agents" />
       ) : null}

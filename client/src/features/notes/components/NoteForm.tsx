@@ -1,3 +1,5 @@
+import { plural } from '@/lib/words';
+import { formatClockTime } from '@/lib/duration';
 import type { FormEvent, ReactElement } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
@@ -34,10 +36,7 @@ import { FooterNote, PanelFrame } from './PanelFrame';
  * 409 opens the conflict with the draft kept.
  */
 
-const timeOf = (iso: string): string =>
-  new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
-
-const things = (count: number): string => `${count} ${count === 1 ? 'thing' : 'things'}`;
+const things = (count: number): string => plural(count, 'thing');
 
 const footerText = (form: NoteFormState): string => {
   if (form.conflict !== null) {
@@ -157,7 +156,7 @@ export const NoteForm = ({
             state={conflict}
             onPick={form.pick}
             names={names}
-            timeText={timeOf(conflict.current.updatedAt)}
+            timeText={formatClockTime(Date.parse(conflict.current.updatedAt))}
           />
         )}
         {form.editing ? (

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import Project from '../database/models/Project';
@@ -15,6 +15,7 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { withTempDir } from './tempDir';
 
 /*
  * The owner's fix of an unimportable rule file on a project on GitHub (rulesSync/unimportable.ts):
@@ -45,23 +46,23 @@ beforeAll(async () => {
   api = startFakeGithub();
   h = await startHarness({ githubApi: api.url, gitRemote: host.url });
   bare = await host.repo('octo', 'yinz');
-  const work = await mkdtemp(join(tmpdir(), 'git-fix-'));
-  await git(tmpdir(), ['clone', '--quiet', bare, work]);
-  await mkdir(dirname(join(work, PATH)), { recursive: true });
-  await writeFile(join(work, PATH), BROKEN);
-  await git(work, ['add', PATH]);
-  await git(work, [
-    '-c',
-    'user.name=T',
-    '-c',
-    'user.email=t@example.com',
-    'commit',
-    '--quiet',
-    '-m',
-    'rule',
-  ]);
-  await git(work, ['push', '--quiet', 'origin', 'main']);
-  await rm(work, { recursive: true, force: true });
+  await withTempDir('git-fix-', async (work) => {
+    await git(tmpdir(), ['clone', '--quiet', bare, work]);
+    await mkdir(dirname(join(work, PATH)), { recursive: true });
+    await writeFile(join(work, PATH), BROKEN);
+    await git(work, ['add', PATH]);
+    await git(work, [
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@example.com',
+      'commit',
+      '--quiet',
+      '-m',
+      'rule',
+    ]);
+    await git(work, ['push', '--quiet', 'origin', 'main']);
+  });
   owner = await h.newUser();
   await h.newGitToken(owner);
   const project = await Project.create({
@@ -116,9 +117,7 @@ describe('the fix of a file on a GitHub project', () => {
     expect(posts()).toBe(0);
   });
 
-  // Bug caught: the fix pushed to the default branch, the file not rewritten field-only, the pull
-  // request not reported, or the card left open.
-  test('the fix opens a pull request with the rewritten file and imports the rule', async () => {
+  test('High: the fix opens a pull request with the rewritten file and imports the rule (bug: the fix pushed to the default branch, the file not rewritten field-only, the pull request not reported, or the card left open)', async () => {
     const answer = await h.api(owner, 'POST', `/api/v1/rule-sync/unimportable/${taskId}/fix`, {
       description: 'Short',
     });
@@ -141,9 +140,7 @@ describe('the fix of a file on a GitHub project', () => {
     expect(await Rule.count({ where: { projectId, name: 'long', description: 'Short' } })).toBe(1);
   });
 
-  // Bug caught: a later pass (each fetch runs one) that holds the path as unimportable again and
-  // reverts the fix on the branch, files a new card, or opens another pull request.
-  test('the next passes keep the fix on the same pull request and ask nothing', async () => {
+  test('High: the next passes keep the fix on the same pull request and ask nothing (bug: a later pass (each fetch runs one) that holds the path as unimportable again and reverts the fix on the branch, files a new card, or opens another pull request)', async () => {
     expect(await fetchProject(owner, projectId)).toBe(true);
     expect(await fetchProject(owner, projectId)).toBe(true);
     expect(posts()).toBe(1);
@@ -153,9 +150,7 @@ describe('the fix of a file on a GitHub project', () => {
     expect(await Rule.count({ where: { projectId } })).toBe(1);
   });
 
-  // Bug caught: once the owner merges, the hub's rule and the file read as a conflict, or the rule
-  // is taken back from the file.
-  test('after the owner merges it the path is agreed and nothing is asked', async () => {
+  test("High: after the owner merges it the path is agreed and nothing is asked (bug: once the owner merges, the hub's rule and the file read as a conflict, or the rule is taken back from the file)", async () => {
     await git(bare, ['update-ref', 'refs/heads/main', head]);
     merged = true;
     expect(await fetchProject(owner, projectId)).toBe(true);

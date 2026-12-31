@@ -52,10 +52,6 @@ interface Row {
 }
 
 describe('what services_start says', () => {
-  // Bug caught, one per row: an outcome headlined "running." or "stopped." with no error when the
-  // instance could not be checked, was stopped while the call ran, or whose attachment is not
-  // usable; a cut-off start made an error (it is not one); the removal of every attachment during
-  // the wait answered as "no service attached".
   test.each<Row>([
     {
       name: 'a running instance the daemon could not be asked about',
@@ -111,17 +107,18 @@ describe('what services_start says', () => {
       error: false,
       first: 'Postgres 18: running.',
     },
-  ])('$name', async ({ result, error, first }) => {
-    const answer = await started(result);
-    expect(answer.error).toBe(error);
-    expect(answer.text.split('\n')[0]).toStartWith(first);
-  });
+  ])(
+    'High: $name (bug: an outcome headlined "running." or "stopped." with no error when the instance could not be checked, was stopped while the call ran, or whose attachment is not usable; a cut-off start made an error (it is not one); the removal of every attachment during the wait answered as "no service attached")',
+    async ({ result, error, first }) => {
+      const answer = await started(result);
+      expect(answer.error).toBe(error);
+      expect(answer.text.split('\n')[0]).toStartWith(first);
+    },
+  );
 });
 
 describe('what services_status says', () => {
-  // Bug caught: an attachment that gives the step no variable listed as "your environment: ." with
-  // nothing after the colon.
-  test('an attachment with no variable says so', async () => {
+  test('High: an attachment with no variable says so (bug: an attachment that gives the step no variable listed as "your environment: ." with nothing after the colon)', async () => {
     const ops = {
       services: { status: async () => ({ project, entries: [entry()] }) },
     } as unknown as HubOps;

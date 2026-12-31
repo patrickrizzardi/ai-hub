@@ -166,9 +166,7 @@ const put = async (id: number, to: TaskStatus): Promise<TaskView> =>
   board.moveTask(user, owner, id, { to });
 
 describe('a card move moves its plan in the same write', () => {
-  // Bug caught: a plan that stays queued while its cards are being worked, or one that does not
-  // tell the owner's open clients it moved.
-  test('rule 1: the first card to start moves the plan to inProgress, and is published', async () => {
+  test("High: rule 1: the first card to start moves the plan to inProgress, and is published (bug: a plan that stays queued while its cards are being worked, or one that does not tell the owner's open clients it moved)", async () => {
     const planId = await newPlan();
     const [first, second] = [await card(planId), await card(planId)];
     const before = await planRow(planId);
@@ -188,9 +186,7 @@ describe('a card move moves its plan in the same write', () => {
     expect((await planRow(planId)).version).toBe(before.version + 1);
   });
 
-  // Bug caught: a plan that stays open after its last card closed, a plan finished with an open card,
-  // or its watchers never told.
-  test('rule 2: the last card closing moves the plan to done and tells its watchers', async () => {
+  test('High: rule 2: the last card closing moves the plan to done and tells its watchers (bug: a plan that stays open after its last card closed, a plan finished with an open card, or its watchers never told)', async () => {
     const planId = await newPlan();
     const [first, second] = [await card(planId), await card(planId)];
     await put(first.id, 'inProgress');
@@ -204,8 +200,7 @@ describe('a card move moves its plan in the same write', () => {
     ]);
   });
 
-  // Bug caught: a plan whose every card was cancelled ending done.
-  test('rule 2: every card cancelled ends the plan cancelled', async () => {
+  test('High: rule 2: every card cancelled ends the plan cancelled (bug: a plan whose every card was cancelled ending done)', async () => {
     const planId = await newPlan();
     const [first, second] = [await card(planId), await card(planId)];
     await put(first.id, 'cancelled');
@@ -213,9 +208,7 @@ describe('a card move moves its plan in the same write', () => {
     expect((await planRow(planId)).status).toBe('cancelled');
   });
 
-  // Bug caught: a reopened card leaving its plan done, or a card added to a finished plan leaving it
-  // finished.
-  test('rule 3: a reopened card, and a card added, move a finished plan back to inProgress', async () => {
+  test('High: rule 3: a reopened card, and a card added, move a finished plan back to inProgress (bug: a reopened card leaving its plan done, or a card added to a finished plan leaving it finished)', async () => {
     const planId = await newPlan();
     const only = await card(planId);
     await put(only.id, 'inProgress');
@@ -228,14 +221,12 @@ describe('a card move moves its plan in the same write', () => {
     expect((await planRow(planId)).status).toBe('inProgress');
   });
 
-  // Bug caught: a plan with no cards changing.
-  test('rule 4: a plan with no card does not change', async () => {
+  test('High: rule 4: a plan with no card does not change (bug: a plan with no cards changing)', async () => {
     const planId = await newPlan();
     expect((await planRow(planId)).status).toBe('queued');
   });
 
-  // Bug caught: a plan the owner has not approved, or rejected, moving on its cards.
-  test('rule 5: a plan awaiting the owner or rejected never moves', async () => {
+  test('High: rule 5: a plan awaiting the owner or rejected never moves (bug: a plan the owner has not approved, or rejected, moving on its cards)', async () => {
     const { default: Task } = await import('../database/models/Task');
     for (const approval of ['pending', 'rejected'] as const) {
       const planId = await newPlan({ approval });
@@ -245,8 +236,7 @@ describe('a card move moves its plan in the same write', () => {
     }
   });
 
-  // Bug caught: a card move undoing the status the owner chose, or a reopen not undoing it.
-  test('rule 6: a status set by hand survives card moves except a reopen', async () => {
+  test('High: rule 6: a status set by hand survives card moves except a reopen (bug: a card move undoing the status the owner chose, or a reopen not undoing it)', async () => {
     const planId = await newPlan();
     const only = await card(planId);
     await put(only.id, 'inProgress');
@@ -262,16 +252,14 @@ describe('a card move moves its plan in the same write', () => {
     expect(await planRow(planId)).toMatchObject({ status: 'inProgress', statusByHand: false });
   });
 
-  // Bug caught: an owner edit that does not change the status marking the plan hand-set.
-  test('an edit that leaves the status alone does not mark it hand-set', async () => {
+  test('High: an edit that leaves the status alone does not mark it hand-set (bug: an owner edit that does not change the status marking the plan hand-set)', async () => {
     const planId = await newPlan();
     const { updatePlan } = await import('../modules/board/plans');
     await updatePlan(user, planId, { title: 'Renamed', version: (await planRow(planId)).version });
     expect((await planRow(planId)).statusByHand).toBe(false);
   });
 
-  // Bug caught: moving a card between plans leaving the old plan open after its last open card left.
-  test('a card moved off a plan lets that plan finish', async () => {
+  test('High: a card moved off a plan lets that plan finish (bug: moving a card between plans leaving the old plan open after its last open card left)', async () => {
     const [from, to] = [await newPlan(), await newPlan()];
     const [open, closed] = [await card(from), await card(from)];
     await put(closed.id, 'inProgress');
@@ -279,10 +267,7 @@ describe('a card move moves its plan in the same write', () => {
     await board.updateTask(user, open.id, { planId: to, version: open.version });
     expect((await planRow(from)).status).toBe('done');
   });
-  // Bug caught: two writes naming the same plan each taking the card's foreign-key share lock on the
-  // plan row, then each waiting to lock it for the status sync: a deadlock Postgres breaks by
-  // aborting one write.
-  test('concurrent cards created on one plan, and cards swapped between two plans, all commit', async () => {
+  test("High: concurrent cards created on one plan, and cards swapped between two plans, all commit (bug: two writes naming the same plan each taking the card's foreign-key share lock on the plan row, then each waiting to lock it for the status sync: a deadlock Postgres breaks by aborting one write)", async () => {
     const planId = await newPlan();
     await Promise.all(Array.from({ length: 8 }, () => card(planId)));
     expect((await planRow(planId)).status).toBe('queued');

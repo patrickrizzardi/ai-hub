@@ -1,18 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { copyFailure, localNameOf, pathProblem } from './hubSshFetch';
 
-/*
- * The pure rules of ssh_fetch (hubSshFetch.ts): which remote paths are sent at all, what the local
- * copy is named, and what a failed copy is told as. High tier (untrusted input: the remote path is
- * the model's, and the name lands in the hub's sandbox). The copy itself is tested against a real
- * sshd in hostAccess/scpFetch.test.ts and server/test/ssh-tool.test.ts. Each table row is its own
- * named case.
- */
-
-describe('localNameOf', () => {
-  // bug caught: a name that carries a folder, a dot-only part or a character the sandbox path should
-  // not hold lets a remote path choose where the copy is written, or names no usable file; a
-  // Windows backslash path (the box ssh_fetch is for) keeps its folders in the name
+describe('High: localNameOf', () => {
   const names: Array<{ remote: string; local: string }> = [
     { remote: '/home/me/shot.png', local: 'shot.png' },
     { remote: 'C:\\Users\\me\\Pictures\\shot.png', local: 'shot.png' },
@@ -22,13 +11,14 @@ describe('localNameOf', () => {
     { remote: 'a b(1)$x.png', local: 'a_b_1__x.png' },
     { remote: '/', local: 'file' },
   ];
-  test.each(names)('names the copy of $remote $local', ({ remote, local }) => {
-    expect(localNameOf(remote)).toBe(local);
-  });
+  test.each(names)(
+    'High: names the copy of $remote $local (bug: a name that carries a folder, a dot-only part or a character the sandbox path should not hold lets a remote path choose where the copy is written, or names no usable file; a Windows backslash path (the box ssh_fetch is for) keeps its folders in the name)',
+    ({ remote, local }) => {
+      expect(localNameOf(remote)).toBe(local);
+    },
+  );
 
-  // bug caught: a name past what a file system holds fails the copy, or cuts the extension off, which
-  // is what tells Read and share_image the file's type
-  test('cuts a long name to 100 characters and keeps its extension', () => {
+  test("High: cuts a long name to 100 characters and keeps its extension (bug: a name past what a file system holds fails the copy, or cuts the extension off, which is what tells Read and share_image the file's type)", () => {
     const name = localNameOf(`/x/${'y'.repeat(150)}.png`);
     expect(name).toHaveLength(100);
     expect(name.endsWith('.png')).toBe(true);
@@ -36,10 +26,8 @@ describe('localNameOf', () => {
 });
 
 describe('pathProblem', () => {
-  // bug caught: a path the tool is for, a Windows one included, is refused as a wildcard or control
-  // character
   const sent = ['/home/me/shot.png', 'C:/Users/me/shot.png', '~/shot.png', 'shot.png'];
-  test('sends a Linux, a Windows, a home and a relative path', () => {
+  test('High: sends a Linux, a Windows, a home and a relative path (bug: a path the tool is for, a Windows one included, is refused as a wildcard or control character)', () => {
     expect(sent.map((path) => pathProblem(path))).toEqual(sent.map(() => null));
   });
 
@@ -58,8 +46,6 @@ describe('pathProblem', () => {
 });
 
 describe('copyFailure', () => {
-  // bug caught: a failed copy is told as the wrong reason, or an exit code 0 that made no file is
-  // told as a success-like text; each row is one way scp or a Windows sftp-server words a failure
   const failures: Array<{ name: string; stderr: string; exitCode: number; says: RegExp }> = [
     {
       name: 'a missing file',
@@ -104,7 +90,10 @@ describe('copyFailure', () => {
       says: /did not name exactly one regular file/,
     },
   ];
-  test.each(failures)('tells $name as its reason', ({ stderr, exitCode, says }) => {
-    expect(copyFailure(stderr, exitCode, '/x')).toMatch(says);
-  });
+  test.each(failures)(
+    'High: tells $name as its reason (bug: a failed copy is told as the wrong reason, or an exit code 0 that made no file is told as a success-like text; each row is one way scp or a Windows sftp-server words a failure)',
+    ({ stderr, exitCode, says }) => {
+      expect(copyFailure(stderr, exitCode, '/x')).toMatch(says);
+    },
+  );
 });

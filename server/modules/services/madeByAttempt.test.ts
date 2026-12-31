@@ -41,15 +41,6 @@ const on = (...grants: Array<string>): Array<{ on: string; name: null }> =>
   grants.map((grant) => ({ on: grant, name: null }));
 
 describe('what a failed attempt takes back', () => {
-  /*
-   * Bug caught, one per row: an edit naming the agent's existing `analytics` dropping it (and the
-   * scratch database beside it) when it fails; a database the attempt made left behind; one the
-   * project's agent made meanwhile under another name taken for the attempt's; a user an attach made
-   * left behind, or dropped by an edit, whose attachment owns it; an orphan's user (there before the
-   * attach) dropped with its data's grant; an own name's grant the edit's provision put back revoked;
-   * the grants a provision revoked not given back, stranding the orphan's data; and a drop
-   * that took databases before it failed not reported as such.
-   */
   test.each<
     [
       string,
@@ -132,7 +123,10 @@ describe('what a failed attempt takes back', () => {
         gone: ['old_t1', 'old_s0123456789ab'],
       },
     ],
-  ])('%s', (_case, before, after, scope, expected) => {
-    expect(reversal(before, after, scope)).toEqual(expected);
-  });
+  ])(
+    "High: %s (bug: an edit naming the agent's existing `analytics` dropping it (and the scratch database beside it) when it fails; a database the attempt made left behind; one the project's agent made meanwhile under another name taken for the attempt's; a user an attach made left behind, or dropped by an edit, whose attachment owns it; an orphan's user (there before the attach) dropped with its data's grant; an own name's grant the edit's provision put back revoked; the grants a provision revoked not given back, stranding the orphan's data; and a drop that took databases before it failed not reported as such)",
+    (_case, before, after, scope, expected) => {
+      expect(reversal(before, after, scope)).toEqual(expected);
+    },
+  );
 });

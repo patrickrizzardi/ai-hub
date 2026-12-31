@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -7,7 +8,6 @@ import { Switch } from '@/components/ui/Switch';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
 
-import { plural } from '../../secrets/logic/format';
 import { useSetSshEnabled } from '../api/queries';
 import { useRestoreRequest } from '../api/requests';
 

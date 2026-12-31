@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { useNow } from '@/lib/clock';
+import { failureText } from '@/lib/failure';
 
 import type { ArtifactShare } from './api';
 import { useCreateShare, usePatchShare } from './api';
@@ -70,7 +71,7 @@ export const useShareForm = (
     },
     dirty: share === null ? edits !== null : patchBody !== null,
     saving: mutation.isPending,
-    failure: mutation.isError ? mutation.error.message : null,
+    failure: failureText(mutation),
     save,
     discard: () => {
       setEdits(null);

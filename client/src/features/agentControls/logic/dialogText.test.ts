@@ -21,9 +21,7 @@ const names: Record<number, string> = { 12: 'Lead Agent', 52: 'Fixer', 60: 'Rese
 const agentName = (agentId: number): string => names[agentId] ?? 'agent';
 const agentLabel = (agentId: number): string => `${agentName(agentId)} #${agentId}`;
 
-// Bug: the setter's name lowercased ("paused by lead agent #12") and an agent's hold not saying that
-// Resume all releases it.
-test('alsoHeldText says what holds each agent, keeping the setter’s name as written', () => {
+test('High: alsoHeldText says what holds each agent, keeping the setter’s name as written (bug: the setter\'s name lowercased ("paused by lead agent #12") and an agent\'s hold not saying that Resume all releases it)', () => {
   const held = [
     sessionFor(12, { state: 'waiting' }),
     sessionFor(52, { hold: { owner: false, agentId: 12, agentHold: true, stopped: false } }),

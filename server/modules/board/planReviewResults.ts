@@ -1,5 +1,5 @@
 import type { LessonReviewPlan, PlanReviewResults } from '../../../shared/validation/LessonReview';
-import { publishRowUpdated } from '../library';
+import { publishRow } from '../library';
 import { inOrder } from './bulk';
 
 export const planReviewResults = async (
@@ -11,7 +11,7 @@ export const planReviewResults = async (
   return {
     results: done.map(({ item, outcome }) => {
       if (!outcome.ok) return { planId: item, ok: false, error: outcome.error };
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'planReview', row: outcome.value });
+      publishRow(userId, 'planReview', outcome.value);
       return { planId: item, ok: true, plan: outcome.value };
     }),
   };

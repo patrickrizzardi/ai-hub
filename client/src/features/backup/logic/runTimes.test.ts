@@ -2,9 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { formatRunDuration, nextRunAfter } from './runTimes';
 
-// Bug: the banner prints a wrong duration ("5m 62s", "5:02" for the "5m 2s" the design shows) or
-// names the wrong day for the next run (today's time when it has passed, or a run already started).
-// Tier: High (pure formatters whose output is the one thing the banner tells the admin about timing).
 test.each([
   [0, '0m 0s'],
   [4_900, '0m 4s'],
@@ -13,9 +10,12 @@ test.each([
   [302_000, '5m 2s'],
   [3_725_000, '62m 5s'],
   [-5, '0m 0s'],
-])('a run of %i ms reads %s', (ms, text) => {
-  expect(formatRunDuration(ms)).toBe(text);
-});
+])(
+  'High: a run of %i ms reads %s (bug: the banner prints a wrong duration ("5m 62s", "5:02" for the "5m 2s" the design shows) or names the wrong day for the next run (today\'s time when it has passed, or a run already started))',
+  (ms, text) => {
+    expect(formatRunDuration(ms)).toBe(text);
+  },
+);
 
 test.each([
   ['2026-11-30T03:00:00.000Z', '03:00', '2026-12-01T03:00:00.000Z'], // started on the dot: tomorrow

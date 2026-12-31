@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -74,7 +75,7 @@ export const NoMatches = ({
       </h2>
       <p className="m-0 text-ui leading-normal text-dim">
         {inKind
-          ? `${otherKindMatches} ${otherKindMatches === 1 ? 'item' : 'items'} of other kinds ${otherKindMatches === 1 ? 'matches' : 'match'}.`
+          ? `${plural(otherKindMatches, 'item')} of other kinds ${otherKindMatches === 1 ? 'matches' : 'match'}.`
           : `Searched all ${searched} items, waiting and decided, of every kind.`}
       </p>
       <div className="mt-1 flex flex-wrap gap-2">

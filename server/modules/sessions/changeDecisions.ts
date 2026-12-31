@@ -3,7 +3,7 @@ import { approveChange, findChange, publishChange, rejectChange } from '../libra
 import { markAsked } from '../library/changeAuthors';
 import { LibraryError } from '../library/errors';
 import Session from '../../database/models/Session';
-import { moveSession, sendHubMessage } from './dispatch';
+import { moveSession, sendHubMessage, tellInBackground, tellOrLog } from './dispatch';
 import { liveEndStored } from './handedOff';
 import { afterSshApprovalRefused, afterSshDecision } from './sshAccessDecisions';
 import type { CardReplacedNotice } from '../library/cardReplaced';
@@ -106,12 +106,12 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
       status: change.status === 'approved' ? 'approved' : 'rejected',
       note: change.decisionNote,
     });
-    sendHubMessage(userId, change.proposerSessionId, text, null).catch((error: unknown) => {
-      console.error(
-        `Telling session ${change.proposerSessionId} of toolchain request ${change.id} failed`,
-        error,
-      );
-    });
+    tellInBackground(
+      userId,
+      change.proposerSessionId,
+      { text },
+      `Telling session ${change.proposerSessionId} of toolchain request ${change.id} failed`,
+    );
     return;
   }
   if (change.kind === 'git') {
@@ -135,9 +135,12 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
     .then(async (sessions) => {
       await Promise.all(
         sessions.map(async (sessionId) =>
-          sendHubMessage(userId, sessionId, text, null).catch((error: unknown) => {
-            console.error(`Telling session ${sessionId} of change ${change.id} failed`, error);
-          }),
+          tellOrLog(
+            userId,
+            sessionId,
+            { text },
+            `Telling session ${sessionId} of change ${change.id} failed`,
+          ),
         ),
       );
     })
@@ -198,19 +201,12 @@ export const askAuthorsToRedo = async (userId: number, changeId: number): Promis
  */
 export const tellReplaced = async (userId: number, notice: CardReplacedNotice): Promise<void> => {
   for (const { sessionId, kept } of notice.sessions) {
-    try {
-      await sendHubMessage(
-        userId,
-        sessionId,
-        libraryReplacedMessage({ replacedId: notice.replacedId, byId: notice.byId, kept }),
-        null,
-      );
-    } catch (error) {
-      console.error(
-        `Telling session ${sessionId} change ${notice.replacedId} was replaced failed`,
-        error,
-      );
-    }
+    await tellOrLog(
+      userId,
+      sessionId,
+      { text: libraryReplacedMessage({ replacedId: notice.replacedId, byId: notice.byId, kept }) },
+      `Telling session ${sessionId} change ${notice.replacedId} was replaced failed`,
+    );
   }
 };
 

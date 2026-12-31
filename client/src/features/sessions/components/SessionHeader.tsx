@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
@@ -56,9 +57,7 @@ const RunStateBadge = ({
     return (
       <Badge tone="ok">
         <StatusDot status="ok" label="running" />
-        {agentsRunning > 0
-          ? `${agentsRunning} ${agentsRunning === 1 ? 'agent' : 'agents'} running`
-          : 'streaming'}
+        {agentsRunning > 0 ? `${plural(agentsRunning, 'agent')} running` : 'streaming'}
       </Badge>
     );
   }
@@ -109,9 +108,7 @@ export const SessionHeader = ({
         title={session.title ?? 'Untitled session'}
         titleId={<ItemId id={session.id} kind="session" />}
         action={
-          <span className="font-mono text-small text-dim">
-            {session.runCount} {session.runCount === 1 ? 'run' : 'runs'}
-          </span>
+          <span className="font-mono text-small text-dim">{plural(session.runCount, 'run')}</span>
         }
       />
       <div className="flex flex-none flex-wrap gap-1.5 px-4 pb-2.5">

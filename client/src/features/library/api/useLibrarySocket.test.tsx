@@ -1,11 +1,12 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
-import type { ReactElement, ReactNode } from 'react';
+
+import { withProviders } from '@/test/kit';
 
 import { libraryKeys } from './cache';
 import type { SocketLike, Transport } from './http';
-import { TransportProvider } from './http';
+
 import { readRowUpdated } from './rowUpdated';
 import { useLibrarySocket } from './useLibrarySocket';
 
@@ -54,17 +55,12 @@ const mountSocket = (): { sockets: Array<SocketLike>; invalidated: Array<unknown
     invalidated.push(filters);
     return Promise.resolve();
   };
-  const wrapper = ({ children }: { readonly children: ReactNode }): ReactElement => (
-    <QueryClientProvider client={client}>
-      <TransportProvider transport={transport}>{children}</TransportProvider>
-    </QueryClientProvider>
-  );
+  const wrapper = withProviders({ client, transport });
   renderHook(() => useLibrarySocket(), { wrapper });
   return { sockets, invalidated };
 };
 
-// Bug: a change that committed between a fresh page's first read and its socket's first open was never pushed to that page, so a first open that skipped the re-read left the row stale until its next change. Every open re-reads, except the agents and projects lists, which the app shell reads once its own socket is open (a second read of them on every Library, Notes, Artifacts and Projects load was the double read). Tier: Medium (live sync of every library row).
-test('a first open re-reads the library but not the lists the shell keeps; a reconnect re-reads them too', () => {
+test("Medium: a first open re-reads the library but not the lists the shell keeps; a reconnect re-reads them too (bug: a change that committed between a fresh page's first read and its socket's first open was never pushed to that page, so a first open that skipped the re-read left the row stale until its next change. Every open re-reads, except the agents and projects lists, which the app shell reads once its own socket is open (a second read of them on every Library, Notes, Artifacts and Projects load was the double read))", () => {
   const kept = [libraryKeys.agents, libraryKeys.projects];
   const others = [libraryKeys.rules, libraryKeys.roles, libraryKeys.agent(3)];
   const readsAgain = (filters: unknown, queryKey: ReadonlyArray<unknown>): boolean => {
@@ -87,8 +83,7 @@ test('a first open re-reads the library but not the lists the shell keeps; a rec
   expect(flaky.invalidated).toEqual([{ queryKey: libraryKeys.all }]);
 });
 
-// Bug: a socket the hub closes as soon as it opens (a rate limit, a refusal) retried every second forever, each open re-reading every query the page shows, because any open reset the delay; or a socket that stayed open for a while waiting the long delay after it drops. Tier: Medium (reconnect of every live page), a bug that shipped.
-test('a socket closed as soon as it opens backs off to the cap, and one that stayed open retries at once', () => {
+test('Medium: a socket closed as soon as it opens backs off to the cap, and one that stayed open retries at once (bug: a socket the hub closes as soon as it opens (a rate limit, a refusal) retried every second forever, each open re-reading every query the page shows, because any open reset the delay; or a socket that stayed open for a while waiting the long delay after it drops. , a bug that shipped)', () => {
   const realRandom = Math.random;
   Math.random = (): number => 0.5;
   const start = new Date('2026-11-03T12:00:00.000Z');
@@ -108,8 +103,7 @@ test('a socket closed as soon as it opens backs off to the cap, and one that sta
   Math.random = realRandom;
 });
 
-// Bug: a frame that is not a well-formed rowUpdated reaches the cache and swaps a malformed row in, or a well-formed worktree frame is dropped for its string times. Tier: Medium (untrusted input at the socket boundary).
-test('only a well-formed rowUpdated frame is read, with its dates left as strings', () => {
+test('Medium: only a well-formed rowUpdated frame is read, with its dates left as strings (bug: a frame that is not a well-formed rowUpdated reaches the cache and swaps a malformed row in, or a well-formed worktree frame is dropped for its string times)', () => {
   const stamp = '2026-10-29T12:00:00.000Z';
   const role = { id: 1, userId: 1, name: 'engineering', createdAt: stamp, updatedAt: stamp };
   const frame = JSON.stringify({ type: 'rowUpdated', kind: 'role', row: role });

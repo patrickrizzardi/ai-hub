@@ -83,12 +83,7 @@ const agentRow = async (w: World, agentId: number): Promise<Record<string, unkno
   ) ?? {};
 
 describe('projects linked to org groups', () => {
-  // High tier. Bug caught: a group link that does nothing for an agent in the group (so the owner's
-  // link is a lie), or one that reaches an agent outside the group or a project that was not linked;
-  // a site that still reads only the hand-attached links (launch, the launch list, the project's
-  // agent list); the agent's row hiding where the project comes from; the hand-attached list
-  // (projectIds, which the agent editor saves) polluted with the group's projects.
-  test('an agent in the group gets the project every way a hand-attached one does', async () => {
+  test("High: an agent in the group gets the project every way a hand-attached one does (bug: a group link that does nothing for an agent in the group (so the owner's link is a lie), or one that reaches an agent outside the group or a project that was not linked; a site that still reads only the hand-attached links (launch, the launch list, the project's agent list); the agent's row hiding where the project comes from; the hand-attached list (projectIds, which the agent editor saves) polluted with the group's projects)", async () => {
     const w = await worldOf();
     expect(await accessOf(w, w.member, w.linked)).toEqual([false, false, false, false]);
 
@@ -121,10 +116,7 @@ describe('projects linked to org groups', () => {
     expect(chart.groups).toMatchObject([{ id: w.group, projectIds: [w.linked] }]);
   });
 
-  // High tier. Bug caught: an agent that joins after the link not getting the project (the link
-  // would be a snapshot, not live); an agent that leaves keeping it; leaving not answering the
-  // agent's row, so a client keeps showing the project.
-  test('an agent that joins later gets the project, and loses it when its seat leaves', async () => {
+  test("High: an agent that joins later gets the project, and loses it when its seat leaves (bug: an agent that joins after the link not getting the project (the link would be a snapshot, not live); an agent that leaves keeping it; leaving not answering the agent's row, so a client keeps showing the project)", async () => {
     const w = await worldOf();
     await linkProject(w, [w.linked]);
     await assign(w, [w.manualSeat], w.group);
@@ -144,9 +136,7 @@ describe('projects linked to org groups', () => {
     expect(await accessOf(w, w.member, w.linked)).toEqual([false, false, false, false]);
   });
 
-  // High tier. Bug caught: an unlink that leaves access behind; an unlink that takes a hand-attached
-  // link of the same project with it, or answers an agent whose projects did not change.
-  test('removing the link takes the project away, and keeps one attached by hand', async () => {
+  test('High: removing the link takes the project away, and keeps one attached by hand (bug: an unlink that leaves access behind; an unlink that takes a hand-attached link of the same project with it, or answers an agent whose projects did not change)', async () => {
     const w = await worldOf();
     await linkProject(w, [w.linked]);
     await assign(w, [w.memberSeat, w.manualSeat], w.group);
@@ -165,10 +155,7 @@ describe('projects linked to org groups', () => {
     });
   });
 
-  // High tier. Bug caught: a group delete that leaves its links alive (an orphan row a later group
-  // could never reach, or one the access check still reads), a delete that does not answer the
-  // agents that lost the project, or one that strips an agent that has the project by hand.
-  test('deleting the group takes the project away, and keeps one attached by hand', async () => {
+  test('High: deleting the group takes the project away, and keeps one attached by hand (bug: a group delete that leaves its links alive (an orphan row a later group could never reach, or one the access check still reads), a delete that does not answer the agents that lost the project, or one that strips an agent that has the project by hand)', async () => {
     const w = await worldOf();
     await linkProject(w, [w.linked]);
     await assign(w, [w.memberSeat, w.manualSeat], w.group);
@@ -184,9 +171,7 @@ describe('projects linked to org groups', () => {
     expect(await OrgGroupProject.count({ where: { userId: w.user } })).toBe(0);
   });
 
-  // High tier. Bug caught: deleting a project leaving its group link, or an agent's seat being
-  // deleted leaving it a project.
-  test('deleting the project or the seat takes the access away', async () => {
+  test("High: deleting the project or the seat takes the access away (bug: deleting a project leaving its group link, or an agent's seat being deleted leaving it a project)", async () => {
     const w = await worldOf();
     await linkProject(w, [w.linked, w.other]);
     await assign(w, [w.memberSeat], w.group);
@@ -206,10 +191,7 @@ describe('projects linked to org groups', () => {
     ).toEqual([w.linked]);
   });
 
-  // High tier. Bug caught: a write that touches a group or project of another user (a link across
-  // owners, or a probe that tells another user's id from a missing one), a request that applies the
-  // part of its ids that are the caller's, and an answer that leaks another user's agent.
-  test("refuses another user's group and project, and applies nothing", async () => {
+  test("High: refuses another user's group and project, and applies nothing (bug: a write that touches a group or project of another user (a link across owners, or a probe that tells another user's id from a missing one), a request that applies the part of its ids that are the caller's, and an answer that leaks another user's agent)", async () => {
     const w = await worldOf();
     const stranger = await h.newUser();
     const theirProject = (await h.newHubProject(stranger, 'Theirs')).id;
@@ -258,10 +240,7 @@ describe('projects linked to org groups', () => {
     expect(await OrgGroupProject.count({ where: { userId: [w.user, stranger] } })).toBe(0);
   });
 
-  // Medium tier. Bug caught: a body that is not the contract's (extra keys, an empty group list, an
-  // id on both sides, a non-number) accepted; the same request twice changing anything or answering
-  // differently; the groups answered out of id order.
-  test('validates the body and is idempotent', async () => {
+  test("Medium: validates the body and is idempotent (bug: a body that is not the contract's (extra keys, an empty group list, an id on both sides, a non-number) accepted; the same request twice changing anything or answering differently; the groups answered out of id order)", async () => {
     const w = await worldOf();
     const second = (await h.api(w.user, 'POST', `${API}/org/groups`, { name: 'Gaming' })).json
       .id as number;
@@ -292,10 +271,7 @@ describe('projects linked to org groups', () => {
     ).toBe(true);
   });
 
-  // High tier. Bug caught: the agent's view mixing the group's projects into projectIds, which the
-  // agent editor and write_agent replace as a whole, so saving the agent unchanged would attach the
-  // group's projects by hand and keep them after the group link goes.
-  test('the agent view keeps the hand-attached projects apart from the group projects', async () => {
+  test("High: the agent view keeps the hand-attached projects apart from the group projects (bug: the agent's view mixing the group's projects into projectIds, which the agent editor and write_agent replace as a whole, so saving the agent unchanged would attach the group's projects by hand and keep them after the group link goes)", async () => {
     const w = await worldOf();
     await linkProject(w, [w.linked]);
     await assign(w, [w.manualSeat], w.group);
@@ -310,10 +286,7 @@ describe('projects linked to org groups', () => {
     expect(await projectAgentIds(w.user, w.linked)).toEqual([w.manual]);
   });
 
-  // High tier. Bug caught: a scheduled job refused for an agent that may launch in the project
-  // through its group (the job would start nothing), or accepted once the seat has left, and a plan
-  // in the group's project hidden from read_plan for the agent that may use the project.
-  test('scheduled jobs and plan reads follow the same access', async () => {
+  test("High: scheduled jobs and plan reads follow the same access (bug: a scheduled job refused for an agent that may launch in the project through its group (the job would start nothing), or accepted once the seat has left, and a plan in the group's project hidden from read_plan for the agent that may use the project)", async () => {
     const w = await worldOf();
     const { readPlanAs } = await import('../modules/board/agentReads');
     const plan = (

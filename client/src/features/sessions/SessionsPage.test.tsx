@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -22,14 +22,14 @@ import {
   toolResultEntry,
   toolUseEntry,
 } from './testServer';
+import { testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
 const treeReads = (server: ReturnType<typeof fakeSessionsServer>): number =>
   server.requests.filter((request) => request.path.endsWith('/tree')).length;
 
-// Bug: a session row pushed over the socket (an agent finishing, a rule edited) never reaches the tree or the header, so they stay as the page loaded until a reload. Tier: Medium (live sync of a session's state).
-test('a pushed session row updates the tree with no refetch', async () => {
+test('Medium: a pushed session row updates the tree with no refetch (bug: a session row pushed over the socket (an agent finishing, a rule edited) never reaches the tree or the header, so they stay as the page loaded until a reload)', async () => {
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
 
@@ -53,8 +53,7 @@ test('a pushed session row updates the tree with no refetch', async () => {
   expect(treeReads(server)).toBe(readsBefore + 1);
 });
 
-// Bug: picking an agent in the tree pours its whole conversation into the narrow pane, so one long answer buries everything else it did; or a finished agent's stored thinking never shows, or a reconnect to a server that renumbered the transcript (thinking joining it) repeats or skips entries. Tier: Medium (the agent pane's view of a selected agent, and its reload).
-test("a picked agent's work shows in the pane folded to one line each, and a line opens to the whole of it", async () => {
+test("Medium: a picked agent's work shows in the pane folded to one line each, and a line opens to the whole of it (bug: picking an agent in the tree pours its whole conversation into the narrow pane, so one long answer buries everything else it did; or a finished agent's stored thinking never shows, or a reconnect to a server that renumbered the transcript (thinking joining it) repeats or skips entries)", async () => {
   const user = userEvent.setup();
   const brief = stored(0, 'user', 'Re-check the seccomp profile against the new syscalls.');
   const findings = '## Findings\n\nThe profile still allows `ptrace`, which nothing uses.';
@@ -90,8 +89,7 @@ test("a picked agent's work shows in the pane folded to one line each, and a lin
   expect(within(pane).getAllByRole('button', { name: /Re-check the seccomp/ })).toHaveLength(1);
 });
 
-// Bug: Force send sends the queued text again (the agent receives it twice) or sends no interrupt (the step is never stopped), or the nudge the hub injected never shows, or a message another agent sent shows only once the turn ends. Tier: Medium (the queued-message flow and the live notice).
-test('a message sent mid-turn queues, Force send interrupts with no text, and a nudge shows', async () => {
+test('Medium: a message sent mid-turn queues, Force send interrupts with no text, and a nudge shows (bug: Force send sends the queued text again (the agent receives it twice) or sends no interrupt (the step is never stopped), or the nudge the hub injected never shows, or a message another agent sent shows only once the turn ends)', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -156,8 +154,7 @@ test('a message sent mid-turn queues, Force send interrupts with no text, and a 
   expect(await screen.findByText(/Run-time nudge: This run has been going/)).toBeDefined();
 });
 
-// Bug: a send on a half-open socket reports success, so the draft is cleared and the message is lost with no sign. Tier: Medium (the Composer's not-sent flow).
-test('a send while the socket is not open keeps the draft and says nothing was sent', async () => {
+test('Medium: a send while the socket is not open keeps the draft and says nothing was sent (bug: a send on a half-open socket reports success, so the draft is cleared and the message is lost with no sign)', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -241,8 +238,7 @@ const reloadedServer = (): ReturnType<typeof fakeSessionsServer> =>
     [childId]: [toolUseEntry(0, 'c1', 'Read shared/x.ts', 'Read')],
   });
 
-// Bug: a tool call stays "running" (or keeps offering Force send) after its result, or a call is shown only once the model has finished writing its input. Tier: Medium (a tool row of the session stream).
-test('a tool call runs, a message waiting on it can be forced, and its result ends both', async () => {
+test('Medium: a tool call runs, a message waiting on it can be forced, and its result ends both (bug: a tool call stays "running" (or keeps offering Force send) after its result, or a call is shown only once the model has finished writing its input)', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -272,8 +268,7 @@ test('a tool call runs, a message waiting on it can be forced, and its result en
   expect(screen.getByText('14 pass')).toBeDefined();
 });
 
-// Bug: a dispatch result leaves a plain row or a second card instead of the child's card, or a dispatch announced twice shows twice. Tier: Medium (the dispatch card of the session stream).
-test('a dispatch is one row from the moment the model begins writing it, then the child card as a line that opens to the card', async () => {
+test("Medium: a dispatch is one row from the moment the model begins writing it, then the child card as a line that opens to the card (bug: a dispatch result leaves a plain row or a second card instead of the child's card, or a dispatch announced twice shows twice)", async () => {
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
   await screen.findByRole('textbox', { name: 'Message planner' });
@@ -293,8 +288,7 @@ test('a dispatch is one row from the moment the model begins writing it, then th
   expect(screen.queryByRole('button', { name: /dispatch_agent agent 2/ })).toBeNull();
 });
 
-// Bug: a reload (a call and its result on different pages) shows other rows than the live view. Tier: Medium (a stream reloaded from its transcript).
-test('a reload shows the rows the live view showed: the call, its result and the child card', async () => {
+test('Medium: a reload shows the rows the live view showed: the call, its result and the child card (bug: a reload (a call and its result on different pages) shows other rows than the live view)', async () => {
   const user = userEvent.setup();
   render(
     <SessionsHarness transport={reloadedServer().transport} entry={`/sessions?id=${rootId}`} />,
@@ -308,10 +302,7 @@ test('a reload shows the rows the live view showed: the call, its result and the
   expect(reloadedCard.textContent).toContain('1 steps');
 });
 
-// Bug: an opened wait_for_agents row shows the agent's report as one block of machine output in a
-// short scrolling well, so its status line is not set apart and its end (the done / not-done
-// checklist) is out of sight. Tier: Medium (a tool row of the session stream).
-test("an opened wait_for_agents row reads the agent's report whole, under its status line", async () => {
+test("Medium: an opened wait_for_agents row reads the agent's report whole, under its status line (bug: an opened wait_for_agents row shows the agent's report as one block of machine output in a short scrolling well, so its status line is not set apart and its end (the done / not-done checklist) is out of sight)", async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer({
     [rootId]: [
@@ -353,8 +344,7 @@ const startOnNoProject = async (
   expect(screen.getAllByText('no project').length).toBeGreaterThan(0);
 };
 
-// Bug: Start fires before an agent, a project and a message are set, starts in the wrong project, a No project start sends a project id anyway (or none of the session shows it has no project), a refused start loses the panel or what was typed, or the hub's ack never turns the draft into the session it created. Tier: Medium (the start flow: draft row, panel, send, ack).
-test('a session starts from the panel, a refusal keeps what was typed, and the ack opens its conversation', async () => {
+test("Medium: a session starts from the panel, a refusal keeps what was typed, and the ack opens its conversation (bug: Start fires before an agent, a project and a message are set, starts in the wrong project, a No project start sends a project id anyway (or none of the session shows it has no project), a refused start loses the panel or what was typed, or the hub's ack never turns the draft into the session it created)", async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -439,8 +429,7 @@ const draftPlannerStart = async (
   await user.paste(text);
 };
 
-// Bug: a connection lost while a start is in flight leaves the panel on "Starting…" for good, or lets the start's reply be taken for another send's. Tier: Medium (the start's answer across a reconnect).
-test('a reconnect while a start is in flight says it is not known whether it started, and Start works again', async () => {
+test('Medium: a reconnect while a start is in flight says it is not known whether it started, and Start works again (bug: a connection lost while a start is in flight leaves the panel on "Starting…" for good, or lets the start\'s reply be taken for another send\'s)', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -463,8 +452,7 @@ test('a reconnect while a start is in flight says it is not known whether it sta
   expect(screen.queryByRole('button', { name: 'Start session' })).toBeNull();
 });
 
-// Bug: a start's answer arriving after the user left its draft pulls them off the session they chose or closes a draft they reopened, a send made before the start loses its reply to it, or the new session never reaches the list. Tier: Medium (the start's lifetime against the draft that made it, and reply order).
-test('a start answered after its draft was left changes nothing on screen, and an earlier send keeps its reply', async () => {
+test("Medium: a start answered after its draft was left changes nothing on screen, and an earlier send keeps its reply (bug: a start's answer arriving after the user left its draft pulls them off the session they chose or closes a draft they reopened, a send made before the start loses its reply to it, or the new session never reaches the list)", async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -514,8 +502,7 @@ const turnEnd = {
   outputTokens: 5,
 };
 
-// Bug: Pause or Resume stays on screen when it cannot act, a message sent to a paused idle session shows as delivered instead of held, a held message offers Force send, or Resume leaves held bubbles that never resolve. Tier: Medium (pause flow across the pushed row, the queue and the delivery by id).
-test('Pause holds the session, a message sent while held waits with no Force send, and Resume delivers it by id', async () => {
+test('Medium: Pause holds the session, a message sent while held waits with no Force send, and Resume delivers it by id (bug: Pause or Resume stays on screen when it cannot act, a message sent to a paused idle session shows as delivered instead of held, a held message offers Force send, or Resume leaves held bubbles that never resolve)', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -604,14 +591,11 @@ const treeIds = (client: QueryClient, rootOf: string): Array<string> =>
     (row) => row.id,
   );
 
-// Bug: a hand-over that lets an empty note through, or whose answered row is not swapped in (or is followed by a refetch), leaves the header showing Hand to… on a session the agent already holds; a take-back that leaves the session in the receiver's tree, or a hand-over that adds it without its agents or loses its cost, misreports who is running what. Tier: Medium (the hand-over user flow).
-test('hand a session over with a note, then take it back: the header swaps with no refetch', async () => {
+test("Medium: hand a session over with a note, then take it back: the header swaps with no refetch (bug: a hand-over that lets an empty note through, or whose answered row is not swapped in (or is followed by a refetch), leaves the header showing Hand to… on a session the agent already holds; a take-back that leaves the session in the receiver's tree, or a hand-over that adds it without its agents or loses its cost, misreports who is running what)", async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   // the receiver's tree is held, as when its session was open earlier
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = testQueryClient();
   client.setQueryData(sessionKeys.tree(receiverId), [receiverEntry()]);
   render(
     <SessionsHarness
@@ -670,8 +654,7 @@ test('hand a session over with a note, then take it back: the header swaps with 
   expect(getReads(server)).toBe(readsBefore);
 });
 
-// Bug: a rename that does not reach the header and the list row, a retired session still listed under All (or missing from Retired), or Bring back that does not return it. Tier: Medium (the owner's session bookkeeping flow).
-test('rename a session, retire it out of All into Retired, and bring it back', async () => {
+test('Medium: rename a session, retire it out of All into Retired, and bring it back (bug: a rename that does not reach the header and the list row, a retired session still listed under All (or missing from Retired), or Bring back that does not return it)', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -703,8 +686,7 @@ test('rename a session, retire it out of All into Retired, and bring it back', a
   expect(listed(/Plan two/)).not.toBeNull();
 });
 
-// Bug: a refused hand-over closes the dialog or clears the note, so the owner retypes it and never learns why. Tier: Medium (the one error state a caller handles differently).
-test('a refused hand-over shows the server reason under the buttons and keeps the note', async () => {
+test('Medium: a refused hand-over shows the server reason under the buttons and keeps the note (bug: a refused hand-over closes the dialog or clears the note, so the owner retypes it and never learns why)', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer({}, { refuseHandover: true });
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -721,9 +703,7 @@ test('a refused hand-over shows the server reason under the buttons and keeps th
   expect(screen.queryByText(/^Handed to/)).toBeNull();
 });
 
-// Bug: the list opens by Recent, so a session that finished a minute ago sits above the ones working
-// or waiting on you. Tier: Medium (the list's default order, as the owner sees it).
-test('the list opens with the working session above an idle one that ran more recently', async () => {
+test('Medium: the list opens with the working session above an idle one that ran more recently (bug: the list opens by Recent, so a session that finished a minute ago sits above the ones working or waiting on you)', async () => {
   const server = fakeSessionsServer(
     {},
     {

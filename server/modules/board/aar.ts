@@ -21,6 +21,8 @@ import { publishPlan } from './plans';
 import { spikeOf, TIME_BOX_HIT_NOTE } from './spike';
 import { ESCALATED_NOTE } from './verify';
 import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
+import { cutAfter } from '../clipText';
+import { findOwned } from '../findOwned';
 
 /*
  * A plan's after action review (AAR), to learn why some plans execute better than others.
@@ -257,8 +259,11 @@ export const kindOf = (troubles: Troubles): AarKind =>
     : 'troubled';
 
 const findPlan = async (userId: number, planId: number): Promise<BoardPlan> => {
-  const plan = await BoardPlan.findOne({ where: { id: planId, userId } });
-  if (plan === null) throw new BoardError(`Plan ${planId} not found`, 'notFound');
+  const plan = await findOwned(
+    BoardPlan,
+    { id: planId, userId },
+    () => new BoardError(`Plan ${planId} not found`, 'notFound'),
+  );
   return plan;
 };
 
@@ -410,7 +415,7 @@ interface Grounded {
   source: string;
 }
 
-const preview = (quote: string): string => (quote.length > 60 ? `${quote.slice(0, 60)}...` : quote);
+const preview = (quote: string): string => cutAfter(quote, 60, '...');
 
 // What is wrong with each quote: not in the pack, an unknown label, or not under that label.
 export const quoteProblems = (pack: Pack, quotes: ReadonlyArray<Grounded>): Array<string> =>

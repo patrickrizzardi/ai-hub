@@ -1,4 +1,4 @@
-import { plural } from '@/lib/plural';
+import { plural } from '@/lib/words';
 
 import type { SessionBulkRetireResult } from '../api/types';
 import type { SessionRow } from './sessionList';

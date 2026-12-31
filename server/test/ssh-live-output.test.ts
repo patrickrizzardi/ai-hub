@@ -9,6 +9,7 @@ import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
 import { setEnv } from './envVars';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 import { loadSshdFixtures } from './sshdFixtures';
 import type { SshdFixtures } from './sshdFixtures';
 
@@ -116,15 +117,8 @@ const world = async (): Promise<{
 };
 
 // Polls until `read` answers something, or fails after a liveness limit.
-const untilAnswered = async <Answer>(read: () => Promise<Answer | undefined>): Promise<Answer> => {
-  const giveUpAt = Date.now() + 20_000;
-  while (Date.now() < giveUpAt) {
-    const answer = await read();
-    if (answer !== undefined) return answer;
-    await Bun.sleep(10);
-  }
-  throw new Error('the awaited output never arrived');
-};
+const untilAnswered = async <Answer>(read: () => Promise<Answer | undefined>): Promise<Answer> =>
+  untilFound(read, { timeoutMs: 20_000, intervalMs: 10, what: 'the awaited output arriving' });
 
 const pushedOutput = async (
   during: () => Promise<void>,
@@ -158,11 +152,7 @@ const readRunning = async (
   return { id: view.id, status: view.status, output: view.output };
 };
 
-// High tier (secrets, data shown to the owner). Bugs caught: output that reaches the owner only
-// when the command ends; a secret split across two reads that is sent in two halves, each too short
-// to match, so a part of it leaks live; pieces out of order or at wrong offsets, which a client
-// appending them would show as scrambled text; a running row missing from the log.
-test('a running command is in the log and its scrubbed output arrives in order before it ends', async () => {
+test('High: a running command is in the log and its scrubbed output arrives in order before it ends (bug: output that reaches the owner only when the command ends; a secret split across two reads that is sent in two halves, each too short to match, so a part of it leaks live; pieces out of order or at wrong offsets, which a client appending them would show as scrambled text; a running row missing from the log)', async () => {
   const w = made;
   const firstHalf = w.keyLine.slice(0, 20);
   const secondHalf = w.keyLine.slice(20);

@@ -13,6 +13,7 @@ import {
   touchedPaths,
 } from './presenceModel';
 import type { PresenceSnapshot, StatusText } from './presenceModel';
+import { errorText } from '../../../../shared/utils/errorText';
 
 /*
  * The hub's presence extension, a built-in of the editor (docs/editor.md, "Live presence in VS
@@ -42,7 +43,7 @@ const readSnapshot = async (file: string): Promise<PresenceSnapshot> => {
   try {
     return parsePresenceFile(await readFile(file, 'utf8'));
   } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
+    const why = errorText(error);
     return { ok: false, problem: `The presence file could not be read: ${why}` };
   }
 };
@@ -230,7 +231,7 @@ export const activate = (context: vscode.ExtensionContext): void => {
     });
     context.subscriptions.push({ dispose: () => watcher.close() });
   } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
+    const why = errorText(error);
     snapshot = { ok: false, problem: `The presence folder cannot be watched: ${why}` };
   }
   loadAndReport();

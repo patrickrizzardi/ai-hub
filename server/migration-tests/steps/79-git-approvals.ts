@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -21,13 +21,6 @@ const ALL_OFF = {
   merge: false,
   worktreeRemove: false,
 };
-
-const newProject = async (q: Queries, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [fixture.owner, name, `/workspaces/${crypto.randomUUID()}`],
-  );
 
 const approvalsOf = async (db: Db, id: number): Promise<unknown> =>
   (await db.one(`SELECT "gitApprovals" FROM "projects" WHERE "id" = $1`, [id]))['gitApprovals'];
@@ -62,21 +55,19 @@ const step: Step = {
 
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
-    fixture.ask = await newProject(db, 'Asks');
-    fixture.auto = await newProject(db, 'Runs');
+    fixture.ask = await newProject(db, fixture.owner, 'Asks');
+    fixture.auto = await newProject(db, fixture.owner, 'Runs');
     await db.rows(`UPDATE "projects" SET "gitApproval" = 'auto' WHERE "id" = $1`, [fixture.auto]);
   },
 
-  // Bug caught: an 'ask' project coming out with any action running at once, or an 'auto' one with
-  // any waiting; a new project not on the default (push, pull request and issue at once, a merge
-  // and a removal that loses work waiting); the old column left behind; a shape the gate cannot
-  // read (a key missing, an extra key, a string for a boolean, a list) let in.
-  afterUp: async (db) => {
+  afterUp: async function highProjectSwitchesWrongOrNewProjectOffDefaultOrUnreadableShapeAccepted(
+    db,
+  ) {
     expect(await approvalsOf(db, fixture.ask)).toEqual(ALL_ON);
     expect(await approvalsOf(db, fixture.auto)).toEqual(ALL_OFF);
     expect(await columns(db)).toEqual(['gitApprovals']);
     await db.probe(async (q) => {
-      const made = await newProject(q, 'New');
+      const made = await newProject(q, fixture.owner, 'New');
       expect(
         (await q.one(`SELECT "gitApprovals" FROM "projects" WHERE "id" = $1`, [made]))[
           'gitApprovals'
@@ -115,16 +106,14 @@ const step: Step = {
 
   // A project with a mixed set, as only the new code can make, so the down shows where it lands.
   beforeDown: async (db) => {
-    fixture.mixed = await newProject(db, 'Mixed');
+    fixture.mixed = await newProject(db, fixture.owner, 'Mixed');
     await db.rows(`UPDATE "projects" SET "gitApprovals" = $1::jsonb WHERE "id" = $2`, [
       JSON.stringify({ ...ALL_OFF, merge: true }),
       fixture.mixed,
     ]);
   },
 
-  // Bug caught: a project that waited for any action coming back on 'auto' (waiting for none), an
-  // all-off project not coming back on 'auto', or the new column left behind.
-  afterDown: async (db) => {
+  afterDown: async function highWaitingProjectNotBackOnAutoOrColumnLeftBehind(db) {
     expect([
       await switchOf(db, fixture.ask),
       await switchOf(db, fixture.auto),

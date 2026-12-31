@@ -215,9 +215,7 @@ describe('HTTP', () => {
     expect(statusOf(head)).toBe(status);
   });
 
-  // High tier (sign-in). Bug caught: a failed session lookup answered as signed in or as a
-  // hanging request, or one that takes the listener down so the next request goes unanswered.
-  test('a session lookup that fails is 500, and the next request is still served', async () => {
+  test('High: a session lookup that fails is 500, and the next request is still served (bug: a failed session lookup answered as signed in or as a hanging request, or one that takes the listener down so the next request goes unanswered)', async () => {
     // past the cached read, so the next request looks the hub session up
     clock.advance(HUB_SESSION_CACHE_MS);
     lookupFails = true;
@@ -288,9 +286,7 @@ describe('websocket upgrade', () => {
     expect(head.toLowerCase()).not.toContain('set-cookie');
   });
 
-  // High tier. Bug caught: only the first head of an upgrade's answer filtered, so a 101 with a
-  // Set-Cookie sent after an interim 100 reaches the browser unfiltered.
-  test("an upgrade answered with an interim 100 first ends with nothing of the editor's sent on", async () => {
+  test("High: an upgrade answered with an interim 100 first ends with nothing of the editor's sent on (bug: only the first head of an upgrade's answer filtered, so a 101 with a Set-Cookie sent after an interim 100 reaches the browser unfiltered.)", async () => {
     const received = await answerHead(
       `/${INTERIM}/`,
       { ...signedIn(INTERIM), host: HOST, origin: ORIGIN },

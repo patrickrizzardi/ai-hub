@@ -111,10 +111,7 @@ describe('the egress proxy', () => {
     egress.close();
   });
 
-  // Bug caught: the public path broken (no 200 before the tunnel, early bytes after the head
-  // lost, a plain-HTTP request forwarded with the agent's Host header or not at all), or the
-  // proxy resolving the name a second time or dialling anything but the address it checked.
-  test('tunnels and forwards to a public host, dialling the address it checked', async () => {
+  test("High: tunnels and forwards to a public host, dialling the address it checked (bug: the public path broken (no 200 before the tunnel, early bytes after the head lost, a plain-HTTP request forwarded with the agent's Host header or not at all), or the proxy resolving the name a second time or dialling anything but the address it checked)", async () => {
     resolved.length = 0;
     dialled.length = 0;
     const tunnel = await exchange(
@@ -134,9 +131,7 @@ describe('the egress proxy', () => {
     ]);
   });
 
-  // Bug caught: a plain-HTTP request's body (the bytes after the head, sent with it) dropped instead
-  // of forwarded to the upstream.
-  test('forwards a plain-HTTP request body', async () => {
+  test("High: forwards a plain-HTTP request body (bug: a plain-HTTP request's body (the bytes after the head, sent with it) dropped instead of forwarded to the upstream)", async () => {
     const page = await exchange(
       egress.network.proxy.socket,
       'POST http://public.example.com/p HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello',
@@ -144,9 +139,7 @@ describe('the egress proxy', () => {
     expect(page.split('\r\n\r\n')[1]).toBe('public.example.com /p hello');
   });
 
-  // Bug caught: a request head with no end buffered without limit, or answered with anything but
-  // 431 once it passes HEAD_MAX_BYTES.
-  test('a head past its limit with no blank line answers 431', async () => {
+  test('High: a head past its limit with no blank line answers 431 (bug: a request head with no end buffered without limit, or answered with anything but 431 once it passes HEAD_MAX_BYTES)', async () => {
     const reply = await exchange(
       egress.network.proxy.socket,
       `GET http://public.example.com/ HTTP/1.1\r\nX-Pad: ${'a'.repeat(HEAD_MAX_BYTES)}`,
@@ -154,9 +147,7 @@ describe('the egress proxy', () => {
     expect(reply.split(' ')[1]).toBe('431');
   });
 
-  // Bug caught: the agent's target written into the hub's log as it is, so a line feed or an
-  // escape sequence in it forges or hides log lines.
-  test('a refused target is logged quoted', async () => {
+  test("High: a refused target is logged quoted (bug: the agent's target written into the hub's log as it is, so a line feed or an escape sequence in it forges or hides log lines)", async () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       await exchange(
@@ -171,11 +162,6 @@ describe('the egress proxy', () => {
     }
   });
 
-  // Bug caught: a name with one private address among public ones, a private or wrapped-loopback
-  // name, a literal address, a compose service name, or a port other than 443 and 80 (ssh, SMTP,
-  // a database, through CONNECT or plain HTTP) let through; a refusal that hangs or answers without
-  // its reason; a refused request that still dials out; or a name or port refused only after the
-  // name was resolved.
   test.each([
     ['CONNECT mixed.example.com:443', '403', 'resolves to a private address', true],
     ['CONNECT private.example.com:443', '403', 'resolves to a private address', true],
@@ -189,28 +175,30 @@ describe('the egress proxy', () => {
     ['CONNECT nowhere.example.com:443', '502', 'could not be reached', true],
     ['GET https://public.example.com/', '400', 'HTTPS goes through CONNECT', false],
     ['GET /', '400', 'Not a proxy request', false],
-  ])('%s answers %s', async (line, status, reason, asked) => {
-    dialled.length = 0;
-    resolved.length = 0;
-    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      const reply = await exchange(
-        egress.network.proxy.socket,
-        `${line} HTTP/1.1\r\nHost: x\r\n\r\n`,
-      );
-      expect(reply.split(' ')[1]).toBe(status);
-      expect(reply).toContain(reason);
-      expect(dialled).toEqual([]);
-      expect(resolved.length > 0).toBe(asked);
-    } finally {
-      warn.mockRestore();
-    }
-  });
+  ])(
+    'High: %s answers %s (bug: a name with one private address among public ones, a private or wrapped-loopback name, a literal address, a compose service name, or a port other than 443 and 80 (ssh, SMTP, a database, through CONNECT or plain HTTP) let through; a refusal that hangs or answers without its reason; a refused request that still dials out; or a name or port refused only after the name was resolved)',
+    async (line, status, reason, asked) => {
+      dialled.length = 0;
+      resolved.length = 0;
+      const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const reply = await exchange(
+          egress.network.proxy.socket,
+          `${line} HTTP/1.1\r\nHost: x\r\n\r\n`,
+        );
+        expect(reply.split(' ')[1]).toBe(status);
+        expect(reply).toContain(reason);
+        expect(dialled).toEqual([]);
+        expect(resolved.length > 0).toBe(asked);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
 });
 
 describe("the egress's bounds and lifetime", () => {
-  // Bug caught: no bound on open connections, so one agent can hold every descriptor the hub has.
-  test(`a launch's connection past ${MAX_CONNECTIONS} is answered 503`, async () => {
+  test(`High: a launch's connection past ${MAX_CONNECTIONS} is answered 503 (bug: no bound on open connections, so one agent can hold every descriptor the hub has)`, async () => {
     const egress = await fresh('bound');
     const held: Array<Socket> = [];
     try {
@@ -234,10 +222,7 @@ describe("the egress's bounds and lifetime", () => {
     }
   });
 
-  // Bug caught: closing a launch's egress leaving its sockets listening or on disk, or an open
-  // connection (a service pipe or a proxied tunnel, and the upstream behind it) alive after the
-  // agent is gone.
-  test('close ends every connection and removes every socket', async () => {
+  test("High: close ends every connection and removes every socket (bug: closing a launch's egress leaving its sockets listening or on disk, or an open connection (a service pipe or a proxied tunnel, and the upstream behind it) alive after the agent is gone)", async () => {
     let onAccept: (socket: Socket) => void = () => undefined;
     const accepted = new Promise<Socket>((done) => {
       onAccept = done;

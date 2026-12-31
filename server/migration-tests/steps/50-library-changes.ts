@@ -82,11 +82,7 @@ const step: Step = {
     fixture.stranger = await newWorld(db, 'stranger');
   },
 
-  // Bug caught: a request under one user naming another user's agent, session or replacing request
-  // (a key without userId); an update with no target or base, a create with a base, a decided row
-  // without decidedAt or a pending one with it, a replaced row without the request that replaced it
-  // or any other row with one, or a kind, operation or status outside its list let in.
-  afterUp: async (db) => {
+  afterUp: async function highRequestAcrossUsersOrInconsistentFieldsOrUnknownEnumAccepted(db) {
     await db.probe(async (q) => {
       const { stranger } = fixture;
       const newer = await insertId(q, {});
@@ -134,10 +130,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: deleting the proposing agent or session deleting the request (the owner could no
-  // longer decide it) instead of nulling its own column; deleting the user leaving its requests,
-  // or failing on a request replaced by another of theirs.
-  atLatest: async (db) => {
+  atLatest: async function highDeleteTakesRequestOrLeavesUserRequestsOrFailsOnReplacedRequest(db) {
     await db.probe(async (q) => {
       const { owner } = fixture;
       const newer = await insertId(q, {});
@@ -163,8 +156,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the table, or drops the agents, sessions or rules beside it.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableOrDropsNeighbours(db) {
     expect(await tableExists(db)).toBe(false);
     const users = [fixture.owner.user, fixture.stranger.user];
     expect(

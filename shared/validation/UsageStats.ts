@@ -3,6 +3,7 @@ import { sequenceNames } from '../planning/sequences';
 import { blockedByValues, taskStatuses } from './Board';
 import { claudeEffort, claudeModel } from './Claude';
 import { verdicts } from './Verification';
+import { POSITIVE_INTEGER_PATTERN } from '../utils/patterns';
 
 /*
  * The Usage page's REST contract (docs/mockups/usage.html): where the signed-in user's tokens and
@@ -70,7 +71,7 @@ const ACCOUNT_ID_MESSAGE = 'Must be the id of one of your accounts, a positive w
 export const AccountIdQuerySchema = v.optional(
   v.pipe(
     v.string(),
-    v.regex(/^[1-9]\d*$/, ACCOUNT_ID_MESSAGE),
+    v.regex(POSITIVE_INTEGER_PATTERN, ACCOUNT_ID_MESSAGE),
     v.transform(Number),
     v.safeInteger(ACCOUNT_ID_MESSAGE),
   ),

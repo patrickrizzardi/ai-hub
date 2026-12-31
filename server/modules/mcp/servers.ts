@@ -15,7 +15,7 @@ import type {
   McpTestResult,
 } from '../../../shared/validation/McpServer';
 import { LibraryError } from '../library/errors';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { recordEvents } from '../secrets/events';
 import { constraintOf, statementFreeError } from '../secrets/guarded';
 import {
@@ -46,6 +46,8 @@ import { testDatabaseEntry } from './database/testEntry';
 import { readState, sealableState } from './oauthState';
 import { summarizeSignIns, summaryOf } from './oauthSummary';
 import type { OAuthState } from './oauthState';
+import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 /*
  * The remote MCP servers a user added (shared/validation/McpServer.ts has every route and answer).
@@ -140,7 +142,7 @@ export const pushMcpServers = async (userId: number, serverIds: Array<number>): 
   try {
     const servers = await McpServer.findAll({ where: { userId, id: serverIds } });
     for (const row of await viewsOf(servers)) {
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row });
+      publishRow(userId, 'mcpServer', row);
     }
   } catch (error) {
     console.error(`Pushing MCP servers ${serverIds.join(', ')} failed`, error);
@@ -148,8 +150,7 @@ export const pushMcpServers = async (userId: number, serverIds: Array<number>): 
 };
 
 export const ownServerOrThrow = async (userId: number, id: number): Promise<McpServer> => {
-  const server = await McpServer.findOne({ where: { id, userId } });
-  if (server === null) throw noSuchServer();
+  const server = await findOwned(McpServer, { id, userId }, noSuchServer);
   return server;
 };
 
@@ -168,11 +169,8 @@ const lockServer = async (
   return server;
 };
 
-const viewOfOne = async (server: McpServer): Promise<McpServerView> => {
-  const [view] = await viewsOf([server]);
-  if (view === undefined) throw new Error('An MCP server had no view');
-  return view;
-};
+const viewOfOne = async (server: McpServer): Promise<McpServerView> =>
+  oneView(viewsOf, server, () => new Error('An MCP server had no view'));
 
 export const listMcpServers = async (userId: number): Promise<Array<McpServerView>> =>
   viewsOf(await McpServer.findAll({ where: { userId }, order: [['name', 'ASC']] }));
@@ -304,7 +302,7 @@ export const createMcpServer = async (userId: number, input: unknown): Promise<M
     }),
   );
   const view = await viewOfOne(created);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  publishRow(userId, 'mcpServer', view);
   return view;
 };
 
@@ -458,7 +456,7 @@ export const updateMcpServer = async (
   await releaseDatabaseForward(userId, changed.releasedDatabase);
   const updated = changed.server;
   const view = await viewOfOne(updated);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  publishRow(userId, 'mcpServer', view);
   return view;
 };
 
@@ -512,7 +510,7 @@ export const saveConnectedSignIn = async ({
   );
   if (saved === null) return null;
   const view = await viewOfOne(saved);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  publishRow(userId, 'mcpServer', view);
   return view;
 };
 
@@ -556,7 +554,7 @@ export const removeClientSecret = async (userId: number, id: number): Promise<Mc
     }),
   );
   const view = await viewOfOne(server);
-  if (changed) publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  if (changed) publishRow(userId, 'mcpServer', view);
   return view;
 };
 

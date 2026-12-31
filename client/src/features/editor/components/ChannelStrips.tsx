@@ -1,14 +1,16 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 import { useNow } from '@/lib/clock';
+import { formatClockTime } from '@/lib/duration';
 import type { EditorRoot } from '@shared/validation/Editor';
 import type { LiveWorkSnapshot, WorktreeLive } from '@shared/validation/LiveWork';
 
 import type { LiveWorkFeed } from '../api/liveWork';
-import { clockTime, secondsSince } from '../logic/clock';
+import { secondsSince } from '../logic/clock';
 import type { Lane } from '../logic/lanes';
 import {
   collisionTally,
@@ -21,7 +23,6 @@ import {
 import type { Restart } from '../logic/restart';
 import { busyKind } from '../logic/restart';
 import type { WorktreeRow } from '../logic/worktrees';
-import { plural } from '../logic/worktrees';
 import { AttachCard } from './AttachCard';
 import { LaneBadge, laneClasses } from './LaneBadge';
 import { PresenceChip } from './PresenceChip';
@@ -79,7 +80,7 @@ const Counts = ({
       <span className="text-crit">−{deletions}</span>
       {frozen && feed.lastUpdateAt !== null ? (
         <span className="font-sans text-micro font-normal text-dim opacity-100">
-          as of {clockTime(feed.lastUpdateAt, false)}
+          as of {formatClockTime(feed.lastUpdateAt)}
         </span>
       ) : null}
     </span>

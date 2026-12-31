@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import * as RadixDialog from '@radix-ui/react-dialog';
 import type { ReactElement, ReactNode } from 'react';
 
@@ -69,7 +70,7 @@ export const RunningSheet = ({
                 label={
                   <>
                     <Square tone="lead" />
-                    {counts.leads} {counts.leads === 1 ? 'lead' : 'leads'}
+                    {plural(counts.leads, 'lead')}
                   </>
                 }
               >
@@ -79,7 +80,7 @@ export const RunningSheet = ({
                 label={
                   <>
                     <Square tone="agent" />
-                    {counts.agents} {counts.agents === 1 ? 'agent' : 'agents'}
+                    {plural(counts.agents, 'agent')}
                   </>
                 }
               >

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GitError } from '../modules/git/errors';
 import { baseEnv, configEnv, run } from '../modules/git/git';
@@ -11,6 +10,7 @@ import { CONFIG_READ_CAP } from '../modules/git/repoGitRun';
 import type { Runner } from '../modules/git/repoGitRun';
 import { basicAuth, git, startGitHost } from './fakeGithub';
 import type { GitHost } from './fakeGithub';
+import { tempDirs } from './tempDir';
 
 /*
  * The hub's own git for worktrees (modules/git/repoGit.ts) against hostile repositories: it runs
@@ -35,20 +35,21 @@ const BY = { name: 'Coder', email: 'agent-1@noreply.ai-hub.invalid' };
 let host: GitHost;
 // a second git host, another origin a planted rewrite could send the push and its header to
 let elsewhere: GitHost;
+const temp = tempDirs();
 let scratch: string;
 let repoGit: RepoGit;
 
 beforeAll(async () => {
   host = await startGitHost(TOKEN);
   elsewhere = await startGitHost(TOKEN);
-  scratch = await mkdtemp(join(tmpdir(), 'hardening-'));
+  scratch = await temp.make('hardening-');
   repoGit = createRepoGit({ remoteBase: host.url, allowProtocol: 'http' });
 });
 
 afterAll(async () => {
   await host.stop();
   await elsewhere.stop();
-  await rm(scratch, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 interface World {
@@ -64,7 +65,7 @@ interface World {
 
 // A hosted repository, the hub's bare copy of it and a worktree on agent/x with one change.
 const world = async (): Promise<World> => {
-  const dir = await mkdtemp(join(scratch, 'w-'));
+  const dir = await temp.make('w-', scratch);
   const owner = `o${crypto.randomUUID().slice(0, 8)}`;
   await host.repo(owner, 'r');
   await host.repo(owner, 'evil');
@@ -163,9 +164,6 @@ const quietly = async <T>(work: () => Promise<T>): Promise<T> => {
 };
 
 describe('a repository setting the hub never wrote', () => {
-  // Bug caught: each setting honoured, so a commit or push in the hub runs the planted program
-  // (with the token in reach), reads another repository's files or config, or sends the push and
-  // its header to another repository or host. Tier: High (the sandbox boundary and the token).
   const cases: Array<[string, (w: World) => Promise<string>]> = [
     ['core.fsmonitor', async (w) => `[core]\n\tfsmonitor = touch ${w.marker}\n`],
     ['core.sshCommand', async (w) => `[core]\n\tsshCommand = touch ${w.marker}\n`],
@@ -227,48 +225,49 @@ describe('a repository setting the hub never wrote', () => {
     ['extensions.worktreeConfig', async () => `[extensions]\n\tworktreeConfig = true\n`],
   ];
 
-  test.each(cases)('%s: refused before anything runs, nothing pushed', async (_name, plant) => {
-    const w = await world();
-    await appendConfig(join(w.repoDir, 'config'), await plant(w));
-    await quietly(async () => {
-      expect(await refusalOf(commitAndPush(w))).toBe('repoRefused');
-      expect(
-        await refusalOf(
-          repoGit.diff(w.repoDir, w.path, {
-            mode: 'unstaged',
-            baseRef: 'refs/remotes/origin/main',
-            paths: [],
-            cap: 1000,
-          }),
-        ),
-      ).toBe('repoRefused');
-    });
-    expect(existsSync(w.marker)).toBe(false);
-    expect(await host.tip(w.owner, 'r', 'agent/x')).toBeNull();
-    expect(await host.tip(w.owner, 'evil', 'agent/x')).toBeNull();
-  });
+  test.each(cases)(
+    "High: %s: refused before anything runs, nothing pushed (bug: each setting honoured, so a commit or push in the hub runs the planted program (with the token in reach), reads another repository's files or config, or sends the push and its header to another repository or host)",
+    async (_name, plant) => {
+      const w = await world();
+      await appendConfig(join(w.repoDir, 'config'), await plant(w));
+      await quietly(async () => {
+        expect(await refusalOf(commitAndPush(w))).toBe('repoRefused');
+        expect(
+          await refusalOf(
+            repoGit.diff(w.repoDir, w.path, {
+              mode: 'unstaged',
+              baseRef: 'refs/remotes/origin/main',
+              paths: [],
+              cap: 1000,
+            }),
+          ),
+        ).toBe('repoRefused');
+      });
+      expect(existsSync(w.marker)).toBe(false);
+      expect(await host.tip(w.owner, 'r', 'agent/x')).toBeNull();
+      expect(await host.tip(w.owner, 'evil', 'agent/x')).toBeNull();
+    },
+  );
 
-  // Bug caught: the repository borrowing another's objects or refs (a commondir, alternates), so a
-  // diff or a push reads and sends another project's history. Tier: High (the sandbox boundary).
   test.each([
     ['commondir', (w: World) => join(w.dir, 'other.git')],
     ['objects/info/alternates', (w: World) => join(w.dir, 'other.git', 'objects')],
     ['objects/info/http-alternates', () => 'http://127.0.0.1:9/objects'],
-  ])('a %s file in the repository: refused, nothing pushed', async (pointer, target) => {
-    const w = await world();
-    await mkdir(join(w.dir, 'other.git', 'objects'), { recursive: true });
-    await writeFile(join(w.repoDir, pointer), `${target(w)}\n`);
-    await quietly(async () => {
-      expect(await refusalOf(commitAndPush(w))).toBe('repoRefused');
-      expect(await refusalOf(repoGit.status(w.repoDir, w.path))).toBe('repoRefused');
-    });
-    expect(await host.tip(w.owner, 'r', 'agent/x')).toBeNull();
-  });
+  ])(
+    "High: a %s file in the repository: refused, nothing pushed (bug: the repository borrowing another's objects or refs (a commondir, alternates), so a diff or a push reads and sends another project's history)",
+    async (pointer, target) => {
+      const w = await world();
+      await mkdir(join(w.dir, 'other.git', 'objects'), { recursive: true });
+      await writeFile(join(w.repoDir, pointer), `${target(w)}\n`);
+      await quietly(async () => {
+        expect(await refusalOf(commitAndPush(w))).toBe('repoRefused');
+        expect(await refusalOf(repoGit.status(w.repoDir, w.path))).toBe('repoRefused');
+      });
+      expect(await host.tip(w.owner, 'r', 'agent/x')).toBeNull();
+    },
+  );
 
-  // Bug caught: the safe-config cache keyed on the repository's path instead of the config's
-  // bytes, so a repository checked safe stays trusted after an unsafe key is planted in the same
-  // config and git then runs the planted program. Tier: High (the sandbox boundary).
-  test('a config checked safe, then given an unsafe key: refused again', async () => {
+  test("High: a config checked safe, then given an unsafe key: refused again (bug: the safe-config cache keyed on the repository's path instead of the config's bytes, so a repository checked safe stays trusted after an unsafe key is planted in the same config and git then runs the planted program)", async () => {
     const w = await world();
     await repoGit.status(w.repoDir, w.path);
     await repoGit.status(w.repoDir, w.path);
@@ -279,10 +278,6 @@ describe('a repository setting the hub never wrote', () => {
     expect(existsSync(w.marker)).toBe(false);
   });
 
-  // Bug caught: the check reading a config that is not a plain small file with no limit: a FIFO
-  // hangs it, a symlink to /dev/zero fills the hub's memory, an oversized file is read whole.
-  // Each must be refused with git never started. Tier: High (untrusted input, the sandbox
-  // boundary).
   test.each([
     ['a FIFO', async (config: string) => Bun.spawn(['mkfifo', config]).exited],
     ['a symlink to /dev/zero', async (config: string) => symlink('/dev/zero', config)],
@@ -290,20 +285,20 @@ describe('a repository setting the hub never wrote', () => {
       'a file past the read limit',
       async (config: string) => writeFile(config, `#${'x'.repeat(CONFIG_READ_CAP)}\n`),
     ],
-  ])('a config that is %s: refused, not read', async (_name, plantConfig) => {
-    const w = await world();
-    const config = join(w.repoDir, 'config');
-    await rm(config);
-    await plantConfig(config);
-    await quietly(async () => {
-      expect(await refusalOf(repoGit.status(w.repoDir, w.path))).toBe('repoRefused');
-    });
-  });
+  ])(
+    "High: a config that is %s: refused, not read (bug: the check reading a config that is not a plain small file with no limit: a FIFO hangs it, a symlink to /dev/zero fills the hub's memory, an oversized file is read whole. Each must be refused with git never started)",
+    async (_name, plantConfig) => {
+      const w = await world();
+      const config = join(w.repoDir, 'config');
+      await rm(config);
+      await plantConfig(config);
+      await quietly(async () => {
+        expect(await refusalOf(repoGit.status(w.repoDir, w.path))).toBe('repoRefused');
+      });
+    },
+  );
 
-  // Bug caught: a rewrite in the repository's config honoured, sending the push and the token's
-  // header to another host. The control shows ordinary git, given the header unscoped, sends it
-  // there. Tier: High (the token).
-  test('url.insteadOf to another host: refused, and that host is never contacted', async () => {
+  test("High: url.insteadOf to another host: refused, and that host is never contacted (bug: a rewrite in the repository's config honoured, sending the push and the token's header to another host. The control shows ordinary git, given the header unscoped, sends it there)", async () => {
     const control = await world();
     await elsewhere.repo(control.owner, 'r');
     const rewrite = (w: World): string =>
@@ -332,10 +327,7 @@ describe('a repository setting the hub never wrote', () => {
     expect(await elsewhere.tip(w.owner, 'r', 'agent/x')).toBeNull();
   });
 
-  // Bug caught: git following a redirect from the project's address to another host, sending the
-  // fetch or push there (http.followRedirects=false). The control shows ordinary git follows it.
-  // Tier: High (the token).
-  test('a redirect to another host: not followed, that host never contacted', async () => {
+  test("High: a redirect to another host: not followed, that host never contacted (bug: git following a redirect from the project's address to another host, sending the fetch or push there (http.followRedirects=false). The control shows ordinary git follows it)", async () => {
     const control = await world();
     const hop = startRedirectHost(elsewhere.url);
     try {
@@ -400,14 +392,6 @@ const startRedirectHost = (
 };
 
 describe('files planted where no setting reaches', () => {
-  /*
-   * Bug caught: hooks run (the hooks dir is the repository's), an attribute naming a driver that
-   * the hub user's own git config defines runs it, or the worktree's own .git (the agent's to
-   * write) chooses the repository the hub commits in and runs that repository's hooks; and with
-   * any of them, the push missing the real remote or going without the header. Each case's
-   * `fire` runs the same fixture under ordinary git and must leave the marker. Tier: High (the
-   * sandbox boundary).
-   */
   interface Planted {
     // plants the fixture; what it returns is environment of the hub process it relies on
     plant: (w: World) => Promise<Record<string, string>>;
@@ -494,7 +478,7 @@ describe('files planted where no setting reaches', () => {
   ];
 
   test.each(cases)(
-    '%s: ordinary git runs it; in the hub nothing runs and the push reaches only the real remote',
+    "High: %s: ordinary git runs it; in the hub nothing runs and the push reaches only the real remote (bug: hooks run (the hooks dir is the repository's), an attribute naming a driver that the hub user's own git config defines runs it, or the worktree's own .git (the agent's to write) chooses the repository the hub commits in and runs that repository's hooks; and with any of them, the push missing the real remote or going without the header. Each case's `fire` runs the same fixture under ordinary git and must leave the marker)",
     async (_name, { plant, fire }) => {
       const control = await world();
       await fire(control, await plant(control));
@@ -523,9 +507,7 @@ describe('files planted where no setting reaches', () => {
     },
   );
 
-  // Bug caught: the hub's own environment leaking into git, so a GIT_* setting of the hub process
-  // (or one an earlier step left there) turns a program back on. Tier: High (the sandbox boundary).
-  test('git settings in the hub process environment: ignored', async () => {
+  test("High: git settings in the hub process environment: ignored (bug: the hub's own environment leaking into git, so a GIT_* setting of the hub process (or one an earlier step left there) turns a program back on)", async () => {
     const w = await world();
     const previous = Bun.env['GIT_CONFIG_PARAMETERS'];
     Bun.env['GIT_CONFIG_PARAMETERS'] = `'core.fsmonitor=touch ${w.marker}'`;
@@ -569,10 +551,7 @@ const startEchoHost = (): { url: string; stop: () => Promise<void> } => {
 };
 
 describe("the token's way out", () => {
-  // Bug caught: the token or the header built from it reaching what a failure logs or throws, or a
-  // git's argv (which `ps` shows), when the server prints it back. The control shows git does
-  // print both, so only the hub's scrub keeps them out. Tier: High (the token).
-  test('a server that prints the header back: nothing of the token logged, thrown or in argv', async () => {
+  test("High: a server that prints the header back: nothing of the token logged, thrown or in argv (bug: the token or the header built from it reaching what a failure logs or throws, or a git's argv (which `ps` shows), when the server prints it back. The control shows git does print both, so only the hub's scrub keeps them out)", async () => {
     const echo = startEchoHost();
     try {
       const echoGit = createRepoGit({ remoteBase: echo.url, allowProtocol: 'http' });
@@ -649,12 +628,8 @@ describe("the token's way out", () => {
     }
   });
 
-  // Bug caught: the git the hub runs built able to reach somewhere other than github.com over
-  // https, or its header scoped wider than the project's own repository address. The network is
-  // replaced at the process boundary: each git is recorded and run as `git --version`. Tier: High
-  // (the token).
-  test('the hub’s own git reaches only https://github.com/<slug>.git, the header scoped to it', async () => {
-    const dir = await mkdtemp(join(scratch, 'default-'));
+  test("High: the hub’s own git reaches only https://github.com/<slug>.git, the header scoped to it (bug: the git the hub runs built able to reach somewhere other than github.com over https, or its header scoped wider than the project's own repository address. The network is replaced at the process boundary: each git is recorded and run as `git --version`)", async () => {
+    const dir = await temp.make('default-', scratch);
     const hubGit = createRepoGit();
     await hubGit.ensureRepo(dir);
     const runs: Array<{ argv: Array<string>; env: Record<string, string> }> = [];
@@ -708,10 +683,7 @@ const plainGit = async (w: World, args: Array<string>): Promise<string> =>
   git(w.path, ['--git-dir', worktreeMeta(w), '--work-tree', w.path, ...args]);
 
 describe('a nested repository the agent made in its worktree', () => {
-  // Bug caught: hub-side git entering a nested repository (a submodule entry) and running it under
-  // that repository's own config, so a filter the agent wrote there runs in the hub. The control
-  // shows plain git does exactly that. Tier: High (the sandbox boundary).
-  test('plain git runs its filter; the hub never does, through diff, commit or sync', async () => {
+  test("High: plain git runs its filter; the hub never does, through diff, commit or sync (bug: hub-side git entering a nested repository (a submodule entry) and running it under that repository's own config, so a filter the agent wrote there runs in the hub. The control shows plain git does exactly that)", async () => {
     const w = await world();
     await nested(w);
     await plainGit(w, ['add', 'sub']);
@@ -754,37 +726,34 @@ describe('a nested repository the agent made in its worktree', () => {
     expect(existsSync(w.marker)).toBe(false);
   });
 
-  // Bug caught: a .gitmodules committed past the check, which looked only at a path named exactly
-  // .gitmodules, and at the staged list only when no paths were named: the agent deletes the
-  // worktree's .git pointer and names "." (or a folder holding one). Tier: High (the sandbox
-  // boundary: a .gitmodules is how a clone fetches what it points at).
   test.each([
     ['the root one, with .git deleted, through "."', '.gitmodules', ['.'], true],
     ['one in a folder, through the folder', 'deep/.gitmodules', ['deep'], false],
     ['one named outright', '.gitmodules', ['.gitmodules'], false],
-  ])('a .gitmodules is refused: %s', async (_case, file, paths, dropPointer) => {
-    const w = await world();
-    const before = await plainGit(w, ['rev-parse', 'HEAD']);
-    if (dropPointer) await rm(join(w.path, '.git'));
-    await mkdir(join(w.path, 'deep'), { recursive: true });
-    await writeFile(
-      join(w.path, file),
-      '[submodule "x"]\n\tpath = x\n\turl = https://example.invalid/x.git\n',
-    );
-    expect(
-      await refusalOf(
-        repoGit.commit(w.repoDir, w.path, { message: 'm', paths, trailers: [], by: BY }),
-      ),
-    ).toBe('worktreeFailed');
-    expect(await plainGit(w, ['rev-parse', 'HEAD'])).toBe(before);
-    expect(await plainGit(w, ['ls-files', '-s', '--', file])).toBe('');
-  });
+  ])(
+    'High: a .gitmodules is refused: %s (bug: a .gitmodules committed past the check, which looked only at a path named exactly .gitmodules, and at the staged list only when no paths were named: the agent deletes the worktree\'s .git pointer and names "." (or a folder holding one))',
+    async (_case, file, paths, dropPointer) => {
+      const w = await world();
+      const before = await plainGit(w, ['rev-parse', 'HEAD']);
+      if (dropPointer) await rm(join(w.path, '.git'));
+      await mkdir(join(w.path, 'deep'), { recursive: true });
+      await writeFile(
+        join(w.path, file),
+        '[submodule "x"]\n\tpath = x\n\turl = https://example.invalid/x.git\n',
+      );
+      expect(
+        await refusalOf(
+          repoGit.commit(w.repoDir, w.path, { message: 'm', paths, trailers: [], by: BY }),
+        ),
+      ).toBe('worktreeFailed');
+      expect(await plainGit(w, ['rev-parse', 'HEAD'])).toBe(before);
+      expect(await plainGit(w, ['ls-files', '-s', '--', file])).toBe('');
+    },
+  );
 });
 
 describe('what a push and a commit report', () => {
-  // Bug caught: a no-op push reported as pushed, or a rejected one read as a token problem rather
-  // than a branch to sync. Tier: High (remote writes).
-  test('a new branch, the same commit again, and a non-fast-forward', async () => {
+  test('High: a new branch, the same commit again, and a non-fast-forward (bug: a no-op push reported as pushed, or a rejected one read as a token problem rather than a branch to sync)', async () => {
     const w = await world();
     const sha = await repoGit.commit(w.repoDir, w.path, {
       message: 'one',
@@ -797,7 +766,7 @@ describe('what a push and a commit report', () => {
     expect(await push(sha)).toEqual({ state: 'pushed' });
     expect(await push(sha)).toEqual({ state: 'upToDate' });
     // someone else's commit on the branch on GitHub, then ours from the old tip
-    const other = await mkdtemp(join(scratch, 'other-'));
+    const other = await temp.make('other-', scratch);
     await git(other, [
       'clone',
       '--quiet',
@@ -820,9 +789,7 @@ describe('what a push and a commit report', () => {
     expect(await push(mine)).toMatchObject({ state: 'rejected', diverged: true });
   });
 
-  // Bug caught: a message that starts with an issue number (#12) dropped as a comment line. Tier:
-  // Medium.
-  test('a commit message that starts with # is kept whole', async () => {
+  test('Medium: a commit message that starts with # is kept whole (bug: a message that starts with an issue number (#12) dropped as a comment line)', async () => {
     const w = await world();
     await repoGit.commit(w.repoDir, w.path, {
       message: '#12 fix thing',
@@ -833,9 +800,7 @@ describe('what a push and a commit report', () => {
     expect((await repoGit.log(w.repoDir, w.path, 1))[0]?.subject).toBe('#12 fix thing');
   });
 
-  // Bug caught: the conflict-marker check following a symlink out of the worktree and reading a file
-  // of the hub's. Tier: High (the sandbox boundary).
-  test('conflict markers are read inside the worktree only', async () => {
+  test("High: conflict markers are read inside the worktree only (bug: the conflict-marker check following a symlink out of the worktree and reading a file of the hub's)", async () => {
     const w = await world();
     const outside = join(w.dir, 'outside.txt');
     await writeFile(outside, '<<<<<<< HEAD\nsecret\n>>>>>>> x\n');
@@ -847,9 +812,7 @@ describe('what a push and a commit report', () => {
 });
 
 describe('a git that does not stop', () => {
-  // Bug caught: a timed-out git left running with a helper holding its pipes, so the call (and the
-  // project's lock with it) never ends. Tier: High (destructive cleanup and the project lock).
-  test('is stopped at its timeout and the call ends though a helper holds its pipes', async () => {
+  test("High: is stopped at its timeout and the call ends though a helper holds its pipes (bug: a timed-out git left running with a helper holding its pipes, so the call (and the project's lock with it) never ends)", async () => {
     const result = await run({
       args: ['-c', 'alias.slow=!sleep 100', 'slow'],
       cwd: scratch,
@@ -866,10 +829,8 @@ describe('a git that does not stop', () => {
     // the helper sleeps past the suite timeout, so a call that waits for it fails as a timeout
   });
 
-  // Bug caught: a git that ignores SIGTERM never sent SIGKILL, so the call (and the project's lock
-  // with it) waits for it however long it runs. Tier: High (the project lock).
-  test('a git that ignores SIGTERM is killed after the grace', async () => {
-    const bin = await mkdtemp(join(scratch, 'bin-'));
+  test("High: a git that ignores SIGTERM is killed after the grace (bug: a git that ignores SIGTERM never sent SIGKILL, so the call (and the project's lock with it) waits for it however long it runs)", async () => {
+    const bin = await temp.make('bin-', scratch);
     // stands in for git: ignores SIGTERM (inherited across exec) and sleeps
     await writeFile(join(bin, 'git'), "#!/bin/sh\ntrap '' TERM\nexec sleep 100\n");
     await chmod(join(bin, 'git'), 0o755);
@@ -885,10 +846,7 @@ describe('a git that does not stop', () => {
     expect([result.timedOut, result.ok]).toEqual([true, false]);
   });
 
-  // Bug caught: lock files a stopped write left keeping every later write out (the sandbox mounts
-  // the repository read-only and cannot clear them). Tier: High (destructive cleanup); safe only
-  // because writes run one at a time per project.
-  test('the locks a stopped write left are cleared', async () => {
+  test('High: the locks a stopped write left are cleared (bug: lock files a stopped write left keeping every later write out (the sandbox mounts the repository read-only and cannot clear them).; safe only because writes run one at a time per project)', async () => {
     const { clearStaleLocks } = await import('../modules/git/repoGitRun');
     const w = await world();
     const gitDir = worktreeMeta(w);
@@ -902,11 +860,8 @@ describe('a git that does not stop', () => {
     expect(locks.map((lock) => existsSync(lock))).toEqual([false, false, false]);
   });
 
-  // Bug caught: a write (staging, committing, a sync's merge) not marked as one, so when its git is
-  // stopped at the timeout the index.lock it left stays and refuses every later write. The runner
-  // stands in for a git that leaves the lock and is stopped. Tier: High (destructive cleanup).
   test.each([['add'], ['commit'], ['merge']])(
-    'a %s stopped at its timeout has its lock cleared',
+    "High: a %s stopped at its timeout has its lock cleared (bug: a write (staging, committing, a sync's merge) not marked as one, so when its git is stopped at the timeout the index.lock it left stays and refuses every later write. The runner stands in for a git that leaves the lock and is stopped)",
     async (verb) => {
       const w = await world();
       const lock = join(worktreeMeta(w), 'index.lock');
@@ -956,7 +911,7 @@ const TIMED_OUT = {
 
 // One commit on the hosted repository's main, made beside the hub (as another contributor would).
 const pushToMain = async (w: World, file: string, content = `${file}\n`): Promise<void> => {
-  const clone = await mkdtemp(join(scratch, 'contrib-'));
+  const clone = await temp.make('contrib-', scratch);
   await git(clone, ['clone', '--quiet', join(host.root, `${w.slug}.git`), 'c']);
   await writeFile(join(clone, 'c', file), content);
   await git(join(clone, 'c'), ['add', file]);
@@ -965,10 +920,7 @@ const pushToMain = async (w: World, file: string, content = `${file}\n`): Promis
 };
 
 describe('what the hub reads of a git it ran', () => {
-  // Bug caught: a push reported as landed while the remote-tracking ref could not be moved to it,
-  // so the next loss check counts the pushed work as not on GitHub, or the caller trusts a ref git
-  // never wrote. Tier: High (remote writes).
-  test('a push whose tracking ref cannot be written is an error, not a push', async () => {
+  test('High: a push whose tracking ref cannot be written is an error, not a push (bug: a push reported as landed while the remote-tracking ref could not be moved to it, so the next loss check counts the pushed work as not on GitHub, or the caller trusts a ref git never wrote)', async () => {
     const w = await world();
     const sha = await repoGit.commit(w.repoDir, w.path, {
       message: 'work',
@@ -988,10 +940,7 @@ describe('what the hub reads of a git it ran', () => {
     expect(await repoGit.remoteTip(w.repoDir, 'agent/x')).toBeNull();
   });
 
-  // Bug caught: a status cut off at its cap read as the whole list, so a worktree with more
-  // changes than the hub reads counts as holding fewer (or none) and is removed. The runner stands
-  // in for a git whose answer passed the cap. Tier: High (destructive cleanup).
-  test('a status past its cap is refused, never read as complete', async () => {
+  test('High: a status past its cap is refused, never read as complete (bug: a status cut off at its cap read as the whole list, so a worktree with more changes than the hub reads counts as holding fewer (or none) and is removed. The runner stands in for a git whose answer passed the cap)', async () => {
     const w = await world();
     const overflowing: Runner = async (spec) =>
       spec.args[0] === 'status'
@@ -1009,11 +958,7 @@ describe('what the hub reads of a git it ran', () => {
     expect(said).toContain('more changes than the hub reads');
   });
 
-  // Bug caught: a worktree whose untracked listing passed the old 1 MiB read (about 15,000 paths,
-  // one untracked node_modules) refused as "more changes than the hub reads" though it fits the
-  // 8 MiB read. 5,000 paths of 240 characters list about 1.2 MiB. Tier: High (the read that guards
-  // removals must not refuse a worktree it can read whole).
-  test('a status past the old 1 MiB read, under the new cap, is read whole', async () => {
+  test('High: a status past the old 1 MiB read, under the new cap, is read whole (bug: a worktree whose untracked listing passed the old 1 MiB read (about 15,000 paths, one untracked node_modules) refused as "more changes than the hub reads" though it fits the 8 MiB read. 5,000 paths of 240 characters list about 1.2 MiB)', async () => {
     const w = await world();
     const folder = join(w.path, 'many');
     await mkdir(folder);
@@ -1029,9 +974,7 @@ describe('what the hub reads of a git it ran', () => {
 });
 
 describe('round two: the hub git’s own checks', () => {
-  // Bug caught: the conflict-marker check reading a whole huge file before its cap, or blocking on
-  // a FIFO swapped in for a conflicted file, inside the project's lock. Tier: High.
-  test('a sparse huge file and a FIFO are read without blocking or loading them', async () => {
+  test("High: a sparse huge file and a FIFO are read without blocking or loading them (bug: the conflict-marker check reading a whole huge file before its cap, or blocking on a FIFO swapped in for a conflicted file, inside the project's lock)", async () => {
     const w = await world();
     const { open, truncate } = await import('node:fs/promises');
     const huge = join(w.path, 'huge.bin');
@@ -1043,9 +986,7 @@ describe('round two: the hub git’s own checks', () => {
     expect(await repoGit.markersIn(w.path, ['huge.bin', 'pipe'])).toEqual([]);
   });
 
-  // Bug caught: a rename record shifting the staged-diff parser by one so a submodule entry staged
-  // beside it slips through. Tier: High.
-  test('a rename staged beside a nested repository under a named folder is refused', async () => {
+  test('High: a rename staged beside a nested repository under a named folder is refused (bug: a rename record shifting the staged-diff parser by one so a submodule entry staged beside it slips through)', async () => {
     const w = await world();
     await writeFile(join(w.path, 'old.txt'), 'same\n');
     await repoGit.commit(w.repoDir, w.path, {
@@ -1077,9 +1018,7 @@ describe('round two: the hub git’s own checks', () => {
     expect(await plainGit(w, ['ls-files', '-s', '--', 'dir/sub'])).toBe('');
   });
 
-  // Bug caught: git failing to answer read as "the branch is not there", so a removal goes ahead on
-  // a branch whose state is unknown. Tier: High.
-  test('a ref git cannot read is an error, not a missing ref', async () => {
+  test('High: a ref git cannot read is an error, not a missing ref (bug: git failing to answer read as "the branch is not there", so a removal goes ahead on a branch whose state is unknown)', async () => {
     const w = await world();
     expect(await repoGit.tipOf(w.repoDir, 'refs/heads/no-such')).toBeNull();
     await writeFile(join(w.repoDir, 'refs', 'heads', 'broken'), 'not a sha\n');
@@ -1088,9 +1027,6 @@ describe('round two: the hub git’s own checks', () => {
     ).not.toBeNull();
   });
 
-  // Bug caught: a failure explained by words in a path list (a file named unmerged.ts), a branch
-  // clash read as a lock held, or a sync blocked by an untracked file with no reason given.
-  // Tier: Medium.
   test.each([
     ["error: pathspec 'unmerged.ts' did not match any files", 'matches no file'],
     [
@@ -1103,17 +1039,20 @@ describe('round two: the hub git’s own checks', () => {
       'git says: error: The following untracked working tree files would be overwritten by merge: notes.md',
     ],
     ['diverge.ts: some unrelated warning', 'git could not do that in your worktree'],
-  ])('stderr %#: %s', async (stderr, words) => {
-    const { explainFailure } = await import('../modules/git/repoGitRun');
-    const said = explainFailure({
-      ok: false,
-      exitCode: 1,
-      timedOut: false,
-      stdout: Buffer.alloc(0),
-      overflowed: false,
-      stderr,
-    });
-    expect(said).toContain(words);
-    if (stderr.startsWith('diverge')) expect(said).not.toContain('diverged');
-  });
+  ])(
+    'Medium: stderr %#: %s (bug: a failure explained by words in a path list (a file named unmerged.ts), a branch clash read as a lock held, or a sync blocked by an untracked file with no reason given)',
+    async (stderr, words) => {
+      const { explainFailure } = await import('../modules/git/repoGitRun');
+      const said = explainFailure({
+        ok: false,
+        exitCode: 1,
+        timedOut: false,
+        stdout: Buffer.alloc(0),
+        overflowed: false,
+        stderr,
+      });
+      expect(said).toContain(words);
+      if (stderr.startsWith('diverge')) expect(said).not.toContain('diverged');
+    },
+  );
 });

@@ -31,23 +31,6 @@ import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
 import { withoutFences } from './withoutFences';
 
-/*
- * The owner's gate on the git tools, and the rules that keep work from being thrown away, end to
- * end (worktrees/gated.ts, worktrees/lifecycle.ts, sessions/hubGit*.ts): each tool called through
- * the handler a run is served, bound to a real session, its git run on real repositories against a
- * real git smart HTTP server, GitHub's REST API a fake on a local port (fakeGithub.ts), approvals
- * through the owner's real Inbox route. Only the agent's turn is a stub.
- *
- * Every test makes its own project (its own repository on the git host and its own approval
- * switch), session and worktree, so no test leans on another's state.
- *
- * High tier throughout: what reaches GitHub and when (the owner's approval, retried approvals,
- * protected and default branches), what is removed (never unpushed work by itself), and whose rows
- * a request may name.
- */
-
-// The runs a test holds open: a HOLD message keeps its run going until `end` is called, the way a
-// run calling a tool stays open around the call; any other message's run ends at once.
 const held = new Map<string, (cancelled: boolean) => void>();
 
 const runner: typeof startTurn = (prompt, session) => {
@@ -119,8 +102,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  // held runs stay unresolved: ending them would push their session rows after the database closed;
-  // the decision messages approvals start push theirs a moment after
   await Bun.sleep(50);
   await h.stop();
   await host.stop();
@@ -129,8 +110,6 @@ afterAll(async () => {
 
 spyOn(console, 'warn').mockImplementation(() => undefined);
 
-// The user every world belongs to, made by the first world rather than in beforeAll, whose 1
-// second budget the harness already spends.
 interface Owner {
   user: number;
   account: number;
@@ -171,8 +150,6 @@ const approvalsOfMode = (mode: Mode): ReturnType<typeof everyGitApproval> => ({
 
 let worlds = 0;
 
-// A project of its own, cloned from its own repository on the git host, with an agent holding the
-// git tools; `mode` sets its switches, every one on ('ask') or off ('auto').
 const world = async (mode: Mode, of?: Owner): Promise<World> => {
   owner ??= newOwner();
   const { user, account } = of ?? (await owner);
@@ -213,12 +190,6 @@ const world = async (mode: Mode, of?: Owner): Promise<World> => {
   return self;
 };
 
-/*
- * One project for the tests of a describe block, made by the first that asks: a world costs a git
- * repository and a few rows, and a test pays for its own worktree on top. Each test still has its
- * own session, branch and pull request numbers, sets the approval switch it needs, puts back any
- * project-wide route or row it changes, and counts GitHub's writes from where it started.
- */
 const sharedWorld = (): ((mode: Mode) => Promise<World>) => {
   let made: Promise<World> | null = null;
   return async (mode) => {
@@ -229,8 +200,6 @@ const sharedWorld = (): ((mode: Mode) => Promise<World>) => {
   };
 };
 
-// A session of the world's agent, its tools called the way the CLI calls them; `moves` is what the
-// hub moved it with.
 const caller = async (w: World): Promise<Caller> => {
   const { default: Session } = await import('../database/models/Session');
   const { hubToolsFor } = await import('../modules/claude/tools');
@@ -283,7 +252,6 @@ const caller = async (w: World): Promise<Caller> => {
   };
 };
 
-// Ends the session's held run as a finished step and waits until the hub has let it go.
 const endRun = async (sessionId: string): Promise<void> => {
   const { runningTurn } = await import('../modules/sessions/turns');
   const turn = runningTurn(sessionId);
@@ -307,16 +275,11 @@ const headOf = async (w: World, path: string): Promise<string> => {
   return head;
 };
 
-// A session with a worktree on `branch` and one commit in it; with `pushed`, that commit pushed
-// under 'auto' and the world's switch set back to what it was.
-// The hub reads the manifest at the base branch's tip; these tests stand in the latest pull
-// request's own commit, which holds the manifest files, for it.
 const baseTips = new Map<string, string>();
 
 const routeChecks = (w: World, required?: Array<string>): void =>
   routeRequiredChecks(api, w.slug, required, { tip: () => baseTips.get(w.slug) ?? '' });
 
-// GitHub shows a token without push access the branch and its tip, and no protection.
 const routeUnshownProtection = (w: World): void => {
   api.route('GET', `/repos/${w.slug}/branches/main`, () => ({
     body: { commit: { sha: baseTips.get(w.slug) ?? '' } },
@@ -394,7 +357,6 @@ const pushesTo = (w: World): number =>
     ({ method, path }) => method === 'POST' && path === `/${OWNER}/${w.name}.git/git-receive-pack`,
   ).length;
 
-// An open pull request of the branch at `sha`, recorded on the session's worktree.
 const openPull = async (
   w: World,
   session: Caller,
@@ -411,7 +373,6 @@ const openPull = async (
       base: { ref: 'main' },
     },
   });
-  // GitHub reads the pull request as merged once the merge has gone through
   api.route('PUT', `/repos/${w.slug}/pulls/${number}/merge`, () => {
     api.route('GET', `/repos/${w.slug}/pulls/${number}`, {
       body: {
@@ -446,8 +407,6 @@ const openPull = async (
   await (await rowOf(session.sessionId)).update({ prNumber: number });
 };
 
-// wait_for_checks' own pauses (setTimeout called from hubGitCi.ts) end at once and move the clock
-// on by what they would have waited; every other timer is left alone. Restored after.
 const fastClock = (): { restore: () => void } => {
   const real = globalThis.setTimeout;
   const spy = spyOn(globalThis, 'setTimeout').mockImplementation(((
@@ -467,10 +426,6 @@ const fastClock = (): { restore: () => void } => {
   };
 };
 
-/*
- * One gated tool in an 'ask' project: what it takes to ask for it, and how many times its write
- * reached GitHub (or, for a removal, the disk).
- */
 interface Gated {
   tool: Tool;
   ask: (w: World) => Promise<{ session: Caller; input: Record<string, unknown>; path: string }>;
@@ -525,7 +480,6 @@ const GATED: Array<[string, Gated]> = [
       ask: async (w) => {
         const session = await w.session();
         api.route('GET', `/repos/${w.slug}/issues`, { body: [] });
-        // GitHub lists the issue once it is made, as a retry looks for it
         api.route('POST', `/repos/${w.slug}/issues`, (body) => {
           const { body: text } = body as { body: string };
           api.route('GET', `/repos/${w.slug}/issues`, {
@@ -556,7 +510,6 @@ const GATED: Array<[string, Gated]> = [
 
 describe("an 'ask' project's gated tools wait for the owner", () => {
   const shared = sharedWorld();
-  // the project is made here, out of the first test's 1 second
   beforeAll(async () => {
     await shared('ask');
   });
@@ -570,12 +523,9 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
       const asked = await session.call(gated.tool, input);
       const id = requestOf(asked.text);
       expect(gated.writes(w, path) - before).toBe(0);
-      // the owner decides once the agent's run has ended: a removal is refused while it runs
       await endRun(session.sessionId);
       expect(await approve(w, id)).toBe(200);
       expect(gated.writes(w, path) - before).toBe(1);
-      // a second approval is refused, and running the request again (an approval whose first
-      // attempt landed but failed after) finds it done instead of writing again
       expect(await approve(w, id)).toBe(409);
       const { runGitAction } = await import('../modules/worktrees/gated');
       const { GitChangeFieldsSchema } = await import('../../shared/validation/LibraryChange');
@@ -691,7 +641,6 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     const { existsSync, readFileSync } = await import('node:fs');
     const { dirname, relative, resolve } = await import('node:path');
     const server = resolve(import.meta.dir, '..');
-    // where every tool a run is served comes from: the registry and the ops bound to the session
     const entries = [
       'modules/claude/tools/index.ts',
       'modules/sessions/hubOps.ts',
@@ -724,7 +673,6 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
         ),
       )
       .map((file) => relative(server, file));
-    // the walk got somewhere, and only the module that defines the decisions names them
     expect(reached.size).toBeGreaterThan(50);
     expect(naming).toEqual(['modules/library/changes.ts']);
   });
@@ -735,8 +683,6 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     const { proposeChange } = await import('../modules/library/changes');
     const { default: LibraryChange } = await import('../database/models/LibraryChange');
     const proposer = { userId: w.user, agentId: w.agent, sessionId: session.sessionId };
-    // a git request is one of the kinds that replace the agent's earlier one (a rule folds into the
-    // item's card instead)
     const request = (detail: string): GitChangeFields => ({
       name: `Open an issue ${w.project}`,
       action: 'issueCreate',
@@ -762,8 +708,6 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
       reason: 'first',
       fields: request('one'),
     });
-    // the owner rejects the first request after the second proposal read it as its predecessor and
-    // before that proposal replaces it: the database rejects it as the second request is inserted
     const { sequelize } = await import('../database/models');
     const trigger = `rejectFirstOnSecond${first.entry.id}`;
     await sequelize.query(
@@ -797,7 +741,6 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
 
 describe('unpushed work is never thrown away by itself', () => {
   const shared = sharedWorld();
-  // the project is made here, out of the first test's 1 second
   beforeAll(async () => {
     await shared('ask');
   });
@@ -845,7 +788,6 @@ describe('unpushed work is never thrown away by itself', () => {
     await openPull(w, session, { number: 12, branch: 'agent/after', sha });
     await commitFile(session, path, 'after.ts');
     const merged = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
-    // merged from inside the agent's own run: the clean-up waits for the run's end
     expect(merged.text).toContain('stays until this run ends');
     await endRun(session.sessionId);
     const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
@@ -888,7 +830,6 @@ describe('unpushed work is never thrown away by itself', () => {
       () => 'removed',
       (error: unknown) => String(error),
     );
-    // as long as a judgement of the worktree takes: one made before the lock would be done now
     expect((await assessLoss(row)).lost).toBeNull();
     await writeFile(join(row.path, 'late.txt'), 'written while the removal waited\n');
     gate.resolve();
@@ -900,7 +841,6 @@ describe('unpushed work is never thrown away by itself', () => {
 
 describe('whose rows a request may name, and how a worktree is made', () => {
   const shared = sharedWorld();
-  // the project is made here, out of the first test's 1 second
   beforeAll(async () => {
     await shared('ask');
   });
@@ -983,8 +923,6 @@ describe('whose rows a request may name, and how a worktree is made', () => {
     const w = await shared('ask');
     const { repoGit } = await import('../modules/git/repoGit');
     const { refuseUpdates } = await import('./refuseWrites');
-    // a branch GitHub has: the create records its tip on the row after git has made the worktree,
-    // and the database refuses that write
     const bare = join(host.root, OWNER, `${w.name}.git`);
     await git(bare, ['branch', 'agent/broken', 'main']);
     const allowWrites = await refuseUpdates({
@@ -994,7 +932,6 @@ describe('whose rows a request may name, and how a worktree is made', () => {
       message: 'the disk filled up',
     });
     const session = await w.session();
-    // the unexpected error is logged on purpose
     const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const made = await session.call('mcp__hub__worktree_create', { branch: 'agent/broken' });
@@ -1015,7 +952,6 @@ describe('whose rows a request may name, and how a worktree is made', () => {
 
 describe("the direct GitHub tools stay in the session's own project", () => {
   const shared = sharedWorld();
-  // the project is made here, out of the first test's 1 second
   beforeAll(async () => {
     await shared('ask');
   });
@@ -1044,7 +980,6 @@ describe("the direct GitHub tools stay in the session's own project", () => {
         ['mcp__hub__pr_create', { title: 'Again', body: '' }],
         ['mcp__hub__issue_comment', { number: 2, body: 'hi' }],
         ['mcp__hub__issue_create', { title: 'Mine', body: '' }],
-        // last: it merges the pull request
         ['mcp__hub__pr_merge', { deleteBranch: false }],
       ],
       ['PATCH /pulls/17', 'PUT /pulls/17/merge', 'POST /issues/17/comments', 'POST /issues'],
@@ -1102,7 +1037,6 @@ describe("the direct GitHub tools stay in the session's own project", () => {
         clock.restore();
       }
       const sent = api.requests.slice(before).map(({ method, path }) => `${method} ${path}`);
-      // the repository's own address, or GitHub's issue search, which names the repository
       const repo = `/repos/${w.slug}`;
       const own = (line: string): boolean =>
         [`${repo}/`, `${repo}?`].some((start) => line.includes(` ${start}`)) ||
@@ -1142,7 +1076,6 @@ describe("the direct GitHub tools stay in the session's own project", () => {
   });
 
   test("Medium: issue_list stopping at GitHub's first page when pull requests fill it, so it shows fewer issues than asked for while more exist: issue_list pages past pull requests until it has the issues asked for", async () => {
-    // a project of its own: the pages it routes would answer the other tests' issue lists
     const w = await world('ask');
     const session = await w.session();
     const page = (from: number, count: number, pulls: number): Array<object> =>
@@ -1181,7 +1114,6 @@ describe("the direct GitHub tools stay in the session's own project", () => {
     const session = await w.session();
     const { runningTurn } = await import('../modules/sessions/turns');
     await session.call('mcp__hub__worktree_create', { branch: 'agent/stopped' });
-    // the owner's stop lands before the hub's move, which waits for the tool's answer
     const turn = runningTurn(session.sessionId);
     turn?.cancel();
     await turn?.done;

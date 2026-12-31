@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ScheduleInput } from '@shared/validation/Scheduler';
 
 import { pad } from '@/lib/duration';
@@ -103,15 +104,14 @@ export const inWords = (ms: number): string => {
   if (ms < MINUTE_MS) {
     return 'in under a minute';
   }
-  const plural = (count: number, unit: string): string =>
-    `in ${count} ${unit}${count === 1 ? '' : 's'}`;
+  const inPlural = (count: number, unit: string): string => `in ${plural(count, unit)}`;
   if (ms < HOUR_MS) {
-    return plural(Math.round(ms / MINUTE_MS), 'minute');
+    return inPlural(Math.round(ms / MINUTE_MS), 'minute');
   }
   if (ms < DAY_MS) {
-    return plural(Math.round(ms / HOUR_MS), 'hour');
+    return inPlural(Math.round(ms / HOUR_MS), 'hour');
   }
-  return plural(Math.round(ms / DAY_MS), 'day');
+  return inPlural(Math.round(ms / DAY_MS), 'day');
 };
 
 const localDayNumber = (at: Date, timeZone: string): number => {

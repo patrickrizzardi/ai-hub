@@ -43,9 +43,7 @@ const designer = sessionFor(48);
 
 const rowsOf = (...sessions: Array<ControlsSession>) => trackRows([], sessions);
 
-// Bug: a finished agent vanishing from the open Stop dialog (the list jumping under the cursor), or an
-// agent that starts while it is open being missed.
-test('trackRows keeps a finished row, dimmed, and adds an agent that starts later', () => {
+test('High: trackRows keeps a finished row, dimmed, and adds an agent that starts later (bug: a finished agent vanishing from the open Stop dialog (the list jumping under the cursor), or an agent that starts while it is open being missed)', () => {
   const first = rowsOf(backend, planner);
   const afterFinish = trackRows(first, [
     { ...planner, state: 'idle', toolCall: null },
@@ -74,8 +72,7 @@ test('alsoHeldOf lists idle sessions that have no row', () => {
   ]);
 });
 
-// Bug: "Let this finish" sent for an agent with no tool call or an ended turn: the server would wait on nothing.
-test('letFinishIds sends only ticked rows with an open call that have not finished', () => {
+test('High: letFinishIds sends only ticked rows with an open call that have not finished (bug: "Let this finish" sent for an agent with no tool call or an ended turn: the server would wait on nothing)', () => {
   const rows = trackRows(rowsOf(backend, planner, designer), [
     backend,
     { ...planner, state: 'idle', toolCall: null },
@@ -113,8 +110,7 @@ test('killTotals sums what Kill would drop, counting idle agents only for their 
   });
 });
 
-// Bug: telling Chief a let-through call loses its output, when Kill keeps it ("its output is kept").
-test('killChips: Bash adds two chips, a row let through drops its step chips, unread always shows', () => {
+test('High: killChips: Bash adds two chips, a row let through drops its step chips, unread always shows (bug: telling Chief a let-through call loses its output, when Kill keeps it ("its output is kept"))', () => {
   expect(killChips(backend, false).map((chip) => chip.text)).toEqual([
     'Bash killed',
     'partial output',
@@ -141,8 +137,6 @@ test('runningForMs reads the call clock on the server time and never goes negati
   expect(runningForMs(startedAt, Date.parse(startedAt) - 9_000, 0)).toBe(0);
 });
 
-// Bug: an agent blocked in wait_for_agents listed as a Stop row with a "Let this finish" box and an
-// "its wait" loss, and counted as a running step Kill drops. It has nothing running.
 const waiting = sessionFor(12, {
   state: 'waiting',
   toolCall: {
@@ -154,7 +148,7 @@ const waiting = sessionFor(12, {
   unreadMessages: 2,
 });
 
-test('a waiting agent is not a Stop row: it is "also held", with nothing to let finish', () => {
+test('High: a waiting agent is not a Stop row: it is "also held", with nothing to let finish (bug: an agent blocked in wait_for_agents listed as a Stop row with a "Let this finish" box and an "its wait" loss, and counted as a running step Kill drops. It has nothing running)', () => {
   const rows = rowsOf(backend, waiting);
   expect(rows.map((row) => row.session.agentId)).toEqual([44]);
   expect(alsoHeldOf([backend, waiting], rows).map((session) => session.agentId)).toEqual([12]);

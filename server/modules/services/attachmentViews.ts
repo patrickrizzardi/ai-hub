@@ -9,13 +9,14 @@ import type {
   ServiceVariableView,
 } from '../../../shared/validation/ServiceAttachment';
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { holdersFor, sessionOf } from './attachmentRows';
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import { valueOf } from './definition';
 import type { ServiceDefinition } from './definition';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * What the attachments look like to a client (shared/validation/ServiceAttachment.ts): an
@@ -31,7 +32,7 @@ const SESSION_MASK = '_s…';
 
 const SANDBOX_HOST = '127.0.0.1';
 
-export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = UUID_PATTERN;
 
 export const previewOf = (
   definition: ServiceDefinition,
@@ -164,7 +165,7 @@ export const publishViews = async (
     for (const view of await viewsOf(ctx, rows)) {
       const owner = rows.find(({ attachment }) => attachment.id === view.id)?.attachment.userId;
       if (owner !== undefined) {
-        publishRowUpdated(owner, { type: 'rowUpdated', kind: 'serviceAttachment', row: view });
+        publishRow(owner, 'serviceAttachment', view);
       }
     }
   } catch (error) {

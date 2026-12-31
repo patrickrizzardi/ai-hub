@@ -25,6 +25,7 @@ import { ciRefusalOf } from './ciGate';
 import { withdrawForEndedPulls } from './endedPulls';
 import { pendingMergeRequests, rejectedMergeCommits, withdrawMergeRequests } from './mergeRequests';
 import { withPullLock } from './pullLock';
+import { errorText } from '../../../shared/utils/errorText';
 
 const lastProblems = new Map<string, string>();
 
@@ -332,7 +333,7 @@ const forgetClosedRefusals = (project: GitProject, pulls: ReadonlyArray<ListedPu
 const reportReleaseFailure = (pass: Pass, pull: ListedPull, error: unknown): void => {
   const { project } = pass;
   if (stopsUser(error)) throw error;
-  const problem = error instanceof Error ? error.message : String(error);
+  const problem = errorText(error);
   holdPull(pass, pull, `the hub could not release it: ${problem}`);
   noteProblem(
     `${project.id}:${pull.number}`,
@@ -469,7 +470,7 @@ export const releaseWaitingPulls = async (
 ): Promise<void> => {
   await withdrawForEndedPulls({ project, token, now }, pulls, (prNumber, error) => {
     if (stopsUser(error)) throw error;
-    const problem = error instanceof Error ? error.message : String(error);
+    const problem = errorText(error);
     noteProblem(
       `${project.id}:${prNumber}`,
       `The hub could not tell whether pull request #${prNumber} of project ${project.id} ended on GitHub: ${problem}`,

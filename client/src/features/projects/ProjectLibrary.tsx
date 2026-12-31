@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -7,7 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
@@ -79,8 +80,6 @@ export const useProjectLibrary = (projectId: number): ProjectLibraryState => {
 /** The number on the Library tab: every rule and runbook of the project. */
 export const libraryCount = (state: ProjectLibraryState): number | undefined =>
   state.kind === 'ready' ? state.items.rules.length + state.items.runbooks.length : undefined;
-
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 const ruleColumns: ReadonlyArray<SortColumn<Rule>> = [
   { key: 'name', label: 'Name', kind: 'text', value: (row) => row.name },
@@ -250,7 +249,7 @@ export const ProjectLibrary = ({
   const [openKey, setOpenKey] = useState<string | null>(null);
 
   if (state.kind === 'loading') {
-    return <Spinner className="m-auto" label="Loading the project's Library" />;
+    return <PageLoading label="Loading the project's Library" />;
   }
   if (state.kind === 'failed') {
     return (

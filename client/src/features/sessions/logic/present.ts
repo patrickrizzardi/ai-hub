@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { AgentNode } from '@/components/ui/AgentTree';
 import type { AgentStatus } from '@/components/ui/AgentStatus';
 import { formatAgo, formatElapsed } from '@/lib/duration';
@@ -73,7 +74,7 @@ export const stepLine = (
   }
   if (session.state === 'waiting') {
     return runningChildren > 0
-      ? `▸ Waiting on ${runningChildren} ${runningChildren === 1 ? 'agent' : 'agents'}`
+      ? `▸ Waiting on ${plural(runningChildren, 'agent')}`
       : '▸ Waiting on its agents';
   }
   if (session.state === 'running') {

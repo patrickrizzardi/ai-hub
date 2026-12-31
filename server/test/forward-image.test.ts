@@ -134,13 +134,7 @@ const finish = async (tag: string, run: Run): Promise<void> => {
 };
 
 describe('forward_image from a sub-agent two levels down', () => {
-  // Medium tier (an endpoint's flow across sessions) with the High-tier edge of who may see an
-  // image. Bug caught, one each: "owner" delivered to the dispatcher (or the reverse); the hub
-  // message not naming the sending agent and its session; the image not attached to the hub
-  // message in the receiver's reload (it would show as a bare message, or as an image of nobody);
-  // the copy stored as an owner upload (source user, no sender recorded); the image API refusing
-  // the owner the receiver's copy, or serving other bytes.
-  test('lands in the dispatcher’s and the owner’s chat as a tagged hub message with the image under it', async () => {
+  test('High: lands in the dispatcher’s and the owner’s chat as a tagged hub message with the image under it (bug: "owner" delivered to the dispatcher (or the reverse); the hub message not naming the sending agent and its session; the image not attached to the hub message in the receiver\'s reload (it would show as a bare message, or as an image of nobody); the copy stored as an owner upload (source user, no sender recorded); the image API refusing the owner the receiver\'s copy, or serving other bytes)', async () => {
     const { user, root, lead, asker } = await chainOf(h, 'fi1');
     const shared = await shareFrom(asker, 'shot.png');
     const toLead = await forward(asker, shared.id, 'dispatcher');
@@ -193,10 +187,7 @@ describe('forward_image from a sub-agent two levels down', () => {
     expect((await mediaBytes(stranger, toRoot.copyId)).status).toBe(404);
   });
 
-  // High tier (data integrity: the tag is the only record of who sent it). Bug caught: the tag
-  // kept as a link to the sender's session (it vanishes, or the copy with it, when that session is
-  // deleted), or the copy deleted with the sender's images.
-  test('still shows the sender’s tag and the image after the sender’s session is deleted', async () => {
+  test("High: still shows the sender’s tag and the image after the sender’s session is deleted (bug: the tag kept as a link to the sender's session (it vanishes, or the copy with it, when that session is deleted), or the copy deleted with the sender's images)", async () => {
     const { user, lead, asker } = await chainOf(h, 'fi2');
     const shared = await shareFrom(asker, 'shot.png');
     const sent = await forward(asker, shared.id, 'dispatcher');
@@ -234,12 +225,8 @@ describe('what the receiving agent and a watching client are given', () => {
     ['idle', true],
   ] as const;
 
-  // Medium tier. Bug caught: the forwarded image missing from the receiver's turn input (the
-  // agent is told of an image it cannot see), in either path: sent into the running turn, or
-  // carried by the turn the message starts; the image block not carrying the shared bytes and
-  // type; the image after the message's text (the CLI's own order for an upload is image first).
   test.each(states)(
-    'hands the %s receiver the image as an image block in its turn input',
+    "Medium: hands the %s receiver the image as an image block in its turn input (bug: the forwarded image missing from the receiver's turn input (the agent is told of an image it cannot see), in either path: sent into the running turn, or carried by the turn the message starts; the image block not carrying the shared bytes and type; the image after the message's text (the CLI's own order for an upload is image first))",
     async (state, idle) => {
       const { lead, asker } = await chainOf(h, `fi3${state}`);
       const shared = await shareFrom(asker, 'shot.png');
@@ -274,12 +261,8 @@ describe('what the receiving agent and a watching client are given', () => {
     },
   );
 
-  // High tier (a client keyed on ids: the viewer pairs an image to its message by messageId). Bug
-  // caught: imageAdded never sent to the target's subscribers, or sent to those of the sender's
-  // session; its messageId not the id of the hub message the client is given (messageDelivered),
-  // so the live chat shows the image under nothing until the next reload.
   test.each(states)(
-    'tells a follower of the %s receiver the image under the id of the delivered message',
+    "High: tells a follower of the %s receiver the image under the id of the delivered message (bug: imageAdded never sent to the target's subscribers, or sent to those of the sender's session; its messageId not the id of the hub message the client is given (messageDelivered), so the live chat shows the image under nothing until the next reload)",
     async (state, idle) => {
       const { user, root, lead, asker } = await chainOf(h, `fi4${state}`);
       const shared = await shareFrom(asker, 'shot.png');

@@ -57,10 +57,7 @@ const addLinear = async (user: ReturnType<typeof userEvent.setup>): Promise<HTML
   return screen.getByRole('dialog', { name: 'Add MCP server' });
 };
 
-// Bug: the owner adds a server with OAuth and "Add and connect" saves nothing, saves without the
-// scopes and extra parameters, opens no sign-in tab, sends the tab to the wrong address, or never
-// shows the result the callback pushed. Tier: Medium (the Connect flow end to end).
-test('Add and connect saves the settings, opens the provider, and follows the pushed result', async () => {
+test('Medium: Add and connect saves the settings, opens the provider, and follows the pushed result (bug: the owner adds a server with OAuth and "Add and connect" saves nothing, saves without the scopes and extra parameters, opens no sign-in tab, sends the tab to the wrong address, or never shows the result the callback pushed)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub();
   render(<McpHarness transport={hub.transport} />);
@@ -128,10 +125,7 @@ test('Add and connect saves the settings, opens the provider, and follows the pu
   expect(within(cardOf('linear')).getByText('OAuth connected')).toBeDefined();
 });
 
-// Bug: the client secret typed for a Connect is saved by Save, shown again after it, or sent
-// anywhere but the start request (the hub stores it only when the Connect succeeds). Tier: High
-// (a secret on the wire).
-test('the client ID and secret go only to the start request, and never come back', async () => {
+test('High: the client ID and secret go only to the start request, and never come back (bug: the client secret typed for a Connect is saved by Save, shown again after it, or sent anywhere but the start request (the hub stores it only when the Connect succeeds))', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub();
   render(<McpHarness transport={hub.transport} />);
@@ -160,9 +154,7 @@ test('the client ID and secret go only to the start request, and never come back
   expect(within(sealed).getByText('Secret set · sealed, never shown again')).toBeDefined();
 });
 
-// Bug: a failed Connect leaves the row on "Waiting", shows a made-up message instead of the
-// provider's words, or leaves the primary button on Save and connect. Tier: Medium.
-test('a failed Connect shows the provider’s words and offers to try again', async () => {
+test('Medium: a failed Connect shows the provider’s words and offers to try again (bug: a failed Connect leaves the row on "Waiting", shows a made-up message instead of the provider\'s words, or leaves the primary button on Save and connect)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub([
     mcpServerView(1, {
@@ -200,9 +192,7 @@ test('a failed Connect shows the provider’s words and offers to try again', as
   expect(within(cardOf('linear')).getByText('OAuth failed')).toBeDefined();
 });
 
-// Bug: abandoning the provider's tab leaves the dialog waiting for ever, or Stop waiting leaves it
-// stuck. Tier: Medium.
-test('the wait ends after the hub’s 10 minutes, and Stop waiting returns to Not connected', async () => {
+test("Medium: the wait ends after the hub’s 10 minutes, and Stop waiting returns to Not connected (bug: abandoning the provider's tab leaves the dialog waiting for ever, or Stop waiting leaves it stuck)", async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub([
     mcpServerView(1, {
@@ -244,9 +234,7 @@ test('the wait ends after the hub’s 10 minutes, and Stop waiting returns to No
   expect(within(dialog).getByRole('button', { name: 'Save and try again' })).toBeDefined();
 });
 
-// Bug: with discovery finding nothing the two addresses are not asked for, are accepted when they
-// are not https, or Connect goes ahead without them. Tier: Medium.
-test('with no discovery the sign-in addresses are asked for, checked, and saved', async () => {
+test('Medium: with no discovery the sign-in addresses are asked for, checked, and saved (bug: with discovery finding nothing the two addresses are not asked for, are accepted when they are not https, or Connect goes ahead without them)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub();
   hub.discoveries.set('tools.acme-internal.io', { found: false });
@@ -306,9 +294,7 @@ test('with no discovery the sign-in addresses are asked for, checked, and saved'
   });
 });
 
-// Bug: the hub refuses to start (no client ID, no registration) and the dialog says nothing, or
-// still opens a tab. Tier: Medium.
-test('a refused start is shown in the foot and opens nothing', async () => {
+test('Medium: a refused start is shown in the foot and opens nothing (bug: the hub refuses to start (no client ID, no registration) and the dialog says nothing, or still opens a tab)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub();
   hub.startRefusal = 'Cannot start: the server offers no dynamic client registration.';
@@ -326,9 +312,7 @@ test('a refused start is shown in the foot and opens nothing', async () => {
   expect(within(dialog).getByRole('button', { name: 'Save and connect' })).toBeDefined();
 });
 
-// Bug: a connected server's dialog shows no expiry or sign-in time, Disconnect applies at once
-// instead of on Save, or Save sends the sign-in when nothing changed. Tier: Medium.
-test('a connected server shows its expiry, and Disconnect is applied on Save', async () => {
+test("Medium: a connected server shows its expiry, and Disconnect is applied on Save (bug: a connected server's dialog shows no expiry or sign-in time, Disconnect applies at once instead of on Save, or Save sends the sign-in when nothing changed)", async () => {
   const user = userEvent.setup({ delay: null });
   const expires = new Date(Date.now() + 3_600_000);
   const hub = fakeMcpHub([
@@ -355,9 +339,7 @@ test('a connected server shows its expiry, and Disconnect is applied on Save', a
   expect(lastBody(hub.requests, 'PATCH', '/mcp-servers/1')).toEqual({ oauth: null });
 });
 
-// Bug: an access token the provider stopped renewing still reads Connected, in the dialog or on the
-// card. Tier: Medium.
-test('an expired sign-in says so in the dialog and on the card', async () => {
+test('Medium: an expired sign-in says so in the dialog and on the card (bug: an access token the provider stopped renewing still reads Connected, in the dialog or on the card)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub([
     connectedServer({ oauthExpiresAt: '2026-11-30T09:12:00.000Z', oauthRenewable: false }),
@@ -370,9 +352,7 @@ test('an expired sign-in says so in the dialog and on the card', async () => {
   expect(within(dialog).getByRole('button', { name: 'Save and connect again' })).toBeDefined();
 });
 
-// Bug: the provider's callback lands on /settings/mcp and the owner sees nothing of the result.
-// Tier: Medium.
-test('the callback’s redirect shows its result: the server’s dialog, or a notice with no server', async () => {
+test("Medium: the callback’s redirect shows its result: the server’s dialog, or a notice with no server (bug: the provider's callback lands on /settings/mcp and the owner sees nothing of the result)", async () => {
   const hub = fakeMcpHub([connectedServer()]);
   render(<McpHarness transport={hub.transport} entry="/settings/mcp?oauth=connected&server=1" />);
   const dialog = await screen.findByRole('dialog', { name: 'Edit linear' });
@@ -390,9 +370,7 @@ test('the callback’s redirect shows its result: the server’s dialog, or a no
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-// Bug: a lookup the hub answers with a 502 reads as the hub itself failing ("not confirmed, reload"),
-// hiding the sentence that says the server could not be reached. Tier: Medium (an error path).
-test('a failed discovery lookup shows the hub’s own sentence, not a generic hub error', async () => {
+test('Medium: a failed discovery lookup shows the hub’s own sentence, not a generic hub error (bug: a lookup the hub answers with a 502 reads as the hub itself failing ("not confirmed, reload"), hiding the sentence that says the server could not be reached)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub();
   hub.discoverFailure = 'Cannot discover: could not reach the server to read its OAuth metadata';
@@ -404,9 +382,7 @@ test('a failed discovery lookup shows the hub’s own sentence, not a generic hu
   expect(notice.textContent).not.toContain('The hub hit an error');
 });
 
-// Bug: the callback of a failed reconnect opens the dialog of a server whose old sign-in still works,
-// and the dialog says Connected, so the failure the owner just saw is lost. Tier: Medium.
-test('a failed callback for a connected server shows the failure in its dialog', async () => {
+test('Medium: a failed callback for a connected server shows the failure in its dialog (bug: the callback of a failed reconnect opens the dialog of a server whose old sign-in still works, and the dialog says Connected, so the failure the owner just saw is lost)', async () => {
   const hub = fakeMcpHub([
     connectedServer({
       oauthConnectResult: {
@@ -428,9 +404,7 @@ test('a failed callback for a connected server shows the failure in its dialog',
   expect(within(dialog).queryByText(/^Connected/)).toBeNull();
 });
 
-// Bug: reopening the dialog soon after a Connect finished reads the status the cache kept from
-// while it was open, so the row says Waiting until the 10 minutes run out. Tier: Medium.
-test('a dialog reopened after a Connect finished does not wait for it again', async () => {
+test('Medium: a dialog reopened after a Connect finished does not wait for it again (bug: reopening the dialog soon after a Connect finished reads the status the cache kept from while it was open, so the row says Waiting until the 10 minutes run out)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub([connectedServer()]);
   hub.pendingUntil = new Date(Date.now() + 5 * 60_000).toISOString();
@@ -447,10 +421,7 @@ test('a dialog reopened after a Connect finished does not wait for it again', as
   expect(within(dialog).queryByText(/Waiting for you to sign in at/)).toBeNull();
 });
 
-// Bug: the "Connecting…" button only looks disabled (aria-disabled does not stop a click), so a
-// second press starts a second Connect: a second state at the hub and a second provider tab, and
-// only the last one's callback can finish. Tier: Medium.
-test('pressing Connecting… while a Connect is open starts nothing', async () => {
+test('Medium: pressing Connecting… while a Connect is open starts nothing (bug: the "Connecting…" button only looks disabled (aria-disabled does not stop a click), so a second press starts a second Connect: a second state at the hub and a second provider tab, and only the last one\'s callback can finish)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub();
   render(<McpHarness transport={hub.transport} />);
@@ -468,10 +439,7 @@ test('pressing Connecting… while a Connect is open starts nothing', async () =
   expect(windows.tabs).toHaveLength(1);
 });
 
-// Bug: a lookup the hub could not make (a 502) is remembered as asked, so leaving the Address field
-// again never retries it, and a server that does offer a sign-in keeps asking for a client ID.
-// Tier: Medium.
-test('a failed discovery lookup is asked again when the Address field is left again', async () => {
+test('Medium: a failed discovery lookup is asked again when the Address field is left again (bug: a lookup the hub could not make (a 502) is remembered as asked, so leaving the Address field again never retries it, and a server that does offer a sign-in keeps asking for a client ID)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub();
   hub.discoverFailure = 'Cannot discover: could not reach the server to read its OAuth metadata';
@@ -487,9 +455,7 @@ test('a failed discovery lookup is asked again when the Address field is left ag
   expect(within(dialog).queryByText(/Could not look for a sign-in at/)).toBeNull();
 });
 
-// Bug: Remove secret clears nothing on the hub, or applies before Save. Tier: Medium (a secret the
-// hub holds).
-test('Remove secret is applied on Save', async () => {
+test('Medium: Remove secret is applied on Save (bug: Remove secret clears nothing on the hub, or applies before Save)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub([connectedServer({ oauthClientSecretHeld: true })]);
   render(<McpHarness transport={hub.transport} />);
@@ -514,9 +480,7 @@ test('Remove secret is applied on Save', async () => {
   expect(listReads()).toBe(readsBeforeSave);
 });
 
-// Bug: switching from a key to OAuth drops the working key before the Connect succeeds, or leaves
-// OAuth when "No key" is chosen. Tier: Medium (a switch between two secrets).
-test('choosing OAuth keeps the key until the Connect succeeds; No key clears an OAuth sign-in', async () => {
+test('Medium: choosing OAuth keeps the key until the Connect succeeds; No key clears an OAuth sign-in (bug: switching from a key to OAuth drops the working key before the Connect succeeds, or leaves OAuth when "No key" is chosen)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub([mcpServerView(1, { name: 'slack' }), connectedServer({}, 2)]);
   render(<McpHarness transport={hub.transport} />);
@@ -541,10 +505,7 @@ test('choosing OAuth keeps the key until the Connect succeeds; No key clears an 
   expect(within(cardOf('linear')).getByText('OAuth not connected')).toBeDefined();
 });
 
-// Bug: Slack cannot connect because there is nowhere to enter the token path; Advanced hides a saved
-// value; a Registration URL does not make the client ID optional; its format is not checked.
-// Tier: Medium (settings a provider needs).
-test('Advanced holds token path and registration URL, opens on a saved value, and frees the client ID', async () => {
+test('Medium: Advanced holds token path and registration URL, opens on a saved value, and frees the client ID (bug: Slack cannot connect because there is nowhere to enter the token path; Advanced hides a saved value; a Registration URL does not make the client ID optional; its format is not checked)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeMcpHub();
   hub.discoveries.set('slack.com', { found: false });

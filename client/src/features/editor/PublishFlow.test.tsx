@@ -50,12 +50,7 @@ const openEditor = async (
   await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
 };
 
-// Medium tier (the Editor's publish flow, the exit test of card #520). Catches: the count of commits
-// not on GitHub missing, Push not posting or its refusal not shown in the hub's words with Dismiss,
-// focus dropping to the page when Open PR… goes away, the pushed state not showing without a reload, Open PR… not offered once pushed, the dialog not
-// prefilled from the latest commit or not sending title, base and description, and the pull
-// request's link missing afterwards.
-test('the owner sees what is not on GitHub, pushes it, opens a pull request and gets its link', async () => {
+test("Medium: the owner sees what is not on GitHub, pushes it, opens a pull request and gets its link (bug: the count of commits not on GitHub missing, Push not posting or its refusal not shown in the hub's words with Dismiss, focus dropping to the page when Open PR… goes away, the pushed state not showing without a reload, Open PR… not offered once pushed, the dialog not prefilled from the latest commit or not sending title, base and description, and the pull request's link missing afterwards)", async () => {
   const server = fakeProjectsServer({
     worktrees: [ownWorktree],
     publish: { 9: standing({}) },
@@ -105,9 +100,7 @@ test('the owner sees what is not on GitHub, pushes it, opens a pull request and 
   ]);
 });
 
-// Medium tier. Catches: a git group shown where the hub says the project has no GitHub repository,
-// which would offer a push the hub refuses.
-test('a project with no GitHub repository shows no git group', async () => {
+test('Medium: a project with no GitHub repository shows no git group (bug: a git group shown where the hub says the project has no GitHub repository, which would offer a push the hub refuses)', async () => {
   const server = fakeProjectsServer({
     worktrees: [ownWorktree],
     publish: { 9: standing({ github: false, unpushed: 3 }) },
@@ -120,9 +113,7 @@ test('a project with no GitHub repository shows no git group', async () => {
   expect(screen.queryByText(/not on GitHub/)).toBeNull();
 });
 
-// Medium tier (keyboard use of the git group). Catches: focus falling to the page when Push goes
-// away because the push left nothing to do on a branch that already has a pull request.
-test('focus stays in the git group when a push removes the Push button', async () => {
+test('Medium: focus stays in the git group when a push removes the Push button (bug: focus falling to the page when Push goes away because the push left nothing to do on a branch that already has a pull request)', async () => {
   const server = fakeProjectsServer({
     worktrees: [ownWorktree],
     publish: {

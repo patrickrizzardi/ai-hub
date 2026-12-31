@@ -15,9 +15,7 @@ const step: Step = {
     fixture.agent = await newAgent(db, await newUser(db, 'board-admin'), 'old');
   },
 
-  // Bug caught: a default of true (every old agent gains the power to assign and edit any card), or
-  // a column that accepts NULL.
-  afterUp: async (db) => {
+  afterUp: async function highDefaultTrueGivesOldAgentsBoardAdminOrColumnAcceptsNull(db) {
     expect(
       await db.rows(`SELECT "boardAdmin" FROM "agents" WHERE "id" = $1`, [fixture.agent]),
     ).toEqual([{ boardAdmin: false }]);
@@ -31,8 +29,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

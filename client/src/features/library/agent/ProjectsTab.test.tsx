@@ -25,6 +25,7 @@ const project = (id: number, name: string, extra: Partial<Project> = {}): Projec
   gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
+  pinPosition: null,
   createdAt: stamp,
   updatedAt: stamp,
   ...extra,
@@ -76,11 +77,7 @@ const sectionOf = (heading: string): Array<string> => {
   return names;
 };
 
-// Medium tier (authorization view: why an agent may use a project). Catches: a group project shown
-// as a box the owner can untick (it would only drop a direct link that does not exist), a project
-// reached both ways listed as group-only (its direct link then could not be removed), a count that
-// adds the two lists instead of counting each project once, and a missing way to the org chart.
-test('the tab groups projects by why they are there, locks the group ones, and counts each once', async () => {
+test('Medium: the tab groups projects by why they are there, locks the group ones, and counts each once (bug: a group project shown as a box the owner can untick (it would only drop a direct link that does not exist), a project reached both ways listed as group-only (its direct link then could not be removed), a count that adds the two lists instead of counting each project once, and a missing way to the org chart)', async () => {
   const user = userEvent.setup({ delay: null });
   const toggled: Array<[number, boolean]> = [];
   // ai-hub and scheduler-worker come only through Engineering; homelab-dashboard both ways; dotfiles directly
@@ -112,13 +109,14 @@ test('the tab groups projects by why they are there, locks the group ones, and c
   expect(toggled).toEqual([[3, false]]);
 });
 
-// High tier (pure counting that drives the tab count, the Linked chip and the summary). Catches: a
-// project reached both ways counted twice, or an agent with no group projects changing its count.
 test.each([
   { direct: [], group: [], count: 0 },
   { direct: [4], group: [], count: 1 },
   { direct: [], group: [1, 2], count: 2 },
   { direct: [3, 4], group: [1, 2, 3], count: 4 },
-])('counts $count projects for direct $direct and group $group', ({ direct, group, count }) => {
-  expect(effectiveProjectCount(direct, viaEngineering(...group))).toBe(count);
-});
+])(
+  'High: counts $count projects for direct $direct and group $group (bug: a project reached both ways counted twice, or an agent with no group projects changing its count)',
+  ({ direct, group, count }) => {
+    expect(effectiveProjectCount(direct, viaEngineering(...group))).toBe(count);
+  },
+);

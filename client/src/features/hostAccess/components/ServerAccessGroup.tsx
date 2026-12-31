@@ -15,13 +15,12 @@ import { useServers } from '../api/queries';
 import type { ServerRow } from '../api/types';
 import { loginOf } from '../logic/serverState';
 import { KeyDialog } from './KeyDialog';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 const cardLook =
   'flex flex-col gap-2.5 rounded-control bg-panel px-4 py-3.5 ring-1 ring-line ring-inset';
 const dashedLook =
   'flex flex-col items-start gap-2.5 rounded-control border border-dashed border-line-strong px-4 py-3.5';
-const linkLook = 'text-acc underline decoration-acc-dash underline-offset-2';
-
 const KeyCard = ({
   server,
   replacedAt,
@@ -124,7 +123,7 @@ export const ServerAccessGroup = (): ReactElement => {
           <b className="text-row font-medium">No servers yet</b>
           <p className="m-0 text-label leading-normal text-prose">
             Servers are added in{' '}
-            <Link to="/settings/toolchains#ssh" className={linkLook}>
+            <Link to="/settings/toolchains#ssh" className={LINK_CLASS_TIGHT}>
               Settings › Toolchains › SSH
             </Link>
             ; their keys then show here.

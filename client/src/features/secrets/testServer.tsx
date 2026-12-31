@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -27,6 +28,7 @@ import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { SettingsLayout } from '../settings/SettingsLayout';
 import { useSecretsSocket } from './api/useSecretsSocket';
 import { SecretsPage } from './SecretsPage';
+import { heldGate, json, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the secrets flows. The network is mocked at the HTTP boundary (the
@@ -118,14 +120,6 @@ export interface SecretsHub {
   /** The next `method path` request is answered with this status and JSON body instead. */
   readonly failNext: (method: string, path: string, status: number, body: unknown) => void;
 }
-
-const json = (body: unknown, status = 200): Response =>
-  status === 204
-    ? new Response(null, { status })
-    : new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
-      });
 
 const daysTo = (iso: string | null): number | null =>
   iso === null ? null : Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000);
@@ -524,10 +518,6 @@ export interface SecretsServer extends SecretsHub {
 }
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 /** The secrets hub in front of the Library's fake hub, which answers the projects and the rest. */
 export const fakeSecretsServer = (
@@ -544,10 +534,7 @@ export const fakeSecretsServer = (
     ...hub,
     library,
     holdNext: (method, path) => {
-      let release = (): void => undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: gate, release } = heldGate();
       holds.push({ method, path, gate });
       return release;
     },
@@ -609,13 +596,7 @@ export const SecretsHarness = ({
   /** The address the page opens at, `#hash` included. */
   readonly entry?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      given ??
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => given ?? testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

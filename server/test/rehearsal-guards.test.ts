@@ -23,8 +23,6 @@ import type { SweepStatus } from '../database/rehearsal-guards';
 const DATABASE = join(import.meta.dir, '../database');
 
 describe('assertScratchName', () => {
-  // Bug caught: a write (create, restore, migrate, drop) aimed at a database that is not a rehearsal
-  // scratch, above all the real one, or a name that breaks out of the SQL it is written into.
   test.each([
     ['refuses the real database name', 'hub', 'hub', true],
     ['refuses a scratch name that is the real name', 'hub_rehearsal_x', 'hub_rehearsal_x', true],
@@ -36,14 +34,16 @@ describe('assertScratchName', () => {
     ['refuses an upper-case letter', 'hub_rehearsal_A', 'hub', true],
     ['refuses a quote', 'hub_rehearsal_1"; DROP DATABASE "hub', 'hub', true],
     ['admits a scratch name', 'hub_rehearsal_20261101_210507_ab12cd34', 'hub', false],
-  ])('%s', (_case, scratch, real, refused) => {
-    const check = (): void => assertScratchName(scratch, real);
-    if (refused) expect(check).toThrow('Refusing');
-    else expect(check).not.toThrow();
-  });
+  ])(
+    'High: %s (bug: a write (create, restore, migrate, drop) aimed at a database that is not a rehearsal scratch, above all the real one, or a name that breaks out of the SQL it is written into)',
+    (_case, scratch, real, refused) => {
+      const check = (): void => assertScratchName(scratch, real);
+      if (refused) expect(check).toThrow('Refusing');
+      else expect(check).not.toThrow();
+    },
+  );
 
-  // Bug caught: the generated name failing its own guard, so every rehearsal refuses to start.
-  test('admits the name it generates', () => {
+  test('High: admits the name it generates (bug: the generated name failing its own guard, so every rehearsal refuses to start)', () => {
     const name = scratchName(new Date('2026-11-01T21:05:07.199Z'));
     expect(() => assertScratchName(name, 'hub')).not.toThrow();
     expect(name).toStartWith('hub_rehearsal_20261101_210507_');
@@ -52,8 +52,6 @@ describe('assertScratchName', () => {
 
 describe('sweepStatus', () => {
   const now = new Date('2026-11-01T21:05:07.000Z');
-  // Bug caught: the sweep dropping the scratch of a run beside it (created, not yet connected to),
-  // a prefixed database nobody can date, or anything that is not a scratch, the real one above all.
   test.each([
     ['keeps one made a second ago', 'hub_rehearsal_20261101_210506_ab12cd34', 'recent'],
     [
@@ -76,18 +74,19 @@ describe('sweepStatus', () => {
     ],
     ['never touches another prefix', 'hub_test_20261031_210507_x', 'other'],
     ['never touches the real database', 'hub', 'other'],
-  ] as Array<[string, string, SweepStatus]>)('%s', (_case, name, status) => {
-    expect(sweepStatus(name, 'hub', now)).toBe(status);
-  });
+  ] as Array<[string, string, SweepStatus]>)(
+    'High: %s (bug: the sweep dropping the scratch of a run beside it (created, not yet connected to), a prefixed database nobody can date, or anything that is not a scratch, the real one above all)',
+    (_case, name, status) => {
+      expect(sweepStatus(name, 'hub', now)).toBe(status);
+    },
+  );
 
-  // Bug caught: the sweep dropping the real database when it carries the scratch prefix.
-  test('never touches the real database even when it carries the prefix', () => {
+  test('High: never touches the real database even when it carries the prefix (bug: the sweep dropping the real database when it carries the scratch prefix)', () => {
     const name = 'hub_rehearsal_20261031_210507_x';
     expect(sweepStatus(name, name, now)).toBe('other');
   });
 
-  // Bug caught: the chain test's sweep dropping a rehearsal scratch, or a rehearsal's a chain one.
-  test('applies one prefix at a time', () => {
+  test("High: applies one prefix at a time (bug: the chain test's sweep dropping a rehearsal scratch, or a rehearsal's a chain one)", () => {
     const chain = `${CHAIN_PREFIX}20261031_210507_ab12cd34`;
     expect(sweepStatus(chain, 'hub', now, CHAIN_PREFIX)).toBe('leftover');
     expect(sweepStatus(chain, 'hub', now)).toBe('other');
@@ -97,8 +96,6 @@ describe('sweepStatus', () => {
 
 describe('assertDistinct', () => {
   const real = { name: 'hub', oid: 16_384, systemId: '7400000000000000001' };
-  // Bug caught: the scratch connection resolving to the real database (a name mix-up, or the same
-  // database reached by two names), so the migrations run on the real data.
   test.each([
     ['refuses the same database', { ...real }, true],
     ['refuses the same oid on the same server', { ...real, name: 'hub_rehearsal_1' }, true],
@@ -113,18 +110,19 @@ describe('assertDistinct', () => {
       { ...real, name: 'hub_rehearsal_1', systemId: '1' },
       false,
     ],
-  ])('%s', (_case, scratch, refused) => {
-    const check = (): void => assertDistinct(real, scratch);
-    if (refused) expect(check).toThrow('Refusing');
-    else expect(check).not.toThrow();
-  });
+  ])(
+    'High: %s (bug: the scratch connection resolving to the real database (a name mix-up, or the same database reached by two names), so the migrations run on the real data)',
+    (_case, scratch, refused) => {
+      const check = (): void => assertDistinct(real, scratch);
+      if (refused) expect(check).toThrow('Refusing');
+      else expect(check).not.toThrow();
+    },
+  );
 });
 
 describe('pendingMigrations', () => {
   const onDisk = ['0-a', '1-b', '2-c'];
   const stampedOnDisk = ['0-a', '2026_12_22_090000_early', '2026_12_22_100000_late'];
-  // Bug caught: a database migrated by a newer checkout (or a renamed migration) rehearsed as if
-  // nothing were pending, or as if only the files it lacks were.
   test.each([
     ['pends what the record lacks, in file order', ['0-a'], { pending: ['1-b', '2-c'], ahead: [] }],
     ['pends nothing on an up-to-date record', onDisk, { pending: [], ahead: [] }],
@@ -134,9 +132,12 @@ describe('pendingMigrations', () => {
       ['0-a', '1-old'],
       { pending: ['1-b', '2-c'], ahead: ['1-old'] },
     ],
-  ])('%s', (_case, recorded, expected) => {
-    expect(pendingMigrations(onDisk, new Set(recorded))).toEqual(expected);
-  });
+  ])(
+    'High: %s (bug: a database migrated by a newer checkout (or a renamed migration) rehearsed as if nothing were pending, or as if only the files it lacks were)',
+    (_case, recorded, expected) => {
+      expect(pendingMigrations(onDisk, new Set(recorded))).toEqual(expected);
+    },
+  );
 
   test('High: a stamped migration older than one the database recorded is still pending', () => {
     expect(pendingMigrations(stampedOnDisk, new Set(['0-a', '2026_12_22_100000_late']))).toEqual({
@@ -147,10 +148,6 @@ describe('pendingMigrations', () => {
 });
 
 describe('redactError', () => {
-  // Bug caught: a failed migration printing a cell of the real database, which Postgres quotes in
-  // its message (a cast or range failure), puts in DETAIL (the row a constraint refused), or prints
-  // unquoted (the bytes of an invalid encoding); review round 3 found a value holding a double
-  // quote leaving a fragment when quotes were paired.
   const errno = { errno: -32, syscall: 'write' };
   test.each([
     [
@@ -209,11 +206,14 @@ describe('redactError', () => {
       Object.assign(new Error('read ECONNRESET secret'), { code: 'ECONNRESET' }),
       'connection error ECONNRESET: <removed>',
     ],
-  ])('%s', (_case, error, printed) => {
-    expect(redactError(error)).toBe(printed);
-    expect(redactError(error)).not.toContain('secret');
-    expect(redactError(error)).not.toMatch(/0x[0-9a-f]{2}/);
-  });
+  ])(
+    'High: %s (bug: a failed migration printing a cell of the real database, which Postgres quotes in its message (a cast or range failure), puts in DETAIL (the row a constraint refused), or prints unquoted (the bytes of an invalid encoding); review round 3 found a value holding a double quote leaving a fragment when quotes were paired)',
+    (_case, error, printed) => {
+      expect(redactError(error)).toBe(printed);
+      expect(redactError(error)).not.toContain('secret');
+      expect(redactError(error)).not.toMatch(/0x[0-9a-f]{2}/);
+    },
+  );
 });
 
 // A process with nowhere to connect to: a guard that fails to fire meets a refused connection, not
@@ -245,8 +245,6 @@ const spawn = async (
 };
 
 describe('the rehearsal commands', () => {
-  // Bug caught: a write path of the rehearsal (create, migrate, drop) that does not check the name
-  // it was given before it connects, so `rehearse.ts drop hub` would drop the real database.
   test.each([
     ['prepare refuses the real database name', 'prepare', 'hub'],
     ['prepare refuses a name without the prefix', 'prepare', 'other'],
@@ -254,14 +252,16 @@ describe('the rehearsal commands', () => {
     ['run refuses a name without the prefix', 'run', 'other'],
     ['drop refuses the real database name', 'drop', 'hub'],
     ['drop refuses a name without the prefix', 'drop', 'other'],
-  ])('%s', async (_case, command, name) => {
-    const { exitCode, output } = await spawn([join(DATABASE, 'rehearse.ts'), command, name]);
-    expect(output).toContain('Refusing');
-    expect(exitCode).toBe(2);
-  });
+  ])(
+    'High: %s (bug: a write path of the rehearsal (create, migrate, drop) that does not check the name it was given before it connects, so `rehearse.ts drop hub` would drop the real database)',
+    async (_case, command, name) => {
+      const { exitCode, output } = await spawn([join(DATABASE, 'rehearse.ts'), command, name]);
+      expect(output).toContain('Refusing');
+      expect(exitCode).toBe(2);
+    },
+  );
 
-  // Bug caught: a prefixed name that is also the real database's name getting through.
-  test('drop refuses a prefixed name that is the real database name', async () => {
+  test("High: drop refuses a prefixed name that is the real database name (bug: a prefixed name that is also the real database's name getting through)", async () => {
     const name = 'hub_rehearsal_20261101_210507_ab12cd34';
     const { exitCode, output } = await spawn([join(DATABASE, 'rehearse.ts'), 'drop', name], {
       POSTGRES_DB: name,
@@ -274,10 +274,7 @@ describe('the rehearsal commands', () => {
 });
 
 describe('the rehearsal never rolls a migration back', () => {
-  // Bug caught: the rollback runner loading inside a rehearsal (imported by a module the rehearsal
-  // grows, or started as a child process), where it would undo a migration on whatever database it
-  // reaches.
-  test('the rollback entry refuses to run under the rehearsal marker', async () => {
+  test('High: the rollback entry refuses to run under the rehearsal marker (bug: the rollback runner loading inside a rehearsal (imported by a module the rehearsal grows, or started as a child process), where it would undo a migration on whatever database it reaches)', async () => {
     const { exitCode, output } = await spawn([join(DATABASE, 'rollback.ts')], {
       [REHEARSAL_MARKER]: '1',
     });
@@ -285,9 +282,7 @@ describe('the rehearsal never rolls a migration back', () => {
     expect(exitCode).not.toBe(0);
   });
 
-  // Bug caught: rehearse.ts, or any module it loads (statically, by a dynamic import(), or as a
-  // migration or step it runs), importing the rollback runner at all.
-  test('no module the rehearsal loads imports the rollback runner', async () => {
+  test('High: no module the rehearsal loads imports the rollback runner (bug: rehearse.ts, or any module it loads (statically, by a dynamic import(), or as a migration or step it runs), importing the rollback runner at all)', async () => {
     const transpiler = new Bun.Transpiler({ loader: 'ts' });
     const roots = [
       join(DATABASE, 'rehearse.ts'),

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
+import { newAgents } from './seeds';
 import type { Harness } from './harness';
 
 /*
@@ -20,22 +21,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await h.stop();
 });
-
-// Agents made in one insert, for a test that is not about the agent routes.
-const newAgents = async (user: number, names: Array<string>): Promise<Array<number>> => {
-  const { default: Agent } = await import('../database/models/Agent');
-  const made = await Agent.bulkCreate(
-    names.map((name) => ({
-      userId: user,
-      name,
-      description: null,
-      definition: `You are ${name}.`,
-      defaultModel: 'haiku' as const,
-      defaultEffort: 'low' as const,
-    })),
-  );
-  return made.map((agent) => Number(agent.id));
-};
 
 interface World {
   user: number;
@@ -100,10 +85,7 @@ describe('the org chart over REST', () => {
     return { down, drawn: await line(world.user, world.chief, world.lead) };
   };
 
-  // Medium tier. Bug caught: a seat write that does not answer with the full row (the client swaps
-  // it in with no refetch), a second seat for a placed agent let in or refused without the reason,
-  // or a PATCH that clears the fields it did not name.
-  test('places seats, refuses a second seat for an agent, and edits one field', async () => {
+  test('Medium: places seats, refuses a second seat for an agent, and edits one field (bug: a seat write that does not answer with the full row (the client swaps it in with no refetch), a second seat for a placed agent let in or refused without the reason, or a PATCH that clears the fields it did not name)', async () => {
     const user = await h.newUser();
     const [chief, worker] = await newAgents(user, ['Chief', 'Worker']);
     const [placed, workerPlaced] = await Promise.all([
@@ -128,11 +110,7 @@ describe('the org chart over REST', () => {
     });
   });
 
-  // Medium tier. Bug caught: an owner line draw that does not answer with the full row, a second
-  // owner line to one seat let in or refused without the reason, an owner line refused on a seat that
-  // also has a delegate line in, a chart read missing the owner lines or the owner's name, or an
-  // owner line that cannot be removed.
-  test('draws one owner line to a seat, refuses a second, reads it and removes it', async () => {
+  test("Medium: draws one owner line to a seat, refuses a second, reads it and removes it (bug: an owner line draw that does not answer with the full row, a second owner line to one seat let in or refused without the reason, an owner line refused on a seat that also has a delegate line in, a chart read missing the owner lines or the owner's name, or an owner line that cannot be removed)", async () => {
     const world = take();
     const { user } = world;
     // the lead has a delegate line in from the chief and may report to the owner as well, once
@@ -156,11 +134,7 @@ describe('the org chart over REST', () => {
     expect((await h.api(user, 'GET', '/api/v1/org')).json.ownerLines).toEqual([]);
   });
 
-  // Medium tier. Bug caught: a line draw that does not answer with the full row, a closing checklist
-  // switch not defaulting to on, a loop let through or refused without the reason, a consult line up
-  // the chain refused, or a second delegate line onto a seat refused or replacing the first (its
-  // line deleted or its settings lost).
-  test('draws delegate and consult lines, refuses a loop with the reason, keeps a first leader', async () => {
+  test('Medium: draws delegate and consult lines, refuses a loop with the reason, keeps a first leader (bug: a line draw that does not answer with the full row, a closing checklist switch not defaulting to on, a loop let through or refused without the reason, a consult line up the chain refused, or a second delegate line onto a seat refused or replacing the first (its line deleted or its settings lost))', async () => {
     const world = take();
     const { user } = world;
     const { down, drawn } = await chain(world);
@@ -194,10 +168,7 @@ describe('the org chart over REST', () => {
     ]);
   });
 
-  // Medium tier. Bug caught: a seat on its own refused under the lead, a line up the levels let
-  // through or refused without the reason, or, with two leaders on the worker, a line back to either
-  // let through.
-  test('refuses a line up the levels with the reason and lets a seat on its own go under a lead', async () => {
+  test('Medium: refuses a line up the levels with the reason and lets a seat on its own go under a lead (bug: a seat on its own refused under the lead, a line up the levels let through or refused without the reason, or, with two leaders on the worker, a line back to either let through)', async () => {
     const world = take();
     const { user } = world;
     await chain(world);
@@ -220,11 +191,7 @@ describe('the org chart over REST', () => {
     ]);
   });
 
-  // Medium tier. Bug caught: a PATCH that clears the fields it did not name, a switch flipped on a
-  // line under a led seat refused by the level rule (judged against its own old line), a back brief
-  // let on for a consult line or refused without the reason, or a line turned round judged against
-  // its own old self.
-  test('edits a line: a switch, the refusal with its reason, and turning it round', async () => {
+  test('Medium: edits a line: a switch, the refusal with its reason, and turning it round (bug: a PATCH that clears the fields it did not name, a switch flipped on a line under a led seat refused by the level rule (judged against its own old line), a back brief let on for a consult line or refused without the reason, or a line turned round judged against its own old self)', async () => {
     const world = take();
     const { user } = world;
     const { down, drawn } = await chain(world);
@@ -258,9 +225,7 @@ describe('the org chart over REST', () => {
     });
   });
 
-  // Medium tier. Bug caught: a deleted seat's lines left in the chart, or another seat's lines
-  // taken with it.
-  test('removes a seat and the lines on it, and no others', async () => {
+  test("Medium: removes a seat and the lines on it, and no others (bug: a deleted seat's lines left in the chart, or another seat's lines taken with it)", async () => {
     const world = take();
     const { user } = world;
     const { down } = await chain(world);
@@ -280,10 +245,7 @@ describe('the org chart over REST', () => {
     ]);
   });
 
-  // High tier (authorization: a loop would let each agent dispatch the other). Bug caught: two
-  // opposite delegate lines drawn at once both passing the loop check, each against a chart that
-  // did not have the other yet; the database alone cannot see a loop across two rows.
-  test('lets only one of two opposite delegate lines drawn at once in', async () => {
+  test('High: lets only one of two opposite delegate lines drawn at once in (bug: two opposite delegate lines drawn at once both passing the loop check, each against a chart that did not have the other yet; the database alone cannot see a loop across two rows)', async () => {
     const user = await h.newUser();
     const agents = await newAgents(user, ['A', 'B']);
     const [a, b] = await Promise.all(
@@ -307,10 +269,7 @@ describe('the org chart over REST', () => {
     }
   });
 
-  // High tier (authorization), one negative per resource. Bug caught: a user reading, changing or
-  // deleting another user's seat, line or owner line, placing another user's agent, drawing a line
-  // between another user's seats or an owner line to one, or reading another user's name; or a refusal that tells someone else's row apart from a missing one.
-  test("keeps one user's chart out of another's reach", async () => {
+  test("High: keeps one user's chart out of another's reach (bug: a user reading, changing or deleting another user's seat, line or owner line, placing another user's agent, drawing a line between another user's seats or an owner line to one, or reading another user's name; or a refusal that tells someone else's row apart from a missing one)", async () => {
     const owner = await h.newUser();
     const stranger = await h.newUser();
     const [mine, alsoMine] = await newAgents(owner, ['Mine', 'Also']);
@@ -406,9 +365,7 @@ describe('an approved org change that changes a line kind', () => {
 });
 
 describe('verifier lists and deleted agents', () => {
-  // Medium tier. Bug: an agent's delete left its id on the org's list and a plan's own list, so the
-  // client's save of the list it was given (PUT /org/verifiers, PATCH /plans/:id) was refused.
-  test("an agent's delete takes it off both lists, and both save back unchanged", async () => {
+  test("Medium: an agent's delete takes it off both lists, and both save back unchanged (bug: an agent's delete left its id on the org's list and a plan's own list, so the client's save of the list it was given (PUT /org/verifiers, PATCH /plans/:id) was refused)", async () => {
     const user = await h.newUser();
     const [gone = 0, kept = 0] = await newAgents(user, ['Gone', 'Kept']);
     expect(
@@ -446,10 +403,7 @@ describe('verifier lists and deleted agents', () => {
     expect([putBack.status, patchBack.status]).toEqual([200, 200]);
   });
 
-  // Medium tier, cross-user. Bug: a list stored before the delete fix, holding an id that is not the
-  // owner's agent (here another user's), is answered as it is stored, or filtered by whether the
-  // agent exists rather than whose it is, so the id reaches the client and its save is refused.
-  test("a stored list answers only the owner's agents", async () => {
+  test("Medium: a stored list answers only the owner's agents (bug: a list stored before the delete fix, holding an id that is not the owner's agent (here another user's), is answered as it is stored, or filtered by whether the agent exists rather than whose it is, so the id reaches the client and its save is refused)", async () => {
     const [owner, stranger] = [await h.newUser(), await h.newUser()];
     const [mine = 0] = await newAgents(owner, ['Mine']);
     const [theirs = 0] = await newAgents(stranger, ['Theirs']);

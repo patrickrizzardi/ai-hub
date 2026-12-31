@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -76,7 +77,7 @@ export const SelectionBar = ({
         <div className="mt-2.5 border-t border-line pt-2.5">
           <RejectReason
             question="Why reject these? One reason covers every selected lesson; it is kept on each."
-            confirmLabel={`Reject ${count} lesson${count === 1 ? '' : 's'}`}
+            confirmLabel={`Reject ${plural(count, 'lesson')}`}
             onCancel={() => setRejecting(false)}
             onConfirm={(reason) => {
               setRejecting(false);

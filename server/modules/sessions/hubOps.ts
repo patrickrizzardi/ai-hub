@@ -58,7 +58,8 @@ import { reservePlaces } from './places';
 import { pausedAll } from './allHold';
 import { flushed } from './heldStore';
 import { busyFor, holdFlagsOf, isBusy, runningTurn, sendInto } from './turns';
-import { escapePromptText } from '../notes/promptText';
+import { idLabel } from '../notes/promptText';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * The hub operations behind the hub tools (claude/tools/), bound to the session whose agent calls
@@ -171,7 +172,7 @@ export interface HubContext extends HubCaller {
   ) => Promise<void>;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 const notFound = (): HubToolError => new HubToolError('No such session');
 
@@ -252,7 +253,7 @@ const addressable = async (
 };
 
 const agentList = (targets: Array<DelegateTarget>): string =>
-  targets.map(({ name, agentId }) => `${escapePromptText(name)} (agentId ${agentId})`).join(', ');
+  targets.map(({ name, agentId }) => idLabel(name, 'agent', agentId)).join(', ');
 
 // The seat of a new agent the caller may dispatch, or a refusal naming those it may.
 const dispatchable = ({ seated, targets }: DelegateReach, agentId: number): DelegateTarget => {

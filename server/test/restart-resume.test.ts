@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import type { startTurn } from '../modules/claude/execute';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * What a hub restart does with the sessions whose run it cut (modules/sessions/restartResume.ts), over
@@ -115,13 +116,8 @@ afterEach(async () => {
   await updateHubSettings({ maxRunningSessions: null });
 });
 
-const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 interface World {
   user: number;
@@ -204,12 +200,7 @@ const restart = async (
 const RESTART_NOTE = 'The hub restarted';
 
 describe('sessions whose run a restart cut', () => {
-  // Bug caught (card #856): a session running when the hub restarted sat idle until someone
-  // messaged it. Each session: running and not held starts once with the restart's note; one that
-  // is held (the owner's Pause) waits for Resume with the note held, as #97 built; one whose run
-  // had ended, a retired one and one whose agent is gone start nothing, and none of them fails the
-  // start of the rest.
-  test('starts the unheld cut session once; held, ended, retired and agentless ones stay idle', async () => {
+  test("High: starts the unheld cut session once; held, ended, retired and agentless ones stay idle (bug: a session running when the hub restarted sat idle until someone messaged it. Each session: running and not held starts once with the restart's note; one that is held (the owner's Pause) waits for Resume with the note held, as #97 built; one whose run had ended, a retired one and one whose agent is gone start nothing, and none of them fails the start of the rest (card #856))", async () => {
     const w = await setUp();
     const cut = await endedSession(w, 'work one');
     const held = await endedSession(w, 'work two');
@@ -247,13 +238,7 @@ describe('sessions whose run a restart cut', () => {
     expect(added(held)[0]?.prompt).toContain(RESTART_NOTE);
   });
 
-  // Bug caught (card #856): a restarted worker's report was lost, since who is owed it lives in
-  // process memory (reports.ts) and the restart emptied it, so the lead that dispatched the worker
-  // never heard back. The lead's idle session gets exactly one wake-up with the worker's report
-  // when the restarted run finishes, whether or not the worker's earlier work was reported already:
-  // a run the hub restarts is no run of the owner's, so every report is owed to the lead (card
-  // #1688, which dropped "a worker already reported reports to nobody" for hub-started runs).
-  test('each restarted worker reports to its lead once, whether it had reported before or not', async () => {
+  test("High: each restarted worker reports to its lead once, whether it had reported before or not (bug: a restarted worker's report was lost, since who is owed it lives in process memory (reports.ts) and the restart emptied it, so the lead that dispatched the worker never heard back. The lead's idle session gets exactly one wake-up with the worker's report when the restarted run finishes, whether or not the worker's earlier work was reported already: a run the hub restarts is no run of the owner's, so every report is owed to the lead (card #1688, which dropped \"a worker already reported reports to nobody\" for hub-started runs) (card #856))", async () => {
     const w = await setUp();
     const lead = await endedSession(w, 'lead');
     const owing = await workerWhoseLeadIsSetAfterItsFirstRun(w, 'work for the lead', lead);
@@ -289,11 +274,7 @@ describe('sessions whose run a restart cut', () => {
     }
   });
 
-  // High tier (data a lead is owed). Bug caught (card #1688, lead handed off): the restart restored
-  // the dispatcher of a cut worker to its raw parent, and the hand-off chain that carries a report
-  // on to the lead's successor lives in process memory, which the restart emptied, so a report owed
-  // to a handed-off lead went to the retired lead. The stored hand-off names the successor.
-  test('a restarted worker of a handed-off lead reports to the lead’s successor', async () => {
+  test("High: a restarted worker of a handed-off lead reports to the lead’s successor (bug: the restart restored the dispatcher of a cut worker to its raw parent, and the hand-off chain that carries a report on to the lead's successor lives in process memory, which the restart emptied, so a report owed to a handed-off lead went to the retired lead. The stored hand-off names the successor (card #1688, lead handed off))", async () => {
     const w = await setUp();
     const lead = await endedSession(w, 'lead');
     const successor = await endedSession(w, 'successor');
@@ -320,11 +301,7 @@ describe('sessions whose run a restart cut', () => {
     expect(runsOf(lead)).toHaveLength(leadRunsBefore);
   });
 
-  // Bug caught (card #856): a cut session that found no place under the running limit was logged
-  // and left idle for good ("they all didn't resume"); started all at once they could also pass the
-  // limit. With the limit at 3 and five cut sessions whose runs stay open, three start at once, the
-  // limit is not exceeded, and the other two start, once each, as the first runs end.
-  test('cut sessions beyond the running limit start as places free up', async () => {
+  test('High: cut sessions beyond the running limit start as places free up (bug: a cut session that found no place under the running limit was logged and left idle for good ("they all didn\'t resume"); started all at once they could also pass the limit. With the limit at 3 and five cut sessions whose runs stay open, three start at once, the limit is not exceeded, and the other two start, once each, as the first runs end (card #856))', async () => {
     const w = await setUp();
     const sessions: Array<string> = [];
     for (let count = 0; count < 5; count += 1)
@@ -358,11 +335,7 @@ describe('sessions whose run a restart cut', () => {
     expect(turns.runningCount(w.user)).toBeLessThanOrEqual(3);
   });
 
-  // Bug caught (card #856): a cut session waiting for a place that was then paused was dropped from
-  // the waiting list with no carry-on held, so its Resume started nothing and it never went on.
-  // Limit 1, two cut sessions: one starts, one waits; the waiting one is paused; a place frees and
-  // nothing starts for it, its carry-on held; its Resume starts it once with the note.
-  test('a waiting cut session paused before a place frees is started once by its Resume', async () => {
+  test('High: a waiting cut session paused before a place frees is started once by its Resume (bug: a cut session waiting for a place that was then paused was dropped from the waiting list with no carry-on held, so its Resume started nothing and it never went on. Limit 1, two cut sessions: one starts, one waits; the waiting one is paused; a place frees and nothing starts for it, its carry-on held; its Resume starts it once with the note (card #856))', async () => {
     const w = await setUp();
     const first = await endedSession(w, 'work first');
     const second = await endedSession(w, 'work second');

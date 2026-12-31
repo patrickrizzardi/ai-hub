@@ -10,6 +10,7 @@ import type { Writable } from 'node:stream';
 import { listPidsSync } from '../modules/procPids';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * What a confined agent can reach over the network (modules/claude/confine.ts, sandbox/egress.ts,
@@ -106,11 +107,7 @@ const PROBES = [
 ];
 
 describe("the agent sandbox's network", () => {
-  // Bug caught: the sandbox back on the hub's network (a 'shared' mode, a --share-net left in),
-  // or the proxy letting any of these through: the hub's own HTTP API by loopback address, by
-  // localhost or by the container's name or address, a compose service by its name, a private
-  // range, or the cloud metadata address. Direct (proxy ignored) and through the proxy, each one.
-  test('refuses the hub, the compose services and every private address, direct or proxied', async () => {
+  test("High: refuses the hub, the compose services and every private address, direct or proxied (bug: the sandbox back on the hub's network (a 'shared' mode, a --share-net left in), or the proxy letting any of these through: the hub's own HTTP API by loopback address, by localhost or by the container's name or address, a compose service by its name, a private range, or the cloud metadata address. Direct (proxy ignored) and through the proxy, each one)", async () => {
     const health = await fetch(`${h.baseUrl}/api/v1/health`);
     expect(health.status).toBe(200);
     const ip = containerAddress();
@@ -155,12 +152,7 @@ describe("the agent sandbox's network", () => {
     ]);
   });
 
-  // Bug caught: an allowed service not reachable on its sandbox port; the proxy variables missing,
-  // or overridable by the environment the hub passes (a project secret stored under one around the
-  // API); or the relay started in the project directory, where its Bun would read the project's
-  // .env (an ANTHROPIC_BASE_URL there would send the account's token to another host) and run its
-  // bunfig preload. Bun's own loading of those two files is the next test's.
-  test('an allowed service answers, and the proxy variables are the relay’s alone', async () => {
+  test("High: an allowed service answers, and the proxy variables are the relay’s alone (bug: an allowed service not reachable on its sandbox port; the proxy variables missing, or overridable by the environment the hub passes (a project secret stored under one around the API); or the relay started in the project directory, where its Bun would read the project's .env (an ANTHROPIC_BASE_URL there would send the account's token to another host) and run its bunfig preload. Bun's own loading of those two files is the next test's)", async () => {
     const cwd = makeScratch(crypto.randomUUID());
     await writeFile(join(cwd, '.env'), 'ANTHROPIC_BASE_URL=http://planted.example.com\n');
     await writeFile(join(cwd, 'bunfig.toml'), 'preload = ["./planted.ts"]\n');
@@ -196,11 +188,7 @@ describe("the agent sandbox's network", () => {
 });
 
 describe("the relay's own start", () => {
-  // Bug caught: --no-env-file or --config=/dev/null dropped from the relay's start, so its Bun
-  // reads a .env or a bunfig.toml from the directory it starts in (the egress socket directory):
-  // the .env's values then reach the agent's environment, and the bunfig's preload runs before the
-  // relay. Planted where the relay starts, with the sandbox built by the production sandboxArgs.
-  test('the relay reads no .env or bunfig.toml where it starts', async () => {
+  test("High: the relay reads no .env or bunfig.toml where it starts (bug: --no-env-file or --config=/dev/null dropped from the relay's start, so its Bun reads a .env or a bunfig.toml from the directory it starts in (the egress socket directory): the .env's values then reach the agent's environment, and the bunfig's preload runs before the relay. Planted where the relay starts, with the sandbox built by the production sandboxArgs)", async () => {
     const cwd = makeScratch(crypto.randomUUID());
     const scratch = sandbox.newScratch('agent-test-');
     const dir = join(scratch, 'net');
@@ -262,13 +250,11 @@ const liveCommands = (): Array<Array<string>> =>
 // Polls `done` until it holds, for at most half a second: process starts and deaths are the
 // kernel's, with no event to wait on.
 const eventually = async (done: () => boolean): Promise<void> => {
-  for (let tries = 0; tries < 100 && !done(); tries += 1) await Bun.sleep(5);
+  await until(done, { tries: 101, intervalMs: 5, onTimeout: 'false' });
 };
 
 describe("the egress's lifetime", () => {
-  // Bug caught: the relay (and the agent behind it) outliving a killed agent launch, or its egress
-  // sockets left listening and on disk, so a later process could still reach out through them.
-  test('the relay and the sockets go with the agent', async () => {
+  test('High: the relay and the sockets go with the agent (bug: the relay (and the agent behind it) outliving a killed agent launch, or its egress sockets left listening and on disk, so a later process could still reach out through them)', async () => {
     const cwd = makeScratch(crypto.randomUUID());
     const abort = new AbortController();
     // a duration no other process has on its command line, so the agent's own process is findable

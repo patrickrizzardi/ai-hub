@@ -132,10 +132,7 @@ const untilBooted = async (count: number): Promise<void> => {
   expect(handles.length).toBe(count);
 };
 
-// Bug caught: the pool never reusing a handle (every pick boots a CLI, as before), or reusing one
-// across agents (the system prompt is an agent's rules) or accounts (the token is the account's),
-// which would answer one agent's message from another agent's rule index or on another account.
-test('a pick reuses the warm handle of its token and rules, and no other', async () => {
+test("Medium: a pick reuses the warm handle of its token and rules, and no other (bug: the pool never reusing a handle (every pick boots a CLI, as before), or reusing one across agents (the system prompt is an agent's rules) or accounts (the token is the account's), which would answer one agent's message from another agent's rule index or on another account)", async () => {
   expect(await pickAs('token-a', 'Alpha rule')).toEqual([3]);
   expect(cold).toBe(1);
   await untilBooted(1);
@@ -153,10 +150,8 @@ test('a pick reuses the warm handle of its token and rules, and no other', async
   expect(handles[1]?.queries).toBe(0);
 });
 
-// Bug caught: a crashed warm process (it died while idle, or its stream fails or ends with no
-// result) failing the pick, which would cost the message its rules until the idle limit.
 test.each(['throws', 'ends'] as const)(
-  'a warm handle that %s costs the pick nothing: it answers through a cold boot',
+  'Medium: a warm handle that %s costs the pick nothing: it answers through a cold boot (bug: a crashed warm process (it died while idle, or its stream fails or ends with no result) failing the pick, which would cost the message its rules until the idle limit)',
   async (behavior) => {
     const error = spyOn(console, 'error').mockImplementation(() => undefined);
     try {
@@ -175,9 +170,7 @@ test.each(['throws', 'ends'] as const)(
   },
 );
 
-// Bug caught: a hung CLI that a timed out pick leaves open and the pool then hands to every later
-// pick of the same key, so one hang costs every message of that agent its rules, for good.
-test('an aborted pick closes its handle and the next pick does not use it', async () => {
+test('Medium: an aborted pick closes its handle and the next pick does not use it (bug: a hung CLI that a timed out pick leaves open and the pool then hands to every later pick of the same key, so one hang costs every message of that agent its rules, for good)', async () => {
   // the handle booted behind the first pick hangs; the one behind the second answers
   warmBehavior = 'hangs';
   await pickAs('token-hang', 'Delta rule');
@@ -199,9 +192,7 @@ test('an aborted pick closes its handle and the next pick does not use it', asyn
   expect(handles[1]?.queries).toBe(1);
 });
 
-// Bug caught: the idle handles growing with every agent and account pair, each an idle CLI of about
-// 250 MB, and never given back; the cap closes the least recently used one.
-test('at most MAX_IDLE_HANDLES stay idle and the least recently used one is closed', async () => {
+test('Medium: at most MAX_IDLE_HANDLES stay idle and the least recently used one is closed (bug: the idle handles growing with every agent and account pair, each an idle CLI of about 250 MB, and never given back; the cap closes the least recently used one)', async () => {
   const { MAX_IDLE_HANDLES } = await import('../modules/relevance/warmPool');
   for (let pair = 0; pair <= MAX_IDLE_HANDLES; pair += 1) {
     await pickAs(`token-cap-${pair}`, 'Epsilon rule');

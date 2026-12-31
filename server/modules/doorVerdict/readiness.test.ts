@@ -2,12 +2,7 @@ import { expect, test } from 'bun:test';
 import { readinessOf } from './readiness';
 import { VERIFICATION_CATEGORIES } from './verificationCategories';
 
-/*
- * Medium tier: the per-kind status the Git tab's readiness line (#2232) draws its rows from. Bug it
- * catches: a kind shown covered that readiness counts as missing, or an n/a without its reason.
- */
-
-test('readiness gives every kind its status, with the check and files, the reason, or what is wrong', () => {
+test('Medium: readiness gives every kind its status, with the check and files, the reason, or what is wrong (bug: a kind shown covered that readiness counts as missing, or an n/a without its reason)', () => {
   const idAt = (index: number): string => VERIFICATION_CATEGORIES[index]?.id ?? '';
   const covered = idAt(0);
   const noDefines = idAt(1);

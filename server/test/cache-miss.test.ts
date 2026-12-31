@@ -52,10 +52,6 @@ const verdict = (
 ): MissVerdict => ({ missTokens, missExpected, missAlarm });
 
 describe('the miss verdict on one request', () => {
-  // High tier. Bug caught: a miss the transcript reorder causes not raised; an expected miss (the
-  // session's first request, a model switch either way, an expired cache, a new CLI, a
-  // compaction) raised as an alarm; the threshold off by one; 0 not turning the alarm off; or the
-  // miss counted against the wrong earlier request.
   test.each<[string, CurrentRequest, Earlier, number, MissVerdict]>([
     [
       "the session's first request",
@@ -159,16 +155,16 @@ describe('the miss verdict on one request', () => {
       128,
       verdict(2156, 'compacted', false),
     ],
-  ])('%s', (_name, current, earlier, threshold, expected) => {
-    expect(judgeRequest(current, earlier, threshold)).toEqual(expected);
-  });
+  ])(
+    "High: %s (bug: a miss the transcript reorder causes not raised; an expected miss (the session's first request, a model switch either way, an expired cache, a new CLI, a compaction) raised as an alarm; the threshold off by one; 0 not turning the alarm off; or the miss counted against the wrong earlier request)",
+    (_name, current, earlier, threshold, expected) => {
+      expect(judgeRequest(current, earlier, threshold)).toEqual(expected);
+    },
+  );
 });
 
 describe("the run's cache-miss notice", () => {
-  // High tier (what the session is told). Bug caught: a notice per alarmed request instead of one
-  // per run, numbers that do not add up to what was cached and read, or no notice for a run whose
-  // requests all read cleanly that still sends one.
-  test('is one notice for the first alarm with the rest summed, and none without alarms', () => {
+  test('High: is one notice for the first alarm with the rest summed, and none without alarms (bug: a notice per alarmed request instead of one per run, numbers that do not add up to what was cached and read, or no notice for a run whose requests all read cleanly that still sends one)', () => {
     const session = crypto.randomUUID();
     expect(cacheMissNotice(session, [])).toBeNull();
     expect(

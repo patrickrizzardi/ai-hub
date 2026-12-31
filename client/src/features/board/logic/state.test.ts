@@ -14,10 +14,7 @@ const board = (over: Partial<BoardState> = {}): BoardState => ({
   ...over,
 });
 
-// Bug: a pushed row that lost a race with a newer answer puts the card back to an older status
-// (the card jumps back after a drag), or a newer push is ignored. Tier: High (the board cache's
-// reducer; every row the board shows passes through it).
-test('a row replaces the held card when it is as new or newer, and is dropped when older', () => {
+test('High: a row replaces the held card when it is as new or newer, and is dropped when older (bug: a pushed row that lost a race with a newer answer puts the card back to an older status (the card jumps back after a drag), or a newer push is ignored)', () => {
   const held = board({ tasks: [makeTask(1, { status: 'queued', version: 3 })] });
   const newer = applyPush(held, all, {
     kind: 'task',
@@ -38,9 +35,7 @@ test('a row replaces the held card when it is as new or newer, and is dropped wh
   expect(same.tasks[0]?.title).toBe('Renamed');
 });
 
-// Bug: a card moved to another project stays on the old project's board (with its steps), or a
-// card of another project appears on a project board. Tier: High (what a board holds).
-test('a project board holds its project only: a card moved out leaves with its steps, a foreign card stays out', () => {
+test("High: a project board holds its project only: a card moved out leaves with its steps, a foreign card stays out (bug: a card moved to another project stays on the old project's board (with its steps), or a card of another project appears on a project board)", () => {
   const held = board({
     tasks: [makeTask(1, { projectId: 1 }), makeTask(2, { projectId: 1 })],
     todos: [makeTodo(10, 1), makeTodo(11, 2)],
@@ -62,10 +57,7 @@ test('a project board holds its project only: a card moved out leaves with its s
   expect(arrived.tasks.map((task) => task.id)).toEqual([2, 8]);
 });
 
-// Bug: a scope's cache key does not round-trip, so a push is offered to no board (or the wrong one)
-// and the card never moves on screen; the none board takes a card that has a project. Tier: High
-// (the key every push is routed by).
-test('the global board takes a card from any project and the none board only those with no project', () => {
+test("High: the global board takes a card from any project and the none board only those with no project (bug: a scope's cache key does not round-trip, so a push is offered to no board (or the wrong one) and the card never moves on screen; the none board takes a card that has a project)", () => {
   expect(scopeHolds(all, 5)).toBe(true);
   expect(scopeHolds({ kind: 'none' }, null)).toBe(true);
   expect(scopeHolds({ kind: 'none' }, 1)).toBe(false);
@@ -73,9 +65,7 @@ test('the global board takes a card from any project and the none board only tho
   expect(scopeFromId('nonsense')).toBeNull();
 });
 
-// Bug: a worker's step ticks on the wrong card, a removed step comes back, or an old copy of a
-// step undoes a newer tick. Tier: High (the live checklist reads these rows).
-test('steps follow their card, drop an older copy, and go when removed', () => {
+test("High: steps follow their card, drop an older copy, and go when removed (bug: a worker's step ticks on the wrong card, a removed step comes back, or an old copy of a step undoes a newer tick)", () => {
   const held = board({
     tasks: [makeTask(1)],
     todos: [makeTodo(10, 1, { done: true, updatedAt: '2026-11-01T21:00:00.000Z' })],
@@ -96,9 +86,7 @@ test('steps follow their card, drop an older copy, and go when removed', () => {
   expect(removed.todos.map((todo) => todo.id)).toEqual([11]);
 });
 
-// Bug: an older plan row overwrites a newer one, or a plan moved to another project stays on the
-// old project's board. Tier: High (the same version and scope rules as cards, for the plan strip).
-test('a plan row follows its version and its project', () => {
+test("High: a plan row follows its version and its project (bug: an older plan row overwrites a newer one, or a plan moved to another project stays on the old project's board)", () => {
   const held = board({ plans: [makePlan(1, { version: 2 })] });
   expect(applyPush(held, all, { kind: 'boardPlan', row: makePlan(1, { version: 1 }) })).toBe(held);
   const moved = applyPush(held, project1, {

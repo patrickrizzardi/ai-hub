@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { startTurn } from '../modules/claude/execute';
@@ -11,6 +10,7 @@ import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
+import { tempDirs } from './tempDir';
 
 /*
  * Bringing the base in and finishing what that starts, through the tools a session is served
@@ -78,13 +78,14 @@ const SLUG = `${OWNER}/${NAME}`;
 let h: Harness;
 let host: GitHost;
 let api: FakeGithub;
+const temp = tempDirs();
 let scratch: string;
 
 beforeAll(async () => {
   host = await startGitHost(TEST_GITHUB_TOKEN);
   api = startFakeGithub();
   h = await startHarness({ runner, githubApi: api.url, gitRemote: host.url });
-  scratch = await mkdtemp(join(tmpdir(), 'git-sync-'));
+  scratch = await temp.make('git-sync-');
 });
 
 afterAll(async () => {
@@ -92,7 +93,7 @@ afterAll(async () => {
   await h.stop();
   await host.stop();
   await api.stop();
-  await rm(scratch, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -213,7 +214,7 @@ const pathOf = async (sessionId: string): Promise<string> => {
 
 // A commit on the hosted main, as another contributor would push it.
 const onMain = async (file: string, content: string): Promise<void> => {
-  const clone = await mkdtemp(join(scratch, 'c-'));
+  const clone = await temp.make('c-', scratch);
   await git(clone, ['clone', '--quiet', join(host.root, OWNER, `${NAME}.git`), 'c']);
   const work = join(clone, 'c');
   await mkdir(dirname(join(work, file)), { recursive: true });
@@ -225,7 +226,7 @@ const onMain = async (file: string, content: string): Promise<void> => {
 
 // Work in a fresh clone of the hosted repository, as another contributor would, and push from it.
 const onHost = async (steps: (work: string) => Promise<void>): Promise<void> => {
-  const clone = await mkdtemp(join(scratch, 'h-'));
+  const clone = await temp.make('h-', scratch);
   await git(clone, ['clone', '--quiet', join(host.root, OWNER, `${NAME}.git`), 'c']);
   await steps(join(clone, 'c'));
 };
@@ -288,9 +289,7 @@ const conflicted = async (file: string): Promise<{ s: Caller; path: string; befo
 };
 
 describe('git_sync brings the base in', () => {
-  // Bug caught: a branch with nothing of its own merged with a merge commit instead of moved to
-  // the base, or the outcome misreported. Tier: Medium.
-  test('a branch behind its base is fast-forwarded', async () => {
+  test('Medium: a branch behind its base is fast-forwarded (bug: a branch with nothing of its own merged with a merge commit instead of moved to the base, or the outcome misreported)', async () => {
     const { s, path, n } = await worktree();
     await onMain(`ff-${n}.txt`, 'new on main\n');
     const synced = await s.call('mcp__hub__git_sync');
@@ -300,9 +299,7 @@ describe('git_sync brings the base in', () => {
     expect([existsSync(join(path, `ff-${n}.txt`)), await parentsOfHead(path)]).toEqual([true, 1]);
   });
 
-  // Bug caught: a branch with its own commit and the base's new one not merged, or merged
-  // without a merge commit (losing which side is which). Tier: Medium.
-  test('a branch apart from its base gets a merge commit', async () => {
+  test("Medium: a branch apart from its base gets a merge commit (bug: a branch with its own commit and the base's new one not merged, or merged without a merge commit (losing which side is which))", async () => {
     const { s, path, n } = await worktree();
     expect((await commitAs(s, path, `mine-${n}.txt`, 'mine\n')).error).toBe(false);
     await onMain(`theirs-${n}.txt`, 'theirs\n');
@@ -314,10 +311,7 @@ describe('git_sync brings the base in', () => {
     ]);
   });
 
-  // Bug caught: a commit taken while a conflicted file still holds its markers (pushing <<<<<<<
-  // to GitHub), or the resolved commit not finishing the merge (MERGE_HEAD dropped, one parent).
-  // Tier: High.
-  test('a conflict: markers refused through git_commit; resolved, the commit finishes the merge', async () => {
+  test('High: a conflict: markers refused through git_commit; resolved, the commit finishes the merge (bug: a commit taken while a conflicted file still holds its markers (pushing <<<<<<< to GitHub), or the resolved commit not finishing the merge (MERGE_HEAD dropped, one parent))', async () => {
     const file = `clash-${tests + 1}.txt`;
     const { s, path, before } = await conflicted(file);
     const refused = await s.call('mcp__hub__git_commit', { message: 'merge', paths: [file] });
@@ -333,10 +327,8 @@ describe('git_sync brings the base in', () => {
     expect((await s.call('mcp__hub__git_status')).text).not.toContain('merge from git_sync');
   });
 
-  // Bug caught: a conflict under a folder the agent named slipping past the marker check, since
-  // only an exact path counted as named. Tier: High.
   test.each([['src'], ['src/']])(
-    'a conflicted file under a named folder (%s) is checked for markers',
+    'High: a conflicted file under a named folder (%s) is checked for markers (bug: a conflict under a folder the agent named slipping past the marker check, since only an exact path counted as named)',
     async (named) => {
       const file = `src/clash-${tests + 1}.ts`;
       const { s, path, before } = await conflicted(file);
@@ -349,8 +341,7 @@ describe('git_sync brings the base in', () => {
     },
   );
 
-  // Bug caught: abort leaving the merge in progress or the branch moved. Tier: Medium.
-  test('git_sync with abort backs out of the merge', async () => {
+  test('Medium: git_sync with abort backs out of the merge (bug: abort leaving the merge in progress or the branch moved)', async () => {
     const { s, path, before } = await conflicted(`abort-${tests + 1}.txt`);
     const aborted = await s.call('mcp__hub__git_sync', { abort: true });
     expect(aborted.text).toContain('Backed out of the merge');
@@ -362,9 +353,7 @@ describe('git_sync brings the base in', () => {
     ]);
   });
 
-  // Bug caught: a FIFO swapped in for a conflicted file blocking the marker check, and with it
-  // the project's lock, so this and every later git call of the project hang. Tier: High.
-  test('a FIFO in place of a conflicted file neither blocks the commit nor holds the lock', async () => {
+  test("High: a FIFO in place of a conflicted file neither blocks the commit nor holds the lock (bug: a FIFO swapped in for a conflicted file blocking the marker check, and with it the project's lock, so this and every later git call of the project hang)", async () => {
     const file = `fifo-${tests + 1}.txt`;
     const { s, path } = await conflicted(file);
     await rm(join(path, file));
@@ -382,9 +371,7 @@ describe('git_sync brings the base in', () => {
 });
 
 describe('a .gitmodules change is never committed', () => {
-  // Bug caught: a .gitmodules the agent names committed, so a later clone or a reviewer's git
-  // follows it into a submodule the agent chose. Tier: High (the sandbox boundary).
-  test('named', async () => {
+  test("High: named (bug: a .gitmodules the agent names committed, so a later clone or a reviewer's git follows it into a submodule the agent chose)", async () => {
     const { s, path } = await worktree();
     const before = await inWorktree(path, ['rev-parse', 'HEAD']);
     const refused = await commitAs(s, path, '.gitmodules', '[submodule "x"]\n\tpath = x\n');
@@ -392,9 +379,7 @@ describe('a .gitmodules change is never committed', () => {
     expect(await inWorktree(path, ['rev-parse', 'HEAD'])).toBe(before);
   });
 
-  // Bug caught: a tracked .gitmodules changed beside other work staged with it when the commit
-  // names no paths. Tier: High (the sandbox boundary).
-  test('unnamed, among the tracked changes a commit with no paths stages', async () => {
+  test('High: unnamed, among the tracked changes a commit with no paths stages (bug: a tracked .gitmodules changed beside other work staged with it when the commit names no paths)', async () => {
     const { s, path, n } = await worktree({ '.gitmodules': '', [`plain-${tests + 1}.txt`]: 'a\n' });
     const before = await inWorktree(path, ['rev-parse', 'HEAD']);
     await writeFile(join(path, '.gitmodules'), '[submodule "x"]\n\tpath = x\n\turl = ../x\n');
@@ -406,10 +391,7 @@ describe('a .gitmodules change is never committed', () => {
 });
 
 describe('what a create or a removal may delete', () => {
-  // Bug caught: a create whose read of a leftover local branch failed deleting that branch while
-  // cleaning up, though nothing said its commits were on GitHub; or leaving its row live. Tier:
-  // High (destructive cleanup).
-  test('a create that cannot read the leftover branch keeps it and closes its row', async () => {
+  test('High: a create that cannot read the leftover branch keeps it and closes its row (bug: a create whose read of a leftover local branch failed deleting that branch while cleaning up, though nothing said its commits were on GitHub; or leaving its row live)', async () => {
     // a first worktree makes the project's hub repository
     await worktree();
     made ??= makeWorld();
@@ -440,10 +422,7 @@ describe('what a create or a removal may delete', () => {
     expect(await repoGit.tipOf(repoDir, `refs/heads/${branch}`)).toBe(tip);
   });
 
-  // Bug caught: a worktree whose changes are more than git's answer can carry read as holding
-  // only what fit (or nothing), so worktree_remove deletes it without asking. Tier: High
-  // (destructive cleanup).
-  test('a status past its cap refuses the removal instead of reading it as clean', async () => {
+  test("High: a status past its cap refuses the removal instead of reading it as clean (bug: a worktree whose changes are more than git's answer can carry read as holding only what fit (or nothing), so worktree_remove deletes it without asking)", async () => {
     const { s, path } = await worktree();
     const { WORKTREE_READ_CAP } = await import('../modules/git/repoGitRun');
     // untracked files with long names, in folders with long names, so that git's answer to status
@@ -499,10 +478,7 @@ describe('git_sync with a base branch', () => {
     return { s, path, n, feature };
   };
 
-  // Bug caught: a branch stacked on a squash-merged feature branch could not take main in, so its
-  // pull request kept showing the feature's changes and pr_create kept targeting the deleted base;
-  // or the call with no base failed with an error that did not say to name one. Tier: Medium.
-  test('after the base was squash-merged and deleted, no base is refused, base main re-points it', async () => {
+  test("Medium: after the base was squash-merged and deleted, no base is refused, base main re-points it (bug: a branch stacked on a squash-merged feature branch could not take main in, so its pull request kept showing the feature's changes and pr_create kept targeting the deleted base; or the call with no base failed with an error that did not say to name one)", async () => {
     const { s, path, n, feature } = await squashMergedBase();
     const before = await inWorktree(path, ['rev-parse', 'HEAD']);
     const refused = await s.call('mcp__hub__git_sync');
@@ -524,10 +500,7 @@ describe('git_sync with a base branch', () => {
     expect([diff.includes(`own-${n}.txt`), diff.includes(`feat-${n}.txt`)]).toEqual([true, false]);
   });
 
-  // Bug caught: a conflict from another branch not leaving the base re-pointed (a finished merge
-  // then leaves the pull request on the old base), or an abort putting the old base back after the
-  // agent asked for the new one. Tier: Medium.
-  test('a conflict with another branch stops the merge with the base changed, and an abort keeps it', async () => {
+  test('Medium: a conflict with another branch stops the merge with the base changed, and an abort keeps it (bug: a conflict from another branch not leaving the base re-pointed (a finished merge then leaves the pull request on the old base), or an abort putting the old base back after the agent asked for the new one)', async () => {
     const file = `other-${tests + 1}.txt`;
     const { s, path, n } = await worktree({ [file]: 'base\n' });
     expect((await commitAs(s, path, file, 'ours\n')).error).toBe(false);
@@ -546,11 +519,7 @@ describe('git_sync with a base branch', () => {
     ]);
   });
 
-  // Bug caught: git_sync read its worktree row before it won the project lock, so a git_sync that
-  // re-pointed the base while this one waited left this one merging, comparing and reporting the
-  // old base. The lock is held here by the test; the row is re-pointed (as the other git_sync's
-  // re-point would) once this call has read it and is waiting. Tier: Medium.
-  test('a base re-pointed while the call waits for the project lock is the one brought in', async () => {
+  test("Medium: a base re-pointed while the call waits for the project lock is the one brought in (bug: git_sync read its worktree row before it won the project lock, so a git_sync that re-pointed the base while this one waited left this one merging, comparing and reporting the old base. The lock is held here by the test; the row is re-pointed (as the other git_sync's re-point would) once this call has read it and is waiting)", async () => {
     const { s, path, n } = await worktree();
     const other = `other/queued-${n}`;
     await branchOnHost(other, `queued-${n}.txt`, 'queued\n');
@@ -584,21 +553,23 @@ describe('git_sync with a base branch', () => {
     ]);
   });
 
-  // Bug caught: a base that is missing, the worktree's own branch or not a branch name reaching
-  // the merge (an obscure git error, or a merge of the branch into itself) or moving the recorded
-  // base before it was checked. Tier: Medium.
   test.each([
     ['a branch that does not exist on GitHub', 'no/such-branch', 'no/such-branch does not exist'],
     ['a name that is not a branch name', 'a..b', 'not a branch name'],
     ["the worktree's own branch", '$own', "this worktree's own branch"],
-  ])('%s is refused and nothing changes', async (_what, given, expected) => {
-    const { s, path, branch } = await worktree();
-    const before = await inWorktree(path, ['rev-parse', 'HEAD']);
-    const refused = await s.call('mcp__hub__git_sync', { base: given === '$own' ? branch : given });
-    expect([refused.error, refused.text.includes(expected)]).toEqual([true, true]);
-    expect([await baseOf(s.sessionId), await inWorktree(path, ['rev-parse', 'HEAD'])]).toEqual([
-      'main',
-      before,
-    ]);
-  });
+  ])(
+    "Medium: %s is refused and nothing changes (bug: a base that is missing, the worktree's own branch or not a branch name reaching the merge (an obscure git error, or a merge of the branch into itself) or moving the recorded base before it was checked)",
+    async (_what, given, expected) => {
+      const { s, path, branch } = await worktree();
+      const before = await inWorktree(path, ['rev-parse', 'HEAD']);
+      const refused = await s.call('mcp__hub__git_sync', {
+        base: given === '$own' ? branch : given,
+      });
+      expect([refused.error, refused.text.includes(expected)]).toEqual([true, true]);
+      expect([await baseOf(s.sessionId), await inWorktree(path, ['rev-parse', 'HEAD'])]).toEqual([
+        'main',
+        before,
+      ]);
+    },
+  );
 });

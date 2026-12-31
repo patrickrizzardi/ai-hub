@@ -1,3 +1,5 @@
+import { failureText } from '@/lib/failure';
+import { plural } from '@/lib/words';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -15,6 +17,7 @@ import type { Staged, StagedAction } from '../logic/staged';
 import { stagedCounts, toRoleChanges } from '../logic/staged';
 import { BulkRoles } from './BulkTabs';
 import { ItemRolesReviewDialog } from './ReviewDialog';
+import { stagedSummary } from './stagedSummary';
 
 /** The most items one save takes (BulkItemRolesRequestSchema). */
 const maxItems = 100;
@@ -42,7 +45,6 @@ export const BulkItemEditor = ({
   const save = useBulkItemRolesSave(kind);
   const count = stagedCounts(staged).total;
   const roles = toRoleChanges(staged);
-  const noun = `${kind}${items.length === 1 ? '' : 's'}`;
   const onSave = (): void => {
     if (roles === null) {
       return;
@@ -61,7 +63,7 @@ export const BulkItemEditor = ({
   return (
     <>
       <EditorFrame
-        title={`Editing ${items.length} ${noun}`}
+        title={`Editing ${plural(items.length, kind)}`}
         subtitle={
           <span className="flex flex-wrap gap-1.5">
             {items.map((item) => (
@@ -74,11 +76,11 @@ export const BulkItemEditor = ({
         status={
           <SaveState
             status={count > 0 ? 'staged' : 'saved'}
-            {...(count > 0 ? { detail: `${count} change${count === 1 ? '' : 's'}` } : {})}
+            {...(count > 0 ? { detail: plural(count, 'change') } : {})}
             tip={`Bulk changes are staged, not saved as you tick, so a stray click never edits several ${kind}s at once.`}
           />
         }
-        footNote={`${count} change${count === 1 ? '' : 's'} staged across ${items.length} ${noun}`}
+        footNote={stagedSummary(count, plural(items.length, kind))}
         footActions={
           <>
             <Button
@@ -117,9 +119,9 @@ export const BulkItemEditor = ({
         kind={kind}
         count={items.length}
         preview={preview.data}
-        previewError={preview.isError ? preview.error.message : null}
+        previewError={failureText(preview)}
         saving={save.isPending}
-        saveError={save.isError ? save.error.message : null}
+        saveError={failureText(save)}
         onSave={onSave}
       />
     </>

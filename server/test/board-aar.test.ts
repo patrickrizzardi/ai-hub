@@ -5,6 +5,7 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
+import { untilFound } from './polling';
 
 /*
  * A plan's after action review (modules/board/aar.ts, the wake in sessions/boardWake.ts, the tools in
@@ -90,13 +91,8 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
 };
 
 // Polls the stub's or the database's state, never a timer standing in for it.
-const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
 
@@ -225,10 +221,7 @@ const reviewsIn = (run: Run): Array<string> =>
   run.sent.filter((text) => text.includes('after action review begins'));
 
 describe('the review begins when the last card closes', () => {
-  // Bug caught: no wake when the last card closes, a wake while a card is still open, or a second
-  // wake when more cards close in the finished plan later (aarStartedAt claimed once); the start
-  // never reaching the owner's open clients, so the Lessons page shows the plan as not reviewed.
-  test('the leader is woken once, with the single question of a clean plan', async () => {
+  test("Medium: the leader is woken once, with the single question of a clean plan (bug: no wake when the last card closes, a wake while a card is still open, or a second wake when more cards close in the finished plan later (aarStartedAt claimed once); the start never reaching the owner's open clients, so the Lessons page shows the plan as not reviewed)", async () => {
     const { plan, leader, cards } = await planWithCards('clean', ['Export', 'Docs']);
     const worker = toolsOf(await startOwn(w.workerId, 'GATE clean-w work'));
     const [first, second] = cards;
@@ -261,9 +254,7 @@ describe('the review begins when the last card closes', () => {
     expect((await BoardPlan.findByPk(plan))?.aarStartedAt).not.toBeNull();
   });
 
-  // Bug caught: a plan with a block read as clean (so it gets one question and its trouble goes
-  // unexamined), or a troubled plan missing any of the four questions.
-  test('a plan with a block gets the four questions', async () => {
+  test('Medium: a plan with a block gets the four questions (bug: a plan with a block read as clean (so it gets one question and its trouble goes unexamined), or a troubled plan missing any of the four questions)', async () => {
     const { leader, cards } = await planWithCards('troubled', ['Flaky export']);
     const worker = toolsOf(await startOwn(w.workerId, 'GATE troubled-w work'));
     const [card] = cards;
@@ -288,9 +279,7 @@ describe('the review begins when the last card closes', () => {
 });
 
 describe('answering', () => {
-  // Bug caught: an invented cause accepted (no quote check, or a check against something other than
-  // the freshly compiled pack), or a real quote refused, or the stored review not showing on the plan.
-  test('a quote not in the pack is refused by name, a real one is stored on the plan', async () => {
+  test('Medium: a quote not in the pack is refused by name, a real one is stored on the plan (bug: an invented cause accepted (no quote check, or a check against something other than the freshly compiled pack), or a real quote refused, or the stored review not showing on the plan)', async () => {
     const { plan, leader, cards } = await planWithCards('answer', ['Flaky export']);
     const worker = toolsOf(await startOwn(w.workerId, 'GATE answer-w work'));
     const [card] = cards;
@@ -343,9 +332,7 @@ describe('answering', () => {
 });
 
 describe('reading the pack', () => {
-  // Bug caught: any agent holding the tool reading another leader's plan, or a lead of the leader
-  // locked out of it.
-  test('the leader and the lead above it read the pack, an agent outside the chain does not', async () => {
+  test("Medium: the leader and the lead above it read the pack, an agent outside the chain does not (bug: any agent holding the tool reading another leader's plan, or a lead of the leader locked out of it)", async () => {
     const { plan, leader } = await planWithCards('read', ['Export']);
     const boss = toolsOf(await startOwn(w.bossId, 'GATE read-b boss'));
     const stranger = toolsOf(await startOwn(w.strangerId, 'GATE read-s stranger'));

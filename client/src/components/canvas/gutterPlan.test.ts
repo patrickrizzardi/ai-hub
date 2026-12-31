@@ -73,10 +73,7 @@ const crossings = (scene: Scene): Array<string> => {
   return found;
 };
 
-// Bug: in Design a seat's lines to several reports loop round the outside of the whole chart and
-// back in, so the chart cannot be read, or two of them share a lane or a port, or one runs through a
-// seat. Tier: High (geometry logic).
-test("on Chief's chart each line takes a gap beside its report, never round the outside", () => {
+test("High: on Chief's chart each line takes a gap beside its report, never round the outside (bug: in Design a seat's lines to several reports loop round the outside of the whole chart and back in, so the chart cannot be read, or two of them share a lane or a port, or one runs through a seat)", () => {
   const { boxes, delegates } = chiefsChart();
   const scene = routeScene(boxes, { delegates, consults: [] }, names);
   expect(sceneFaults(scene)).toEqual([]);
@@ -91,9 +88,7 @@ test("on Chief's chart each line takes a gap beside its report, never round the 
   }
 });
 
-// Bug: lines sharing a gap are laid out in the wrong order, so a line that turns in early is crossed
-// by one that goes on down the same gap. Tier: High (geometry logic).
-test('lines down one gap are ordered so a line turning in early crosses none going further', () => {
+test('High: lines down one gap are ordered so a line turning in early crosses none going further (bug: lines sharing a gap are laid out in the wrong order, so a line that turns in early is crossed by one that goes on down the same gap)', () => {
   const boxes: Record<string, Box> = {
     lead: seat(352, 0),
     cover1: seat(0, 120),
@@ -118,10 +113,7 @@ test('lines down one gap are ordered so a line turning in early crosses none goi
   expect(laneOf('to-early')).toBeLessThan(laneOf('to-late'));
 });
 
-// Bug: with the seats only the minimum 16px apart each gap holds one lane, and a line with no lane
-// left in its own gap loops round the chart or runs along another line, or the order the lines arrive
-// in changes who gets which lane. Tier: High (geometry logic).
-test('a row of reports with 16px gaps still gets one clean lane per line', () => {
+test('High: a row of reports with 16px gaps still gets one clean lane per line (bug: with the seats only the minimum 16px apart each gap holds one lane, and a line with no lane left in its own gap loops round the chart or runs along another line, or the order the lines arrive in changes who gets which lane)', () => {
   const boxes: Record<string, Box> = { lead: seat(344, 0) };
   const delegates: Array<LineSpec> = [];
   for (let i = 0; i < 5; i += 1) {
@@ -140,9 +132,7 @@ test('a row of reports with 16px gaps still gets one clean lane per line', () =>
   }
 });
 
-// Bug: dragging one seat reshuffles the lanes of lines that have nothing to do with it, so the chart
-// jumps under Chief's pointer. Tier: High (geometry logic).
-test('a line keeps its route when an unrelated seat moves', () => {
+test("High: a line keeps its route when an unrelated seat moves (bug: dragging one seat reshuffles the lanes of lines that have nothing to do with it, so the chart jumps under Chief's pointer)", () => {
   const { boxes, delegates } = chiefsChart();
   const before = routeScene(boxes, { delegates, consults: [] }, names);
   const moved = routeScene(
@@ -157,10 +147,7 @@ test('a line keeps its route when an unrelated seat moves', () => {
   }
 });
 
-// Bug: a gap lane taken by one line crowds the lanes under the parent that a later line needed, so a
-// scene the dogleg-and-outer routes could route cleanly was left with a line on its fallback, sharing
-// a segment. Tier: High (geometry logic).
-test('a scene that gap lanes crowd into a fault is routed the way that leaves none', () => {
+test('High: a scene that gap lanes crowd into a fault is routed the way that leaves none (bug: a gap lane taken by one line crowds the lanes under the parent that a later line needed, so a scene the dogleg-and-outer routes could route cleanly was left with a line on its fallback, sharing a segment)', () => {
   const boxes: Record<string, Box> = {
     p0: seat(0, 100),
     s1: seat(968, 200),

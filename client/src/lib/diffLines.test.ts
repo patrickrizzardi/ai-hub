@@ -4,8 +4,6 @@ import type { PlainDiffChange } from '@/components/ui/DiffRows';
 
 import { parseDiff } from './diffLines';
 
-// Bug: a file header (--- / +++) drawn as a removed or added line, or a "-" line drawn as context,
-// misleads a reader about what changed. Tier: High (parser).
 const cases: ReadonlyArray<readonly [string, PlainDiffChange, string]> = [
   ['-old line', 'removed', 'old line'],
   ['+new line', 'added', 'new line'],
@@ -22,9 +20,12 @@ const cases: ReadonlyArray<readonly [string, PlainDiffChange, string]> = [
   ['+', 'added', ''],
 ];
 
-test.each(cases)('classifies %j as %s', (line, change, text) => {
-  expect(parseDiff(line)).toEqual([{ change, text }]);
-});
+test.each(cases)(
+  'High: classifies %j as %s (bug: a file header (--- / +++) drawn as a removed or added line, or a "-" line drawn as context, misleads a reader about what changed)',
+  (line, change, text) => {
+    expect(parseDiff(line)).toEqual([{ change, text }]);
+  },
+);
 
 test('a multi-line diff keeps its lines in order', () => {
   expect(parseDiff('@@ -1 +1 @@\n-a\n+b').map((line) => line.change)).toEqual([

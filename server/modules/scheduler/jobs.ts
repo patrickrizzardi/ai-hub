@@ -18,6 +18,7 @@ import { invalidField, noSuchJob } from './errors';
 import { viewsOfJobs } from './jobViews';
 import { pushJob, pushJobRemoved } from './push';
 import { refreshRunNames } from './snapshot';
+import { oneView } from '../oneView';
 
 /*
  * The owner's scheduled jobs: create, read, update, delete (Run now is runNow.ts). Every function
@@ -106,11 +107,8 @@ export const findJobs = async (userId: number): Promise<Array<ScheduledJobView>>
     }),
   );
 
-export const findJob = async (userId: number, id: number): Promise<ScheduledJobView> => {
-  const [view] = await viewsOfJobs(userId, [await ownedJob(userId, id)]);
-  if (view === undefined) throw noSuchJob();
-  return view;
-};
+export const findJob = async (userId: number, id: number): Promise<ScheduledJobView> =>
+  oneView(async (rows) => viewsOfJobs(userId, rows), await ownedJob(userId, id), noSuchJob);
 
 export const createJob = async (
   userId: number,

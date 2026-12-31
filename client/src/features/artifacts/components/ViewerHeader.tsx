@@ -10,6 +10,7 @@ import type { NameLookup } from '../logic/nameLookup';
 import { nameText, unreadNameText } from '../logic/nameLookup';
 import { Button } from '@/components/ui/Button';
 import { KindChip } from './Atoms';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 /** Today's time, else the day: "14:27" or "20 Nov". */
 const whenText = (iso: string): string => {
@@ -114,7 +115,7 @@ export const ViewerHeader = ({
         {artifact.proof.prNumber !== null && artifact.projectId !== null ? (
           <Link
             to={`/projects/${artifact.projectId}/pulls/${artifact.proof.prNumber}`}
-            className="text-small whitespace-nowrap text-acc underline decoration-acc-dash underline-offset-[3px]"
+            className={cx(LINK_CLASS, 'text-small whitespace-nowrap')}
           >
             Open PR proof ›
           </Link>

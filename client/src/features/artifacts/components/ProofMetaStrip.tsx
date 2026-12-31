@@ -9,6 +9,7 @@ import type { NameLookup } from '../logic/nameLookup';
 import type { HeadStanding } from '../logic/proofFrames';
 import { formatClock, shortSha } from '../logic/proofFrames';
 import { LookedUpName } from './Atoms';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 const dateTimeText = (iso: string): string => {
   const at = new Date(iso);
@@ -111,7 +112,7 @@ export const ProofMetaStrip = ({
         <Fact label="Session">
           <Link
             to={`/sessions?id=${proof.sessionId}`}
-            className="font-mono text-small text-acc underline decoration-acc-dash underline-offset-[3px]"
+            className={cx(LINK_CLASS, 'font-mono text-small')}
           >
             {proof.sessionId.slice(0, 8)}…
           </Link>

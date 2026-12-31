@@ -96,10 +96,7 @@ const sessions = [
 ];
 const everyone = [agent, mine, mineEarlier];
 
-// Medium tier (the Editor tab's one frame). Catches: the iframe mounted again when a worktree is
-// picked (the old per-worktree editor), a pick asking the hub for another editor or ticket, Commit…
-// acting on a worktree other than the one picked, and Commit… being the solid (primary) button.
-test('picking one of your worktrees keeps the one VS Code frame and moves only what Commit… acts on', async () => {
+test('Medium: picking one of your worktrees keeps the one VS Code frame and moves only what Commit… acts on (bug: the iframe mounted again when a worktree is picked (the old per-worktree editor), a pick asking the hub for another editor or ticket, Commit… acting on a worktree other than the one picked, and Commit… being the solid (primary) button)', async () => {
   const server = fakeProjectsServer({
     secrets: { sessions },
     worktrees: everyone,
@@ -142,10 +139,7 @@ test('picking one of your worktrees keeps the one VS Code frame and moves only w
   expect(server.sent('DELETE', '/projects/1/editor')).toEqual([]);
 });
 
-// Medium tier (Unlock / Lock, docs/editor.md "Unlocking and locking"). Catches: the confirm missing
-// or restarting without being asked, the strip not saying it is busy, the restarting note or the
-// frame's reload missing, no amber band over an unlocked worktree, and Lock not going back.
-test('unlocking an agent’s worktree asks, restarts VS Code, shows the band, and locking goes back', async () => {
+test("Medium: unlocking an agent’s worktree asks, restarts VS Code, shows the band, and locking goes back (bug: the confirm missing or restarting without being asked, the strip not saying it is busy, the restarting note or the frame's reload missing, no amber band over an unlocked worktree, and Lock not going back)", async () => {
   const server = fakeProjectsServer({ secrets: { sessions }, worktrees: everyone });
   const user = userEvent.setup({ delay: null });
   const editor = await openEditor(server, user);
@@ -210,9 +204,7 @@ const lateLive: LiveWorkSnapshot = {
   collisions: [],
 };
 
-// Medium tier (Attach). Catches: an unattached strip drawn as an ordinary locked one, the card
-// missing, "Open one to attach" not attaching, and Attach and restart not asking the hub to attach.
-test('a worktree made after VS Code started shows unattached, and opening its file or Attach restarts VS Code with it', async () => {
+test('Medium: a worktree made after VS Code started shows unattached, and opening its file or Attach restarts VS Code with it (bug: an unattached strip drawn as an ordinary locked one, the card missing, "Open one to attach" not attaching, and Attach and restart not asking the hub to attach)', async () => {
   const rows = [...everyone, lateWorktree];
   const server = fakeProjectsServer({
     secrets: { sessions },
@@ -242,10 +234,7 @@ test('a worktree made after VS Code started shows unattached, and opening its fi
   expect(within(strips).getByRole('button', { name: 'Unlock recon’s worktree' })).toBeTruthy();
 });
 
-// Medium tier (Your worktrees). Catches: a new worktree posted with a base it should not have (or
-// none), made from an empty name, a refusal that does not name the branch or crashes the band, a
-// made worktree not becoming the one picked, or not being added to VS Code by an attach.
-test('Your worktrees makes one from the default branch or a typed base, picks it, adds it to VS Code, and words each refusal', async () => {
+test('Medium: Your worktrees makes one from the default branch or a typed base, picks it, adds it to VS Code, and words each refusal (bug: a new worktree posted with a base it should not have (or none), made from an empty name, a refusal that does not name the branch or crashes the band, a made worktree not becoming the one picked, or not being added to VS Code by an attach)', async () => {
   const server = fakeProjectsServer({ secrets: { sessions }, worktrees: [agent, mineEarlier] });
   const user = userEvent.setup({ delay: null });
   const editor = await openEditor(server, user);
@@ -304,10 +293,7 @@ test('Your worktrees makes one from the default branch or a typed base, picks it
   );
 });
 
-// Medium tier (removing your worktree). Catches: a worktree that holds nothing kept nowhere else
-// asking first, one that does being removed without the owner reading what is lost, and the
-// loss token not being sent back.
-test('Remove… removes a clean worktree of yours at once, and asks first when it holds work kept nowhere else', async () => {
+test('Medium: Remove… removes a clean worktree of yours at once, and asks first when it holds work kept nowhere else (bug: a worktree that holds nothing kept nowhere else asking first, one that does being removed without the owner reading what is lost, and the loss token not being sent back)', async () => {
   const server = fakeProjectsServer({
     secrets: { sessions },
     worktrees: [agent, mine, mineEarlier],
@@ -341,8 +327,7 @@ test('Remove… removes a clean worktree of yours at once, and asks first when i
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 });
 
-// Medium tier (the empty project). Catches: the section offering no way to make a first worktree.
-test('a project with no worktree offers to make one of yours', async () => {
+test('Medium: a project with no worktree offers to make one of yours (bug: the section offering no way to make a first worktree)', async () => {
   const server = fakeProjectsServer({ secrets: { sessions }, worktrees: [] });
   const user = userEvent.setup({ delay: null });
   const editor = await openEditor(server, user);
@@ -366,10 +351,7 @@ const tick = async (ms: number): Promise<void> => {
   });
 };
 
-// Medium tier (the restart's give-up). Catches: a restart that waits for ever with the spinner when
-// VS Code never comes back, a give-up note before 30 s, and "Start VS Code again" not asking the hub
-// to open it again.
-test('a restart VS Code does not come back from says so after 30 s and offers to start it again', async () => {
+test('Medium: a restart VS Code does not come back from says so after 30 s and offers to start it again (bug: a restart that waits for ever with the spinner when VS Code never comes back, a give-up note before 30 s, and "Start VS Code again" not asking the hub to open it again)', async () => {
   jest.useFakeTimers();
   try {
     const server = fakeProjectsServer({ secrets: { sessions }, worktrees: everyone });

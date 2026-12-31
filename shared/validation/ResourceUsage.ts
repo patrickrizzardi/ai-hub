@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { POSITIVE_INTEGER_PATTERN } from '../utils/patterns';
 
 /*
  * Resource use (the Usage page's Machine tab, server/modules/resourceUsage): the CPU and memory the
@@ -175,7 +176,7 @@ export const ResourceHistoryQuerySchema = v.pipe(
       v.literal('none'),
       v.pipe(
         v.string(),
-        v.regex(/^[1-9]\d*$/, 'Must be a project id or none'),
+        v.regex(POSITIVE_INTEGER_PATTERN, 'Must be a project id or none'),
         v.transform(Number),
         v.safeInteger('Must be a project id or none'),
       ),

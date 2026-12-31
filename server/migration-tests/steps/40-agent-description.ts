@@ -18,10 +18,7 @@ const describeAgentA = (text: string): [string, Array<unknown>] => [
 ];
 
 const step: Step = {
-  // Bug caught: the description column added not null or with a default, so every agent that
-  // exists today reads as described (or the migration fails on them), or one that holds more than
-  // the 255 characters a rule's or runbook's description does.
-  afterUp: async (db) => {
+  afterUp: async function highDescriptionColumnNotNullOrDefaultedOrUnbounded(db) {
     expect(await descriptions(db)).toEqual([{ description: null }, { description: null }]);
     await db.probe(async (q) => {
       expect(await q.refusal(...describeAgentA('x'.repeat(255)))).toBeNull();
@@ -31,8 +28,7 @@ const step: Step = {
     await db.rows(...describeAgentA('Runs one phase'));
   },
 
-  // Bug caught: a down that fails, leaves the column behind, or loses an agent.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLeavesColumnOrLosesAgent(db) {
     expect(
       await db.rows(
         `SELECT "column_name" FROM "information_schema"."columns"

@@ -1,6 +1,7 @@
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 import type { PressBody, WalkthroughView } from '@shared/validation/Walkthrough';
 
+import { json } from '@/test/kit';
 import { questionRoute } from './testRoutes';
 
 const walkthroughRoute = (
@@ -9,8 +10,6 @@ const walkthroughRoute = (
   method: string,
   body: unknown,
 ): Response | undefined => {
-  const json = (answer: unknown, status = 200): Response =>
-    new Response(JSON.stringify(answer), { status });
   const list = /^\/sessions\/([^/]+)\/walkthroughs$/.exec(path);
   if (method === 'GET' && list?.[1] !== undefined) {
     return json({ walkthroughs: held[list[1]] ?? [] });

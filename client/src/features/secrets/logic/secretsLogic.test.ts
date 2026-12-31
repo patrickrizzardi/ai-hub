@@ -8,10 +8,6 @@ import { expiryDay, expiryInputValue, expiryIso } from './format';
 import type { ImportStatus } from './importRows';
 import { classifyImport, importCapProblem } from './importRows';
 
-// Bug: the parser drops or mangles a variable a real .env file holds (a quoted value keeps its
-// quotes, an SSH key loses its line breaks, an inline comment becomes part of the value, `export`
-// sticks to the name), or reads a comment or a broken line as a variable. Tier: High (a parser of
-// untrusted input whose output is stored as a secret).
 test.each<[string, string, ReadonlyArray<[string, string]>, ReadonlyArray<number>]>([
   ['empty text', '', [], []],
   ['comments and blank lines', '# a comment\n\n   # indented\n', [], []],
@@ -63,17 +59,17 @@ test.each<[string, string, ReadonlyArray<[string, string]>, ReadonlyArray<number
     ],
     [],
   ],
-])('parseEnvFile: %s', (_label, text, expected, unreadable) => {
-  const parsed = parseEnvFile(text);
-  expect(parsed.variables.map((variable) => [variable.envName, variable.value])).toEqual(
-    expected.map(([name, value]) => [name, value]),
-  );
-  expect(parsed.unreadable).toEqual([...unreadable]);
-});
+])(
+  'High: parseEnvFile: %s (bug: the parser drops or mangles a variable a real .env file holds (a quoted value keeps its quotes, an SSH key loses its line breaks, an inline comment becomes part of the value, `export` sticks to the name), or reads a comment or a broken line as a variable)',
+  (_label, text, expected, unreadable) => {
+    const parsed = parseEnvFile(text);
+    expect(parsed.variables.map((variable) => [variable.envName, variable.value])).toEqual(
+      expected.map(([name, value]) => [name, value]),
+    );
+    expect(parsed.unreadable).toEqual([...unreadable]);
+  },
+);
 
-// Bug: the suggested variable name is one the hub refuses (lowercase, a leading digit, stray or
-// doubled underscores, an accent), so the owner's first Save fails. Tier: High (a pure mapping
-// whose output the server validates).
 test.each<[string, string]>([
   ['Stripe test key', 'STRIPE_TEST_KEY'],
   ['  staging   API key ', 'STAGING_API_KEY'],
@@ -85,22 +81,25 @@ test.each<[string, string]>([
   // the 128-character cap, and the underscore it can leave at the cut, trimmed
   ['a'.repeat(200), 'A'.repeat(128)],
   [`${'a'.repeat(127)} b`, 'A'.repeat(127)],
-])('envNameFrom(%p) is %p', (friendly, envName) => {
-  expect(envNameFrom(friendly)).toBe(envName);
-});
+])(
+  "High: envNameFrom(%p) is %p (bug: the suggested variable name is one the hub refuses (lowercase, a leading digit, stray or doubled underscores, an accent), so the owner's first Save fails)",
+  (friendly, envName) => {
+    expect(envNameFrom(friendly)).toBe(envName);
+  },
+);
 
-// Bug: an imported variable gets a name that is empty or shouts in capitals. Tier: High (a pure mapping).
 test.each<[string, string]>([
   ['STRIPE_TEST_KEY', 'Stripe test key'],
   ['LOG_LEVEL', 'Log level'],
   ['TOKEN', 'Token'],
   ['__X__', 'X'],
-])('friendlyNameFrom(%p) is %p', (envName, friendly) => {
-  expect(friendlyNameFrom(envName)).toBe(friendly);
-});
+])(
+  'High: friendlyNameFrom(%p) is %p (bug: an imported variable gets a name that is empty or shouts in capitals)',
+  (envName, friendly) => {
+    expect(friendlyNameFrom(envName)).toBe(friendly);
+  },
+);
 
-// Bug: the 30-day flag fires a day early or late, a secret due today reads as fine, or one past
-// its date reads as expiring. Tier: High (the boundary of the flag the page counts and colours).
 test.each<[number | null, 'saved' | 'expired', ExpiryFlag['state'], string | null]>([
   [null, 'saved', 'none', null],
   [31, 'saved', 'later', null],
@@ -109,15 +108,15 @@ test.each<[number | null, 'saved' | 'expired', ExpiryFlag['state'], string | nul
   [0, 'saved', 'expired', 'Expired'],
   [-4, 'saved', 'expired', 'Expired'],
   [12, 'expired', 'expired', 'Expired'],
-])('expiryFlag(%p days, %p) is %p', (days, status, state, text) => {
-  const flag = expiryFlag({ expiresInDays: days, status });
-  expect(flag.state).toBe(state);
-  expect(expiryText(flag)).toBe(text);
-});
+])(
+  'High: expiryFlag(%p days, %p) is %p (bug: the 30-day flag fires a day early or late, a secret due today reads as fine, or one past its date reads as expiring)',
+  (days, status, state, text) => {
+    const flag = expiryFlag({ expiresInDays: days, status });
+    expect(flag.state).toBe(state);
+    expect(expiryText(flag)).toBe(text);
+  },
+);
 
-// Bug: the preview ticks a variable the hub will refuse or should not get (a reserved name, an
-// empty value, a lowercase name, a port), or marks a name the project already holds as new so the
-// import sends `create` and the hub rejects it. Tier: High (decides what is sent).
 test.each<[string, string, ImportStatus, boolean, boolean]>([
   ['STRIPE_TEST_KEY', 'sk_test', 'new', true, true],
   ['NPM_TOKEN', 'npm_x', 'replace', true, true],
@@ -139,32 +138,32 @@ test.each<[string, string, ImportStatus, boolean, boolean]>([
   ['HOSTNAME', 'box', 'server', true, false],
   // a name the project holds is a replace even when it looks like a port
   ['DB_PORT', '5432', 'replace', true, true],
-])('classifyImport: %s', (envName, value, status, importable, ticked) => {
-  const [result] = classifyImport(
-    [{ envName, value, line: 1 }],
-    [
-      { envName: 'NPM_TOKEN', name: 'Package registry token' },
-      { envName: 'DB_PORT', name: 'Database port' },
-    ],
-  );
-  expect(result).toMatchObject({ status, importable, ticked });
-  expect(result?.reason === null).toBe(status === 'new' || status === 'replace');
-});
+])(
+  'High: classifyImport: %s (bug: the preview ticks a variable the hub will refuse or should not get (a reserved name, an empty value, a lowercase name, a port), or marks a name the project already holds as new so the import sends `create` and the hub rejects it)',
+  (envName, value, status, importable, ticked) => {
+    const [result] = classifyImport(
+      [{ envName, value, line: 1 }],
+      [
+        { envName: 'NPM_TOKEN', name: 'Package registry token' },
+        { envName: 'DB_PORT', name: 'Database port' },
+      ],
+    );
+    expect(result).toMatchObject({ status, importable, ticked });
+    expect(result?.reason === null).toBe(status === 'new' || status === 'replace');
+  },
+);
 
-// Bug: the import button stays live for more variables than one import takes, so the hub refuses
-// the whole request. Tier: High (a boundary of what is sent).
 test.each<[number, boolean]>([
   [0, false],
   [200, false],
   [201, true],
-])('importCapProblem(%p ticked) says why: %p', (ticked, problem) => {
-  expect(importCapProblem(ticked) !== null).toBe(problem);
-});
+])(
+  'High: importCapProblem(%p ticked) says why: %p (bug: the import button stays live for more variables than one import takes, so the hub refuses the whole request)',
+  (ticked, problem) => {
+    expect(importCapProblem(ticked) !== null).toBe(problem);
+  },
+);
 
-// Bug: an expiry saved as midnight UTC shows, or is read back into the date input, as the day before
-// for an owner west of Greenwich (or the day after east of it), so an unchanged Save moves it. The
-// zone is set to one west of UTC, and the guard first proves the local day does differ. Tier: High
-// (date arithmetic on a stored deadline).
 const zone = process.env['TZ'];
 beforeAll(() => {
   process.env['TZ'] = 'America/Los_Angeles';
@@ -180,10 +179,13 @@ test.each<[string, string, string]>([
   ['2026-12-31', '2026-12-31T00:00:00Z', '31 Dec'],
   ['2027-01-01', '2027-01-01T00:00:00Z', '1 Jan'],
   ['2028-02-29', '2028-02-29T00:00:00Z', '29 Feb'],
-])('the expiry helpers keep %s whatever the zone', (day, iso, label) => {
-  // the day before in Los Angeles: the helpers must not read the local one
-  expect(new Date(iso).getDate()).not.toBe(Number(day.slice(8)));
-  expect(expiryIso(day)).toBe(iso);
-  expect(expiryInputValue(iso)).toBe(day);
-  expect(expiryDay(iso)).toBe(label);
-});
+])(
+  'High: the expiry helpers keep %s whatever the zone (bug: an expiry saved as midnight UTC shows, or is read back into the date input, as the day before for an owner west of Greenwich (or the day after east of it), so an unchanged Save moves it. The zone is set to one west of UTC, and the guard first proves the local day does differ)',
+  (day, iso, label) => {
+    // the day before in Los Angeles: the helpers must not read the local one
+    expect(new Date(iso).getDate()).not.toBe(Number(day.slice(8)));
+    expect(expiryIso(day)).toBe(iso);
+    expect(expiryInputValue(iso)).toBe(day);
+    expect(expiryDay(iso)).toBe(label);
+  },
+);

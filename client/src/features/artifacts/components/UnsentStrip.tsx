@@ -1,3 +1,4 @@
+import { lowerFirst, plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
@@ -40,11 +41,11 @@ const headOf = (counts: ChangeCounts): string => {
 const buttonLabel = (counts: ChangeCounts, send: StripSend, retry: boolean): string => {
   if (send.sending) {
     const total = counts.new + counts.changed + counts.deleted;
-    return `Sending ${total} ${total === 1 ? 'change' : 'changes'}…`;
+    return `Sending ${plural(total, 'change')}…`;
   }
   const label = sendLabelOf(counts);
   if (!retry) return label;
-  return `Try again: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+  return `Try again: ${lowerFirst(label)}`;
 };
 
 const Group = ({

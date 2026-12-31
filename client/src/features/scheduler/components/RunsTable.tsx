@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ScheduledRunView } from '@shared/validation/Scheduler';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -6,7 +7,7 @@ import { Link } from 'react-router';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { cx } from '@/lib/cx';
 import type { SortCell, SortState } from '@/lib/sort';
-import { sortByCell } from '@/lib/sort';
+import { newestBy, sortByCell } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 
 import { linkClass } from '../../inbox/components/DetailParts';
@@ -18,8 +19,7 @@ import { OutcomeChip } from './OutcomeChip';
 import { RunStatus } from './RunStatus';
 import { bodyCell, headCell, numberCell, tableClass } from './tableStyles';
 
-const newestFirst = (left: ScheduledRunView, right: ScheduledRunView): number =>
-  Date.parse(right.dueAt) - Date.parse(left.dueAt) || right.id - left.id;
+const newestFirst = newestBy((run: ScheduledRunView) => run.dueAt);
 
 const column = (
   value: (run: ScheduledRunView) => number | string,
@@ -64,8 +64,8 @@ const RunCards = ({
         </div>
         {run.agentCount === null ? null : (
           <div className="font-mono text-small">
-            {run.agentCount} {run.agentCount === 1 ? 'agent' : 'agents'} ·{' '}
-            {formatTokens(run.totalTokens)} tokens · max context <ContextShare run={run} />
+            {plural(run.agentCount, 'agent')} · {formatTokens(run.totalTokens)} tokens · max context{' '}
+            <ContextShare run={run} />
           </div>
         )}
         {run.sessionId === null ? null : (

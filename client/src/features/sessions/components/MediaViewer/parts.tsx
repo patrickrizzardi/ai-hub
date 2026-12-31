@@ -3,15 +3,14 @@ import type { ReactElement, RefObject } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import type { IconName } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
+import { formatClockTime } from '@/lib/duration';
 
 import type { JumpTarget, MediaItem, MediaSender } from '../../logic/media';
 import type { ViewerAction, ViewerState } from '../../logic/viewer';
 
-const clockWords = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-
 export const clockOf = (iso: string): string => {
   const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? '' : clockWords.format(ms);
+  return Number.isNaN(ms) ? '' : formatClockTime(ms);
 };
 
 export const fileName = (name: string): string => name.split('/').pop() ?? name;

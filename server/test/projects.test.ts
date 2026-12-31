@@ -60,12 +60,7 @@ const repoOf = async (projectId: number): Promise<string> =>
   (await import('../modules/worktrees/paths')).repoPath(projectId);
 
 describe('creating a project', () => {
-  // High tier (data integrity). Bug caught: a project with no address whose hub repository has no
-  // default branch with a commit (a worktree then has nothing to start from) or has a remote (work
-  // pushed elsewhere), or whose workspace is not the hub's checkout of that branch, or a description
-  // dropped on save (ignored on create, cleared by a rename that leaves it out, or not changed by an
-  // update that gives it), so agents read a wrong one in list_projects.
-  test('with no address makes a hub repository with a first commit on main, the workspace its checkout, and keeps its description', async () => {
+  test("High: with no address makes a hub repository with a first commit on main, the workspace its checkout, and keeps its description (bug: a project with no address whose hub repository has no default branch with a commit (a worktree then has nothing to start from) or has a remote (work pushed elsewhere), or whose workspace is not the hub's checkout of that branch, or a description dropped on save (ignored on create, cleared by a rename that leaves it out, or not changed by an update that gives it), so agents read a wrong one in list_projects)", async () => {
     const { repoGit } = await import('../modules/git/repoGit');
     const user = await h.newUser();
     const created = await createProject(user, { name: 'Scratch', description: '  Try things  ' });
@@ -92,12 +87,7 @@ describe('creating a project', () => {
     expect((await h.api(user, 'GET', path)).json.description).toBe('Spikes');
   });
 
-  // High tier (secrets, data integrity). Bug caught: a clone that stores the GitHub token in
-  // .git/config (the usual https://token@ address) or in the row leaves it readable by every agent
-  // in that project; a POST that waits for git, or answers 'ready' before the clone is, hands the
-  // client a project with no workspace; a finished clone never pushed leaves the client on
-  // 'cloning' for good.
-  test('with an address answers at once as cloning, then the clone finishes and is pushed as ready, with the token in neither the clone nor the row', async () => {
+  test("High: with an address answers at once as cloning, then the clone finishes and is pushed as ready, with the token in neither the clone nor the row (bug: a clone that stores the GitHub token in .git/config (the usual https://token@ address) or in the row leaves it readable by every agent in that project; a POST that waits for git, or answers 'ready' before the clone is, hands the client a project with no workspace; a finished clone never pushed leaves the client on 'cloning' for good)", async () => {
     await h.fixtureRepo('acme', 'widget');
     const user = await h.newUser();
     await h.newGitToken(user);
@@ -136,14 +126,7 @@ describe('creating a project', () => {
     }
   });
 
-  // High tier (secrets). Bug caught: a clone started for a user with no GitHub token of their own
-  // (failing later with git's text, or running on someone else's token) instead of refused at once
-  // with where to add one, leaving a row behind; a clone handed another user's token, or this
-  // user's with the line break it was pasted with (git's Authorization header then breaks), which
-  // the fixture github.com, serving over file://, would never notice, so the token the fetch is
-  // handed is checked itself; a clone on the stored token that never stamps its last use, so the
-  // Secrets page shows a token in use as never used.
-  test('needs the user’s own GitHub token, clones with it, and stamps its last use', async () => {
+  test("High: needs the user’s own GitHub token, clones with it, and stamps its last use (bug: a clone started for a user with no GitHub token of their own (failing later with git's text, or running on someone else's token) instead of refused at once with where to add one, leaving a row behind; a clone handed another user's token, or this user's with the line break it was pasted with (git's Authorization header then breaks), which the fixture github.com, serving over file://, would never notice, so the token the fetch is handed is checked itself; a clone on the stored token that never stamps its last use, so the Secrets page shows a token in use as never used)", async () => {
     await h.fixtureRepo('acme', 'stamped');
     const user = await h.newUser();
     await h.newGitToken(await h.newUser());
@@ -182,11 +165,7 @@ describe('creating a project', () => {
     expect(token.lastUsedAt).not.toBeNull();
   });
 
-  // High tier (data integrity, secrets). Bug caught: a clone whose token is gone by the time it
-  // reads it (deleted around the API, which refuses while the project exists) left 'cloning' for
-  // good, failing with git's text, or run with an empty credential, instead of failed with what to
-  // do and pushed.
-  test('a token gone before the clone reads it fails the clone with what to do', async () => {
+  test("High: a token gone before the clone reads it fails the clone with what to do (bug: a clone whose token is gone by the time it reads it (deleted around the API, which refuses while the project exists) left 'cloning' for good, failing with git's text, or run with an empty credential, instead of failed with what to do and pushed)", async () => {
     await h.fixtureRepo('acme', 'orphan');
     const user = await h.newUser();
     await h.newGitToken(user);
@@ -227,10 +206,7 @@ describe('creating a project', () => {
     expect(handed).toEqual([]);
   });
 
-  // High tier (data integrity, secrets). Bug caught: a failed clone that leaves its directory or
-  // its hub repository behind, never tells the client (a row stuck on 'cloning'), or whose message
-  // carries git's output (which can echo credentials and paths).
-  test('a clone that fails is pushed as failed with fixed text and leaves no directory', async () => {
+  test("High: a clone that fails is pushed as failed with fixed text and leaves no directory (bug: a failed clone that leaves its directory or its hub repository behind, never tells the client (a row stuck on 'cloning'), or whose message carries git's output (which can echo credentials and paths))", async () => {
     const user = await h.newUser();
     await h.newGitToken(user);
     const client = h.connect(user);
@@ -265,11 +241,7 @@ describe('creating a project', () => {
 });
 
 describe('deleting a project', () => {
-  // High tier (destructive, data integrity). Bug caught: a delete that removes a path taken from
-  // the row without checking it is a workspace would wipe any directory a corrupted row names; a
-  // delete of a project that still has a plan answering 500 (the plan's key refuses it) or removing
-  // the workspace before it is refused, instead of a 409 that says to move the plan.
-  test('removes its workspace once it has no plans, and never a directory outside PROJECTS_ROOT', async () => {
+  test("High: removes its workspace once it has no plans, and never a directory outside PROJECTS_ROOT (bug: a delete that removes a path taken from the row without checking it is a workspace would wipe any directory a corrupted row names; a delete of a project that still has a plan answering 500 (the plan's key refuses it) or removing the workspace before it is refused, instead of a 409 that says to move the plan)", async () => {
     const user = await h.newUser();
     const created = await createProject(user, { name: 'Doomed' });
     const plan = await h.api(user, 'POST', '/api/v1/plans', { title: 'P', projectId: created.id });
@@ -299,12 +271,7 @@ describe('deleting a project', () => {
 });
 
 describe('deleting a project that has plans', () => {
-  // High tier (destructive, data integrity). Bug caught: a project whose plans are all cancelled
-  // (archive_plan) could never be deleted, since the guard counted every plan and no route deletes a
-  // plan; and the opposite slip, a delete that drops a live plan with the project instead of
-  // refusing. Also the lesson link to a cancelled plan, whose key has no ON DELETE action and would
-  // make the delete fail at commit, and the plan's cards, which must outlive it.
-  test('deletes a project with only cancelled plans, keeping their cards and lessons, and refuses one with a live plan', async () => {
+  test("High: deletes a project with only cancelled plans, keeping their cards and lessons, and refuses one with a live plan (bug: a project whose plans are all cancelled (archive_plan) could never be deleted, since the guard counted every plan and no route deletes a plan; and the opposite slip, a delete that drops a live plan with the project instead of refusing. Also the lesson link to a cancelled plan, whose key has no ON DELETE action and would make the delete fail at commit, and the plan's cards, which must outlive it)", async () => {
     const user = await h.newUser();
     const created = await createProject(user, { name: 'Archived plans' });
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
@@ -361,10 +328,7 @@ describe('deleting a project that has plans', () => {
 describe('clones that end without a finished row', () => {
   const FAILED_AT_START = 'The server stopped during the clone';
 
-  // High tier (data integrity, destructive). Bug caught: a start that leaves a stuck 'cloning'
-  // row for good (the client never leaves "cloning", the half-made directory stays), or one that
-  // also touches a 'ready' project that has nothing to do with the interrupted clone.
-  test('at start a stuck cloning row becomes failed with fixed text and its directory and hub repository are gone, and a ready row is untouched', async () => {
+  test("High: at start a stuck cloning row becomes failed with fixed text and its directory and hub repository are gone, and a ready row is untouched (bug: a start that leaves a stuck 'cloning' row for good (the client never leaves \"cloning\", the half-made directory stays), or one that also touches a 'ready' project that has nothing to do with the interrupted clone)", async () => {
     const user = await h.newUser();
     const { default: Project } = await import('../database/models/Project');
     const { failInterruptedClones } = await import('../modules/projects/projects');
@@ -400,10 +364,7 @@ describe('clones that end without a finished row', () => {
     expect(await exists(join(readyPath, 'half.txt'))).toBe(true);
   });
 
-  // High tier (data integrity). Bug caught: a local create that failed and then could not delete its
-  // row threw the row's error in place of the create's own, and left the hub repository and the
-  // directory behind with a 'ready' row pointing at nothing.
-  test('a local create that fails, with its row undeletable, removes the rest, marks the row failed and throws its own error', async () => {
+  test("High: a local create that fails, with its row undeletable, removes the rest, marks the row failed and throws its own error (bug: a local create that failed and then could not delete its row threw the row's error in place of the create's own, and left the hub repository and the directory behind with a 'ready' row pointing at nothing)", async () => {
     const user = await h.newUser();
     const { default: Project } = await import('../database/models/Project');
     const { repoGit } = await import('../modules/git/repoGit');
@@ -429,9 +390,7 @@ describe('clones that end without a finished row', () => {
     expect(await readdir(h.workspaceRoot)).toEqual(folders);
   });
 
-  // High tier (data integrity). Bug caught: a clone that finishes after its project was deleted
-  // resurrects the row (or reports it) and leaves the directory it made on disk for good.
-  test('a clone that finishes after its project was deleted leaves no row and no directory', async () => {
+  test('High: a clone that finishes after its project was deleted leaves no row and no directory (bug: a clone that finishes after its project was deleted resurrects the row (or reports it) and leaves the directory it made on disk for good)', async () => {
     await h.fixtureRepo('acme', 'late');
     const { repoGit } = await import('../modules/git/repoGit');
     const { default: Project } = await import('../database/models/Project');
@@ -480,9 +439,7 @@ describe('clones that end without a finished row', () => {
 });
 
 describe('ownership', () => {
-  // High tier (authorization). Bug caught: a project endpoint that forgets to scope by user lets
-  // user B read, rename, delete or attach user A's project (an IDOR).
-  test('user B cannot read, change, delete or attach user A’s project', async () => {
+  test("High: user B cannot read, change, delete or attach user A’s project (bug: a project endpoint that forgets to scope by user lets user B read, rename, delete or attach user A's project (an IDOR))", async () => {
     const userA = await h.newUser();
     const userB = await h.newUser();
     const project = await createProject(userA, { name: 'Mine' });
@@ -521,10 +478,7 @@ describe('ownership', () => {
 });
 
 describe('git approvals', () => {
-  // Medium tier (an endpoint). Bug caught: a new project not on the defaults; a save that does not
-  // answer the full row (the client swaps the answer in), drops the switches it was not given, or
-  // takes a body that names none; a rename that resets the switches.
-  test('PUT /projects/:id/git-approvals sets the switches named and answers the full row', async () => {
+  test('Medium: PUT /projects/:id/git-approvals sets the switches named and answers the full row (bug: a new project not on the defaults; a save that does not answer the full row (the client swaps the answer in), drops the switches it was not given, or takes a body that names none; a rename that resets the switches)', async () => {
     const user = await h.newUser();
     const project = await createProject(user, { name: 'Gate' });
     const path = `/api/v1/projects/${project.id}`;
@@ -559,10 +513,7 @@ describe('git approvals', () => {
 });
 
 describe('verification round limit', () => {
-  // Medium tier (an endpoint). Bug caught: a new project not on 3; a value the lead rule cannot use
-  // (0, a fraction, a negative, a string) or an extra key saved; null refused, which is how a
-  // project gets no limit; a save that does not answer the full row.
-  test('PUT /projects/:id/verify-fail-limit takes a whole number from 1 or null, and answers the full row', async () => {
+  test('Medium: PUT /projects/:id/verify-fail-limit takes a whole number from 1 or null, and answers the full row (bug: a new project not on 3; a value the lead rule cannot use (0, a fraction, a negative, a string) or an extra key saved; null refused, which is how a project gets no limit; a save that does not answer the full row)', async () => {
     const user = await h.newUser();
     const project = await createProject(user, { name: 'Rounds' });
     const path = `/api/v1/projects/${project.id}`;
@@ -583,11 +534,84 @@ describe('verification round limit', () => {
   });
 });
 
+describe('pinned projects', () => {
+  test("High: PUT /projects/pins replaces the owner list instead of appending, never pins or half-applies another user's project, and a deleted project holds no position", async () => {
+    const user = await h.newUser();
+    const stranger = await h.newUser();
+    const [alpha, bravo, charlie] = [
+      await createProject(user, { name: 'Alpha' }),
+      await createProject(user, { name: 'Bravo' }),
+      await createProject(user, { name: 'Charlie' }),
+    ];
+    const foreign = await createProject(stranger, { name: 'Foreign' });
+    const positions = async (who: number) =>
+      Object.fromEntries(
+        (
+          (await h.api(who, 'GET', '/api/v1/projects')).json as Array<{
+            name: string;
+            pinPosition: number | null;
+          }>
+        ).map((row) => [row.name, row.pinPosition]),
+      );
+    expect(await positions(user)).toEqual({ Alpha: null, Bravo: null, Charlie: null });
+
+    const pinned = await h.api(user, 'PUT', '/api/v1/projects/pins', {
+      ids: [charlie.id, alpha.id],
+    });
+    expect(pinned.status).toBe(200);
+    expect(
+      (pinned.json as Array<{ name: string; pinPosition: number | null }>).map((row) => [
+        row.name,
+        row.pinPosition,
+      ]),
+    ).toEqual([
+      ['Alpha', 1],
+      ['Bravo', null],
+      ['Charlie', 0],
+    ]);
+
+    const reordered = await h.api(user, 'PUT', '/api/v1/projects/pins', {
+      ids: [alpha.id, bravo.id, charlie.id],
+    });
+    expect(reordered.status).toBe(200);
+    expect(await positions(user)).toEqual({ Alpha: 0, Bravo: 1, Charlie: 2 });
+    expect((await h.api(user, 'PUT', '/api/v1/projects/pins', { ids: [bravo.id] })).status).toBe(
+      200,
+    );
+    expect(await positions(user)).toEqual({ Alpha: null, Bravo: 0, Charlie: null });
+
+    for (const refused of [{ ids: [alpha.id, foreign.id] }, { ids: [alpha.id, 999999999] }]) {
+      expect((await h.api(user, 'PUT', '/api/v1/projects/pins', refused)).status).toBe(404);
+    }
+    for (const invalid of [
+      { ids: [alpha.id, alpha.id] },
+      { ids: ['1'] },
+      { ids: [0] },
+      { ids: [1.5] },
+      {},
+      { ids: [], other: 1 },
+    ]) {
+      expect((await h.api(user, 'PUT', '/api/v1/projects/pins', invalid)).status).toBe(400);
+    }
+    expect(await positions(user)).toEqual({ Alpha: null, Bravo: 0, Charlie: null });
+    expect(await positions(stranger)).toEqual({ Foreign: null });
+
+    await h.api(stranger, 'PUT', '/api/v1/projects/pins', { ids: [foreign.id] });
+    expect(await positions(user)).toEqual({ Alpha: null, Bravo: 0, Charlie: null });
+
+    expect((await h.api(user, 'DELETE', `/api/v1/projects/${bravo.id}`)).status).toBe(204);
+    expect((await h.api(user, 'PUT', '/api/v1/projects/pins', { ids: [charlie.id] })).status).toBe(
+      200,
+    );
+    expect(await positions(user)).toEqual({ Alpha: null, Charlie: 0 });
+    expect((await h.api(user, 'PUT', '/api/v1/projects/pins', { ids: [] })).status).toBe(200);
+    expect(await positions(user)).toEqual({ Alpha: null, Charlie: null });
+    expect(await positions(stranger)).toEqual({ Foreign: 0 });
+  });
+});
+
 describe('attaching projects to an agent', () => {
-  // High tier (data integrity, idempotent writes). Bug caught: an update that appends instead of
-  // replacing (or doubles on a retry) leaves an agent permitted in projects the user removed, and
-  // one that treats a missing list as empty silently detaches everything.
-  test('PUT /agents replaces the set, twice gives the same agent, and the list is required', async () => {
+  test('High: PUT /agents replaces the set, twice gives the same agent, and the list is required (bug: an update that appends instead of replacing (or doubles on a retry) leaves an agent permitted in projects the user removed, and one that treats a missing list as empty silently detaches everything)', async () => {
     const user = await h.newUser();
     const first = await createProject(user, { name: 'First' });
     const second = await createProject(user, { name: 'Second' });
@@ -619,11 +643,7 @@ describe('attaching projects to an agent', () => {
 });
 
 describe('launching in a project', () => {
-  // High tier (authorization, one project per launch). Bug caught: a launch that accepts a project
-  // the agent is not attached to, that differs in its refusal between "not yours" and "not
-  // attached" (a probe learns which ids exist), that takes a list, or that runs in a directory
-  // outside PROJECTS_ROOT (the hub's own tree) or one that is gone.
-  test('resolveLaunchProject answers only for an attached, owned, existing workspace, with one refusal', async () => {
+  test('High: resolveLaunchProject answers only for an attached, owned, existing workspace, with one refusal (bug: a launch that accepts a project the agent is not attached to, that differs in its refusal between "not yours" and "not attached" (a probe learns which ids exist), that takes a list, or that runs in a directory outside PROJECTS_ROOT (the hub\'s own tree) or one that is gone)', async () => {
     const { resolveLaunchProject } = await import('../modules/projects/launch');
     const { LibraryError } = await import('../modules/library/errors');
     const { default: Project } = await import('../database/models/Project');
@@ -677,14 +697,7 @@ describe('launching in a project', () => {
 });
 
 describe('the scratch folders of sessions with no project', () => {
-  // High tier (destructive, and the sandbox's boundary). Bug caught: a start-up sweep that leaves
-  // a folder a killed hub left behind, deletes a folder the conversion moved aside (the only copy of
-  // what it holds until its rerun), or touches a project workspace beside the scratch root; the
-  // scratch root taken for a workspace, so a project row naming it launches in every session's
-  // folder at once or deletes them all; the sandbox started in a path under the scratch root that is
-  // not one session's own folder (the root itself, a name that is no session id, a folder inside
-  // one). Each refusal throws before anything is spawned.
-  test('the sweep removes only scratch folders, and only a session’s own folder is a place to run', async () => {
+  test("High: the sweep removes only scratch folders, and only a session’s own folder is a place to run (bug: a start-up sweep that leaves a folder a killed hub left behind, deletes a folder the conversion moved aside (the only copy of what it holds until its rerun), or touches a project workspace beside the scratch root; the scratch root taken for a workspace, so a project row naming it launches in every session's folder at once or deletes them all; the sandbox started in a path under the scratch root that is not one session's own folder (the root itself, a name that is no session id, a folder inside one). Each refusal throws before anything is spawned)", async () => {
     const { isWorkspacePath, scratchPath, sweepScratch } =
       await import('../modules/projects/workspace');
     const { confinedSpawn } = await import('../modules/claude/confine');

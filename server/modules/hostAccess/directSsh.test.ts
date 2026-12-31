@@ -124,9 +124,7 @@ const fingerprintOf = (line: string): string =>
     .replace(/=+$/, '')}`;
 
 describe('what a run returns', () => {
-  // Bug caught: the command's exit code, stdout or stderr lost or swapped, or an argv word run as
-  // shell syntax on the server.
-  test('success carries the exit code, stdout and stderr; argv words stay words', async () => {
+  test("High: success carries the exit code, stdout and stderr; argv words stay words (bug: the command's exit code, stdout or stderr lost or swapped, or an argv word run as shell syntax on the server)", async () => {
     const server = adminConnector();
     const target = fixtures.target();
     expect(await run(server, target, { shell: 'echo out; echo err >&2; exit 3' })).toEqual({
@@ -137,8 +135,7 @@ describe('what a run returns', () => {
     expect(quoted.ok && quoted.value.stdout).toBe("a b; id|c'd");
   });
 
-  // Bug caught: a runaway command filling the hub's memory, or reported as a normal result.
-  test('output that never ends is capped while read; the result says so', async () => {
+  test("High: output that never ends is capped while read; the result says so (bug: a runaway command filling the hub's memory, or reported as a normal result)", async () => {
     const result = await run(
       adminConnector(),
       fixtures.target(),
@@ -150,9 +147,6 @@ describe('what a run returns', () => {
     expect(result.ok && result.value.exitCode).toBe(-1);
   });
 
-  // Bug caught: the cap off by one (output of exactly maxBytes called truncated, or one byte past it
-  // not), the END of the output kept instead of the start (a caller reading the head of a log
-  // sees its tail), or the cap applied to stdout only. 'S' marks the first byte; the rest is 'b'.
   test.each<[string, string, { stdout: string; stderr: string; truncated: boolean }]>([
     [
       'stdout of exactly maxBytes',
@@ -169,17 +163,18 @@ describe('what a run returns', () => {
       `printf S >&2; head -c 1000 /dev/zero | tr '\\0' b >&2`,
       { stdout: '', stderr: `S${'b'.repeat(999)}`, truncated: true },
     ],
-  ])('%s', async (_name, shell, expected) => {
-    const result = await run(adminConnector(), fixtures.target(), { shell }, { maxBytes: 1000 });
-    expect(result).toEqual({
-      ok: true,
-      value: { ...expected, exitCode: expected.truncated ? -1 : 0 },
-    });
-  });
+  ])(
+    "High: %s (bug: the cap off by one (output of exactly maxBytes called truncated, or one byte past it not), the END of the output kept instead of the start (a caller reading the head of a log sees its tail), or the cap applied to stdout only. 'S' marks the first byte; the rest is 'b')",
+    async (_name, shell, expected) => {
+      const result = await run(adminConnector(), fixtures.target(), { shell }, { maxBytes: 1000 });
+      expect(result).toEqual({
+        ok: true,
+        value: { ...expected, exitCode: expected.truncated ? -1 : 0 },
+      });
+    },
+  );
 
-  // Bug caught: the observe key running anything but a probe (the forced command on the server is
-  // the boundary, and the connector must carry its refusal as the command's own result).
-  test("the observe user's forced command refuses a non-probe command", async () => {
+  test("High: the observe user's forced command refuses a non-probe command (bug: the observe key running anything but a probe (the forced command on the server is the boundary, and the connector must carry its refusal as the command's own result))", async () => {
     const server = connectorWith(() => succeeded(fixtures.keys.observe));
     const target = fixtures.target({ sshUser: fixtures.users.observe });
     const probe = await run(server, target, { shell: 'probe hello' });
@@ -194,15 +189,12 @@ describe('what a run returns', () => {
 });
 
 describe('the errors a run returns', () => {
-  // Bug caught: a key sshd does not know reported as unreachable (the caller retries forever).
-  test('a key the server does not know is refused', async () => {
+  test('High: a key the server does not know is refused (bug: a key sshd does not know reported as unreachable (the caller retries forever))', async () => {
     const server = connectorWith(() => succeeded(fixtures.keys.stranger));
     expect(errorOf(await run(server, fixtures.target(), { shell: 'true' })).kind).toBe('refused');
   });
 
-  // Bug caught: sshd's own deny (an account it does not allow, though the key is right) read as a
-  // different failure than a refusal.
-  test('an account sshd denies is refused', async () => {
+  test("High: an account sshd denies is refused (bug: sshd's own deny (an account it does not allow, though the key is right) read as a different failure than a refusal)", async () => {
     const result = await run(
       adminConnector(),
       fixtures.target({ sshUser: fixtures.users.denied }),
@@ -213,9 +205,7 @@ describe('the errors a run returns', () => {
     expect(errorOf(result).kind).toBe('refused');
   });
 
-  // Bug caught: a server with another key (a man in the middle) accepted, or reported without the
-  // fingerprint the person needs to compare.
-  test('a host key other than the pinned one is hostKeyChanged with the fingerprint presented', async () => {
+  test('High: a host key other than the pinned one is hostKeyChanged with the fingerprint presented (bug: a server with another key (a man in the middle) accepted, or reported without the fingerprint the person needs to compare)', async () => {
     const result = await run(
       adminConnector(),
       fixtures.target({ hostKey: fixtures.otherHostKey }),
@@ -229,15 +219,12 @@ describe('the errors a run returns', () => {
     });
   });
 
-  // Bug caught: a closed port reported as a refusal, or as a success with nothing run.
-  test('a closed port is unreachable', async () => {
+  test('High: a closed port is unreachable (bug: a closed port reported as a refusal, or as a success with nothing run)', async () => {
     const result = await run(adminConnector(), fixtures.target({ port: 1 }), { shell: 'true' });
     expect(errorOf(result).kind).toBe('unreachable');
   });
 
-  // Bug caught: a hung command holding the call forever, or reported as a failure of the server.
-  // The connection is made first, so these two end a command that is running, not the opening.
-  test('a command past its time is timeout', async () => {
+  test('High: a command past its time is timeout (bug: a hung command holding the call forever, or reported as a failure of the server. The connection is made first, so these two end a command that is running, not the opening)', async () => {
     const server = adminConnector();
     const target = fixtures.target();
     await run(server, target, { shell: 'true' });
@@ -245,8 +232,7 @@ describe('the errors a run returns', () => {
     expect(errorOf(result)).toEqual({ kind: 'timeout' });
   });
 
-  // Bug caught: an abort that does not stop the command, or is reported as a failure of the server.
-  test('an aborted command is cancelled', async () => {
+  test('High: an aborted command is cancelled (bug: an abort that does not stop the command, or is reported as a failure of the server)', async () => {
     const server = adminConnector();
     const target = fixtures.target();
     await run(server, target, { shell: 'true' });
@@ -258,8 +244,6 @@ describe('the errors a run returns', () => {
     expect(errorOf(result)).toEqual({ kind: 'cancelled' });
   });
 
-  // Bug caught: a request that is not usable going to the server anyway, or an empty command that
-  // would open an interactive shell on it.
   test.each<[string, ServerCommand, Partial<RunOptions>, 'refused' | 'cancelled']>([
     ['a zero timeout', { shell: 'true' }, { timeoutMs: 0 }, 'refused'],
     ['a negative timeout', { shell: 'true' }, { timeoutMs: -1 }, 'refused'],
@@ -277,14 +261,16 @@ describe('the errors a run returns', () => {
       { signal: AbortSignal.abort() },
       'cancelled',
     ],
-  ])('%s is answered before anything connects', async (_name, command, options, kind) => {
-    const result = await run(adminConnector(), fixtures.target(), command, options);
-    expect(errorOf(result).kind).toBe(kind);
-    // nothing was made: no connection folder, so no agent and no master
-    expect(await readdir(connectorRoot)).toEqual([]);
-  });
+  ])(
+    'High: %s is answered before anything connects (bug: a request that is not usable going to the server anyway, or an empty command that would open an interactive shell on it)',
+    async (_name, command, options, kind) => {
+      const result = await run(adminConnector(), fixtures.target(), command, options);
+      expect(errorOf(result).kind).toBe(kind);
+      // nothing was made: no connection folder, so no agent and no master
+      expect(await readdir(connectorRoot)).toEqual([]);
+    },
+  );
 
-  // Bug caught: unusable config running anyway, or reported as a server fault.
   test.each<[string, () => DirectSshConnector, Partial<ServerTarget>]>([
     ['a bad address', adminConnector, { address: '-oProxyCommand=id' }],
     ['a key ssh cannot read', () => connectorWith(() => succeeded('not a key')), {}],
@@ -303,16 +289,14 @@ describe('the errors a run returns', () => {
         }),
       {},
     ],
-  ])('%s is notConfigured', async (_name, make, overrides) => {
-    const result = await run(make(), fixtures.target(overrides), { shell: 'true' });
-    expect(errorOf(result).kind).toBe('notConfigured');
-  });
+  ])(
+    'High: %s is notConfigured (bug: unusable config running anyway, or reported as a server fault)',
+    async (_name, make, overrides) => {
+      const result = await run(make(), fixtures.target(overrides), { shell: 'true' });
+      expect(errorOf(result).kind).toBe('notConfigured');
+    },
+  );
 
-  // Bug caught: two runs on one target share its opening, and the run that opened it ending on its
-  // own limit (an abort, a short timeout) ended the other with the same error though that run's own
-  // limits had not been reached. The first run's limit is hit while its key is held; the second
-  // joins that opening and must open its own. The key is held until the first run has answered, so
-  // no clock decides which run's limit comes first.
   test.each<[string, () => Partial<{ timeoutMs: number; signal: AbortSignal }>, TransportError]>([
     [
       'aborted',
@@ -327,7 +311,7 @@ describe('the errors a run returns', () => {
     ],
     ['timed out', () => ({ timeoutMs: 50 }), { kind: 'timeout' }],
   ])(
-    "a run that shares another's opening is not ended by that run being %s",
+    "High: a run that shares another's opening is not ended by that run being %s (bug: two runs on one target share its opening, and the run that opened it ending on its own limit (an abort, a short timeout) ended the other with the same error though that run's own limits had not been reached. The first run's limit is hit while its key is held; the second joins that opening and must open its own. The key is held until the first run has answered, so no clock decides which run's limit comes first)",
     async (_name, firstLimit, firstError) => {
       let keyLoads = 0;
       let releaseFirstKey = (): void => undefined;
@@ -349,10 +333,6 @@ describe('the errors a run returns', () => {
     },
   );
 
-  // Bug caught: a run that joins another's opening waits on that opening's limits, not its own: an
-  // owner's Stop or the run's own timeout goes unanswered until the slower run's connection is
-  // made. The key is held until the second run has answered or 500 ms have passed (a run that waits
-  // on the opening never answers), so no clock decides which comes first.
   test.each<[string, () => Partial<{ timeoutMs: number; signal: AbortSignal }>, TransportError]>([
     [
       'aborted',
@@ -367,7 +347,7 @@ describe('the errors a run returns', () => {
     ],
     ['timed out', () => ({ timeoutMs: 50 }), { kind: 'timeout' }],
   ])(
-    "a run that joins another's opening is answered when it is %s, before that opening ends",
+    "High: a run that joins another's opening is answered when it is %s, before that opening ends (bug: a run that joins another's opening waits on that opening's limits, not its own: an owner's Stop or the run's own timeout goes unanswered until the slower run's connection is made. The key is held until the second run has answered or 500 ms have passed (a run that waits on the opening never answers), so no clock decides which comes first)",
     async (_name, secondLimit, secondError) => {
       let releaseKey = (): void => undefined;
       const keyHeld = new Promise<void>((resolve) => {
@@ -388,8 +368,7 @@ describe('the errors a run returns', () => {
     },
   );
 
-  // Bug caught: a job id that is not the hub's own UUID reaching a path on the server.
-  test('a detached run with a job id that is not a UUID is refused', async () => {
+  test("High: a detached run with a job id that is not a UUID is refused (bug: a job id that is not the hub's own UUID reaching a path on the server)", async () => {
     const result = await adminConnector().run(
       fixtures.target(),
       { shell: 'true' },
@@ -417,8 +396,7 @@ describe('adapters', () => {
     ready: () => Promise.resolve(ready),
   });
 
-  // Bug caught: a connection made without the login an adapter asked for.
-  test('a challenge is loginRequired and nothing connects', async () => {
+  test('High: a challenge is loginRequired and nothing connects (bug: a connection made without the login an adapter asked for)', async () => {
     const expiresAt = new Date(Date.now() + 60_000);
     const server = connectorWith(
       () => succeeded(fixtures.keys.admin),
@@ -432,8 +410,7 @@ describe('adapters', () => {
     });
   });
 
-  // Bug caught: an adapter's proxy command ignored (the connection goes direct around it).
-  test("an adapter's proxy command is what ssh connects through", async () => {
+  test("High: an adapter's proxy command is what ssh connects through (bug: an adapter's proxy command ignored (the connection goes direct around it))", async () => {
     const server = connectorWith(
       () => succeeded(fixtures.keys.admin),
       [adapter(succeeded({ kind: 'ready' }), ['false'])],
@@ -444,32 +421,31 @@ describe('adapters', () => {
 });
 
 describe('adapters (errors)', () => {
-  // Bug caught: an adapter's own refusal (the address policy's blockedAddress, a provider outage)
-  // turned into another error, or ignored and the connection made anyway.
   test.each<[string, TransportError]>([
     ['blockedAddress', { kind: 'blockedAddress', address: '10.0.0.1' }],
     ['unreachable', { kind: 'unreachable', detail: 'provider down' }],
-  ])('an adapter that answers %s is passed through and nothing connects', async (_name, error) => {
-    const server = connectorWith(
-      () => succeeded(fixtures.keys.admin),
-      [
-        {
-          name: 'fake',
-          proxyCommand: () => null,
-          ready: () => Promise.resolve(failed(error)),
-        },
-      ],
-    );
-    const result = await run(server, fixtures.target({ adapter: 'fake' }), { shell: 'true' });
-    expect(errorOf(result)).toEqual(error);
-    expect(await readdir(connectorRoot)).toEqual([]);
-  });
+  ])(
+    "High: an adapter that answers %s is passed through and nothing connects (bug: an adapter's own refusal (the address policy's blockedAddress, a provider outage) turned into another error, or ignored and the connection made anyway)",
+    async (_name, error) => {
+      const server = connectorWith(
+        () => succeeded(fixtures.keys.admin),
+        [
+          {
+            name: 'fake',
+            proxyCommand: () => null,
+            ready: () => Promise.resolve(failed(error)),
+          },
+        ],
+      );
+      const result = await run(server, fixtures.target({ adapter: 'fake' }), { shell: 'true' });
+      expect(errorOf(result)).toEqual(error);
+      expect(await readdir(connectorRoot)).toEqual([]);
+    },
+  );
 });
 
 describe('the connection', () => {
-  // Bug caught: the exit-255 ambiguity: a command that itself exits 255 reported as a lost
-  // connection, or a dropped connection reported as the command's 255.
-  test("255 is the command's while the master is up, and unreachable once the connection is gone", async () => {
+  test("High: 255 is the command's while the master is up, and unreachable once the connection is gone (bug: the exit-255 ambiguity: a command that itself exits 255 reported as a lost connection, or a dropped connection reported as the command's 255)", async () => {
     const server = adminConnector();
     const target = fixtures.target();
     const own = await run(server, target, { shell: 'exit 255' });
@@ -481,9 +457,7 @@ describe('the connection', () => {
     expect(again.ok && again.value.stdout).toBe('back\n');
   });
 
-  // Bug caught: a key on disk or on a command line at any point; an agent or its socket left
-  // running after the connection ends.
-  test('the key is in no file and no argv, and the agent and its sockets go with the connection', async () => {
+  test('High: the key is in no file and no argv, and the agent and its sockets go with the connection (bug: a key on disk or on a command line at any point; an agent or its socket left running after the connection ends)', async () => {
     const root = join(workRoot, 'own-root');
     const server = createDirectSsh({
       loadPrivateKey: () => Promise.resolve(succeeded(fixtures.keys.admin)),
@@ -520,10 +494,7 @@ describe('the connection', () => {
     expect(() => process.kill(agentPid, 0)).toThrow();
   });
 
-  // Bug caught: closeAll (the hub stopping) ends only the connections already made, so one still
-  // being made comes up after it with an agent holding the key that nothing will end. closeAll runs
-  // while the key is being loaded, so the opening is stopped before it starts a master.
-  test('a connection being made when closeAll runs is stopped and leaves nothing behind', async () => {
+  test('High: a connection being made when closeAll runs is stopped and leaves nothing behind (bug: closeAll (the hub stopping) ends only the connections already made, so one still being made comes up after it with an agent holding the key that nothing will end. closeAll runs while the key is being loaded, so the opening is stopped before it starts a master)', async () => {
     const server = connectorWith(async () => {
       await Bun.sleep(100);
       return succeeded(fixtures.keys.admin);
@@ -535,12 +506,7 @@ describe('the connection', () => {
     expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
   });
 
-  // Bug caught (High tier, the seam): a folder that cannot be removed throwing out of the cleanup of
-  // an opening that close ended (run would answer notConfigured, not cancelled), and out of close
-  // itself; both never throw. The first connection is held mid-login by a server that never
-  // answers, so close always ends an opening (no clock decides whether it is made yet); a made
-  // connection is closed after it.
-  test('a folder that cannot be removed does not make run or close throw', async () => {
+  test('High: a folder that cannot be removed does not make run or close throw (bug: a folder that cannot be removed throwing out of the cleanup of an opening that close ended (run would answer notConfigured, not cancelled), and out of close itself; both never throw. The first connection is held mid-login by a server that never answers, so close always ends an opening (no clock decides whether it is made yet); a made connection is closed after it)', async () => {
     const root = join(workRoot, 'unremovable-root');
     const realFolder = openWorkFolder(root);
     const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -584,104 +550,97 @@ describe('the connection', () => {
     }
   });
 
-  // Bug caught: a run that joined an opening which closeAll or close then ended took that for
-  // another run's limit and opened a new connection, which nothing would end after the hub stopped
-  // or the server was closed. Both runs share one slow opening. Also: close or closeAll returning
-  // before the opening has ended what it made (the hub exits with an agent holding the key); it is
-  // called once the key is given, so the agent and master are being made, and what it leaves is
-  // read the moment it returns.
   test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
     ['closeAll', async (server) => server.closeAll()],
     ['close', async (server, target) => server.close(target)],
-  ])('runs sharing an opening that %s ends are all cancelled', async (_name, end) => {
-    let keyGiven = (): void => undefined;
-    const keyIsGiven = new Promise<void>((resolve) => {
-      keyGiven = resolve;
-    });
-    const server = connectorWith(async () => {
-      await Bun.sleep(100);
-      keyGiven();
-      return succeeded(fixtures.keys.admin);
-    });
-    const target = fixtures.target();
-    const first = run(server, target, { shell: 'true' });
-    const second = run(server, target, { shell: 'true' });
-    await keyIsGiven;
-    await end(server, target);
-    expect(await readdir(connectorRoot)).toEqual([]);
-    expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
-    expect(errorOf(await first)).toEqual({ kind: 'cancelled' });
-    expect(errorOf(await second)).toEqual({ kind: 'cancelled' });
-  });
-
-  // Bug caught (High tier, the hub stopping): close or closeAll waiting for an opening without a
-  // limit, so a key store or adapter that never answers hangs the shutdown or the caller of close.
-  // The 2 s wait is moved by a fake clock (the clock is not the project's), not waited for; the key
-  // store is held until the wait is over, then let go, and the opening must still end what it made.
-  test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
-    ['closeAll', async (server) => server.closeAll()],
-    ['close', async (server, target) => server.close(target)],
-  ])('%s does not wait for a stuck opening past its bound', async (_name, end) => {
-    let releaseKey = (): void => undefined;
-    const keyHeld = new Promise<void>((resolve) => {
-      releaseKey = resolve;
-    });
-    const server = connectorWith(async () => {
-      await keyHeld;
-      return succeeded(fixtures.keys.admin);
-    });
-    const target = fixtures.target();
-    const pending = run(server, target, { shell: 'true' }, { timeoutMs: 60_000 });
-    let ended = false;
-    jest.useFakeTimers();
-    let ending: Promise<void>;
-    try {
-      ending = end(server, target).then(() => {
-        ended = true;
+  ])(
+    "High: runs sharing an opening that %s ends are all cancelled (bug: a run that joined an opening which closeAll or close then ended took that for another run's limit and opened a new connection, which nothing would end after the hub stopped or the server was closed. Both runs share one slow opening. Also: close or closeAll returning before the opening has ended what it made (the hub exits with an agent holding the key); it is called once the key is given, so the agent and master are being made, and what it leaves is read the moment it returns)",
+    async (_name, end) => {
+      let keyGiven = (): void => undefined;
+      const keyIsGiven = new Promise<void>((resolve) => {
+        keyGiven = resolve;
       });
-      jest.advanceTimersByTime(2_000);
-    } finally {
-      jest.useRealTimers();
-    }
-    await Promise.race([ending, Bun.sleep(200)]);
-    expect(ended).toBe(true);
-    releaseKey();
-    expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
-    expect(await readdir(connectorRoot)).toEqual([]);
-    expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
-  });
-
-  // Bug caught (High tier, a key with no owner): close or closeAll only marking an opening whose
-  // master is still logging in, so they return with its agent holding the key and its master
-  // connecting until the caller's own limit, long after the connection was closed. The server
-  // takes the TCP connection and never answers, so the master stays mid-login; what is left is
-  // read the moment close returns.
-  test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
-    ['closeAll', async (server) => server.closeAll()],
-    ['close', async (server, target) => server.close(target)],
-  ])('%s ends an opening whose master is still logging in', async (_name, end) => {
-    const silent = Bun.listen({
-      hostname: '127.0.0.1',
-      port: 0,
-      socket: { data: () => undefined },
-    });
-    try {
-      const server = adminConnector();
-      const target = fixtures.target({ address: '127.0.0.1', port: silent.port });
-      const pending = run(server, target, { shell: 'true' }, { timeoutMs: 60_000 });
-      await masterIsRunning(connectorRoot);
+      const server = connectorWith(async () => {
+        await Bun.sleep(100);
+        keyGiven();
+        return succeeded(fixtures.keys.admin);
+      });
+      const target = fixtures.target();
+      const first = run(server, target, { shell: 'true' });
+      const second = run(server, target, { shell: 'true' });
+      await keyIsGiven;
       await end(server, target);
       expect(await readdir(connectorRoot)).toEqual([]);
       expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
-      expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
-    } finally {
-      silent.stop(true);
-    }
-  });
+      expect(errorOf(await first)).toEqual({ kind: 'cancelled' });
+      expect(errorOf(await second)).toEqual({ kind: 'cancelled' });
+    },
+  );
 
-  // Bug caught: a connection that fails leaves its parts behind: an agent still holding the key or
-  // a master still logged in, with no connection to end them, after a refused login, a changed host
-  // key, an unusable key, or a run that ended while the connection was being made.
+  test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
+    ['closeAll', async (server) => server.closeAll()],
+    ['close', async (server, target) => server.close(target)],
+  ])(
+    "High: %s does not wait for a stuck opening past its bound (bug: close or closeAll waiting for an opening without a limit, so a key store or adapter that never answers hangs the shutdown or the caller of close. The 2 s wait is moved by a fake clock (the clock is not the project's), not waited for; the key store is held until the wait is over, then let go, and the opening must still end what it made)",
+    async (_name, end) => {
+      let releaseKey = (): void => undefined;
+      const keyHeld = new Promise<void>((resolve) => {
+        releaseKey = resolve;
+      });
+      const server = connectorWith(async () => {
+        await keyHeld;
+        return succeeded(fixtures.keys.admin);
+      });
+      const target = fixtures.target();
+      const pending = run(server, target, { shell: 'true' }, { timeoutMs: 60_000 });
+      let ended = false;
+      jest.useFakeTimers();
+      let ending: Promise<void>;
+      try {
+        ending = end(server, target).then(() => {
+          ended = true;
+        });
+        jest.advanceTimersByTime(2_000);
+      } finally {
+        jest.useRealTimers();
+      }
+      await Promise.race([ending, Bun.sleep(200)]);
+      expect(ended).toBe(true);
+      releaseKey();
+      expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
+      expect(await readdir(connectorRoot)).toEqual([]);
+      expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
+    },
+  );
+
+  test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
+    ['closeAll', async (server) => server.closeAll()],
+    ['close', async (server, target) => server.close(target)],
+  ])(
+    "High: %s ends an opening whose master is still logging in (bug: close or closeAll only marking an opening whose master is still logging in, so they return with its agent holding the key and its master connecting until the caller's own limit, long after the connection was closed. The server takes the TCP connection and never answers, so the master stays mid-login; what is left is read the moment close returns)",
+    async (_name, end) => {
+      const silent = Bun.listen({
+        hostname: '127.0.0.1',
+        port: 0,
+        socket: { data: () => undefined },
+      });
+      try {
+        const server = adminConnector();
+        const target = fixtures.target({ address: '127.0.0.1', port: silent.port });
+        const pending = run(server, target, { shell: 'true' }, { timeoutMs: 60_000 });
+        await masterIsRunning(connectorRoot);
+        await end(server, target);
+        expect(await readdir(connectorRoot)).toEqual([]);
+        expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual(
+          [],
+        );
+        expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
+      } finally {
+        silent.stop(true);
+      }
+    },
+  );
+
   test.each<
     [
       string,
@@ -721,22 +680,19 @@ describe('the connection', () => {
         };
       },
     ],
-  ])('%s leaves no folder, agent or master behind', async (_name, make) => {
-    const { server, overrides, options } = make();
-    const root = connectorRoot;
-    const result = await run(server, fixtures.target(overrides), { shell: 'true' }, options);
-    expect(result.ok).toBe(false);
-    expect(await readdir(root)).toEqual([]);
-    expect((await allCommandLines()).filter((line) => line.includes(root))).toEqual([]);
-  });
+  ])(
+    'High: %s leaves no folder, agent or master behind (bug: a connection that fails leaves its parts behind: an agent still holding the key or a master still logged in, with no connection to end them, after a refused login, a changed host key, an unusable key, or a run that ended while the connection was being made)',
+    async (_name, make) => {
+      const { server, overrides, options } = make();
+      const root = connectorRoot;
+      const result = await run(server, fixtures.target(overrides), { shell: 'true' }, options);
+      expect(result.ok).toBe(false);
+      expect(await readdir(root)).toEqual([]);
+      expect((await allCommandLines()).filter((line) => line.includes(root))).toEqual([]);
+    },
+  );
 
-  // Bug caught: a call of ssh that drops one of the options that keep the hub operator's own
-  // identity and the server's trust out of it: ssh then offers the keys in the hub user's ~/.ssh
-  // (found through the password database, not HOME, so a throwaway HOME cannot show it) to a server
-  // that refused the user's key, or accepts an unknown host, or forwards the agent. A stand-in
-  // for the ssh program asks the real ssh for its effective configuration (ssh -G) for the very
-  // arguments of every call the connector makes, then runs the call.
-  test("every ssh call, master and session, is configured to offer no key but the connection's", async () => {
+  test("High: every ssh call, master and session, is configured to offer no key but the connection's (bug: a call of ssh that drops one of the options that keep the hub operator's own identity and the server's trust out of it: ssh then offers the keys in the hub user's ~/.ssh (found through the password database, not HOME, so a throwaway HOME cannot show it) to a server that refused the user's key, or accepts an unknown host, or forwards the agent. A stand-in for the ssh program asks the real ssh for its effective configuration (ssh -G) for the very arguments of every call the connector makes, then runs the call)", async () => {
     const standIn = await mkdtemp(join(tmpdir(), 'ssh-stand-in-'));
     const log = join(standIn, 'config.log');
     const realFolder = sshBinDir();

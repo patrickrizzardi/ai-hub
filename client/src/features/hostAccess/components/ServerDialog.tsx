@@ -30,6 +30,8 @@ import {
 } from './BastionHostKeyStage';
 import { KeyConnectStage } from './KeyConnectStage';
 import { ServerFormFields } from './ServerFormFields';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 const fieldLabels: Record<ServerField, string> = {
   name: 'Name',
@@ -369,7 +371,7 @@ export const ServerDialog = ({
                 {index === 0 ? '' : ' · '}
                 <button
                   type="button"
-                  className="border-0 bg-transparent p-0 text-acc underline decoration-acc-dash underline-offset-2"
+                  className={cx(LINK_CLASS_TIGHT, 'border-0 bg-transparent p-0')}
                   onClick={() => focusField(field)}
                 >
                   {fieldLabels[field]}

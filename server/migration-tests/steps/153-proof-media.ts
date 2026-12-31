@@ -226,9 +226,7 @@ const step: Step = {
     ).toBeNull();
   },
 
-  // Bug caught: a down that leaves a video frame the old CHECK refuses (the migration then fails
-  // half way), leaves the proof tables behind, or deletes an artifact an agent made.
-  afterDown: async (db: Db) => {
+  afterDown: async function highDownLeavesVideoFrameOrProofTablesOrDeletesAgentArtifact(db: Db) {
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "artifacts" WHERE "id" = ANY($1::uuid[])`, [
         [fixture.artifact],

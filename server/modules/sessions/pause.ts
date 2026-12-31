@@ -11,6 +11,7 @@ import { controllable } from './hubOps';
 import { interruptAndHold, pauseAtToolBoundary } from './holdInterrupt';
 import { isHeld, placeHold, releaseHold } from './holdRules';
 import type { HoldFlags, Release } from './holdRules';
+import { keyedQueue } from './keyedQueue';
 import { reservePlaces } from './places';
 import { swallowReports } from './swallowReports';
 import type { HubContext } from './hubOps';
@@ -70,17 +71,10 @@ import { ensureHeldStarter } from './heldRestore';
  * (hubOps.ts); the owner's own release, like the owner's own sends, is not limited.
  */
 
-const order = new Map<string, Promise<void>>();
+const pauseQueue = keyedQueue<string>();
 
-const inPauseOrder = async <T>(sessionId: string, work: () => Promise<T>): Promise<T> => {
-  const result = (order.get(sessionId) ?? Promise.resolve()).then(work);
-  const settled = (): void => undefined;
-  const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (order.get(sessionId) === tail) order.delete(sessionId);
-  });
-  order.set(sessionId, tail);
-  return result;
-};
+const inPauseOrder = async <T>(sessionId: string, work: () => Promise<T>): Promise<T> =>
+  pauseQueue.run(sessionId, work);
 
 // A session's holds as stored: which stand, the cascade root of the agent's, the agent that set it,
 // and whether a Stop set the hold.

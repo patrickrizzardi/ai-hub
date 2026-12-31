@@ -170,9 +170,7 @@ const step: Step = {
     ).toEqual([{ kind: 'repo', repoProjectId: null, repoPath: 'docs/feature-map.html' }]);
   },
 
-  // Bug caught: a down that leaves a repo-kind revision the old CHECK refuses (the migration then
-  // fails half way), or that deletes a frame of another kind.
-  afterDown: async (db: Db) => {
+  afterDown: async function highDownLeavesRepoRevisionOrDeletesOtherKindFrame(db: Db) {
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "artifactFrames" WHERE "id" = $1`, [
         fixture.repoFrame,

@@ -20,34 +20,33 @@ const step: Step = {
     fixture.account = await newAccount(db, await newUser(db, 'plan-limit-reports'));
   },
 
-  // Bug caught: history invented at migrate time; a window other than the two the CLI reports, a
-  // percent outside 0 to 100, or a report on no account let in; a report that cannot say its reset
-  // is unknown; an account's delete that leaves its reports.
-  afterUp: async (db) => {
-    expect(await db.count('SELECT count(*)::int AS "n" FROM "planLimitReports"')).toBe(0);
-    const { account } = fixture;
-    await db.probe(async (q) => {
-      expect(await q.refusal(REPORT, [account, 'oneDay', 10, null])).toBe(
-        'planLimitReports_window_check',
-      );
-      expect(await q.refusal(REPORT, [account, 'sevenDay', 101, null])).toBe(
-        'planLimitReports_percent_check',
-      );
-      expect(await q.refusal(REPORT, [account, 'fiveHour', -1, null])).toBe(
-        'planLimitReports_percent_check',
-      );
-      expect(await q.refusal(REPORT, [account + 1_000_000, 'sevenDay', 1, null])).toBe(
-        'planLimitReports_accountId_fkey',
-      );
-      expect(await q.refusal(REPORT, [account, 'sevenDay', 0, null])).toBeNull();
-      expect(await q.refusal(REPORT, [account, 'fiveHour', 100, new Date()])).toBeNull();
-      await q.rows(`DELETE FROM "accounts" WHERE "id" = $1`, [account]);
-      expect(await q.count('SELECT count(*)::int AS "n" FROM "planLimitReports"')).toBe(0);
-    });
-  },
+  afterUp:
+    async function highHistoryInventedAtMigrateTimeOrBadWindowPercentOrAccountlessReportOrDeleteLeavesReports(
+      db,
+    ) {
+      expect(await db.count('SELECT count(*)::int AS "n" FROM "planLimitReports"')).toBe(0);
+      const { account } = fixture;
+      await db.probe(async (q) => {
+        expect(await q.refusal(REPORT, [account, 'oneDay', 10, null])).toBe(
+          'planLimitReports_window_check',
+        );
+        expect(await q.refusal(REPORT, [account, 'sevenDay', 101, null])).toBe(
+          'planLimitReports_percent_check',
+        );
+        expect(await q.refusal(REPORT, [account, 'fiveHour', -1, null])).toBe(
+          'planLimitReports_percent_check',
+        );
+        expect(await q.refusal(REPORT, [account + 1_000_000, 'sevenDay', 1, null])).toBe(
+          'planLimitReports_accountId_fkey',
+        );
+        expect(await q.refusal(REPORT, [account, 'sevenDay', 0, null])).toBeNull();
+        expect(await q.refusal(REPORT, [account, 'fiveHour', 100, new Date()])).toBeNull();
+        await q.rows(`DELETE FROM "accounts" WHERE "id" = $1`, [account]);
+        expect(await q.count('SELECT count(*)::int AS "n" FROM "planLimitReports"')).toBe(0);
+      });
+    },
 
-  // Bug caught: a rollback that leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.tables

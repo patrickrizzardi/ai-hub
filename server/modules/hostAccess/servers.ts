@@ -11,7 +11,7 @@ import {
   ServerPatchSchema,
 } from '../../../shared/validation/Server';
 import type { ServerTarget, ServerView } from '../../../shared/validation/Server';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { recordEvents } from '../secrets/events';
 import { constraintOf, statementFreeError } from '../secrets/guarded';
 import { eventOf, findSecretRow, insertSecret, plainRow, replaceValue } from '../secrets/store';
@@ -20,6 +20,7 @@ import { readPrivateKey } from './keyFingerprint';
 import { openKeyOf, stillUnusable } from './serverKey';
 import { closeServerConnections } from './serverConnector';
 import { sshEnabledFor } from './sshSwitch';
+import { findOwned } from '../findOwned';
 
 /*
  * The servers a user added (shared/validation/Server.ts has every route and answer). Every
@@ -57,7 +58,7 @@ export const viewOf = (server: Server): ServerView => ({
 
 // Tells the owner's open clients the server was added or changed (RowUpdated.ts kind server).
 export const publishServer = (userId: number, view: ServerView): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'server', row: view });
+  publishRow(userId, 'server', view);
 };
 
 // A write's database error replaced by one that holds nothing of the statement.
@@ -90,8 +91,7 @@ export const lockServer = async (
 };
 
 export const ownServerOrThrow = async (userId: number, id: number): Promise<Server> => {
-  const server = await Server.findOne({ where: { id, userId } });
-  if (server === null) throw serverNotFound();
+  const server = await findOwned(Server, { id, userId }, serverNotFound);
   return server;
 };
 

@@ -8,8 +8,6 @@ import type { LaneSubject } from './lanes';
 
 const row = (id: number, who: string | null, mine = false): LaneSubject => ({ id, who, mine });
 
-// High tier (a formatter). Catches: two worktrees showing the same monogram, which is how the owner
-// tells which worktree a save lands in, and a name that yields no letters crashing the strip.
 test.each([
   ['Test Fixer', 'TF'],
   ['Frontend Engineer', 'FE'],
@@ -17,11 +15,14 @@ test.each([
   ['Director of Engineering', 'DO'],
   ['planner', 'PL'],
   ['', 'AG'],
-])('monogram of %p starts with %p', (name, expected) => {
-  const [first] = monogramCandidates(name);
-  expect(first).toBe(expected);
-  expect(monogramCandidates(name).every((candidate) => candidate.length === 2)).toBe(true);
-});
+])(
+  'High: monogram of %p starts with %p (bug: two worktrees showing the same monogram, which is how the owner tells which worktree a save lands in, and a name that yields no letters crashing the strip)',
+  (name, expected) => {
+    const [first] = monogramCandidates(name);
+    expect(first).toBe(expected);
+    expect(monogramCandidates(name).every((candidate) => candidate.length === 2)).toBe(true);
+  },
+);
 
 test('a second agent with the same initials takes another monogram, and each lane gets its own colour', () => {
   const lanes = assignLanes([
@@ -46,9 +47,7 @@ test('more agents than the six colours wrap around, and a repeated monogram fall
   expect(lanes.get(7)?.monogram).toBe('TF');
 });
 
-// Medium tier. Catches: VS Code's badges (which take LANE_COLOURS) showing a different colour from
-// the client's strip for the same lane, since the stylesheet cannot import the constants.
-test("LANE_COLOURS equal the client stylesheet's lane colours", () => {
+test("Medium: LANE_COLOURS equal the client stylesheet's lane colours (bug: VS Code's badges (which take LANE_COLOURS) showing a different colour from the client's strip for the same lane, since the stylesheet cannot import the constants)", () => {
   const css = readFileSync(join(import.meta.dir, '../../client/src/styles/index.css'), 'utf8');
   for (const [tone, colour] of Object.entries(LANE_COLOURS)) {
     expect(css).toContain(`--color-lane-${tone}: ${colour};`);

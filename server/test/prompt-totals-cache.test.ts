@@ -113,15 +113,13 @@ const expectRecomputed = async ({ userId, agentId }: World, before: { tokens: nu
   expect(again.queries).toBe(0);
 };
 
-// Bug caught: every /agents call and live/idle push composed each agent's whole prompt again.
-test('Medium: a second read of an unchanged agent costs no query and gives the same total', async () => {
+test("Medium: a second read of an unchanged agent costs no query and gives the same total (bug: every /agents call and live/idle push composed each agent's whole prompt again)", async () => {
   const world = await buildWorld();
   const first = await warm(world);
   expect(first).toEqual(await totalOf(world.userId, world.agentId, true));
 });
 
-// Bug caught: a stale total after a rule edit.
-test('High: a rule change reaches the next read', async () => {
+test('High: a rule change reaches the next read (bug: a stale total after a rule edit)', async () => {
   const { default: Rule } = await import('../database/models/Rules');
   const world = await buildWorld();
   const before = await warm(world);
@@ -129,8 +127,7 @@ test('High: a rule change reaches the next read', async () => {
   await expectRecomputed(world, before);
 });
 
-// Bug caught: a stale total after a runbook edit.
-test('High: a runbook change reaches the next read', async () => {
+test('High: a runbook change reaches the next read (bug: a stale total after a runbook edit)', async () => {
   const { default: Runbook } = await import('../database/models/Runbook');
   const world = await buildWorld();
   const before = await warm(world);
@@ -138,8 +135,7 @@ test('High: a runbook change reaches the next read', async () => {
   await expectRecomputed(world, before);
 });
 
-// Bug caught: a stale total after a role brought a rule in or out of an agent.
-test('High: a role link that brings in a rule reaches the next read', async () => {
+test('High: a role link that brings in a rule reaches the next read (bug: a stale total after a role brought a rule in or out of an agent)', async () => {
   const { default: AgentRole } = await import('../database/models/AgentRole');
   const { default: Rule } = await import('../database/models/Rules');
   const { default: RuleRole } = await import('../database/models/RuleRole');
@@ -157,8 +153,7 @@ test('High: a role link that brings in a rule reaches the next read', async () =
   await expectRecomputed(world, before);
 });
 
-// Bug caught: a stale total after an always-on note appeared.
-test('High: a new always-on note reaches the next read', async () => {
+test('High: a new always-on note reaches the next read (bug: a stale total after an always-on note appeared)', async () => {
   const { default: Note } = await import('../database/models/Note');
   const world = await buildWorld();
   const before = await warm(world);
@@ -178,8 +173,7 @@ test('High: a new always-on note reaches the next read', async () => {
   await expectRecomputed(world, before);
 });
 
-// Bug caught: a note that ran out stayed in the cached total, as no write marks an expiry.
-test('High: an always-on note that expires leaves the total at its expiry', async () => {
+test('High: an always-on note that expires leaves the total at its expiry (bug: a note that ran out stayed in the cached total, as no write marks an expiry)', async () => {
   const { default: Note } = await import('../database/models/Note');
   const world = await buildWorld();
   await Note.create({
@@ -200,8 +194,7 @@ test('High: an always-on note that expires leaves the total at its expiry', asyn
   await expectRecomputed(world, before);
 });
 
-// Bug caught: a stale total after an org line changed what the agent is told and granted.
-test('High: an org line reaches the next read', async () => {
+test('High: an org line reaches the next read (bug: a stale total after an org line changed what the agent is told and granted)', async () => {
   const world = await buildWorld();
   const seatId = await h.newSeat(world.userId, world.agentId);
   const otherSeatId = await h.newSeat(world.userId, world.otherAgentId);
@@ -210,8 +203,7 @@ test('High: an org line reaches the next read', async () => {
   await expectRecomputed(world, before);
 });
 
-// Bug caught: a stale total after an SSH grant gave the agent tools, and after the grant ran out.
-test('High: an SSH grant reaches the next read, and its expiry does too', async () => {
+test('High: an SSH grant reaches the next read, and its expiry does too (bug: a stale total after an SSH grant gave the agent tools, and after the grant ran out)', async () => {
   const { default: Server } = await import('../database/models/Server');
   const { default: ServerSettings } = await import('../database/models/ServerSettings');
   const { default: SshAccess } = await import('../database/models/SshAccess');
@@ -242,8 +234,7 @@ test('High: an SSH grant reaches the next read, and its expiry does too', async 
   await expectRecomputed(world, granted.total);
 });
 
-// Bug caught: a stale total after a setting the totals are built under changed.
-test('High: a hub setting change reaches the next read', async () => {
+test('High: a hub setting change reaches the next read (bug: a stale total after a setting the totals are built under changed)', async () => {
   const { updateHubSettings } = await import('../modules/settings/hubSettings');
   const world = await buildWorld();
   await warm(world);
@@ -253,8 +244,7 @@ test('High: a hub setting change reaches the next read', async () => {
   expect(after.total).toEqual(await totalOf(world.userId, world.agentId, true));
 });
 
-// Bug caught: a stale total after the agent itself was saved with a different definition size.
-test('High: a change to the agent row reaches the next read', async () => {
+test('High: a change to the agent row reaches the next read (bug: a stale total after the agent itself was saved with a different definition size)', async () => {
   const { default: Agent } = await import('../database/models/Agent');
   const world = await buildWorld();
   const before = await warm(world);
@@ -262,9 +252,7 @@ test('High: a change to the agent row reaches the next read', async () => {
   await expectRecomputed(world, before);
 });
 
-// Bug caught: a read that starts after a write inside an open transaction but before its commit
-// cached the old rows, and the commit left them cached.
-test('High: a write that commits after a read began is not hidden by that read', async () => {
+test('High: a write that commits after a read began is not hidden by that read (bug: a read that starts after a write inside an open transaction but before its commit cached the old rows, and the commit left them cached)', async () => {
   const { default: Rule } = await import('../database/models/Rules');
   const { sequelize } = await import('../database/models');
   const world = await buildWorld();
@@ -277,8 +265,7 @@ test('High: a write that commits after a read began is not hidden by that read',
   await expectRecomputed(world, before);
 });
 
-// Bug caught: edits made outside the hub's process stayed hidden for good.
-test('Medium: an entry older than the max age is read again', async () => {
+test("Medium: an entry older than the max age is read again (bug: edits made outside the hub's process stayed hidden for good)", async () => {
   const { cachedPromptTotals, PROMPT_TOTALS_MAX_AGE_MS } =
     await import('../modules/claude/context/promptTotalsCache');
   const { findAllAgents } = await import('../modules/library/agents');
@@ -299,8 +286,7 @@ test('Medium: an entry older than the max age is read again', async () => {
   expect(await queriesAt(Date.now() + PROMPT_TOTALS_MAX_AGE_MS + 5000)).toBeGreaterThan(0);
 });
 
-// Bug caught: a total counted before its rule was measured (a lower bound) was kept as final.
-test('High: a total that is not complete is not kept', async () => {
+test('High: a total that is not complete is not kept (bug: a total counted before its rule was measured (a lower bound) was kept as final)', async () => {
   const { default: Rule } = await import('../database/models/Rules');
   const world = await buildWorld();
   await Rule.update({ contentTokens: null }, { where: { id: world.ruleId } });
@@ -310,8 +296,7 @@ test('High: a total that is not complete is not kept', async () => {
   expect(second.queries).toBeGreaterThan(0);
 });
 
-// Bug caught: raw SQL writes to tables with no model (most of the hub's tables) went unseen.
-test('High: a raw write to a table that has no model is seen by the write hook', async () => {
+test("High: a raw write to a table that has no model is seen by the write hook (bug: raw SQL writes to tables with no model (most of the hub's tables) went unseen)", async () => {
   const { sequelize } = await import('../database/models');
   const { currentWriteSequence, loadTableCatalog, writtenSince } =
     await import('../database/tableWrites');
@@ -322,9 +307,7 @@ test('High: a raw write to a table that has no model is seen by the write hook',
   expect(writtenSince(before, ['sessionQuestions'], [])).toBe(true);
 });
 
-// Bug caught: deleting a row an unread table cascades from (a card an SSH grant lasts until) left
-// the cached total with tools the grant no longer gives.
-test('High: a delete that cascades into a table the total reads reaches the next read', async () => {
+test('High: a delete that cascades into a table the total reads reaches the next read (bug: deleting a row an unread table cascades from (a card an SSH grant lasts until) left the cached total with tools the grant no longer gives)', async () => {
   const { default: Server } = await import('../database/models/Server');
   const { default: ServerSettings } = await import('../database/models/ServerSettings');
   const { default: SshAccess } = await import('../database/models/SshAccess');
@@ -352,9 +335,7 @@ test('High: a delete that cascades into a table the total reads reaches the next
   await expectRecomputed(world, before);
 });
 
-// Bug caught: a card finishing ends its SSH grants in a database trigger, a write no query names,
-// and the cached total kept the tools the grant no longer gives.
-test('High: a card finishing that ends an SSH grant by trigger reaches the next read', async () => {
+test('High: a card finishing that ends an SSH grant by trigger reaches the next read (bug: a card finishing ends its SSH grants in a database trigger, a write no query names, and the cached total kept the tools the grant no longer gives)', async () => {
   const { default: Server } = await import('../database/models/Server');
   const { default: ServerSettings } = await import('../database/models/ServerSettings');
   const { default: SshAccess } = await import('../database/models/SshAccess');

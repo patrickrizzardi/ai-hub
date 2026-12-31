@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
@@ -14,6 +14,7 @@ import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
+import { fakeHub, heldGate, json, stubElementSize, testQueryClient } from '@/test/kit';
 
 /*
  * The viewer's one user flow through the real component tree, with the network mocked at the HTTP
@@ -165,7 +166,7 @@ const changeMark = async (
   return { ...target };
 };
 
-const fakeHub = (
+const viewerHub = (
   withOutside = false,
   agents: { readonly list: Array<{ id: number; name: string }>; readonly ready: Promise<void> } = {
     list: [],
@@ -182,76 +183,60 @@ const fakeHub = (
   const removed: Array<Detail['marks'][number]> = [];
   if (withOutside) detail.marks.push(outsideMark());
   const posted: Array<Posted> = [];
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  return {
-    posted,
-    detail,
-    changes,
-    transport: {
-      openSocket: null,
-      fetch: async (input, init) => {
-        await Promise.resolve();
-        const path = input.replace(/^\/api\/v1/, '');
-        const method = init?.method ?? 'GET';
-        if (method === 'POST' && path === `/artifacts/${ARTIFACT_ID}/marks`) {
-          const body = JSON.parse(init?.body as string) as Record<string, unknown>;
-          posted.push({ path, body });
-          const mark = {
-            ...detail.marks[0],
-            ...body,
-            id: detail.marks.length + 1,
-            number: detail.marks.length + 1,
-            createdAt: '2026-11-24T01:06:00.000Z',
-            sentAt: null,
-            sentSessionId: null,
-          };
-          detail.marks.push(mark as Detail['marks'][number]);
-          return json(mark, 201);
-        }
-        const markRoute = new RegExp(`^/artifacts/${ARTIFACT_ID}/marks/(\\d+)(/undelete)?$`).exec(
-          path,
-        );
-        if (markRoute !== null) {
-          const body =
-            init?.body === undefined
-              ? {}
-              : (JSON.parse(init.body as string) as Record<string, unknown>);
-          changes.push({ method, path, body });
-          return changeMark(
-            { detail, removed },
-            Number(markRoute[1]),
-            markRoute[2] === undefined ? method : 'UNDELETE',
-            body,
-          ).then(json);
-        }
-        if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) {
-          return json(detail);
-        }
-        if (method === 'GET' && path === '/agents') {
-          await agents.ready;
-          return json(agents.list);
-        }
-        if (method === 'GET' && ['/artifacts', '/projects'].includes(path)) {
-          return json([]);
-        }
-        if (method === 'GET' && path.startsWith('/sessions?')) {
-          return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
-        }
-        return json({ error: `No fake route for ${method} ${path}` }, 404);
-      },
-    },
-  };
+  const { transport } = fakeHub(async ({ method, path, search, init }) => {
+    if (method === 'POST' && path === `/artifacts/${ARTIFACT_ID}/marks`) {
+      const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+      posted.push({ path, body });
+      const mark = {
+        ...detail.marks[0],
+        ...body,
+        id: detail.marks.length + 1,
+        number: detail.marks.length + 1,
+        createdAt: '2026-11-24T01:06:00.000Z',
+        sentAt: null,
+        sentSessionId: null,
+      };
+      detail.marks.push(mark as Detail['marks'][number]);
+      return json(mark, 201);
+    }
+    const markRoute = new RegExp(`^/artifacts/${ARTIFACT_ID}/marks/(\\d+)(/undelete)?$`).exec(path);
+    if (markRoute !== null) {
+      const body =
+        init?.body === undefined
+          ? {}
+          : (JSON.parse(init.body as string) as Record<string, unknown>);
+      changes.push({ method, path, body });
+      return json(
+        await changeMark(
+          { detail, removed },
+          Number(markRoute[1]),
+          markRoute[2] === undefined ? method : 'UNDELETE',
+          body,
+        ),
+      );
+    }
+    if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) {
+      return json(detail);
+    }
+    if (method === 'GET' && path === '/agents') {
+      await agents.ready;
+      return json(agents.list);
+    }
+    if (method === 'GET' && ['/artifacts', '/projects'].includes(path)) {
+      return json([]);
+    }
+    if (method === 'GET' && path === '/sessions') {
+      return json(sessionsReadFake([], search));
+    }
+    return null;
+  });
+  return { posted, detail, changes, transport };
 };
 
 beforeAll(() => {
   // the DOM has no layout: every element reports one size, and pointer capture is a no-op
-  for (const side of ['clientWidth', 'clientHeight'] as const) {
-    Object.defineProperty(HTMLElement.prototype, side, {
-      configurable: true,
-      get: () => (side === 'clientWidth' ? BOX.width : BOX.height),
-    });
-  }
+  stubElementSize('clientWidth', BOX.width);
+  stubElementSize('clientHeight', BOX.height);
   Object.assign(Element.prototype, {
     setPointerCapture: () => undefined,
     releasePointerCapture: () => undefined,
@@ -276,13 +261,7 @@ afterAll(() => {
 afterEach(cleanup);
 
 const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => (
-  <QueryClientProvider
-    client={
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      })
-    }
-  >
+  <QueryClientProvider client={testQueryClient()}>
     <TransportProvider transport={transport}>
       <TooltipProvider>
         <MemoryRouter initialEntries={[`/artifacts/${ARTIFACT_ID}`]}>
@@ -320,13 +299,9 @@ const drawCircleAndSave = async (
   await user.click(screen.getByRole('button', { name: /^Save/ }));
 };
 
-// Bug: a mark drawn on one version is saved on another (the first frame, or the one last in view),
-// a mark drawn in a scaled column is saved at screen pixels instead of page pixels, a version's
-// unsent marks are not counted on its tab or attached to the chat, or Side by side leaves the chat
-// open, drops the column's identity or loses which version Tabs should open.
-test('versions open as tabs, a mark saves on its own version, and Side by side maps it through the column scale', async () => {
+test("Medium: versions open as tabs, a mark saves on its own version, and Side by side maps it through the column scale (bug: a mark drawn on one version is saved on another (the first frame, or the one last in view), a mark drawn in a scaled column is saved at screen pixels instead of page pixels, a version's unsent marks are not counted on its tab or attached to the chat, or Side by side leaves the chat open, drops the column's identity or loses which version Tabs should open)", async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub();
+  const hub = viewerHub();
   render(<Harness transport={hub.transport} />);
 
   // Tabs is the default: the shared words once, a tab per version, A in front with its unsent mark
@@ -414,11 +389,8 @@ test('versions open as tabs, a mark saves on its own version, and Side by side m
 });
 
 test('Low: a loading agent list read as "Made by Unknown agent"; the bar says the agent is loading, never "Unknown agent", until the agent list answers', async () => {
-  let release: () => void = () => undefined;
-  const ready = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const hub = fakeHub(false, { list: [{ id: 7, name: 'Frontend Engineer' }], ready });
+  const { promise: ready, release } = heldGate();
+  const hub = viewerHub(false, { list: [{ id: 7, name: 'Frontend Engineer' }], ready });
   render(<Harness transport={hub.transport} />);
 
   await screen.findByRole('tablist', { name: 'Versions' });
@@ -432,7 +404,7 @@ test('Low: a loading agent list read as "Made by Unknown agent"; the bar says th
 
 test('outside marks: the tab counts them, the row is tagged Outside with the full email and the comment as text, the toolbar counts them', async () => {
   const user = userEvent.setup({ delay: null });
-  render(<Harness transport={fakeHub(true).transport} />);
+  render(<Harness transport={viewerHub(true).transport} />);
 
   const marksTab = await screen.findByRole('tab', { name: /^Marks/ });
   expect(marksTab.textContent).toContain('1 out');
@@ -452,7 +424,7 @@ test('outside marks: the tab counts them, the row is tagged Outside with the ful
 
 test('High: a guest mark reads as an outside mark with its typed name, a not-checked tag and a browser code, and the toolbar counts guests', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub(true);
+  const hub = viewerHub(true);
   hub.detail.marks.push({
     ...outsideMark(),
     id: 3,
@@ -484,7 +456,7 @@ test('High: a guest mark reads as an outside mark with its typed name, a not-che
 
 test('no outside marks: no out count, no legend', async () => {
   const user = userEvent.setup({ delay: null });
-  render(<Harness transport={fakeHub().transport} />);
+  render(<Harness transport={viewerHub().transport} />);
   const marksTab = await screen.findByRole('tab', { name: /^Marks/ });
   expect(marksTab.textContent).not.toContain('out');
   await user.click(marksTab);
@@ -506,7 +478,7 @@ const openMarks = async (user: ReturnType<typeof userEvent.setup>): Promise<void
 
 test('Medium: a saved edit sends only the changed comment, never the shape, and the row shows the new text with Saved', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub();
+  const hub = viewerHub();
   render(<Harness transport={hub.transport} />);
   await openMarks(user);
   await user.click(screen.getByText('Bigger'));
@@ -529,7 +501,7 @@ test('Medium: a saved edit sends only the changed comment, never the shape, and 
 
 test('Medium: an edited sent mark reads Changed with the text the agent has, and a deleted sent mark stays as a not-sent tombstone, never a plain unsent row or a vanished one', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub();
+  const hub = viewerHub();
   hub.detail.marks = [
     sentMark({ comment: 'Bigger, 20%', change: 'changed', editedAt: '2026-11-24T01:30:00.000Z' }),
     sentMark({
@@ -552,7 +524,7 @@ test('Medium: an edited sent mark reads Changed with the text the agent has, and
 
 test('Medium: Delete drops the row with no confirm dialog, offers Undo, and Undo calls undelete so the mark returns', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub();
+  const hub = viewerHub();
   render(<Harness transport={hub.transport} />);
   await openMarks(user);
   await user.click(screen.getByText('Bigger'));

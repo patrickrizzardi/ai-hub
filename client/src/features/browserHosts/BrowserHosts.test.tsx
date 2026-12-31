@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -10,17 +10,13 @@ import { BrowserAllowedHostInputSchema } from '@shared/validation/BrowserAllowed
 
 import { TransportProvider } from '../library/api/http';
 import { BrowserHosts } from './components/BrowserHosts';
+import { fakeHub, json, testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
 const stamp = '2026-12-22T12:00:00.000Z';
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-const fakeHub = (): {
-  readonly requests: Array<string>;
-  readonly answer: (url: string, init?: RequestInit) => Response;
-} => {
+const hostsHub = (): ReturnType<typeof fakeHub> => {
   const rows: Array<BrowserAllowedHostView> = [
     {
       id: 1,
@@ -32,18 +28,15 @@ const fakeHub = (): {
     },
   ];
   let nextId = 2;
-  const requests: Array<string> = [];
   const hostOf = (text: string): { host: string; port: number } | null => {
     const [host = '', port] = text.trim().split(':');
     return host.includes('.') && !host.includes(' ')
       ? { host, port: port === undefined ? 443 : Number(port) }
       : null;
   };
-  const answer = (url: string, init?: RequestInit): Response => {
-    const method = init?.method ?? 'GET';
-    requests.push(`${method} ${url}`);
-    const id = Number(url.split('/').at(-1));
-    const sent: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+  return fakeHub(({ method, path, body }) => {
+    const id = Number(path.split('/').at(-1));
+    const sent: unknown = body ?? null;
     if (method === 'GET') {
       return json(rows);
     }
@@ -75,23 +68,15 @@ const fakeHub = (): {
     const row = rows.find((existing) => existing.id === id);
     Object.assign(row ?? {}, entry);
     return json(row);
-  };
-  return { requests, answer };
+  });
 };
 
 test('Medium: an outside host added, edited or deleted always shows in the list and a refusal’s reason is never lost', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub();
+  const hub = hostsHub();
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <TransportProvider
-        transport={{
-          fetch: async (url, init) => Promise.resolve(hub.answer(url.replace('/api/v1', ''), init)),
-          openSocket: null,
-        }}
-      >
+    <QueryClientProvider client={testQueryClient()}>
+      <TransportProvider transport={hub.transport}>
         <BrowserHosts projectId={2} projectName="Deals" />
       </TransportProvider>
     </QueryClientProvider>,
@@ -129,5 +114,7 @@ test('Medium: an outside host added, edited or deleted always shows in the list 
   await user.click(screen.getByRole('button', { name: 'Remove staging.talodeals.com:8443' }));
   await within(list).findByText('*.talodeals.com');
   expect(within(list).queryByText('staging.talodeals.com:8443')).toBeNull();
-  expect(hub.requests).toContain('DELETE /projects/2/browser-hosts/1');
+  expect(hub.requests.map((request) => `${request.method} ${request.path}`)).toContain(
+    'DELETE /projects/2/browser-hosts/1',
+  );
 });

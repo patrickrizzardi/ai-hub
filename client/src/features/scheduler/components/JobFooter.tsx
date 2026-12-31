@@ -1,10 +1,10 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import type { JobForm } from './useJobForm';
 
-const countWords = (count: number): string =>
-  `${count} ${count === 1 ? 'change' : 'changes'} not saved`;
+const countWords = (count: number): string => `${plural(count, 'change')} not saved`;
 
 /** The Save button's words: Create job for a new job, Save changes for a saved one. */
 const saveWords = (isNew: boolean, saving: boolean): string => {

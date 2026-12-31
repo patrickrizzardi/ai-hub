@@ -282,11 +282,7 @@ const scrollAround = async ({ scroller, subscribers }: OpenChat): Promise<number
   return atEnd;
 };
 
-// Bug: every entry of a long chat is in the DOM, so the page slows with the length of the chat (measured
-// at 12,800 nodes for a 1,700-entry session); or the window drops the end, loses what you opened, or keeps
-// the cards of rows it unloaded subscribed.
-// Tier: Medium (the chat's windowing and follow contract).
-test('a long chat keeps a bounded number of rows wherever you scroll, and what you opened stays open', async () => {
+test('Medium: a long chat keeps a bounded number of rows wherever you scroll, and what you opened stays open (bug: every entry of a long chat is in the DOM, so the page slows with the length of the chat (measured at 12,800 nodes for a 1,700-entry session); or the window drops the end, loses what you opened, or keeps the cards of rows it unloaded subscribed)', async () => {
   const chat = await openLongChat();
   const atEnd = await scrollAround(chat);
   await scrollTo(chat.scroller, 'end');
@@ -296,10 +292,7 @@ test('a long chat keeps a bounded number of rows wherever you scroll, and what y
   expect(chat.subscribers()).toBe(atEnd);
 });
 
-// Bug: every streamed word re-renders every row of the chat (35 ms a word on a 1,700-entry session), or a
-// word scrolls a reader who is up in the chat back to the end, or the end stops following new words.
-// Tier: Medium (the chat's live-update contract).
-test('a streamed word renders only the row that holds it, follows the end, and leaves a reader who scrolled up alone', async () => {
+test('Medium: a streamed word renders only the row that holds it, follows the end, and leaves a reader who scrolled up alone (bug: every streamed word re-renders every row of the chat (35 ms a word on a 1,700-entry session), or a word scrolls a reader who is up in the chat back to the end, or the end stops following new words)', async () => {
   const { scroller, stream, rendered } = await openLongChat();
   const shown = mounted();
   expect(shown).toBeGreaterThan(15);

@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -31,6 +32,7 @@ import { reactionHub, reactionRoute } from './reactionRoutes';
 import { imageRoutes, rootId, stamp } from './testRoutes';
 import { recordedRoute } from './walkthroughRoutes';
 import { bulkRetireFake } from './bulkRetireFake';
+import { heldGate, json, settle, testQueryClient } from '@/test/kit';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
 
@@ -183,10 +185,6 @@ export interface FakeSocket extends SocketLike {
 }
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 /**
  * The socket the hub side of a test sees. `started` is where a send with no sessionId records the
@@ -406,11 +404,6 @@ export const fakeSessionsServer = (
   const otherRows = [...others];
   const bulkRetire = bulkRetireFake([tree, otherRows], refuseBulkRetire, requests);
   plannerInTwoProjects(library);
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { 'content-type': 'application/json' },
-    });
   // the user's Claude accounts: the default every session here runs on, a second one, and one
   // with no token, which a session can be pinned to and then fails its next turn
   // Work's last Test was refused, so a pin to it warns that the next turn may fail
@@ -672,11 +665,9 @@ export const fakeSessionsServer = (
     socket,
     requests,
     holdPin: () => {
-      let release = (): void => undefined;
-      pinGate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return release;
+      const pinHold = heldGate();
+      pinGate = pinHold.promise;
+      return pinHold.release;
     },
     refuseNextPin: (message) => {
       pinRefusal = message;
@@ -698,13 +689,7 @@ export const HubHarness = ({
   /** A client the test holds, to seed or read the cache; a fresh one when left out. */
   readonly client?: QueryClient;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      given ??
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => given ?? testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

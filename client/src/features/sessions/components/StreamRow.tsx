@@ -16,7 +16,7 @@ import { UserMessage } from '@/components/ui/UserMessage';
 import { assertNever } from '@/lib/assertNever';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
-import { formatCallTime, formatUsdMicros, pad } from '@/lib/duration';
+import { formatCallTime, formatClockTime, formatUsdMicros } from '@/lib/duration';
 
 import { ArtifactLinkCards } from '../../artifacts/components/ArtifactLinkCards';
 import { useTranscript } from '../api/queries';
@@ -264,8 +264,7 @@ const clockTime = (iso: string | null): string => {
   if (Number.isNaN(at)) {
     return '';
   }
-  const date = new Date(at);
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return formatClockTime(at);
 };
 
 const closedReasons = {

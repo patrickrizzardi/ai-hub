@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { git } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * The live work data of a project (modules/liveWork, shared/validation/LiveWork.ts) through the real
@@ -111,20 +112,10 @@ const live = async ({ projectId }: Project, as = userId): Promise<{ status: numb
   h.api(as, 'GET', `/api/v1/projects/${projectId}/live`);
 
 // Polls `read` until it answers something other than undefined, for up to two seconds.
-const until = async <T>(read: () => Promise<T | undefined>): Promise<T> => {
-  for (let tries = 0; tries < 100; tries += 1) {
-    const found = await read();
-    if (found !== undefined) return found;
-    await Bun.sleep(20);
-  }
-  throw new Error('what was waited for did not happen in time');
-};
+const until = async <T>(read: () => Promise<T | undefined>): Promise<T> =>
+  untilFound(read, { tries: 100, intervalMs: 20, what: 'what was waited for' });
 
-// Catches: changes read against HEAD and not the merge-base (a commit would vanish from the list), a
-// base that moved on showing other people's work as this worktree's, an untracked file or a
-// deletion left out, counts or base ranges (hunks in base-file lines) wrong, and a rename or a
-// binary file mislabelled.
-test('the snapshot lists committed, uncommitted and untracked work against the merge-base', async () => {
+test("Medium: the snapshot lists committed, uncommitted and untracked work against the merge-base (bug: changes read against HEAD and not the merge-base (a commit would vanish from the list), a base that moved on showing other people's work as this worktree's, an untracked file or a deletion left out, counts or base ranges (hunks in base-file lines) wrong, and a rename or a binary file mislabelled)", async () => {
   const project = await freshProject();
   const { projectId, repoDir } = project;
   const worktree = await freshWorktree(project, true);
@@ -172,9 +163,7 @@ test('the snapshot lists committed, uncommitted and untracked work against the m
   ]);
 });
 
-// Catches: the owner's own worktree left out or given a session, and a worktree with no changes
-// missing from the list (the strips show every worktree).
-test('the owner worktree and a clean worktree are listed, with no session on the owner one', async () => {
+test("Medium: the owner worktree and a clean worktree are listed, with no session on the owner one (bug: the owner's own worktree left out or given a session, and a worktree with no changes missing from the list (the strips show every worktree))", async () => {
   const project = await freshProject();
   const owner = await freshWorktree(project, false);
   const clean = await freshWorktree(project, true);
@@ -194,9 +183,7 @@ test('the owner worktree and a clean worktree are listed, with no session on the
   });
 });
 
-// Catches: a collision judged by path alone, an add/add conflict read as different lines, and a path
-// changed in only one worktree reported.
-test('collisions name a path two worktrees changed, and say whether on the same lines', async () => {
+test('Medium: collisions name a path two worktrees changed, and say whether on the same lines (bug: a collision judged by path alone, an add/add conflict read as different lines, and a path changed in only one worktree reported)', async () => {
   const project = await freshProject();
   const first = await freshWorktree(project, true);
   const second = await freshWorktree(project, true);
@@ -227,19 +214,14 @@ test('collisions name a path two worktrees changed, and say whether on the same 
   });
 });
 
-// Catches: another user, or a missing project, reading the data (it must answer like a project that
-// does not exist), and an id that is not a number reaching the module.
-test("another user's project, a missing one and a bad id are refused", async () => {
+test("High: another user's project, a missing one and a bad id are refused (bug: another user, or a missing project, reading the data (it must answer like a project that does not exist), and an id that is not a number reaching the module)", async () => {
   const project = await freshProject();
   expect((await live(project, otherUserId)).status).toBe(404);
   expect((await h.api(userId, 'GET', '/api/v1/projects/999999/live')).status).toBe(404);
   expect((await h.api(userId, 'GET', '/api/v1/projects/abc/live')).status).toBe(400);
 });
 
-// Catches: presence that follows a path outside the worktree, a Grep or Glob over many files shown
-// as reading one, a tool that is not presence recorded, a session with no worktree recorded, and
-// the line of an edit lost. Presence is what the Editor draws in the explorer, so each is visible.
-test('tool calls become presence, and only the ones inside the session worktree on one file', async () => {
+test('Medium: tool calls become presence, and only the ones inside the session worktree on one file (bug: presence that follows a path outside the worktree, a Grep or Glob over many files shown as reading one, a tool that is not presence recorded, a session with no worktree recorded, and the line of an edit lost. Presence is what the Editor draws in the explorer, so each is visible)', async () => {
   const project = await freshProject();
   const { toolObserverFor } = await import('../modules/liveWork/ingest');
   const worktree = await freshWorktree(project, true);
@@ -282,9 +264,7 @@ test('tool calls become presence, and only the ones inside the session worktree 
   expect(seen[0]).toMatchObject({ worktreeId: worktree.id, sessionId: worktree.sessionId });
 });
 
-// Catches: presence kept past its hold in the snapshot (the client expires its own copy, but a
-// reconnecting client would be handed a stale entry as live).
-test('the snapshot drops presence past its hold: editing 15 s, reading 8 s', async () => {
+test('Medium: the snapshot drops presence past its hold: editing 15 s, reading 8 s (bug: presence kept past its hold in the snapshot (the client expires its own copy, but a reconnecting client would be handed a stale entry as live))', async () => {
   const project = await freshProject();
   const { recordPresence, heldPresence } = await import('../modules/liveWork/presenceStore');
   const worktree = await freshWorktree(project, true);
@@ -309,9 +289,7 @@ test('the snapshot drops presence past its hold: editing 15 s, reading 8 s', asy
   expect(heldPresence([worktree.id], now + 6_000)).toEqual([]);
 });
 
-// Catches: the feed leaking to a connection that did not watch, or to another user's (the project's
-// channel is joined only after the project is checked), and a watch that never ends.
-test('liveWatch answers the owner, refuses another user and a missing project, and ends with the connection', async () => {
+test("High: liveWatch answers the owner, refuses another user and a missing project, and ends with the connection (bug: the feed leaking to a connection that did not watch, or to another user's (the project's channel is joined only after the project is checked), and a watch that never ends)", async () => {
   const { projectId } = await freshProject();
   const { watchersOf } = await import('../modules/liveWork/liveWork');
   const owner = h.connect(userId);
@@ -340,10 +318,7 @@ test('liveWatch answers the owner, refuses another user and a missing project, a
   await stranger.close();
 });
 
-// Catches: an agent's write not reaching a watching client (presence, the changed file), the meter
-// not counting it, no collisions message when a second worktree touches the same file, and a write
-// by a shell (no tool call) never found by the folder watch.
-test('a watching client gets presence, the changed file, the meter and collisions as work happens', async () => {
+test("Medium: a watching client gets presence, the changed file, the meter and collisions as work happens (bug: an agent's write not reaching a watching client (presence, the changed file), the meter not counting it, no collisions message when a second worktree touches the same file, and a write by a shell (no tool call) never found by the folder watch)", async () => {
   const project = await freshProject();
   const { projectId } = project;
   const { toolObserverFor } = await import('../modules/liveWork/ingest');
@@ -403,11 +378,7 @@ test('a watching client gets presence, the changed file, the meter and collision
   await client.close();
 });
 
-// Catches: work no tool call announces (an owner's edit in VS Code, a new folder, a moved base, a worktree
-// made while watched) waiting for a poll that no longer exists. Each step below is an event: a write
-// in a watched folder, a file in a folder made after the watch armed, a ref written by the base's landing, and a
-// row written to the worktrees table.
-test('a watching client hears of shell edits, new folders, a moved base and new worktrees with no poll', async () => {
+test("Medium: a watching client hears of shell edits, new folders, a moved base and new worktrees with no poll (bug: work no tool call announces (an owner's edit in VS Code, a new folder, a moved base, a worktree made while watched) waiting for a poll that no longer exists. Each step below is an event: a write in a watched folder, a file in a folder made after the watch armed, a ref written by the base's landing, and a row written to the worktrees table)", async () => {
   const project = await freshProject();
   const { projectId } = project;
   const owned = await freshWorktree(project, false);

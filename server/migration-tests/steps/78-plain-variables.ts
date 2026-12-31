@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -49,20 +49,13 @@ const step: Step = {
 
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
-    fixture.project = await db.id(
-      `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-       VALUES ($1, 'Storefront', $2, now(), now())`,
-      [fixture.owner, `/workspaces/${crypto.randomUUID()}`],
-    );
+    fixture.project = await newProject(db, fixture.owner, 'Storefront');
     fixture.git = await db.id(secretSql('git', 'GitHub token', null));
     fixture.variable = await db.id(secretSql('project', 'Database', 'DB_NAME'));
     await db.rows(eventSql('created'));
   },
 
-  // Bug caught: an existing secret coming out plain (its value would leave the scrubbing set and
-  // show on the page); a GitHub or Claude token allowed to be plain; a project variable refused
-  // plain; the flip lines refused by the log, or an action outside the list let in.
-  afterUp: async (db) => {
+  afterUp: async function highExistingSecretComesOutPlainOrTokenAllowedPlainOrFlipLinesRefused(db) {
     expect(
       await db.rows(`SELECT "id", "plain" FROM "secrets" WHERE "userId" = $1 ORDER BY "id"`, [
         fixture.owner,
@@ -98,21 +91,20 @@ const step: Step = {
     await db.rows(eventSql('made-secret'));
   },
 
-  // Bug caught: a down that fails on a plain row or on the flip lines, deletes a line of another
-  // action with them, loses the variable, or leaves the column or the widened check behind.
-  afterDown: async (db) => {
-    expect(await plainColumn(db)).toBe(0);
-    expect(await actions(db)).toEqual(['created']);
-    expect(
-      await db.count(`SELECT count(*)::int AS "n" FROM "secrets" WHERE "id" IN ($1, $2)`, [
-        fixture.git,
-        fixture.variable,
-      ]),
-    ).toBe(2);
-    expect(await db.refusal(eventSql('made-plain'))).toBe('secretEvents_action_check');
-    // migration 69's down refuses while any secret is stored, so these go, as its refusal asks
-    await db.rows(`DELETE FROM "secrets" WHERE "userId" = $1`, [fixture.owner]);
-  },
+  afterDown:
+    async function highDownFailsOnPlainRowOrFlipLinesOrDeletesOtherActionsOrLeavesWideCheck(db) {
+      expect(await plainColumn(db)).toBe(0);
+      expect(await actions(db)).toEqual(['created']);
+      expect(
+        await db.count(`SELECT count(*)::int AS "n" FROM "secrets" WHERE "id" IN ($1, $2)`, [
+          fixture.git,
+          fixture.variable,
+        ]),
+      ).toBe(2);
+      expect(await db.refusal(eventSql('made-plain'))).toBe('secretEvents_action_check');
+      // migration 69's down refuses while any secret is stored, so these go, as its refusal asks
+      await db.rows(`DELETE FROM "secrets" WHERE "userId" = $1`, [fixture.owner]);
+    },
 };
 
 export default step;

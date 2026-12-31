@@ -17,7 +17,7 @@ import type {
   NoteCleanupNarrow,
   NoteCleanupView,
 } from '../../../shared/validation/NoteCleanup';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { storeNoteCounts } from './counts';
 import { attempt, fail, NoteError, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
@@ -28,6 +28,7 @@ import {
   updateNoteInTransaction,
   viewsOfNotes,
 } from './notes';
+import { findOwned } from '../findOwned';
 
 /*
  * The notes cleanup proposals (shared/validation/NoteCleanup.ts has the shapes and the statuses):
@@ -152,7 +153,7 @@ const viewOfCleanup = async (
 
 // Sent after a write committed, to the proposal's owner's open clients, for the Inbox.
 const publishCleanup = (view: NoteCleanupView, userId: number): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'noteCleanup', row: view });
+  publishRow(userId, 'noteCleanup', view);
 };
 
 const lockCleanup = async (
@@ -443,8 +444,7 @@ const applyChanges = async (cleanup: NoteCleanup, transaction: Transaction): Pro
 };
 
 const heldNote = async (userId: number, id: number, transaction: Transaction): Promise<Note> => {
-  const row = await Note.findOne({ where: { id, userId }, transaction });
-  if (row === null) throw noSuchNote();
+  const row = await findOwned(Note, { id, userId, transaction }, noSuchNote);
   return row;
 };
 

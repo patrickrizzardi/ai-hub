@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -27,19 +27,10 @@ const pick = async (q: Queries, toolchain: string, value: string): Promise<strin
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.project = await db.id(
-      `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-       VALUES ($1, 'Shop', $2, now(), now())`,
-      [fixture.user, `/workspaces/${crypto.randomUUID()}`],
-    );
+    fixture.project = await newProject(db, fixture.user, 'Shop');
   },
 
-  // Bug caught: a stored version that is not one path segment (`..`, a slash, a leading dot) or
-  // runs past 64 characters, which the cache would turn into a path outside its folder; Python's
-  // `+` refused; a toolchain name outside the catalog's grammar; a version allowed twice; a pick of
-  // a version that is not allowed, or picked twice; an allowed version removed while a project
-  // picks it; a project deleted with its picks left behind; a new toolchain's switch not off.
-  afterUp: async (db) => {
+  afterUp: async function highVersionEscapesCacheFolderOrToolchainGrammarOrDuplicateOrBadPick(db) {
     expect(await version(db, 'node', '26.13.0')).toBeNull();
     expect(await version(db, 'python', '3.13.18+20261026')).toBeNull();
     expect(
@@ -94,8 +85,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(
       await db.rows(
         `SELECT to_regclass('"toolchainSettings"') AS "a", to_regclass('"toolchainVersions"') AS "b",

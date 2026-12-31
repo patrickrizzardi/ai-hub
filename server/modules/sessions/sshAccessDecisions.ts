@@ -15,7 +15,7 @@ import { findChange, withdrawPendingAndTell } from '../library/changes';
 import { sendHubMessage } from './dispatch';
 import { sshAccessDecisionMessage } from './hubMessage';
 import { ownedSession } from './sessions';
-import { asSshChange, decisionOf, deliverToWaiter, eventOf, logEvent } from './sshAccessRequests';
+import { asSshChange, decisionOf, eventOf, logEvent, requestWaiters } from './sshAccessRequests';
 import type { SshChange } from './sshAccessRequests';
 
 /*
@@ -65,7 +65,7 @@ export const afterSshDecision = async (
       grantId: change.status === 'approved' ? change.targetId : null,
       reason: change.status === 'approved' ? change.reason : change.decisionNote,
     });
-    if (deliverToWaiter(change.id)) return;
+    if (requestWaiters.wake(change.id)) return;
     await tellAgent(userId, change);
   } catch (error) {
     console.error(
@@ -126,7 +126,7 @@ const withdrawAndTell = async (
       grantId: null,
       reason: why,
     });
-    if (!deliverToWaiter(change.id)) await tellAgent(userId, change);
+    if (!requestWaiters.wake(change.id)) await tellAgent(userId, change);
   });
 
 /*

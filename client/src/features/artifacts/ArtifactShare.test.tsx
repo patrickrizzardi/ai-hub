@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
@@ -15,6 +15,7 @@ import type { Wire } from '../library/api/types';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import type { ArtifactShare } from './share/api';
+import { fakeHub, json, testQueryClient } from '@/test/kit';
 
 const ARTIFACT_ID = '0b0f1d6e-1111-4a11-8a11-000000000001';
 const FRAME_ID = '0b0f1d6e-2222-4a22-8a22-00000000000a';
@@ -92,9 +93,6 @@ interface Sent {
   readonly path: string;
   readonly body: Record<string, unknown> | null;
 }
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const SHARE_BASE = `/artifacts/${ARTIFACT_ID}/shares`;
 
@@ -175,49 +173,36 @@ const shareAnswer = (
 const otherAnswer = (
   method: string,
   path: string,
+  search: URLSearchParams,
   marks: Array<Detail['marks'][number]>,
-): Response => {
+): Response | null => {
   if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) return json({ ...detail, marks });
   if (method === 'GET' && ['/artifacts', '/agents', '/projects'].includes(path)) return json([]);
-  if (method === 'GET' && path.startsWith('/sessions?')) {
-    return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
+  if (method === 'GET' && path === '/sessions') {
+    return json(sessionsReadFake([], search));
   }
-  return json({ error: `No fake route for ${method} ${path}` }, 404);
+  return null;
 };
 
-const fakeHub = (
+const shareHub = (
   shares: Array<ArtifactShare> = [],
   marks: Array<Detail['marks'][number]> = [],
 ): { readonly transport: Transport; readonly sent: Array<Sent> } => {
   const sent: Array<Sent> = [];
   const store: ShareStore = { shares };
-  return {
-    sent,
-    transport: {
-      openSocket: null,
-      fetch: async (input, init) => {
-        const path = input.replace(/^\/api\/v1/, '');
-        const method = init?.method ?? 'GET';
-        const body =
-          typeof init?.body === 'string'
-            ? (JSON.parse(init.body) as Record<string, unknown>)
-            : null;
-        if (path.startsWith(SHARE_BASE)) sent.push({ method, path, body });
-        if (method === 'DELETE' && path === `/artifacts/${ARTIFACT_ID}/marks/${ownMark.id}`) {
-          store.shares = store.shares.map((share) => ({
-            ...share,
-            link: share.link === null ? null : { ...share.link, changedMarks: [ownMark.number] },
-          }));
-          return Promise.resolve(
-            json({ ...ownMark, change: null, deletedAt: '2026-12-21T15:20:00.000Z' }),
-          );
-        }
-        return Promise.resolve(
-          shareAnswer(store, method, path, body) ?? otherAnswer(method, path, marks),
-        );
-      },
-    },
-  };
+  const { transport } = fakeHub(({ method, path, search, body: sentBody }) => {
+    const body = typeof sentBody === 'object' ? (sentBody as Record<string, unknown>) : null;
+    if (path.startsWith(SHARE_BASE)) sent.push({ method, path, body });
+    if (method === 'DELETE' && path === `/artifacts/${ARTIFACT_ID}/marks/${ownMark.id}`) {
+      store.shares = store.shares.map((share) => ({
+        ...share,
+        link: share.link === null ? null : { ...share.link, changedMarks: [ownMark.number] },
+      }));
+      return json({ ...ownMark, change: null, deletedAt: '2026-12-21T15:20:00.000Z' });
+    }
+    return shareAnswer(store, method, path, body) ?? otherAnswer(method, path, search, marks);
+  });
+  return { sent, transport };
 };
 
 beforeAll(() => {
@@ -243,13 +228,7 @@ afterAll(() => {
 afterEach(cleanup);
 
 const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => (
-  <QueryClientProvider
-    client={
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      })
-    }
-  >
+  <QueryClientProvider client={testQueryClient()}>
     <TransportProvider transport={transport}>
       <TooltipProvider>
         <MemoryRouter initialEntries={[`/artifacts/${ARTIFACT_ID}`]}>
@@ -263,7 +242,7 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
 );
 
 test('Share tab: create a public link, see the band, pin a version, copy and revoke', async () => {
-  const hub = fakeHub();
+  const hub = shareHub();
   const user = userEvent.setup();
   render(<Harness transport={hub.transport} />);
 
@@ -312,7 +291,7 @@ test('Share tab: create a public link, see the band, pin a version, copy and rev
 });
 
 test('High: Share tab. Add stays chosen on a public link, with the guest notice, and the link is created with add and no emails', async () => {
-  const hub = fakeHub();
+  const hub = shareHub();
   const user = userEvent.setup();
   render(<Harness transport={hub.transport} />);
 
@@ -341,7 +320,7 @@ test('High: Share tab. Add stays chosen on a public link, with the guest notice,
 });
 
 test('Share tab: marks setting. Saves add on an email share and changes it to hidden', async () => {
-  const hub = fakeHub();
+  const hub = shareHub();
   const user = userEvent.setup();
   render(<Harness transport={hub.transport} />);
 
@@ -379,7 +358,7 @@ test('Medium: a link behind on marks shows the dashed edge, and Publish now clea
       publishedAt: '2026-12-21T14:31:00.000Z',
     },
   };
-  const hub = fakeHub([behind]);
+  const hub = shareHub([behind]);
   const user = userEvent.setup();
   render(<Harness transport={hub.transport} />);
 
@@ -414,7 +393,7 @@ test('Medium: deleting a mark that is on the link shows the dashed edge with no 
       publishedAt: '2026-12-21T14:31:00.000Z',
     },
   };
-  const hub = fakeHub([published], [ownMark]);
+  const hub = shareHub([published], [ownMark]);
   const user = userEvent.setup();
   render(<Harness transport={hub.transport} />);
 

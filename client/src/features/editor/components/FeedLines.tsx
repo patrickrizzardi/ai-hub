@@ -3,10 +3,11 @@ import type { ReactElement } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { useNow } from '@/lib/clock';
+import { formatClockTime } from '@/lib/duration';
 import type { LiveWorkSnapshot } from '@shared/validation/LiveWork';
 
 import type { LiveWorkFeed } from '../api/liveWork';
-import { clockTime, secondsSince } from '../logic/clock';
+import { secondsSince } from '../logic/clock';
 import type { Lane } from '../logic/lanes';
 import { presenceNow } from '../logic/liveWork';
 import type { WorktreeRow } from '../logic/worktrees';
@@ -103,7 +104,7 @@ export const EmptyLine = ({
  */
 export const PausedLine = ({ feed }: { readonly feed: LiveWorkFeed }): ReactElement => {
   const now = useNow();
-  const last = feed.lastUpdateAt === null ? 'none yet' : clockTime(feed.lastUpdateAt);
+  const last = feed.lastUpdateAt === null ? 'none yet' : formatClockTime(feed.lastUpdateAt, true);
   const next =
     feed.retry === null
       ? ''

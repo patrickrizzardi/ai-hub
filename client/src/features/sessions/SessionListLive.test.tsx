@@ -5,8 +5,7 @@ import { fakeSessionsServer, rootId, sessionEntry, SessionsHarness } from './tes
 
 afterEach(cleanup);
 
-// Bug: a session idle itself, whose hand-off successor (a dispatched agent no top-level list holds) is mid-run, showed a still grey dot and sorted below an idle session that ran more recently, though the Agents panel said "Working". Tier: Medium (the list's live dot and Running order, as the owner sees them).
-test('a session whose dispatched agent is running shows the live dot and sorts above a newer idle one', async () => {
+test('Medium: a session whose dispatched agent is running shows the live dot and sorts above a newer idle one (bug: a session idle itself, whose hand-off successor (a dispatched agent no top-level list holds) is mid-run, showed a still grey dot and sorted below an idle session that ran more recently, though the Agents panel said "Working")', async () => {
   const server = fakeSessionsServer(
     {},
     {

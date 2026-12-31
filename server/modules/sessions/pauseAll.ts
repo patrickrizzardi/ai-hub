@@ -1,7 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import type { PauseAllState } from '../../../shared/validation/PauseAll';
 import { sequelize } from '../../database/models';
-import { hasListener, publishRowUpdated } from '../library/rowUpdated';
+import { hasListener, publishRow } from '../library/rowUpdated';
 import { holdAllDeliveries, holdEverySessionAfterRestart, pausedAll } from './allHold';
 import { interruptAndHold, pauseAtToolBoundary } from './holdInterrupt';
 import { killAtToolBoundary, killForOwner } from './kill';
@@ -182,7 +182,7 @@ const publishState = async (userId: number): Promise<PauseAllState> => {
   const row = await findPauseAll(userId);
   if (readNumber > (lastReadPushed.get(userId) ?? 0)) {
     lastReadPushed.set(userId, readNumber);
-    publishRowUpdated(userId, { type: 'rowUpdated', kind: 'pauseAll', row });
+    publishRow(userId, 'pauseAll', row);
   }
   return row;
 };

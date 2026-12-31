@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { UsageEfficiency } from '@shared/validation/UsageTabs';
 import type { ReactElement } from 'react';
 
@@ -78,7 +79,7 @@ export const EfficiencyPanels = ({ data }: { readonly data: UsageEfficiency }): 
             <PanelRow
               key={one.band}
               label={contextBandLabels[one.band]}
-              figure={`${one.runs} session${one.runs === 1 ? '' : 's'}`}
+              figure={plural(one.runs, 'session')}
             />
           ))}
         </div>

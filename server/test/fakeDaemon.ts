@@ -1,7 +1,6 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { API_VERSION } from '../modules/services/daemon';
+import { tempDirs } from './tempDir';
 
 /*
  * A stand-in for the services daemon's Engine API on a unix socket a test starts, so the services
@@ -85,7 +84,8 @@ const empty = (status: number): Response => new Response(null, { status });
 
 // Listens on `at` when given (a test that starts the daemon late), else in a fresh directory.
 export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
-  const dir = await mkdtemp(join(tmpdir(), 'fake-daemon-'));
+  const temp = tempDirs();
+  const dir = await temp.make('fake-daemon-');
   const socket = at ?? join(dir, 'docker.sock');
   const containers = new Map<string, FakeContainer>();
   const volumes = new Set<string>();
@@ -356,7 +356,7 @@ export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
     behaviour,
     stop: async () => {
       await server.stop(true);
-      await rm(dir, { recursive: true, force: true });
+      await temp.removeAll();
     },
   };
 };

@@ -7,6 +7,7 @@ import { WorktreeError } from './errors';
 import { assessLoss, LossRefused, removeWorktree } from './lifecycle';
 import type { Loss } from './lifecycle';
 import { viewWithDefault } from './store';
+import { findOwned } from '../findOwned';
 
 /*
  * The owner's removal of one worktree (DELETE /api/v1/worktrees/:id): the way out of a worktree no
@@ -43,8 +44,11 @@ export const removeByOwner = async (
     WorktreeRemoveSchema,
     typeof body === 'object' && body !== null ? body : {},
   );
-  const row = await Worktree.findOne({ where: { id, userId } });
-  if (row === null) throw new LibraryError('No such worktree', 'notFound');
+  const row = await findOwned(
+    Worktree,
+    { id, userId },
+    () => new LibraryError('No such worktree', 'notFound'),
+  );
   if (!LIVE.includes(row.status)) {
     throw new LibraryError(`Worktree ${id} was ${row.status} already.`, 'conflict');
   }

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { LessonView } from '@shared/validation/Lesson';
 import type { LessonReviewPlan } from '@shared/validation/LessonReview';
 import { useCallback, useMemo, useState } from 'react';
@@ -47,7 +48,7 @@ const withIds = (
   return next;
 };
 
-const lessonsWordOf = (count: number): string => `${count} lesson${count === 1 ? '' : 's'}`;
+const lessonsWordOf = (count: number): string => plural(count, 'lesson');
 
 export const useLessonsWork = ({
   plans,

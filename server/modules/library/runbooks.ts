@@ -11,6 +11,8 @@ import { LibraryError, nameTaken } from './errors';
 import { assertProjectItem } from './projectItems';
 import { assertRolesOwned } from './roles';
 import { within } from './transaction';
+import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 export const viewsOfRunbooks = async (
   rows: Array<Runbook>,
@@ -36,11 +38,12 @@ export const viewsOfRunbooks = async (
 export const viewOfRunbook = async (
   row: Runbook,
   transaction?: Transaction,
-): Promise<RunbookView> => {
-  const [view] = await viewsOfRunbooks([row], transaction);
-  if (view === undefined) throw new LibraryError('No such runbook', 'notFound');
-  return view;
-};
+): Promise<RunbookView> =>
+  oneView(
+    async (rows) => viewsOfRunbooks(rows, transaction),
+    row,
+    () => new LibraryError('No such runbook', 'notFound'),
+  );
 
 export const findAllRunbooks = async (
   userId: number,
@@ -66,8 +69,11 @@ export const findRunbookList = async (
   ).map(({ id, name, description, projectId }) => ({ id, name, description, projectId }));
 
 const findRunbookRow = async (userId: number, id: number): Promise<Runbook> => {
-  const row = await Runbook.findOne({ where: { id, userId } });
-  if (row === null) throw new LibraryError('No such runbook', 'notFound');
+  const row = await findOwned(
+    Runbook,
+    { id, userId },
+    () => new LibraryError('No such runbook', 'notFound'),
+  );
   return row;
 };
 

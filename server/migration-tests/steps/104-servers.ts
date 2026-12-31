@@ -74,14 +74,9 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the secret from before changed; a server with a host holding a space, shell
-  // characters or nothing, a port outside 1-65535, an SSH user that could be read as an option
-  // (leading "-") or holds capitals; a second server of one user and name; a key that is another
-  // user's secret or not of kind server; a fingerprint without a key (or a key without one), or in
-  // the wrong form; a host key without its confirmation time; a login uid without its check time;
-  // a key shared by two servers; the key's secret deletable while its server stands; a user's
-  // delete leaving servers, settings or keys behind.
-  afterUp: async (db) => {
+  afterUp: async function highServerSecretChangedOrBadHostPortUserOrDuplicateServerOrForeignKey(
+    db,
+  ) {
     expect(
       await db.one(`SELECT "kind", "name" FROM "secrets" WHERE "id" = $1`, [fixture.secretBefore]),
     ).toEqual({ kind: 'git', name: 'GitHub token' });
@@ -190,9 +185,7 @@ const step: Step = {
     catchWarnings();
   },
 
-  // Bug caught: a down that fails, leaves the tables, the unique key or the widened checks behind,
-  // or takes the secrets that were there.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLeavesTablesKeyOrWideChecksOrTakesSecrets(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."tables"

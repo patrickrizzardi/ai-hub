@@ -6,9 +6,7 @@ import type { Step } from '../step';
  */
 
 const step: Step = {
-  // Bug caught: no row to read (every read of the settings fails), a second row that makes "the"
-  // settings ambiguous, or a value stored before the owner set one.
-  afterUp: async (db) => {
+  afterUp: async function highSettingsRowMissingOrDuplicatedOrValuePreset(db) {
     expect(await db.one('SELECT * FROM "hubSettings"')).toMatchObject({
       id: 1,
       maxRunningSessions: null,
@@ -22,8 +20,7 @@ const step: Step = {
     expect(await db.refused('INSERT INTO "hubSettings" DEFAULT VALUES')).toBe(true);
   },
 
-  // Bug caught: a rollback that leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(await db.rows(`SELECT to_regclass('"hubSettings"') AS "t"`)).toEqual([{ t: null }]);
   },
 };

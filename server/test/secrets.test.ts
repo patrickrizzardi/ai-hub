@@ -103,11 +103,7 @@ const sealedForms = async (id: number): Promise<Array<string>> => {
 };
 
 describe('a value is write-only', () => {
-  // High tier. Bug caught: a value or its ciphertext in any answer (create, list, patch, import,
-  // test, events, an error), in a pushed websocket row, in a change-log row, or in a log line; a
-  // multi-line value changed on its way through; or the consumer read not stamping lastUsedAt or
-  // not pushing the fresh row.
-  test('no answer, push, log line or audit row carries it, and readSecret gives it back exactly', async () => {
+  test('High: no answer, push, log line or audit row carries it, and readSecret gives it back exactly (bug: a value or its ciphertext in any answer (create, list, patch, import, test, events, an error), in a pushed websocket row, in a change-log row, or in a log line; a multi-line value changed on its way through; or the consumer read not stamping lastUsedAt or not pushing the fresh row)', async () => {
     const user = await h.newUser();
     const projectId = await h.newProject(user, 'Storefront');
     const value = `-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1r${crypto.randomUUID()}\n-----END OPENSSH PRIVATE KEY-----\n`;
@@ -177,10 +173,7 @@ describe('a value is write-only', () => {
 });
 
 describe("another user's secrets", () => {
-  // High tier (authz), one negative per resource type. Bug caught: user B reading, changing,
-  // testing or deleting user A's secret, writing a secret into A's project (directly or by import),
-  // reading A's change log, or a consumer read across users.
-  test('are invisible and untouchable', async () => {
+  test("High: are invisible and untouchable (bug: user B reading, changing, testing or deleting user A's secret, writing a secret into A's project (directly or by import), reading A's change log, or a consumer read across users)", async () => {
     const owner = await h.newUser();
     const stranger = await h.newUser();
     const projectId = await h.newProject(owner, 'Mine');
@@ -208,26 +201,25 @@ describe("another user's secrets", () => {
 });
 
 describe('creating and changing secrets', () => {
-  // High tier (untrusted input). Bug caught: each refusal let through or answered with the wrong
-  // status: a reserved variable name, a variable or name taken twice in one project, a second
-  // GitHub token, a Claude token made outside its account, a git token renamed, an unknown field,
-  // a project that does not exist; or a refusal's body quoting the value it was sent.
   test.each([
     ['a reserved variable name', { envName: 'CLAUDE_CONFIG_DIR' }, 400],
     ['the variable name taken', { envName: 'TAKEN' }, 409],
     ['the friendly name taken', { envName: 'OTHER', name: 'TAKEN' }, 409],
     ['an empty value', { envName: 'EMPTY', value: '   ' }, 400],
     ['a value over the cap', { envName: 'HUGE', value: 'sk-x'.repeat(8193) }, 400],
-  ])('a project secret with %s is refused', async (_name, fields, status) => {
-    const user = await h.newUser();
-    const projectId = await h.newProject(user, 'P');
-    expect((await projectSecret(user, projectId, { envName: 'TAKEN' })).status).toBe(201);
-    const res = await projectSecret(user, projectId, { value: 'sk-live-quoted', ...fields });
-    expect(res.status).toBe(status);
-    v.parse(ErrorResponseSchema, res.json);
-    expect(res.text).not.toContain('sk-live-quoted');
-    expect(res.text).not.toContain('sk-xsk-x');
-  });
+  ])(
+    "High: a project secret with %s is refused (bug: each refusal let through or answered with the wrong status: a reserved variable name, a variable or name taken twice in one project, a second GitHub token, a Claude token made outside its account, a git token renamed, an unknown field, a project that does not exist; or a refusal's body quoting the value it was sent)",
+    async (_name, fields, status) => {
+      const user = await h.newUser();
+      const projectId = await h.newProject(user, 'P');
+      expect((await projectSecret(user, projectId, { envName: 'TAKEN' })).status).toBe(201);
+      const res = await projectSecret(user, projectId, { value: 'sk-live-quoted', ...fields });
+      expect(res.status).toBe(status);
+      v.parse(ErrorResponseSchema, res.json);
+      expect(res.text).not.toContain('sk-live-quoted');
+      expect(res.text).not.toContain('sk-xsk-x');
+    },
+  );
 
   test.each([
     ['a second GitHub token', { kind: 'git', value: 'ghp_two' }, 409],
@@ -244,10 +236,7 @@ describe('creating and changing secrets', () => {
     expect((await h.api(user, 'POST', `${api}/secrets`, body)).status).toBe(status);
   });
 
-  // Medium tier (the endpoint flow). Bug caught: a rename, a replace or an expiry change not
-  // written, not logged, or answered with a stale row; the GitHub token renamable; the derived
-  // expiry fields wrong on either side of now; a cleared expiry kept.
-  test('rename, replace and expiry each answer the fresh row and write one log line', async () => {
+  test('Medium: rename, replace and expiry each answer the fresh row and write one log line (bug: a rename, a replace or an expiry change not written, not logged, or answered with a stale row; the GitHub token renamable; the derived expiry fields wrong on either side of now; a cleared expiry kept)', async () => {
     const user = await h.newUser();
     const projectId = await h.newProject(user, 'P');
     const soon = new Date(Date.now() + 10.5 * 86_400_000).toISOString();
@@ -288,10 +277,7 @@ describe('creating and changing secrets', () => {
 });
 
 describe('deleting a secret', () => {
-  // High tier (data integrity). Bug caught: a delete silently allowed while something needs the
-  // secret (the GitHub token while a project from GitHub uses it, a Claude token its account runs on),
-  // a refusal without its reasons, or an unused secret that cannot be deleted or leaves no line.
-  test('is refused with the reasons while it is in use, and allowed once nothing uses it', async () => {
+  test("High: is refused with the reasons while it is in use, and allowed once nothing uses it (bug: a delete silently allowed while something needs the secret (the GitHub token while a project from GitHub uses it, a Claude token its account runs on), a refusal without its reasons, or an unused secret that cannot be deleted or leaves no line; a Claude token's value replaced around its account (no plan limits cleared, the value written where only the account writes it))", async () => {
     const user = await h.newUser();
     const git = view(await h.api(user, 'POST', `${api}/secrets`, { kind: 'git', value: 'ghp_x' }));
     await githubProject(user, 'widget');
@@ -309,8 +295,6 @@ describe('deleting a secret', () => {
     expect(token.usedBy).toEqual([{ type: 'account', id: accountId, name: token.name }]);
     expect((await h.api(user, 'DELETE', `${api}/secrets/${token.id}`)).status).toBe(409);
 
-    // Bug caught: a Claude token's value replaced around its account (no plan limits cleared, the
-    // value written where only the account writes it)
     const replaced = await h.api(user, 'PATCH', `${api}/secrets/${token.id}`, {
       value: 'sk-x-new',
     });
@@ -326,10 +310,7 @@ describe('deleting a secret', () => {
 });
 
 describe('importing a .env file', () => {
-  // High tier (untrusted input). Bug caught: an item judged wrongly (each row below), a bad item
-  // failing the whole import, a replace that changes the name or the expiry, the order of the
-  // answer not the order sent, or the log lines of one import not sharing their time.
-  test('judges every item on its own and applies the rest together', async () => {
+  test('High: judges every item on its own and applies the rest together (bug: an item judged wrongly (each row below), a bad item failing the whole import, a replace that changes the name or the expiry, the order of the answer not the order sent, or the log lines of one import not sharing their time)', async () => {
     const user = await h.newUser();
     const projectId = await h.newProject(user, 'Storefront');
     const expiry = '2030-01-01T00:00:00.000Z';
@@ -386,10 +367,7 @@ describe('importing a .env file', () => {
 });
 
 describe('a plain project variable', () => {
-  // High tier (secrets). Bug caught: a plain value scrubbed from agent output (Thrively's
-  // DB_NAME=thrively turning its GitHub links into [secret: DB_NAME]), a secret left unscrubbed
-  // beside a plain one, or a variable made secret again staying out of the next set loaded.
-  test('passes through the scrubbing pass, and is scrubbed again once made a secret', async () => {
+  test("High: passes through the scrubbing pass, and is scrubbed again once made a secret (bug: a plain value scrubbed from agent output (Thrively's DB_NAME=thrively turning its GitHub links into [secret: DB_NAME]), a secret left unscrubbed beside a plain one, or a variable made secret again staying out of the next set loaded)", async () => {
     const { loadRedactor } = await import('../modules/secrets/userRedactor');
     const user = await h.newUser();
     const projectId = await h.newProject(user, 'Thrively');
@@ -408,11 +386,7 @@ describe('a plain project variable', () => {
     );
   });
 
-  // High tier (secrets, untrusted input). Bug caught: a plain value missing from its view, or a
-  // secret's value in any answer (create, patch, import, list, the log); the flag not set, kept or
-  // switched as create, patch and import say; a GitHub token made plain; a bad plain failing the
-  // whole import; or a switch not logged.
-  test('shows its value in every view while a secret never does', async () => {
+  test("High: shows its value in every view while a secret never does (bug: a plain value missing from its view, or a secret's value in any answer (create, patch, import, list, the log); the flag not set, kept or switched as create, patch and import say; a GitHub token made plain; a bad plain failing the whole import; or a switch not logged)", async () => {
     const user = await h.newUser();
     const projectId = await h.newProject(user, 'P');
     const hidden = `sk-hidden-${crypto.randomUUID()}`;
@@ -479,11 +453,7 @@ describe('a plain project variable', () => {
 });
 
 describe('testing the GitHub token', () => {
-  // High tier (secrets). Bug caught: a result read wrongly from GitHub's answer, the token not sent
-  // to GitHub, sent with the line break it was pasted with, or sent in the answer, the result not
-  // stored or not logged, a replaced token keeping the old result, or a Test offered for a project
-  // secret.
-  test('stores accepted, refused or unreachable, and a replace clears it', async () => {
+  test("High: stores accepted, refused or unreachable, and a replace clears it (bug: a result read wrongly from GitHub's answer, the token not sent to GitHub, sent with the line break it was pasted with, or sent in the answer, the result not stored or not logged, a replaced token keeping the old result, or a Test offered for a project secret)", async () => {
     const user = await h.newUser();
     const git = view(
       await h.api(user, 'POST', `${api}/secrets`, { kind: 'git', value: 'ghp_good\n' }),
@@ -513,10 +483,7 @@ describe('testing the GitHub token', () => {
     expect((await h.api(user, 'POST', `${api}/secrets/${env.id}/test`)).status).toBe(400);
   });
 
-  // High tier (secrets, data integrity). Bug caught: a second Test started while one runs, or the
-  // guard never released; a Test that straddles a replace stamping its result, and a 'tested'
-  // line, onto the new value it never tested.
-  test('runs one at a time, and a value replaced meanwhile keeps no result', async () => {
+  test("High: runs one at a time, and a value replaced meanwhile keeps no result (bug: a second Test started while one runs, or the guard never released; a Test that straddles a replace stamping its result, and a 'tested' line, onto the new value it never tested)", async () => {
     const user = await h.newUser();
     const git = view(
       await h.api(user, 'POST', `${api}/secrets`, { kind: 'git', value: 'ghp_slow' }),
@@ -548,35 +515,37 @@ describe('testing the GitHub token', () => {
 });
 
 describe('a sealed value', () => {
-  // High tier (secrets). Bug caught: a value copied onto another row (its ciphertext, nonce and key
-  // version moved by someone with database access) opening there, under another id of the same
-  // user or under another user, so a token reaches an agent or a clone it was never saved for.
   test.each([
     ['another row of the same user', false],
     ["a row of another user's", true],
-  ])('copied onto %s does not open', async (_case, otherUser) => {
-    const { default: Secret } = await import('../database/models/Secret');
-    const { SecretOpenError } = await import('../modules/secrets/crypto');
-    const owner = await h.newUser();
-    const target = otherUser ? await h.newUser() : owner;
-    const projectId = await h.newProject(owner, 'From');
-    const targetProject = otherUser ? await h.newProject(target, 'To') : projectId;
-    const source = view(await projectSecret(owner, projectId, { envName: 'SOURCE', value: 'v1' }));
-    const copy = view(await projectSecret(target, targetProject, { envName: 'COPY', value: 'v2' }));
-    const sealed = await Secret.findByPk(source.id);
-    if (sealed === null) throw new Error('The source secret is gone');
-    const { ciphertext, nonce, keyVersion } = sealed;
-    await Secret.update({ ciphertext, nonce, keyVersion }, { where: { id: copy.id } });
-    const opened = await store.readSecret(target, copy.id).catch((error: unknown) => error);
-    expect(opened).toBeInstanceOf(SecretOpenError);
-    expect(await store.readSecret(owner, source.id)).toBe('v1');
-  });
+  ])(
+    'High: copied onto %s does not open (bug: a value copied onto another row (its ciphertext, nonce and key version moved by someone with database access) opening there, under another id of the same user or under another user, so a token reaches an agent or a clone it was never saved for)',
+    async (_case, otherUser) => {
+      const { default: Secret } = await import('../database/models/Secret');
+      const { SecretOpenError } = await import('../modules/secrets/crypto');
+      const owner = await h.newUser();
+      const target = otherUser ? await h.newUser() : owner;
+      const projectId = await h.newProject(owner, 'From');
+      const targetProject = otherUser ? await h.newProject(target, 'To') : projectId;
+      const source = view(
+        await projectSecret(owner, projectId, { envName: 'SOURCE', value: 'v1' }),
+      );
+      const copy = view(
+        await projectSecret(target, targetProject, { envName: 'COPY', value: 'v2' }),
+      );
+      const sealed = await Secret.findByPk(source.id);
+      if (sealed === null) throw new Error('The source secret is gone');
+      const { ciphertext, nonce, keyVersion } = sealed;
+      await Secret.update({ ciphertext, nonce, keyVersion }, { where: { id: copy.id } });
+      const opened = await store.readSecret(target, copy.id).catch((error: unknown) => error);
+      expect(opened).toBeInstanceOf(SecretOpenError);
+      expect(await store.readSecret(owner, source.id)).toBe('v1');
+    },
+  );
 });
 
 describe('the change log', () => {
-  // Medium tier. Bug caught: a page out of order, a cursor that repeats or skips a line, or a last
-  // page that still offers a next one.
-  test('pages newest first with a cursor', async () => {
+  test('Medium: pages newest first with a cursor (bug: a page out of order, a cursor that repeats or skips a line, or a last page that still offers a next one)', async () => {
     const user = await h.newUser();
     const projectId = await h.newProject(user, 'P');
     for (const envName of ['A1', 'A2', 'A3']) await projectSecret(user, projectId, { envName });

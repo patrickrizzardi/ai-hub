@@ -135,98 +135,92 @@ const step: Step = {
     fixture.orphanNoHoursEventId = await insertEvent(db, null, null);
   },
 
-  // Bug caught: a snapshot of a card-timed layer that comes out with no until (read as "no limit") or
-  // with the base's; a snapshot recovered from a grant held now instead of when it was asked; a
-  // snapshot of no access or of a grant that is gone that invents a time; an event that loses its
-  // request's card or level, a log event of a deleted request that invents a card or no limit, or a
-  // command that gains event columns.
-  afterUp: async (db) => {
-    const snapshots = async (id: number): Promise<unknown> =>
-      (
-        await db.one(
-          `SELECT "proposed"->'atRequest' AS "atRequest" FROM "libraryChanges" WHERE "id" = $1`,
-          [id],
-        )
-      )['atRequest'];
-    expect(await snapshots(fixture.requestId)).toMatchObject({
-      effective: {
-        kind: 'layer',
-        expiresAt: null,
-        until: { kind: 'task', taskId: fixture.taskId },
-        level: 'admin',
-      },
-      base: { kind: 'base', until: { kind: 'hours', hours: 5 }, level: 'observe' },
-    });
-    expect(await snapshots(fixture.noAccessRequestId)).toEqual({
-      effective: { kind: null, expiresAt: null, until: null, level: null },
-      base: { kind: null, expiresAt: null, until: null, level: null },
-    });
-    expect(await snapshots(fixture.goneGrantRequestId)).toEqual({
-      effective: { kind: 'base', expiresAt: null, until: null, level: null },
-      base: { kind: 'base', expiresAt: null, until: null, level: null },
-    });
+  afterUp:
+    async function highSnapshotLosesUntilOrTakesBasesOrRecoveredFromGrantHeldNowOrInventsTime(db) {
+      const snapshots = async (id: number): Promise<unknown> =>
+        (
+          await db.one(
+            `SELECT "proposed"->'atRequest' AS "atRequest" FROM "libraryChanges" WHERE "id" = $1`,
+            [id],
+          )
+        )['atRequest'];
+      expect(await snapshots(fixture.requestId)).toMatchObject({
+        effective: {
+          kind: 'layer',
+          expiresAt: null,
+          until: { kind: 'task', taskId: fixture.taskId },
+          level: 'admin',
+        },
+        base: { kind: 'base', until: { kind: 'hours', hours: 5 }, level: 'observe' },
+      });
+      expect(await snapshots(fixture.noAccessRequestId)).toEqual({
+        effective: { kind: null, expiresAt: null, until: null, level: null },
+        base: { kind: null, expiresAt: null, until: null, level: null },
+      });
+      expect(await snapshots(fixture.goneGrantRequestId)).toEqual({
+        effective: { kind: 'base', expiresAt: null, until: null, level: null },
+        base: { kind: 'base', expiresAt: null, until: null, level: null },
+      });
 
-    const eventOf = async (id: number): Promise<unknown> =>
-      db.one(
-        `SELECT "accessUntil", "accessLevel", "accessAskedUntil", "accessHours" FROM "hostCommands" WHERE "id" = $1`,
-        [id],
-      );
-    expect(await eventOf(fixture.eventId)).toEqual({
-      accessUntil: { kind: 'hours', hours: 2 },
-      accessLevel: 'admin',
-      accessAskedUntil: null,
-      accessHours: 2,
-    });
-    expect(await eventOf(fixture.orphanHoursEventId)).toEqual({
-      accessUntil: { kind: 'hours', hours: 6 },
-      accessLevel: null,
-      accessAskedUntil: null,
-      accessHours: 6,
-    });
-    expect(await eventOf(fixture.orphanNoHoursEventId)).toEqual({
-      accessUntil: null,
-      accessLevel: null,
-      accessAskedUntil: null,
-      accessHours: null,
-    });
-    await db.probe(async (queries) => {
-      expect(
-        await refusal(queries, { accessUntil: '{"kind":"none"}', accessLevel: 'observe' }),
-      ).toBeNull();
-      expect(
-        await refusal(queries, {
-          accessUntil: '{"kind":"hours","hours":2}',
-          accessAskedUntil: '{"kind":"none"}',
-        }),
-      ).toBeNull();
-      expect(await refusal(queries, { accessLevel: 'root' })).toBe(
-        'hostCommands_accessLevel_check',
-      );
-      expect(await refusal(queries, { accessAskedUntil: '{"kind":"none"}' })).toBe(
-        'hostCommands_accessAskedUntil_check',
-      );
-      // a command (a probe, not an event) takes none of the access columns
-      expect(
-        await queries.one(
-          `INSERT INTO "hostCommands" ("userId", "level", "status", "command", "finishedAt")
+      const eventOf = async (id: number): Promise<unknown> =>
+        db.one(
+          `SELECT "accessUntil", "accessLevel", "accessAskedUntil", "accessHours" FROM "hostCommands" WHERE "id" = $1`,
+          [id],
+        );
+      expect(await eventOf(fixture.eventId)).toEqual({
+        accessUntil: { kind: 'hours', hours: 2 },
+        accessLevel: 'admin',
+        accessAskedUntil: null,
+        accessHours: 2,
+      });
+      expect(await eventOf(fixture.orphanHoursEventId)).toEqual({
+        accessUntil: { kind: 'hours', hours: 6 },
+        accessLevel: null,
+        accessAskedUntil: null,
+        accessHours: 6,
+      });
+      expect(await eventOf(fixture.orphanNoHoursEventId)).toEqual({
+        accessUntil: null,
+        accessLevel: null,
+        accessAskedUntil: null,
+        accessHours: null,
+      });
+      await db.probe(async (queries) => {
+        expect(
+          await refusal(queries, { accessUntil: '{"kind":"none"}', accessLevel: 'observe' }),
+        ).toBeNull();
+        expect(
+          await refusal(queries, {
+            accessUntil: '{"kind":"hours","hours":2}',
+            accessAskedUntil: '{"kind":"none"}',
+          }),
+        ).toBeNull();
+        expect(await refusal(queries, { accessLevel: 'root' })).toBe(
+          'hostCommands_accessLevel_check',
+        );
+        expect(await refusal(queries, { accessAskedUntil: '{"kind":"none"}' })).toBe(
+          'hostCommands_accessAskedUntil_check',
+        );
+        // a command (a probe, not an event) takes none of the access columns
+        expect(
+          await queries.one(
+            `INSERT INTO "hostCommands" ("userId", "level", "status", "command", "finishedAt")
            VALUES ($1, 'admin', 'done', 'uptime', now())
            RETURNING "accessUntil", "accessLevel", "accessAskedUntil"`,
-          [fixture.user],
-        ),
-      ).toEqual({ accessUntil: null, accessLevel: null, accessAskedUntil: null });
-      expect(
-        await refusal(queries, {
-          eventKind: null,
-          command: 'uptime',
-          accessUntil: '{"kind":"none"}',
-        }),
-      ).toBe('hostCommands_event_shape');
-    });
-  },
+            [fixture.user],
+          ),
+        ).toEqual({ accessUntil: null, accessLevel: null, accessAskedUntil: null });
+        expect(
+          await refusal(queries, {
+            eventKind: null,
+            command: 'uptime',
+            accessUntil: '{"kind":"none"}',
+          }),
+        ).toBe('hostCommands_event_shape');
+      });
+    },
 
-  // Bug caught: a rollback that leaves until or level in a stored snapshot (a request read back by the
-  // older code has fields it does not know), or a column or constraint left behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesUntilOrLevelInSnapshotOrColumnOrConstraintBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "libraryChanges"

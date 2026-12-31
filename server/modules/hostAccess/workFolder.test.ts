@@ -4,12 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from 'bun:test';
 import { openWorkFolder } from './workFolder';
 
-/*
- * High tier (the folders hold live sockets: a loaded key, an open connection). Bug caught: a
- * folder another user can enter, one that is really someone's symlink, a connection folder that
- * outlives its removal.
- */
-test('the root and each connection folder are 0700; a symlinked root is refused', async () => {
+test("High: the root and each connection folder are 0700; a symlinked root is refused (bug: a folder another user can enter, one that is really someone's symlink, a connection folder that outlives its removal)", async () => {
   const parent = await mkdtemp(join(tmpdir(), 'work-folder-'));
   const root = openWorkFolder(join(parent, 'f'));
   expect((await stat(root.path)).mode % 0o1000).toBe(0o700);

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { SDKResultMessage, SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
 
 /*
  * The usage rows a result is recorded as (modules/claude/usage.ts), through recordUsage and the
@@ -30,13 +31,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.stop();
 });
-
-const newSession = async (): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId, parentSessionId: null });
-  return id;
-};
 
 // Cumulative counters of one model, in micros and tokens.
 interface Totals {
@@ -111,10 +105,6 @@ const incident: Array<Step> = [
 ];
 
 describe('the row a result is recorded as', () => {
-  // High tier (money). Bug caught: a row holding a process's whole running total instead of the
-  // result's own share, which summed to about ten times the real spend when turns followed one
-  // another closely; or a first result, a restarted counter, or a result after a long idle
-  // stretch recorded short or negative.
   test.each<[string, Array<Step>, Array<Totals>]>([
     [
       'the first result of a session counts from zero',
@@ -146,37 +136,37 @@ describe('the row a result is recorded as', () => {
       ],
       [{ cost: 5_000, cacheRead: 60_000, output: 100 }],
     ],
-  ])('%s', async (_name, steps, expected) => {
-    const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
-    const { default: Usage } = await import('../database/models/Usage');
-    const sessionId = await newSession();
-    let total = 0;
-    for (const { handed, reported } of steps) {
-      const turn = await recordUsage(
-        resultOf(reported),
-        { id: sessionId, accountId },
-        baselineFrom(handed === null ? [] : [costState(handed)]),
-      );
-      total += turn.turnMicros;
-      expect(turn.totalMicros).toBe(total);
-    }
-    const rows = await Usage.findAll({ where: { sessionId }, order: [['id', 'ASC']] });
-    expect(
-      rows.map((row) => ({
-        cost: row.costMicros,
-        cacheRead: row.cacheReadTokens,
-        output: row.outputTokens,
-      })),
-    ).toEqual(expected);
-  });
+  ])(
+    "High: %s (bug: a row holding a process's whole running total instead of the result's own share, which summed to about ten times the real spend when turns followed one another closely; or a first result, a restarted counter, or a result after a long idle stretch recorded short or negative)",
+    async (_name, steps, expected) => {
+      const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
+      const { default: Usage } = await import('../database/models/Usage');
+      const sessionId = await seedSession(userId, accountId);
+      let total = 0;
+      for (const { handed, reported } of steps) {
+        const turn = await recordUsage(
+          resultOf(reported),
+          { id: sessionId, accountId },
+          baselineFrom(handed === null ? [] : [costState(handed)]),
+        );
+        total += turn.turnMicros;
+        expect(turn.totalMicros).toBe(total);
+      }
+      const rows = await Usage.findAll({ where: { sessionId }, order: [['id', 'ASC']] });
+      expect(
+        rows.map((row) => ({
+          cost: row.costMicros,
+          cacheRead: row.cacheReadTokens,
+          output: row.outputTokens,
+        })),
+      ).toEqual(expected);
+    },
+  );
 
-  // High tier (money). Bug caught: one counter reading below its baseline (thinkingTokens, absent
-  // from a result of a CLI that does not record it) restarting every counter of the family, so
-  // each row held the process's whole running total instead of the result's share.
-  test('a single counter reading low does not restart the family', async () => {
+  test("High: a single counter reading low does not restart the family (bug: one counter reading below its baseline (thinkingTokens, absent from a result of a CLI that does not record it) restarting every counter of the family, so each row held the process's whole running total instead of the result's share)", async () => {
     const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
     const { default: Usage } = await import('../database/models/Usage');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     await recordUsage(
       resultOf({ cost: 610_000, cacheRead: 1_050_000, output: 20_200 }),
       { id: sessionId, accountId },
@@ -193,13 +183,11 @@ describe('the row a result is recorded as', () => {
     });
   });
 
-  // High tier (money). Bug caught: after a result that omitted a counter, the next result counting
-  // that counter from the lower total again and recording the whole of it as its own share.
-  test('a counter that read low and returns is counted from its highest total', async () => {
+  test('High: a counter that read low and returns is counted from its highest total (bug: after a result that omitted a counter, the next result counting that counter from the lower total again and recording the whole of it as its own share)', async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
     const { default: Usage } = await import('../database/models/Usage');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     await sessionStore.append({ projectKey: 'p', sessionId }, [
       costState({ cost: 600_000, cacheRead: 1_000_000, output: 20_000, thinking: 5_000 }),
     ]);
@@ -218,13 +206,11 @@ describe('the row a result is recorded as', () => {
     expect(rows.map((row) => row.thinkingTokens)).toEqual([0, 100]);
   });
 
-  // High tier (idempotency of a retried write). Bug caught: a retried write of the same result
-  // adding its share a second time.
-  test('a result written twice is recorded once', async () => {
+  test('High: a result written twice is recorded once (bug: a retried write of the same result adding its share a second time)', async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
     const { default: Usage } = await import('../database/models/Usage');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const [{ handed, reported }] = incident as [Step];
     await sessionStore.append({ projectKey: 'p', sessionId }, [costState(handed as Totals)]);
     const tracked = trackUsage(sessionStore);
@@ -244,14 +230,10 @@ describe('the results of one CLI process', () => {
     return rows.map((row) => row.costMicros);
   };
 
-  // High tier (money). Bug caught: the baseline taken from the first cost-state entry of the
-  // transcript (or from an entry that is not a cost-state), or a subagent transcript replacing the
-  // main one's, or a reload of the transcript replacing the baseline, each of which shifts every
-  // row of the process by an old turn's worth.
-  test('count from the last cost-state of the main transcript the store handed over', async () => {
+  test("High: count from the last cost-state of the main transcript the store handed over (bug: the baseline taken from the first cost-state entry of the transcript (or from an entry that is not a cost-state), or a subagent transcript replacing the main one's, or a reload of the transcript replacing the baseline, each of which shifts every row of the process by an old turn's worth)", async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const tracked = trackUsage(sessionStore);
     await sessionStore.append(
       { projectKey: 'p', sessionId },
@@ -278,13 +260,10 @@ describe('the results of one CLI process', () => {
     expect(await recordedCosts(sessionId)).toEqual([7_816]);
   });
 
-  // High tier (money). Bug caught: a second result of the same process, whose total is cumulative
-  // over the process, recorded against the totals the process started with, so it repeats the
-  // first result's share (a message pushed in a turn's last moments is run as a turn of its own).
-  test('record each later result against the one before it', async () => {
+  test("High: record each later result against the one before it (bug: a second result of the same process, whose total is cumulative over the process, recorded against the totals the process started with, so it repeats the first result's share (a message pushed in a turn's last moments is run as a turn of its own))", async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const tracked = trackUsage(sessionStore);
     await sessionStore.append({ projectKey: 'p', sessionId }, [
       costState({ cost: 603_683, cacheRead: 995_988, output: 27_804 }),
@@ -307,12 +286,10 @@ describe('the results of one CLI process', () => {
     expect(await recordedCosts(sessionId)).toEqual([7_816, 7_993]);
   });
 
-  // High tier (money). Bug caught: two results handed to record before the first is written both
-  // counting from the same baseline, so the second repeats the first's share.
-  test('record overlapping calls one after another', async () => {
+  test("High: record overlapping calls one after another (bug: two results handed to record before the first is written both counting from the same baseline, so the second repeats the first's share)", async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const tracked = trackUsage(sessionStore);
     await sessionStore.append({ projectKey: 'p', sessionId }, [
       costState({ cost: 603_683, cacheRead: 995_988, output: 27_804 }),

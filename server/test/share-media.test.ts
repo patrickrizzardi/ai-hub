@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import type { ServerResponse } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
@@ -15,6 +14,7 @@ import type { Harness } from './harness';
 import { animatedGifBytes, FIFTY_MEBIBYTES, mp4Bytes, webmBytes, zipBytes } from './mediaFixtures';
 import { chainOf, settleRuns, stubRunner, textOf, toolsOf } from './turnStub';
 import type { Run } from './turnStub';
+import { withTempDir } from './tempDir';
 
 /*
  * What an agent shares beyond images and documents (card 3516, 3515): an animated GIF, a video, a
@@ -73,29 +73,14 @@ const fetchMedia = async (
     headers: { 'x-test-user': String(user), origin: TEST_ORIGIN, ...headers },
   });
 
-const withFolder = async <Result>(work: (folder: string) => Promise<Result>): Promise<Result> => {
-  const folder = await mkdtemp(join(tmpdir(), 'share-media-'));
-  try {
-    return await work(folder);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-};
-
 const HEADS = ['x-content-type-options', 'content-security-policy', 'content-disposition'] as const;
 
 describe('a shared GIF, video, PDF and ZIP are stored and served as what their bytes are', () => {
-  // High tier (untrusted input, opened in the owner's browser). Bug caught, one each: a GIF
-  // flattened or re-encoded on the way in (it would stop animating); a video or ZIP kept under the
-  // type its name or the agent claims, or served inline as a page that runs script in the hub's
-  // origin; a ZIP played or a video downloaded by the wrong disposition; a PDF served as an
-  // attachment (no preview) or under a sandbox policy (Chrome shows nothing); a file served without
-  // nosniff; another user reading it.
-  test('keeps a GIF as it is and serves each file with its type and disposition', async () => {
+  test("High: keeps a GIF as it is and serves each file with its type and disposition (bug: a GIF flattened or re-encoded on the way in (it would stop animating); a video or ZIP kept under the type its name or the agent claims, or served inline as a page that runs script in the hub's origin; a ZIP played or a video downloaded by the wrong disposition; a PDF served as an attachment (no preview) or under a sandbox policy (Chrome shows nothing); a file served without nosniff; another user reading it)", async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     const { shareImage } = await import('../modules/images/share');
-    await withFolder(async (cwd) => {
+    await withTempDir('share-media-', async (cwd) => {
       const gif = animatedGifBytes(3);
       const video = mp4Bytes({ format: 'avc1', totalBytes: 5000 });
       const pdf = new Uint8Array(pdfBytes(2));
@@ -191,14 +176,10 @@ describe('a shared GIF, video, PDF and ZIP are stored and served as what their b
     });
   });
 
-  // High tier (untrusted input). Bug caught, one each: markup or an executable stored as a video
-  // or archive because of its name, and served as the type it claims; a Matroska or a movie with no
-  // movie header (no player can start it) stored; a name no kind takes stored; an image named for
-  // share_file not pointed to share_image; a webm or mov mislabelled by its extension served wrong.
-  test('refuses bytes that are not the kind the name says, naming the reason', async () => {
+  test('High: refuses bytes that are not the kind the name says, naming the reason (bug: markup or an executable stored as a video or archive because of its name, and served as the type it claims; a Matroska or a movie with no movie header (no player can start it) stored; a name no kind takes stored; an image named for share_file not pointed to share_image; a webm or mov mislabelled by its extension served wrong)', async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
-    await withFolder(async (cwd) => {
+    await withTempDir('share-media-', async (cwd) => {
       const files: Record<string, Uint8Array | string> = {
         'page.mp4': '<html><script>alert(1)</script></html>',
         'movie.webm': webmBytes({ docType: 'matroska' }),
@@ -238,15 +219,11 @@ describe('a shared GIF, video, PDF and ZIP are stored and served as what their b
 });
 
 describe('a video and a PDF are served in byte ranges, and every other kind whole', () => {
-  // High tier (parser of a header from an untrusted client; data integrity). Bug caught, one each:
-  // a seek returning the wrong bytes at a slice boundary of the stream (the video is five MiB, the
-  // slice two); an out-of-range request answered 200 or 500; Accept-Ranges missing (a browser
-  // cannot seek or, on Safari, play); a ZIP answered 206 (a download resumed into the wrong bytes).
-  test('answers 206 with the asked bytes across a slice boundary, 416 past the end, and 200 for a ZIP', async () => {
+  test('High: answers 206 with the asked bytes across a slice boundary, 416 past the end, and 200 for a ZIP (bug: a seek returning the wrong bytes at a slice boundary of the stream (the video is five MiB, the slice two); an out-of-range request answered 200 or 500; Accept-Ranges missing (a browser cannot seek or, on Safari, play); a ZIP answered 206 (a download resumed into the wrong bytes))', async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     const { FILE_SLICE_BYTES } = await import('../modules/images/media');
-    await withFolder(async (cwd) => {
+    await withTempDir('share-media-', async (cwd) => {
       const video = mp4Bytes({ totalBytes: 5 * 1024 * 1024 });
       await writeFile(join(cwd, 'long.mp4'), video);
       await writeFile(join(cwd, 'fixtures.zip'), zipBytes());
@@ -285,14 +262,11 @@ describe('a video and a PDF are served in byte ranges, and every other kind whol
 });
 
 describe('a media download the client abandons while the socket is full', () => {
-  // High tier (data integrity: a request leaks until restart). Bug caught: the stream waited for
-  // 'drain' only, so a client that closed the socket while the write buffer was full left the
-  // request pending for good, holding its closure and a 2 MiB slice; one per aborted download.
-  test('High: an aborted download left pending forever, with its drain and close listeners still attached', async () => {
+  test("High: an aborted download left pending forever, with its drain and close listeners still attached (bug: the stream waited for 'drain' only, so a client that closed the socket while the write buffer was full left the request pending for good, holding its closure and a 2 MiB slice; one per aborted download)", async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     const { streamFileBytes, FILE_SLICE_BYTES } = await import('../modules/images/media');
-    await withFolder(async (cwd) => {
+    await withTempDir('share-media-', async (cwd) => {
       await writeFile(join(cwd, 'long.mp4'), mp4Bytes({ totalBytes: 3 * FILE_SLICE_BYTES }));
       const stored = await shareFile({ userId: user, sessionId, cwd, path: 'long.mp4' });
 
@@ -352,13 +326,7 @@ const shareFrom = async (
 };
 
 describe('a share over its cap is refused with the file, its size and the limit', () => {
-  // High tier (data integrity: the video cap is what the database check and the hub's memory are
-  // sized for). Bug caught, one each: the cap off by one in either direction (at the cap refused, a
-  // byte over stored, which the table's check then refuses as an unnamed failure); a refusal that
-  // does not say how big the file is and what the limit is (the chat draws "<name> · <size>. The
-  // limit is <limit>."); an over-cap archive or image read in whole before being refused; a refused
-  // share leaving a row.
-  test('takes a video of exactly 50 MB, and refuses a byte more, an archive over 20 MB and a GIF over 10 MB', async () => {
+  test('High: takes a video of exactly 50 MB, and refuses a byte more, an archive over 20 MB and a GIF over 10 MB (bug: the cap off by one in either direction (at the cap refused, a byte over stored, which the table\'s check then refuses as an unnamed failure); a refusal that does not say how big the file is and what the limit is (the chat draws "<name> · <size>. The limit is <limit>."); an over-cap archive or image read in whole before being refused; a refused share leaving a row)', async () => {
     const { asker, user } = await chainOf(h, 'sm1');
     const atCap = await shareFrom(
       asker,
@@ -407,10 +375,7 @@ describe('a share over its cap is refused with the file, its size and the limit'
     expect(user).toBeGreaterThan(0);
   });
 
-  // Medium tier. Bug caught: the tool descriptions not naming the kinds an agent may now share or
-  // their caps (the agent would never try a video, or would send 400 MB), or still saying a video
-  // and a zip are refused.
-  test('is stated in both share tools’ descriptions', () => {
+  test('Medium: is stated in both share tools’ descriptions (bug: the tool descriptions not naming the kinds an agent may now share or their caps (the agent would never try a video, or would send 400 MB), or still saying a video and a zip are refused)', () => {
     expect(SHARE_FILE_DESCRIPTION).toContain('a video, .mp4, .m4v, .webm, .mov (at most 50 MB)');
     expect(SHARE_FILE_DESCRIPTION).toContain(
       'an archive, .zip, .tar, .gz, .tgz, .bz2, .xz, .7z (at most 20 MB)',
@@ -425,10 +390,7 @@ describe('a share over its cap is refused with the file, its size and the limit'
 });
 
 describe('a shared video or archive is for the owner alone', () => {
-  // High tier (data integrity: a model handed a video as an empty text attachment). Bug caught: a
-  // shared video or ZIP passed to another agent by forward_file or attachmentIds, whose copy carries
-  // no text and fails or confuses the receiver; a Word file the agent shared no longer passing.
-  test('cannot be forwarded to an agent, while a Word file can', async () => {
+  test('High: cannot be forwarded to an agent, while a Word file can (bug: a shared video or ZIP passed to another agent by forward_file or attachmentIds, whose copy carries no text and fails or confuses the receiver; a Word file the agent shared no longer passing)', async () => {
     const { root, asker } = await chainOf(h, 'sm2');
     await shareFrom(asker, 'share_file', 'clip.mp4', mp4Bytes());
     await shareFrom(asker, 'share_file', 'notes.docx', docxBytes('hello'));

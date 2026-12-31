@@ -5,7 +5,7 @@ import Worktree from '../../database/models/Worktree';
 import { onTableWritten } from '../../database/tableWrites';
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import { keepWatching, oneAtATime, watchFolder } from '../eventWork';
-import { publishRowUpdated } from '../library';
+import { publishRow } from '../library';
 import { publishView } from './ownerPublish';
 import { repoPath } from './paths';
 
@@ -74,7 +74,7 @@ const sendIfChanged = async (feed: ProjectFeed, row: Worktree): Promise<void> =>
   const key = JSON.stringify(view);
   if (feed.sentViews.get(row.id) === key) return;
   feed.sentViews.set(row.id, key);
-  publishRowUpdated(row.userId, { type: 'rowUpdated', kind: 'worktreePublish', row: view });
+  publishRow(row.userId, 'worktreePublish', view);
 };
 
 const refreshProject = oneAtATime(async (projectId: number): Promise<void> => {

@@ -95,10 +95,7 @@ const addUnreal = async (
   });
 
 describe('an MCP server that runs on an SSH server', () => {
-  // High tier (data integrity, secrets). Bug caught: a view that lacks the place, shows a url the
-  // user typed instead of the derived loopback one, claims a key, or a response or list carrying
-  // the SSH server's private key.
-  test('is saved with its place, shown with the derived loopback url and no key, and listed', async () => {
+  test("High: is saved with its place, shown with the derived loopback url and no key, and listed (bug: a view that lacks the place, shows a url the user typed instead of the derived loopback one, claims a key, or a response or list carrying the SSH server's private key)", async () => {
     const { user, serverId } = await world();
     const created = await addUnreal({ user, serverId });
     expect(created.status).toBe(201);
@@ -125,8 +122,6 @@ describe('an MCP server that runs on an SSH server', () => {
     expect(created.text + listed.text).not.toContain('PRIVATE KEY');
   });
 
-  // High tier (untrusted input). Bug caught: a body that mixes the two addresses, gives the
-  // tunnelled service a key it has no use for, or names a port or path the hub would tunnel to.
   test.each([
     ['both a url and a place', { url: 'https://mcp.example.com/mcp' }],
     ['an apiKey', { apiKey: 'a-key' }],
@@ -136,33 +131,36 @@ describe('an MCP server that runs on an SSH server', () => {
     ['a path with a query', { ssh: { path: '/mcp?x=1' } }],
     ['a path with no slash', { ssh: { path: 'mcp' } }],
     ['an unknown field in the place', { ssh: { host: 'evil.example.com' } }],
-  ])('refuses a place with %s as a 400', async (_name, extra) => {
-    const state = await world();
-    const { ssh: sshOverride, ...rest } = extra as { ssh?: Record<string, unknown> };
-    const response = await addUnreal(
-      state,
-      sshOverride === undefined
-        ? rest
-        : { ssh: { ...place(state.serverId), ...sshOverride }, ...rest },
-    );
-    expect(response.status).toBe(400);
-    const { default: McpServer } = await import('../database/models/McpServer');
-    expect(await McpServer.count({ where: { userId: state.user } })).toBe(0);
-  });
+  ])(
+    'High: refuses a place with %s as a 400 (bug: a body that mixes the two addresses, gives the tunnelled service a key it has no use for, or names a port or path the hub would tunnel to)',
+    async (_name, extra) => {
+      const state = await world();
+      const { ssh: sshOverride, ...rest } = extra as { ssh?: Record<string, unknown> };
+      const response = await addUnreal(
+        state,
+        sshOverride === undefined
+          ? rest
+          : { ssh: { ...place(state.serverId), ...sshOverride }, ...rest },
+      );
+      expect(response.status).toBe(400);
+      const { default: McpServer } = await import('../database/models/McpServer');
+      expect(await McpServer.count({ where: { userId: state.user } })).toBe(0);
+    },
+  );
 
-  // High tier (authorization). Bug caught: another user's SSH server, or one that cannot carry the
-  // tunnel yet, accepted and saved for a turn to fail on; or answered as something other than a 404
-  // (which would show that the server exists).
   test.each([
     ['the SSH switch is off', 'switch', 409, 'SSH is switched off'],
     ['the server has no key', 'key', 409, 'has no private key'],
     ['its host key is not confirmed', 'hostKey', 409, 'host key'],
-  ] as const)('is refused when %s', async (_name, missing, status, text) => {
-    const state = await world(missing);
-    const response = await addUnreal(state);
-    expect(response.status).toBe(status);
-    expect(response.text).toContain(text);
-  });
+  ] as const)(
+    "High: is refused when %s (bug: another user's SSH server, or one that cannot carry the tunnel yet, accepted and saved for a turn to fail on; or answered as something other than a 404 (which would show that the server exists))",
+    async (_name, missing, status, text) => {
+      const state = await world(missing);
+      const response = await addUnreal(state);
+      expect(response.status).toBe(status);
+      expect(response.text).toContain(text);
+    },
+  );
 
   test("is a 404 on another user's SSH server, as on one that does not exist", async () => {
     const owner = await world();
@@ -173,10 +171,7 @@ describe('an MCP server that runs on an SSH server', () => {
     expect(foreign.text).toBe(missing.text);
   });
 
-  // High tier (data integrity, secrets). Bug caught: a key or OAuth sign-in staying sealed behind a
-  // tunnelled server (it would be sent to nothing but stay stored); moving to a hosted server
-  // leaving the place behind; the view not following.
-  test('moves between hosted and SSH, dropping the key it no longer has a use for', async () => {
+  test('High: moves between hosted and SSH, dropping the key it no longer has a use for (bug: a key or OAuth sign-in staying sealed behind a tunnelled server (it would be sent to nothing but stay stored); moving to a hosted server leaving the place behind; the view not following)', async () => {
     const { user, serverId } = await world();
     const hosted = await harness.api(user, 'POST', `${api}/mcp-servers`, {
       name: 'unreal',
@@ -214,9 +209,7 @@ describe('an MCP server that runs on an SSH server', () => {
     });
   });
 
-  // High tier (data integrity). Bug caught: an SSH server deleted out from under an MCP server that
-  // runs on it, leaving a place that points at nothing; or kept for good after the MCP server is gone.
-  test('keeps its SSH server from being deleted until it is gone', async () => {
+  test('High: keeps its SSH server from being deleted until it is gone (bug: an SSH server deleted out from under an MCP server that runs on it, leaving a place that points at nothing; or kept for good after the MCP server is gone)', async () => {
     const state = await world();
     const created = view((await addUnreal(state)).json);
     const refused = await harness.api(state.user, 'DELETE', `${api}/servers/${state.serverId}`);
@@ -230,10 +223,7 @@ describe('an MCP server that runs on an SSH server', () => {
     expect(free.status).toBe(204);
   });
 
-  // High tier (untrusted input, SSRF). Bug caught: a Connect on a tunnelled server running OAuth
-  // discovery against its derived url, which from the hub is the hub's own loopback on any port the
-  // owner saved: plain-http requests there, and an error that tells whether something listens.
-  test('refuses an OAuth Connect with a 400 and sends nothing to the saved port', async () => {
+  test("High: refuses an OAuth Connect with a 400 and sends nothing to the saved port (bug: a Connect on a tunnelled server running OAuth discovery against its derived url, which from the hub is the hub's own loopback on any port the owner saved: plain-http requests there, and an error that tells whether something listens)", async () => {
     const state = await world();
     const requests: Array<string> = [];
     const listener = Bun.serve({

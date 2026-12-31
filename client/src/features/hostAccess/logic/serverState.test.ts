@@ -25,7 +25,6 @@ const server = (change: Partial<ServerRow>): ServerRow => ({
   ...change,
 });
 
-// Bug: a server whose host key changed reads as confirmed, so the user is never asked to confirm it again. Tier: High (trust state).
 test.each<[Partial<ServerRow>, HostKeyState]>([
   [{}, 'unconfirmed'],
   [{ hostKeyConfirmedAt: '2026-11-02T10:00:00.000Z' }, 'confirmed'],
@@ -38,12 +37,14 @@ test.each<[Partial<ServerRow>, HostKeyState]>([
     'changed',
   ],
   [{ hostKeyConfirmedAt: '2026-11-02T10:00:00.000Z', hostKeyChangedAt: null }, 'confirmed'],
-])('hostKeyState(%p) is %s', (change, expected) => {
-  expect(hostKeyState(server(change))).toBe(expected);
-});
+])(
+  'High: hostKeyState(%p) is %s (bug: a server whose host key changed reads as confirmed, so the user is never asked to confirm it again)',
+  (change, expected) => {
+    expect(hostKeyState(server(change))).toBe(expected);
+  },
+);
 
-// Bug: the "confirmed before" fingerprint shown beside a changed key is not the one ssh-keygen prints. Tier: High (trust state).
-test('a key line is fingerprinted the way ssh-keygen prints it', async () => {
+test('High: a key line is fingerprinted the way ssh-keygen prints it (bug: the "confirmed before" fingerprint shown beside a changed key is not the one ssh-keygen prints)', async () => {
   const blob = Buffer.from('not-a-real-key-but-bytes-to-hash');
   const line = `ssh-ed25519 ${blob.toString('base64')} root@host`;
   const expected = `SHA256:${createHash('sha256').update(blob).digest('base64').replace(/=+$/u, '')}`;

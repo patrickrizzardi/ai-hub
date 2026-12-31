@@ -137,9 +137,7 @@ const queriesOfListing = async (userId: number): Promise<number> => {
   }
 };
 
-// Bug caught: the agent list read each agent's grants, line context and notes with queries of its
-// own, so its cost grew with the number of agents (1,535 queries for 69).
-test('the agent list costs the same queries for 2 agents as for 20', async () => {
+test("Medium: the agent list costs the same queries for 2 agents as for 20 (bug: the agent list read each agent's grants, line context and notes with queries of its own, so its cost grew with the number of agents (1,535 queries for 69))", async () => {
   const small = await buildWorld(2);
   const large = await buildWorld(20);
   const smallQueries = await queriesOfListing(small.userId);
@@ -148,9 +146,7 @@ test('the agent list costs the same queries for 2 agents as for 20', async () =>
   expect(largeQueries).toBeLessThan(80);
 });
 
-// Bug caught: a batched read that lets one agent's seat, notes or access leak into another's. Each
-// agent's grants, line context, notes and total in the page equal what its own path reads.
-test('each agent in the list gets the grants, line context, notes and total its own path reads', async () => {
+test("Medium: each agent in the list gets the grants, line context, notes and total its own path reads (bug: a batched read that lets one agent's seat, notes or access leak into another's. Each agent's grants, line context, notes and total in the page equal what its own path reads)", async () => {
   const { grantedHubTools, grantedHubToolsFor } = await import('../modules/org/reach');
   const { buildLineContext, buildLineContexts } =
     await import('../modules/claude/context/lineContext');

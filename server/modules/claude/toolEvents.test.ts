@@ -60,8 +60,7 @@ const track = (
 const typed = (events: Array<ToolUse | ToolResult | ToolTyping>): Array<string> =>
   events.flatMap((event) => (event.type === 'toolTyping' ? [event.text] : []));
 
-// Bug: a preview goes out on every token (a socket frame per few characters), or the first text waits a full interval, or an unchanged text is sent again, or a later one is not the latest.
-test('previews go out at once, then at most four a second, each the latest text', () => {
+test('Medium: previews go out at once, then at most four a second, each the latest text (bug: a preview goes out on every token (a socket frame per few characters), or the first text waits a full interval, or an unchanged text is sent again, or a later one is not the latest)', () => {
   const { now, events, note } = track();
   note(begin());
   note(piece('{"file_path":"/a.ts","content":"he'));
@@ -77,8 +76,7 @@ test('previews go out at once, then at most four a second, each the latest text'
   expect(typed(events)).toEqual(['he', 'hello world']);
 });
 
-// Bug: the whole file reaches the socket on every preview (megabytes for a long write), or a subagent's call, which is not this conversation's, shows on the main row.
-test('a preview is the end of the text, and a subagent sends none', () => {
+test("Medium: a preview is the end of the text, and a subagent sends none (bug: the whole file reaches the socket on every preview (megabytes for a long write), or a subagent's call, which is not this conversation's, shows on the main row)", () => {
   const { events, note } = track();
   note(begin());
   note(piece(`{"content":"${'x'.repeat(TOOL_TYPING_MAX + 50)}`));
@@ -89,11 +87,7 @@ test('a preview is the end of the text, and a subagent sends none', () => {
   expect(quiet.events).toEqual([]);
 });
 
-// Bug caught: a preview cut from the typed text before it is scrubbed, or sent while a value is
-// half typed (no stream holds a preview back: each one is the whole text so far), so the part of a
-// secret typed by then reaches the socket; or the held start never shown once it turns out to be
-// no value.
-test('a preview typed through a secret value never shows any of it', () => {
+test('Medium: a preview typed through a secret value never shows any of it (bug: a preview cut from the typed text before it is scrubbed, or sent while a value is half typed (no stream holds a preview back: each one is the whole text so far), so the part of a secret typed by then reaches the socket; or the held start never shown once it turns out to be no value)', () => {
   const token = 'ghp_previewtoken0123';
   const { now, events, note } = track(createRedactor([{ label: 'GitHub token', value: token }]));
   note(begin());

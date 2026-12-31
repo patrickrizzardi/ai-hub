@@ -7,6 +7,8 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf as messageText } from '../modules/claude/turnInput';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
+import { exec } from './sql';
 
 /*
  * An agent's request for SSH access (ssh_access_request: claude/tools/sshAccessRequest.ts, the op in
@@ -105,13 +107,8 @@ afterAll(async () => {
 });
 
 // Polls the hub's own state, never a timer standing in for it.
-const until = async <T>(find: () => Promise<T | undefined> | T | undefined): Promise<T> => {
-  for (;;) {
-    const found = await find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+const until = async <T>(find: () => Promise<T | undefined> | T | undefined): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 // An owner of the test: their project, and a session of theirs that sub-agents are started from.
 interface Owner {
@@ -326,11 +323,6 @@ const toldOf = async (sessionId: string, words: string): Promise<string> =>
     return undefined;
   });
 
-const sql = async (statement: string): Promise<void> => {
-  const { sequelize } = await import('../database/models');
-  await sequelize.query(statement);
-};
-
 const agentCaller = (w: World): { userId: number; sessionId: string; agentId: number } => ({
   userId: w.user,
   sessionId: w.sessionId,
@@ -338,12 +330,7 @@ const agentCaller = (w: World): { userId: number; sessionId: string; agentId: nu
 });
 
 describe('routing', () => {
-  // High tier. Bug caught: a request from the session the owner chats with that is listed in the
-  // Inbox while its call waits (the owner decides it twice); a call that returns before the owner
-  // decides, or never returns the decision; an approval that writes a layer other than the one the
-  // card shows (hours, kind), drops the agent's base, or is not in the log; a request that is not
-  // shown with the standing access it was asked from.
-  test('a request in a direct chat is a chat card, the call returns the approval, and the layer is the one it shows over the base', async () => {
+  test("High: a request in a direct chat is a chat card, the call returns the approval, and the layer is the one it shows over the base (bug: a request from the session the owner chats with that is listed in the Inbox while its call waits (the owner decides it twice); a call that returns before the owner decides, or never returns the decision; an approval that writes a layer other than the one the card shows (hours, kind), drops the agent's base, or is not in the log; a request that is not shown with the standing access it was asked from)", async () => {
     const w = await world();
     expect(
       (
@@ -408,10 +395,7 @@ describe('routing', () => {
     expect((await events(w.user, [w.agent], 'all')).length).toBe(2);
   });
 
-  // High tier (authorization). Bug caught: a requested level that is dropped (the agent asks for
-  // observe and the owner approves admin), shown to the owner differently from what approval writes,
-  // or an invalid level accepted; an approved observe layer that does not sit over an admin base.
-  test('a request names its level, the card shows it, and approval writes it into the layer', async () => {
+  test('High: a request names its level, the card shows it, and approval writes it into the layer (bug: a requested level that is dropped (the agent asks for observe and the owner approves admin), shown to the owner differently from what approval writes, or an invalid level accepted; an approved observe layer that does not sit over an admin base)', async () => {
     const w = await world();
     await h.api(w.user, 'PUT', `${api}/agents/${w.agent}/ssh-access`, { hours: 2, level: 'admin' });
     const asking = ask(w.run, { hours: 3, level: 'observe', reason: 'Read the logs of web-1' });
@@ -429,18 +413,14 @@ describe('routing', () => {
     expect(after.base?.level).toBe('admin');
   });
 
-  // Bug caught: a level outside observe and admin stored in a request.
-  test('an unknown level asks nothing', async () => {
+  test('High: an unknown level asks nothing (bug: a level outside observe and admin stored in a request)', async () => {
     const w = await world();
     const result = await ask(w.run, { hours: 1, level: 'root', reason: 'because' });
     expect(result.isError).toBe(true);
     expect(await sessionRequests(w)).toEqual([]);
   });
 
-  // High tier. Bug caught: a sub-agent's call that waits for the owner (it is never to block), a
-  // request that is not in the Inbox at once, or a decision that never reaches the agent; a request
-  // that grants no limit when it asked for none.
-  test("a sub-agent's request is the Inbox's at once, the call returns 'submitted as request N', and the approval comes as a hub message", async () => {
+  test("High: a sub-agent's request is the Inbox's at once, the call returns 'submitted as request N', and the approval comes as a hub message (bug: a sub-agent's call that waits for the owner (it is never to block), a request that is not in the Inbox at once, or a decision that never reaches the agent; a request that grants no limit when it asked for none)", async () => {
     const w = await ownerOf();
     const sub = await subAgent(w);
     const result = await ask(sub.run, { hours: null, reason: 'Check the disk on web-1' });
@@ -459,10 +439,7 @@ describe('routing', () => {
     expect(layer?.expiresAt).toBeNull();
   });
 
-  // High tier. Bug caught: a chat request left out of the Inbox after the wait (the owner can no
-  // longer decide it), a call that never ends, or a decision after that which does not reach the
-  // agent. The wait is the hub's limit, set here to a few milliseconds.
-  test('with no decision the wait ends, the request moves to the Inbox, and the later decision comes as a hub message', async () => {
+  test("High: with no decision the wait ends, the request moves to the Inbox, and the later decision comes as a hub message (bug: a chat request left out of the Inbox after the wait (the owner can no longer decide it), a call that never ends, or a decision after that which does not reach the agent. The wait is the hub's limit, set here to a few milliseconds)", async () => {
     const w = await world();
     const { sshAccessRequestOps } = await import('../modules/sessions/sshAccessRequests');
     const ops = sshAccessRequestOps(agentCaller(w), { toolTimeoutMs: 1000, waitMs: 30 });
@@ -485,8 +462,7 @@ describe('routing', () => {
     expect(told).toContain("The user's note:\nNot today.");
   });
 
-  // High tier. Bug caught: a request whose run ended while it waited that stays hidden in the chat.
-  test('a run that ends while its request waits in the chat moves the request to the Inbox', async () => {
+  test('High: a run that ends while its request waits in the chat moves the request to the Inbox (bug: a request whose run ended while it waited that stays hidden in the chat)', async () => {
     const w = await world();
     const stop = new AbortController();
     const asking = ask(w.run, { hours: 1, reason: 'Look at the logs' }, stop.signal);
@@ -500,8 +476,7 @@ describe('routing', () => {
     expect(await inboxIds(w.user)).toContain(card.id);
   });
 
-  // High tier. Bug caught: the owner's note lost on the way to the agent that waits.
-  test("a rejection in the chat returns the owner's note and grants nothing", async () => {
+  test("High: a rejection in the chat returns the owner's note and grants nothing (bug: the owner's note lost on the way to the agent that waits)", async () => {
     const w = await world();
     const asking = ask(w.run, { hours: 8, reason: 'Migrate the database' });
     const card = await filed(w);
@@ -520,9 +495,7 @@ describe('routing', () => {
 });
 
 describe('one request at a time', () => {
-  // High tier. Bug caught: two requests of one agent both waiting (the owner approves the older and
-  // widens access); the replaced one not marked, not logged, or its waiting call not answered.
-  test('a second request replaces the pending one, which is logged and answered', async () => {
+  test('High: a second request replaces the pending one, which is logged and answered (bug: two requests of one agent both waiting (the owner approves the older and widens access); the replaced one not marked, not logged, or its waiting call not answered)', async () => {
     const w = await ownerOf();
     const sub = await subAgent(w);
     await ask(sub.run, { hours: 8, reason: 'First reason' });
@@ -552,8 +525,6 @@ describe('one request at a time', () => {
 });
 
 describe('the layer', () => {
-  // High tier. Bug caught: a layer that ends and leaves the agent with nothing although its base is
-  // live, or with access although the base ended meanwhile; a request that ends the base.
   const ending = `"createdAt" = now() - interval '3 hours', "expiresAt" = now() - interval '1 hour'`;
 
   // An agent with a base of 5 hours, and an approved request for 1 more hour.
@@ -570,11 +541,11 @@ describe('the layer', () => {
     return sub;
   };
 
-  test('when the approved layer ends the agent returns to its base', async () => {
+  test('High: when the approved layer ends the agent returns to its base (bug: a layer that ends and leaves the agent with nothing although its base is live, or with access although the base ended meanwhile; a request that ends the base)', async () => {
     const sub = await approvedOverBase();
     const { effectiveAccess } = await import('../modules/hostAccess/sshAccess');
     expect((await effectiveAccess(sub.user, sub.agent))?.kind).toBe('layer');
-    await sql(`UPDATE "sshAccess" SET ${ending} WHERE "id" = ${(await access(sub)).layer?.id}`);
+    await exec(`UPDATE "sshAccess" SET ${ending} WHERE "id" = ${(await access(sub)).layer?.id}`);
     expect((await effectiveAccess(sub.user, sub.agent))?.kind).toBe('base');
   });
 
@@ -582,7 +553,7 @@ describe('the layer', () => {
     const sub = await approvedOverBase();
     const { effectiveAccess } = await import('../modules/hostAccess/sshAccess');
     const state = await access(sub);
-    await sql(
+    await exec(
       `UPDATE "sshAccess" SET ${ending} WHERE "id" IN (${state.base?.id}, ${state.layer?.id})`,
     );
     expect(await effectiveAccess(sub.user, sub.agent)).toBeNull();
@@ -590,35 +561,31 @@ describe('the layer', () => {
 });
 
 describe('an approval is checked again', () => {
-  // High tier. Bug caught: an approval of a request whose agent is gone, whose SSH switch is off or
-  // whose owner has no server that writes access anyway (or that answers a bare 500); a refused
-  // request that is no longer pending (it could never be decided), or whose refusal is not logged.
-  // the second is whether the row changes what the whole owner has, so it needs an owner of its own
   const rows: Array<
     [string, boolean, (broken: { user: number; agent: number }) => Promise<void>, string]
   > = [
     [
       'the agent is gone',
       false,
-      async (broken) => sql(`DELETE FROM "agents" WHERE "id" = ${broken.agent}`),
+      async (broken) => exec(`DELETE FROM "agents" WHERE "id" = ${broken.agent}`),
       'The agent no longer exists.',
     ],
     [
       'SSH is switched off',
       true,
       async (broken) =>
-        sql(`UPDATE "serverSettings" SET "sshEnabled" = false WHERE "userId" = ${broken.user}`),
+        exec(`UPDATE "serverSettings" SET "sshEnabled" = false WHERE "userId" = ${broken.user}`),
       'SSH is switched off for the user',
     ],
     [
       'the user has no server',
       true,
-      async (broken) => sql(`DELETE FROM "servers" WHERE "userId" = ${broken.user}`),
+      async (broken) => exec(`DELETE FROM "servers" WHERE "userId" = ${broken.user}`),
       'The user has added no server',
     ],
   ];
   for (const [name, own, breakIt, words] of rows) {
-    test(`${name}: the approval is refused and the request stays pending`, async () => {
+    test(`High: ${name}: the approval is refused and the request stays pending (bug: an approval of a request whose agent is gone, whose SSH switch is off or whose owner has no server that writes access anyway (or that answers a bare 500); a refused request that is no longer pending (it could never be decided), or whose refusal is not logged. the second is whether the row changes what the whole owner has, so it needs an owner of its own)`, async () => {
       const w = await ownerOf(own);
       const sub = await subAgent(w);
       await ask(sub.run, { hours: 2, reason: 'Check the disk' });
@@ -643,8 +610,6 @@ describe('an approval is checked again', () => {
 });
 
 describe('refusals', () => {
-  // High tier. Bug caught: a request filed with hours the Tools tab's timer would refuse, or with no
-  // reason; each refusal must name its field, file nothing and log nothing.
   const bad: Array<[string, Record<string, unknown>, string]> = [
     ['hours below the range', { hours: 0, reason: 'x' }, 'Must be from 1 to 720'],
     ['hours above the range', { hours: 721, reason: 'x' }, 'Must be from 1 to 720'],
@@ -654,7 +619,7 @@ describe('refusals', () => {
     ['a reason past 2,000 characters', { hours: 1, reason: 'x'.repeat(2001) }, 'at most 2000'],
   ];
   for (const [name, input, words] of bad) {
-    test(`${name} is refused and files nothing`, async () => {
+    test(`High: ${name} is refused and files nothing (bug: a request filed with hours the Tools tab's timer would refuse, or with no reason; each refusal must name its field, file nothing and log nothing)`, async () => {
       const w = await world();
       const result = await ask(w.run, input);
       expect(result.isError).toBe(true);
@@ -664,8 +629,6 @@ describe('refusals', () => {
     });
   }
 
-  // High tier. Bug caught: the tool served, or its call answered, while the owner's SSH switch is
-  // off, with no server, or after the owner switched asking off for the agent.
   const callFor = async (w: World): Promise<string> => {
     const { sshAccessRequestOps } = await import('../modules/sessions/sshAccessRequests');
     try {
@@ -683,7 +646,7 @@ describe('refusals', () => {
     }
   };
 
-  test('with SSH switched off the tool is not served and a call is refused', async () => {
+  test("High: with SSH switched off the tool is not served and a call is refused (bug: the tool served, or its call answered, while the owner's SSH switch is off, with no server, or after the owner switched asking off for the agent)", async () => {
     const w = await world({ ssh: false });
     expect(requestTool(w.run)).toBeUndefined();
     expect(await callFor(w)).toContain('SSH is switched off for the user');
@@ -711,11 +674,7 @@ describe('refusals', () => {
 });
 
 describe('the switches', () => {
-  // High tier. Bug caught: a waiting request that survives its agent's switch being turned off
-  // (the owner approves what the agent may no longer ask), a switch that withdraws another agent's
-  // or another user's requests, an Undo that restores while asking is still off, or twice, or over a
-  // newer request; the withdrawn not logged or the agent not told.
-  test("turning an agent's switch off withdraws its waiting requests, logs it and tells the agent", async () => {
+  test("High: turning an agent's switch off withdraws its waiting requests, logs it and tells the agent (bug: a waiting request that survives its agent's switch being turned off (the owner approves what the agent may no longer ask), a switch that withdraws another agent's or another user's requests, an Undo that restores while asking is still off, or twice, or over a newer request; the withdrawn not logged or the agent not told)", async () => {
     const w = await ownerOf();
     const sub = await subAgent(w);
     await ask(sub.run, { hours: 3, reason: 'Look at the logs' });
@@ -806,9 +765,7 @@ describe('the switches', () => {
     ]);
   });
 
-  // High tier. Bug caught: the user's SSH switch turned off with requests still waiting to be
-  // approved, or its answer not naming the requests it withdrew (no Undo).
-  test("turning the user's SSH switch off withdraws every waiting request, and the Undo restores them", async () => {
+  test("High: turning the user's SSH switch off withdraws every waiting request, and the Undo restores them (bug: the user's SSH switch turned off with requests still waiting to be approved, or its answer not naming the requests it withdrew (no Undo))", async () => {
     const w = await world(true);
     const sub = await subAgent(w);
     await ask(sub.run, { hours: 3, reason: 'Look at the logs' });
@@ -837,10 +794,7 @@ describe('the switches', () => {
 });
 
 describe('who may', () => {
-  // High tier (authorization). Bug caught: another user reading or switching an agent's setting,
-  // reading a session's requests, restoring or deciding a request; a stranger's agent answering
-  // differently from a missing one.
-  test("another user's agent, session and request answer 404 as missing ones do", async () => {
+  test("High: another user's agent, session and request answer 404 as missing ones do (bug: another user reading or switching an agent's setting, reading a session's requests, restoring or deciding a request; a stranger's agent answering differently from a missing one)", async () => {
     const w = await ownerOf();
     const sub = await subAgent(w);
     await ask(sub.run, { hours: 3, reason: 'Look at the logs' });
@@ -867,10 +821,7 @@ describe('who may', () => {
     expect((await h.api(w.user, 'PUT', path(sub.agent), { canAsk: 'no' })).status).toBe(400);
   });
 
-  // High tier. Bug caught: an agent that can name the tool in a tool list (and so give itself, or
-  // another agent, a way around the owner's switch), or a description that names the owner's Library
-  // rules or leaves out what the call does.
-  test('no tool list can name the tool, and its description names no Library rule', async () => {
+  test("High: no tool list can name the tool, and its description names no Library rule (bug: an agent that can name the tool in a tool list (and so give itself, or another agent, a way around the owner's switch), or a description that names the owner's Library rules or leaves out what the call does)", async () => {
     const w = await world();
     const body = (await h.api(w.user, 'GET', `${api}/agents/${w.agent}`)).json;
     const base = {
@@ -919,10 +870,7 @@ describe('a request until a card or plan', () => {
     expect(moved.status).toBe(200);
   };
 
-  // High tier (authorization). Bug caught: an approval that writes a plain layer (hours or no limit)
-  // instead of the card the request asked until, or one that shows the owner different words than it
-  // writes; a layer that outlives its card; a stored request that loses its `until`.
-  test('approving a request until a card writes a layer until that card, which ends with the card', async () => {
+  test('High: approving a request until a card writes a layer until that card, which ends with the card (bug: an approval that writes a plain layer (hours or no limit) instead of the card the request asked until, or one that shows the owner different words than it writes; a layer that outlives its card; a stored request that loses its `until`)', async () => {
     const sub = await subAgent(await ownerOf());
     const card = await newCard(sub.user);
     await ask(sub.run, {
@@ -958,10 +906,7 @@ describe('a request until a card or plan', () => {
     expect((await access(sub)).layer).toBeNull();
   });
 
-  // High tier (authorization). Bug caught: a request that names another user's card or one that does
-  // not exist (filed, so the owner is asked to approve it, and a stranger's board ends the access);
-  // both until and hours, or neither, taken.
-  test("another user's card, a missing one, and a doubled or missing timer ask nothing", async () => {
+  test("High: another user's card, a missing one, and a doubled or missing timer ask nothing (bug: a request that names another user's card or one that does not exist (filed, so the owner is asked to approve it, and a stranger's board ends the access); both until and hours, or neither, taken)", async () => {
     const sub = await subAgent(await ownerOf());
     const strangers = await newCard(await h.newUser());
     for (const input of [
@@ -977,10 +922,7 @@ describe('a request until a card or plan', () => {
     expect(await sessionRequests(sub)).toEqual([]);
   });
 
-  // High tier (authorization). Bug caught: an approval of a request whose card finished since it was
-  // asked, which writes a layer that has ended already (or that a later reopen could revive); a
-  // refusal that leaves the request undecidable.
-  test('approval checks the card again: a card finished meanwhile refuses it and the request stays pending', async () => {
+  test('High: approval checks the card again: a card finished meanwhile refuses it and the request stays pending (bug: an approval of a request whose card finished since it was asked, which writes a layer that has ended already (or that a later reopen could revive); a refusal that leaves the request undecidable)', async () => {
     const sub = await subAgent(await ownerOf());
     const card = await newCard(sub.user);
     await ask(sub.run, { until: { kind: 'task', taskId: card.id }, reason: 'Fix the login' });
@@ -1013,10 +955,7 @@ describe("the owner's decision on what was asked", () => {
       until: { kind: string; hours?: number; taskId?: number };
     } | null;
 
-  // High tier (authorization). Bug caught: an approval with no body that grants anything but what
-  // was asked (a body made required, or the layer, the message or the log taking another time), or
-  // that tells the agent it was changed; a card-timed ask logged or told as "no time limit".
-  test('approving with no body grants exactly what was asked, and says nothing was changed', async () => {
+  test('High: approving with no body grants exactly what was asked, and says nothing was changed (bug: an approval with no body that grants anything but what was asked (a body made required, or the layer, the message or the log taking another time), or that tells the agent it was changed; a card-timed ask logged or told as "no time limit")', async () => {
     const sub = await subAgent(await ownerOf());
     const card = await newCard(sub.user);
     await ask(sub.run, {
@@ -1055,11 +994,7 @@ describe("the owner's decision on what was asked", () => {
     ]);
   });
 
-  // High tier (authorization). Bug caught: an edited `until` that is ignored (the layer gets what was
-  // asked), applied to the layer but not told to the agent or the log, or that overwrites what the
-  // agent asked for so the owner and the log cannot show the change; an edit to a card that does not
-  // write the card's layer.
-  test('approving with edited hours writes the edited layer and tells the agent what changed', async () => {
+  test("High: approving with edited hours writes the edited layer and tells the agent what changed (bug: an edited `until` that is ignored (the layer gets what was asked), applied to the layer but not told to the agent or the log, or that overwrites what the agent asked for so the owner and the log cannot show the change; an edit to a card that does not write the card's layer)", async () => {
     const sub = await subAgent(await ownerOf());
     await ask(sub.run, { hours: 8, level: 'admin', reason: 'Migrate the database' });
     const [request] = await sessionRequests(sub);
@@ -1113,10 +1048,7 @@ describe("the owner's decision on what was asked", () => {
     );
   });
 
-  // High tier (authorization). Bug caught: an owner who can tie an agent's access to another user's
-  // card (the other's board ends it), or to a card that does not exist or has finished, through the
-  // edit that the request itself could not name; a refused edit that decides the request anyway.
-  test("an edited until naming another user's card answers 404 and decides nothing", async () => {
+  test("High: an edited until naming another user's card answers 404 and decides nothing (bug: an owner who can tie an agent's access to another user's card (the other's board ends it), or to a card that does not exist or has finished, through the edit that the request itself could not name; a refused edit that decides the request anyway)", async () => {
     const sub = await subAgent(await ownerOf());
     await ask(sub.run, { hours: 4, reason: 'Check the disk' });
     const [request] = await sessionRequests(sub);
@@ -1141,9 +1073,7 @@ describe("the owner's decision on what was asked", () => {
     expect(await layerOf(sub)).toMatchObject({ until: { kind: 'hours', hours: 4 } });
   });
 
-  // High tier (untrusted input). Bug caught: an edit naming a card that has finished (a layer that
-  // ended at once), a malformed edit taken as a different time, or an unknown key ignored.
-  test('an edit to a finished card answers 409 and a malformed edit 400, each leaving the request pending', async () => {
+  test('High: an edit to a finished card answers 409 and a malformed edit 400, each leaving the request pending (bug: an edit naming a card that has finished (a layer that ended at once), a malformed edit taken as a different time, or an unknown key ignored)', async () => {
     const sub = await subAgent(await ownerOf());
     await ask(sub.run, { hours: 4, reason: 'Check the disk' });
     const [request] = await sessionRequests(sub);
@@ -1174,10 +1104,7 @@ describe("the owner's decision on what was asked", () => {
     expect(await layerOf(sub)).toBeNull();
   });
 
-  // High tier. Bug caught: the owner's correction note changed on the way to an agent that is not
-  // waiting (cut at a line break, quoted, re-wrapped, or dropped), so the agent cannot re-request as
-  // corrected or does not see that it must not ask again.
-  test("a rejection's note reaches the agent as a hub message word for word", async () => {
+  test("High: a rejection's note reaches the agent as a hub message word for word (bug: the owner's correction note changed on the way to an agent that is not waiting (cut at a line break, quoted, re-wrapped, or dropped), so the agent cannot re-request as corrected or does not see that it must not ask again)", async () => {
     const sub = await subAgent(await ownerOf());
     await ask(sub.run, { hours: 8, reason: 'Migrate the database' });
     const [request] = await sessionRequests(sub);
@@ -1194,10 +1121,7 @@ describe("the owner's decision on what was asked", () => {
     expect(await layerOf(sub)).toBeNull();
   });
 
-  // High tier (the owner decides on what is shown). Bug caught: a request card or Inbox row that
-  // reads a card- or plan-timed grant, or the level, as "no limit" because the snapshot of what the
-  // agent holds carries only kind and end time; a snapshot taken from the wrong row.
-  test('the standing access a request shows carries its until and level, before and after the decision', async () => {
+  test('High: the standing access a request shows carries its until and level, before and after the decision (bug: a request card or Inbox row that reads a card- or plan-timed grant, or the level, as "no limit" because the snapshot of what the agent holds carries only kind and end time; a snapshot taken from the wrong row)', async () => {
     const sub = await subAgent(await ownerOf());
     const card = await newCard(sub.user);
     expect(

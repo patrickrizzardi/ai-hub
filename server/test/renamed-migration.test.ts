@@ -18,10 +18,7 @@ afterAll(async () => {
   await harness.stop();
 });
 
-// Bug caught: a database that applied 133-backup-settings before it was renumbered reads as
-// "137-backup-settings pending", so migrate runs it again and fails on the existing table, or a
-// rollback stops on an applied migration with no file.
-test('a migration recorded under its old name counts as applied under its new name', async () => {
+test('High: a migration recorded under its old name counts as applied under its new name (bug: a database that applied 133-backup-settings before it was renumbered reads as "137-backup-settings pending", so migrate runs it again and fails on the existing table, or a rollback stops on an applied migration with no file)', async () => {
   const { sequelize } = await import('../database/models');
   const { appliedMigrations } = await import('../database/migration-utils');
   await sequelize.query(
@@ -39,11 +36,7 @@ test('a migration recorded under its old name counts as applied under its new na
   expect(recorded).toEqual([{ table: '137-backup-settings' }]);
 });
 
-// Bug caught: two migrations both numbered 165 reached main. A database that applied
-// 165-drop-session-owner-reply under that name must not run 166-drop-session-owner-reply again (the
-// column is gone, so the second drop fails the migrate), and a database that applied
-// 165-verify-fail-limit must keep it recorded once, neither skipped nor re-run.
-test('migrating a database that applied either 165 migration runs and skips nothing', async () => {
+test('High: migrating a database that applied either 165 migration runs and skips nothing (bug: two migrations both numbered 165 reached main. A database that applied 165-drop-session-owner-reply under that name must not run 166-drop-session-owner-reply again (the column is gone, so the second drop fails the migrate), and a database that applied 165-verify-fail-limit must keep it recorded once, neither skipped nor re-run)', async () => {
   const { sequelize } = await import('../database/models');
   const { migrate } = await import('../database/migrate');
   await sequelize.query(
@@ -62,11 +55,7 @@ test('migrating a database that applied either 165 migration runs and skips noth
   ]);
 });
 
-// Bug caught: two migrations both numbered 183 reached main, so the migration list threw and no
-// database could migrate. A database that applied 183-browser-drive-kind under that name must not run
-// 184-browser-drive-kind again (the kind column exists, so a second add fails the migrate), and the
-// other 183 migration stays recorded once.
-test('migrating a database that applied the old 183 browser drive migration runs and skips nothing', async () => {
+test('High: migrating a database that applied the old 183 browser drive migration runs and skips nothing (bug: two migrations both numbered 183 reached main, so the migration list threw and no database could migrate. A database that applied 183-browser-drive-kind under that name must not run 184-browser-drive-kind again (the kind column exists, so a second add fails the migrate), and the other 183 migration stays recorded once)', async () => {
   const { sequelize } = await import('../database/models');
   const { migrate } = await import('../database/migrate');
   await sequelize.query(

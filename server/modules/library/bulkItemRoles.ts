@@ -16,7 +16,7 @@ import { pushAgents } from './agentStatus';
 import { viewsOf } from './agents';
 import { LibraryError } from './errors';
 import { assertNotProjectItems } from './projectItems';
-import { publishRowUpdated } from './rowUpdated';
+import { publishRow } from './rowUpdated';
 import { viewsOfRules } from './rules';
 import { viewsOfRunbooks } from './runbooks';
 
@@ -66,7 +66,7 @@ const ruleOps: KindOps<RuleView> = {
       await Rule.findAll({ where: { id: ids, userId }, order: [['id', 'ASC']], transaction }),
       transaction,
     ),
-  publish: (userId, row) => publishRowUpdated(userId, { type: 'rowUpdated', kind: 'rule', row }),
+  publish: (userId, row) => publishRow(userId, 'rule', row),
 };
 
 const runbookOps: KindOps<RunbookView> = {
@@ -95,7 +95,7 @@ const runbookOps: KindOps<RunbookView> = {
       await Runbook.findAll({ where: { id: ids, userId }, order: [['id', 'ASC']], transaction }),
       transaction,
     ),
-  publish: (userId, row) => publishRowUpdated(userId, { type: 'rowUpdated', kind: 'runbook', row }),
+  publish: (userId, row) => publishRow(userId, 'runbook', row),
 };
 
 interface ItemPlan {

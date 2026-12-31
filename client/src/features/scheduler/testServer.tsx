@@ -10,7 +10,7 @@ import type {
   SchedulePreview,
 } from '@shared/validation/Scheduler';
 import { PREVIEW_TIMES } from '@shared/validation/Scheduler';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -25,6 +25,7 @@ import { fakeServer } from '../library/testServer';
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { SchedulerPage } from './SchedulerPage';
+import { json, owner, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Scheduler's flow test: the network is mocked at the HTTP boundary
@@ -33,14 +34,6 @@ import { SchedulerPage } from './SchedulerPage';
  * function, counts off the runs it holds) and hands everything else, the agents and projects the
  * job form reads, to the Library's test server.
  */
-
-const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(body === null ? null : JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
 
 export interface SchedulerServer {
   readonly transport: Transport;
@@ -317,12 +310,7 @@ export const SchedulerHarness = ({
   readonly transport: Transport;
   readonly entry?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

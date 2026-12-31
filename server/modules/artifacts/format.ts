@@ -1,4 +1,5 @@
 import type { ArtifactMarkView, MarkShape } from '../../../shared/validation/Artifact';
+import { UUID_PATTERN_SOURCE } from '../../../shared/utils/patterns';
 import { escapePromptText } from '../notes';
 import type { FrameNames } from './frames';
 import { sameJson } from './markChange';
@@ -13,10 +14,12 @@ import { sameJson } from './markChange';
 // No hub base URL setting exists, so the link is the path; the viewer is the client's route.
 export const artifactLink = (artifactId: string): string => `/artifacts/${artifactId}`;
 
-const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const BARE_ID = new RegExp(`^${UUID_PATTERN}$`, 'i');
+const BARE_ID = new RegExp(`^${UUID_PATTERN_SOURCE}$`, 'i');
 // A board's old link, /artifacts/boards/<id>, names the artifact that board became (same id).
-const LINK_ID = new RegExp(`(?:^|/)artifacts/(?:boards/)?(${UUID_PATTERN})/?(?:[?#].*)?$`, 'i');
+const LINK_ID = new RegExp(
+  `(?:^|/)artifacts/(?:boards/)?(${UUID_PATTERN_SOURCE})/?(?:[?#].*)?$`,
+  'i',
+);
 
 /*
  * The artifact id a tool was given: a bare id, or a link ending /artifacts/<id> or the old

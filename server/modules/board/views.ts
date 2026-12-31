@@ -15,6 +15,7 @@ import type {
 import type { TaskVerificationView } from '../../../shared/validation/Verification';
 import { DEFAULT_VERIFY_FAIL_LIMIT } from '../../../shared/validation/Project';
 import { failLimitsOf } from './failLimit';
+import { oneView } from '../oneView';
 
 /*
  * The wire shapes of the board's rows (shared/validation/Board.ts): dates as ISO text, a card with
@@ -255,8 +256,9 @@ export const viewOfTask = async (
   userId: number,
   task: Task,
   transaction?: Transaction,
-): Promise<TaskView> => {
-  const [view] = await viewsOfTasks(userId, [task], transaction);
-  if (view === undefined) throw new Error('A card has no view');
-  return view;
-};
+): Promise<TaskView> =>
+  oneView(
+    async (rows) => viewsOfTasks(userId, rows, transaction),
+    task,
+    () => new Error('A card has no view'),
+  );

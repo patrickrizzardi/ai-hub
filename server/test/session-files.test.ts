@@ -192,11 +192,7 @@ const CSV = strToU8('code,word\n7431,pelican\n');
 const HTML = strToU8('<script>alert(1)</script><p>hi</p>');
 
 describe('a file upload', () => {
-  // High tier (untrusted input). Bug caught: the kind taken from the announced type or the name
-  // alone (a docx served as a pdf), the converted text or bytes in the answer, a client that
-  // lost the last answer never learning its upload became a file, or a bad file's refusal not
-  // naming why.
-  test('finishes as a file of the kind found in its bytes, and is reported by GET /uploads', async () => {
+  test("High: finishes as a file of the kind found in its bytes, and is reported by GET /uploads (bug: the kind taken from the announced type or the name alone (a docx served as a pdf), the converted text or bytes in the answer, a client that lost the last answer never learning its upload became a file, or a bad file's refusal not naming why)", async () => {
     const { user, sessionId } = await setUp();
     const pdf = await upload(user, sessionId, 'paper.pdf', pdfBytes(3), 1000);
     expect(pdf.status).toBe(200);
@@ -218,10 +214,7 @@ describe('a file upload', () => {
     expect(v.parse(SessionFileSchema, again.json['file']).id).toBe(pdf.json.file?.id ?? '');
   });
 
-  // High tier (untrusted input). Bug caught: a name or size that is not a kind's accepted at the
-  // announce (a NUL in the name or type answering 500), or bytes of another kind (a text file called .pdf, a pdf called .docx) kept, and
-  // an upload that failed its check left behind.
-  test('refuses, with a sentence, a name or size no kind takes and bytes that are not the kind', async () => {
+  test("High: refuses, with a sentence, a name or size no kind takes and bytes that are not the kind (bug: a name or size that is not a kind's accepted at the announce (a NUL in the name or type answering 500), or bytes of another kind (a text file called .pdf, a pdf called .docx) kept, and an upload that failed its check left behind)", async () => {
     const { user, sessionId } = await setUp();
     const refusedName = await announce(user, sessionId, 'tool.exe', 10);
     expect(refusedName.status).toBe(400);
@@ -245,12 +238,7 @@ describe('a file upload', () => {
 });
 
 describe('a file download', () => {
-  // High tier (untrusted input: a stored file opened as a page must run nothing). Bug caught: an
-  // .html file served as html (it would run in the app's origin), a PDF not served inline as a pdf,
-  // an Office file shown instead of saved, a missing nosniff, a missing sandbox policy on text or Office
-  // files or one left on a PDF (a blank PDF tab), a name that does not
-  // reach Content-Disposition, or other bytes than the original.
-  test('serves pdf and text inline, text as plain text, Office files as attachments, and the sandbox on all but a pdf', async () => {
+  test("High: serves pdf and text inline, text as plain text, Office files as attachments, and the sandbox on all but a pdf (bug: an .html file served as html (it would run in the app's origin), a PDF not served inline as a pdf, an Office file shown instead of saved, a missing nosniff, a missing sandbox policy on text or Office files or one left on a PDF (a blank PDF tab), a name that does not reach Content-Disposition, or other bytes than the original)", async () => {
     const { user, sessionId } = await setUp();
     const pdf = pdfBytes(1);
     const docx = docxBytes('hello');
@@ -284,9 +272,7 @@ describe('a file download', () => {
 });
 
 describe("one user's files, reached by another", () => {
-  // High tier (authorization). Bug caught: any file route that lets B read A's file, list A's
-  // session's files, delete A's file or finish A's upload, or serve a file with no sign-in.
-  test('answers 404 for every one of them and 401 unsigned', async () => {
+  test("High: answers 404 for every one of them and 401 unsigned (bug: any file route that lets B read A's file, list A's session's files, delete A's file or finish A's upload, or serve a file with no sign-in)", async () => {
     const a = await setUp();
     const b = await setUp();
     const file = await fileOf(a.user, a.sessionId, 'a.csv', CSV);
@@ -309,13 +295,7 @@ describe("one user's files, reached by another", () => {
 });
 
 describe('a message with files', () => {
-  // High tier (data integrity) with the Medium-tier send flow. Bug caught: a file that does not reach
-  // the agent (a PDF not as a document block, another file not as an attachment text block, the
-  // order wrong, an empty text block on a message of files alone), a file's messageId not the id the
-  // sender is told, no fileAdded, a file taken by two messages or another session's file taken, a
-  // file deletable once in a message, the file's text showing as the user's words in the
-  // transcript, or a file the transcript does not carry on its message.
-  test('reaches the agent as blocks, is linked to its message and shows in the transcript', async () => {
+  test("High: reaches the agent as blocks, is linked to its message and shows in the transcript (bug: a file that does not reach the agent (a PDF not as a document block, another file not as an attachment text block, the order wrong, an empty text block on a message of files alone), a file's messageId not the id the sender is told, no fileAdded, a file taken by two messages or another session's file taken, a file deletable once in a message, the file's text showing as the user's words in the transcript, or a file the transcript does not carry on its message)", async () => {
     const { user, sessionId } = await setUp();
     const other = await setUp();
     const pdfData = pdfBytes(2);
@@ -425,9 +405,7 @@ describe('a message with files', () => {
     expect((await h.api(user, 'DELETE', `/api/v1/files/${unsent.id}`)).status).toBe(204);
   });
 
-  // High tier (untrusted input), the socket schema. Bug caught: a ninth attachment taken on one
-  // message counting images and files apart, or one file named twice.
-  test('refuses a ninth attachment, images and files together, and a file named twice', async () => {
+  test('High: refuses a ninth attachment, images and files together, and a file named twice (bug: a ninth attachment taken on one message counting images and files apart, or one file named twice)', async () => {
     const { user, sessionId } = await setUp();
     expect(ATTACHMENTS_PER_MESSAGE).toBe(8);
     const socket = h.connect(user);
@@ -462,9 +440,7 @@ describe('a message with files', () => {
 });
 
 describe('the sweep of abandoned files', () => {
-  // High tier (data integrity). Bug caught: a file no message took kept for good, or one in a
-  // message, or a fresh one, deleted.
-  test('deletes unsent files over a day old, and nothing else', async () => {
+  test('High: deletes unsent files over a day old, and nothing else (bug: a file no message took kept for good, or one in a message, or a fresh one, deleted)', async () => {
     const { user, sessionId } = await setUp();
     const { sweepAbandoned } = await import('../modules/images/store');
     const { sequelize } = await import('../database/models');
@@ -494,10 +470,7 @@ describe('the sweep of abandoned files', () => {
 });
 
 describe("the session's file list", () => {
-  // High tier (data integrity). Bug caught: a message's files listed in the order they finished
-  // uploading, so a client filling a live message from this list showed them in another order than
-  // the transcript and a reload did.
-  test('lists a message by its files in the order attached, messages oldest first', async () => {
+  test("High: lists a message by its files in the order attached, messages oldest first (bug: a message's files listed in the order they finished uploading, so a client filling a live message from this list showed them in another order than the transcript and a reload did)", async () => {
     const { user, sessionId } = await setUp();
     const { sequelize } = await import('../database/models');
     const first = await fileOf(user, sessionId, 'first.csv', CSV);

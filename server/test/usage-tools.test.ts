@@ -79,14 +79,6 @@ const runWith = async (
 };
 
 describe('time in tools', () => {
-  /*
-   * Bug caught, one per case: calls side by side added up (time in tools past the run's wall
-   * time), a nested call counted on top of the one around it, a zero-length call or two calls that
-   * touch counted wrong, a run with no calls making the figure null or NaN, a call whose result
-   * came after its run ended carrying the run's time in tools past its wall time; and Efficiency's
-   * In tools disagreeing with the Tools tab's tile. Spans are [start, end) in seconds from the run's
-   * start, which lasts 600; callMs is the plain sum.
-   */
   const cases: Array<{ name: string; spans: Array<[number, number]>; union: number; sum: number }> =
     [
       { name: 'no calls', spans: [], union: 0, sum: 0 },
@@ -148,7 +140,7 @@ describe('time in tools', () => {
       },
     ];
   for (const c of cases) {
-    test(`a run's calls: ${c.name}`, async () => {
+    test(`High: a run's calls: ${c.name} (bug: calls side by side added up (time in tools past the run's wall time), a nested call counted on top of the one around it, a zero-length call or two calls that touch counted wrong, a run with no calls making the figure null or NaN, a call whose result came after its run ended carrying the run's time in tools past its wall time; and Efficiency's In tools disagreeing with the Tools tab's tile. Spans are [start, end) in seconds from the run's start, which lasts 600; callMs is the plain sum)`, async () => {
       const world = await newWorld();
       const session = await newSession(world, null);
       await runWith(
@@ -166,11 +158,7 @@ describe('time in tools', () => {
     });
   }
 
-  /*
-   * Bug caught: Other waiting going below zero when tool time passes wall time less API time (the
-   * page would draw a negative bar), or not being the remainder when there is one.
-   */
-  test('other waiting is the remainder, never below zero', async () => {
+  test('High: other waiting is the remainder, never below zero (bug: Other waiting going below zero when tool time passes wall time less API time (the page would draw a negative bar), or not being the remainder when there is one)', async () => {
     const world = await newWorld();
     const agent = await h.newAgent(world.userId, { name: 'coder' });
     const tight = await h.newAgent(world.userId, { name: 'tight' });
@@ -195,10 +183,6 @@ describe('time in tools', () => {
 });
 
 describe('the Tools tab', () => {
-  /*
-   * Bug caught: a spread of one call or of an even count read off by one rank (the median of four
-   * taken as the 3rd, or averaged); the tile picking a tool with fewer than 5 calls as the slowest.
-   */
   test.each([
     { name: 'one call', ms: [7], spread: { avg: 7, median: 7, p95: 7 }, slowest: null },
     {
@@ -207,28 +191,26 @@ describe('the Tools tab', () => {
       spread: { avg: 35, median: 30, p95: 60 },
       slowest: { name: 'Read', p95Ms: 60, calls: 6 },
     },
-  ])('a tool spread over $name', async ({ ms, spread, slowest }) => {
-    const world = await newWorld();
-    const session = await newSession(world, null);
-    await runWith(
-      world,
-      session,
-      at('2026-11-11T09:00:00.000Z'),
-      ms.map((value, i) => ({ name: 'Read', offset: i * MINUTE, ms: value })),
-    );
-    const answer = await tools(world);
-    expect(answer.tools.map((row) => [row.name, row.calls, row.ms])).toEqual([
-      ['Read', ms.length, spread],
-    ]);
-    expect(answer.tiles.slowest).toEqual(slowest);
-  });
+  ])(
+    'High: a tool spread over $name (bug: a spread of one call or of an even count read off by one rank (the median of four taken as the 3rd, or averaged); the tile picking a tool with fewer than 5 calls as the slowest)',
+    async ({ ms, spread, slowest }) => {
+      const world = await newWorld();
+      const session = await newSession(world, null);
+      await runWith(
+        world,
+        session,
+        at('2026-11-11T09:00:00.000Z'),
+        ms.map((value, i) => ({ name: 'Read', offset: i * MINUTE, ms: value })),
+      );
+      const answer = await tools(world);
+      expect(answer.tools.map((row) => [row.name, row.calls, row.ms])).toEqual([
+        ['Read', ms.length, spread],
+      ]);
+      expect(answer.tiles.slowest).toEqual(slowest);
+    },
+  );
 
-  /*
-   * Bug caught: a project with calls but no test run given a row; a test run's project, failure
-   * rate, share of the project's tool time, bucket, command key or slowest list wrong; a command
-   * that only mentions tests counted as one.
-   */
-  test('tests by project', async () => {
+  test("High: tests by project (bug: a project with calls but no test run given a row; a test run's project, failure rate, share of the project's tool time, bucket, command key or slowest list wrong; a command that only mentions tests counted as one)", async () => {
     const world = await newWorld();
     const hub = await h.newProject(world.userId, 'hub');
     const quiet = await h.newProject(world.userId, 'quiet');
@@ -277,11 +259,7 @@ describe('the Tools tab', () => {
     expect(row?.slowest[0]?.place.sessionId).toBe(row?.slowest[0]?.sessionId);
   });
 
-  /*
-   * Bug caught: a call counted in the range its own start falls in rather than its run's; a call in
-   * no run counted at all; the range before not compared.
-   */
-  test('a call counts in the range its run started in', async () => {
+  test("High: a call counts in the range its run started in (bug: a call counted in the range its own start falls in rather than its run's; a call in no run counted at all; the range before not compared)", async () => {
     const world = await newWorld();
     const session = await newSession(world, null);
     // started before today's midnight, its call after it: yesterday's
@@ -294,12 +272,7 @@ describe('the Tools tab', () => {
     expect([all.tiles.calls.value, all.tiles.callMs]).toEqual([2, 12]);
   });
 
-  /*
-   * Bug caught: one account's calls counted on the other, a run with no usage row (one that failed
-   * before its first result) placed on no account rather than its session's, or another user's
-   * runs counted for this user.
-   */
-  test('each account counts its own runs, and no other user’s', async () => {
+  test("High: each account counts its own runs, and no other user’s (bug: one account's calls counted on the other, a run with no usage row (one that failed before its first result) placed on no account rather than its session's, or another user's runs counted for this user)", async () => {
     const world = await newWorld();
     const second = await h.newAccount(world.userId);
     const stranger = await newWorld();
@@ -324,12 +297,7 @@ describe('the Tools tab', () => {
     expect((await tools(world, 'all', stranger.accountId)).tiles.calls.value).toBe(0);
   });
 
-  /*
-   * Bug caught: per-tool, per-agent or per-command figures that do not add up to the whole they
-   * split; a Bash group's slowest label or latest list wrong; the hub flag wrong; Time in tools
-   * apart from Efficiency's In tools for the same range and account.
-   */
-  test('every split adds up to the tiles', async () => {
+  test("High: every split adds up to the tiles (bug: per-tool, per-agent or per-command figures that do not add up to the whole they split; a Bash group's slowest label or latest list wrong; the hub flag wrong; Time in tools apart from Efficiency's In tools for the same range and account)", async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const tester = await h.newAgent(world.userId, { name: 'tester' });
@@ -443,13 +411,7 @@ describe('the capture', () => {
       [session],
     );
 
-  /*
-   * Bug caught: a captured call whose label or duration differs from what the session view shows
-   * for it (the two read the transcript separately); a call with no result stored; a call
-   * classified from anything but its label; a call in the run not placed on it, or one outside
-   * every run placed on one.
-   */
-  test('writes each answered call as the session view shows it, on its run', async () => {
+  test('High: writes each answered call as the session view shows it, on its run (bug: a captured call whose label or duration differs from what the session view shows for it (the two read the transcript separately); a call with no result stored; a call classified from anything but its label; a call in the run not placed on it, or one outside every run placed on one)', async () => {
     const world = await newWorld();
     const { session, runId } = await stored(world);
     const { captureToolCalls } = await import('../modules/usageStats/toolCapture');
@@ -496,12 +458,7 @@ describe('the capture', () => {
     ]);
   });
 
-  /*
-   * Bug caught: a second capture (the next run's, or the backfill after the live capture) writing
-   * a call again or changing one; the backfill skipping a session with no calls yet, reading one it
-   * already filled, or --all not taking the calls a failed capture missed.
-   */
-  test('a capture and the backfill only ever add', async () => {
+  test("High: a capture and the backfill only ever add (bug: a second capture (the next run's, or the backfill after the live capture) writing a call again or changing one; the backfill skipping a session with no calls yet, reading one it already filled, or --all not taking the calls a failed capture missed)", async () => {
     const world = await newWorld();
     const { session } = await stored(world);
     const { backfillToolCalls, captureToolCalls } =
@@ -567,12 +524,6 @@ describe('a NUL in a stored message', () => {
   const outputs = (messages: Array<{ type: string }>): Array<unknown> =>
     messages.flatMap((m) => (m.type === 'toolResult' ? [(m as { output?: unknown }).output] : []));
 
-  /*
-   * Bug caught, one row each: a tool that printed a NUL made the session's transcript and its
-   * tool-call capture fail with "unsupported Unicode escape sequence" (4 of 554 real sessions); the
-   * NUL cleanup eating the text backslash-u0000, or a backslash pair before a NUL; the same failure
-   * through a thinking block.
-   */
   test.each<{ input: string; shown: string; blocks: Array<Record<string, unknown>> }>([
     { input: `ab${NUL}cd${NUL}${NUL}e`, shown: 'abcde', blocks: [] },
     { input: `path\\u0000 and \\${NUL}x`, shown: 'path\\u0000 and \\x', blocks: [] },
@@ -582,7 +533,7 @@ describe('a NUL in a stored message', () => {
       blocks: [{ type: 'thinking', thinking: `plan${NUL} it`, signature: 's' }],
     },
   ])(
-    'a NUL in a tool result or thinking block loads with the NUL gone: $shown',
+    'High: a NUL in a tool result or thinking block loads with the NUL gone: $shown (bug: a tool that printed a NUL made the session\'s transcript and its tool-call capture fail with "unsupported Unicode escape sequence" (4 of 554 real sessions); the NUL cleanup eating the text backslash-u0000, or a backslash pair before a NUL; the same failure through a thinking block)',
     async ({ input, shown, blocks }) => {
       const { captured, messages } = await readBack('cat bin', input, blocks);
       expect(captured).toBe(1);
@@ -593,15 +544,13 @@ describe('a NUL in a stored message', () => {
     },
   );
 
-  // Bug caught: the same failure through a call's command, which the label and the capture read.
-  test('a command holding a NUL gives its label and its captured row', async () => {
+  test("High: a command holding a NUL gives its label and its captured row (bug: the same failure through a call's command, which the label and the capture read)", async () => {
     const { captured, labels } = await readBack(`echo a${NUL}b`, 'ok');
     expect(captured).toBe(1);
     expect(labels).toEqual(['echo ab']);
   });
 
-  // Bug caught: one bad message failing the whole session; the good ones must load unchanged.
-  test('one bad message among good ones leaves the good ones unchanged', async () => {
+  test('High: one bad message among good ones leaves the good ones unchanged (bug: one bad message failing the whole session; the good ones must load unchanged)', async () => {
     const good = (text: string, ms: number): SessionStoreEntry =>
       ({
         type: 'user',
@@ -627,12 +576,7 @@ describe('the endpoint', () => {
   const path = (query: Record<string, string>): string =>
     `/api/v1/usage/tabs/tools?${new URLSearchParams({ range: 'all', tz: 'UTC', ...query }).toString()}`;
 
-  /*
-   * Medium tier. Bug caught: the route not reached or not counting the default account when the
-   * read names none, a bad range answered with anything but a 400 on its field, or another user's
-   * account readable (and told apart from a missing one).
-   */
-  test('the default account, a bad range and another user’s account', async () => {
+  test("Medium: the default account, a bad range and another user’s account (bug: the route not reached or not counting the default account when the read names none, a bad range answered with anything but a 400 on its field, or another user's account readable (and told apart from a missing one))", async () => {
     const mine = await newWorld();
     const stranger = await newWorld();
     const session = await newSession(mine, null);

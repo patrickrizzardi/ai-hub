@@ -101,9 +101,7 @@ describe('statusWord', () => {
   });
 });
 
-// Bug: a run skipped by Pause all reading "last run still going" in History, which sends the owner
-// looking for a run that is not there.
-describe('statusReason', () => {
+describe('High: statusReason (bug: a run skipped by Pause all reading "last run still going" in History, which sends the owner looking for a run that is not there)', () => {
   test('a skipped run gives the hub’s reason, else the run in its way', () => {
     expect(statusReason({ status: 'skipped', skipReason: 'Pause all was on' })).toBe(
       'Pause all was on',

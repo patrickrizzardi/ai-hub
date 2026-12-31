@@ -35,6 +35,24 @@ export const publishRowUpdated = (userId: number, message: RowUpdatedMessage): v
   publish(userId, message);
 };
 
+export type RowUpdatedKind = RowUpdatedMessage['kind'];
+
+export type RowOfKind<KindName extends RowUpdatedKind> = Extract<
+  RowUpdatedMessage,
+  { kind: KindName }
+>['row'];
+
+export const publishRow = <KindName extends RowUpdatedKind>(
+  userId: number,
+  kind: KindName,
+  row: RowOfKind<KindName>,
+): void => {
+  publishRowUpdated(userId, { type: 'rowUpdated', kind, row } as Extract<
+    RowUpdatedMessage,
+    { kind: KindName }
+  >);
+};
+
 export const publishFlow = (userId: number, message: FlowMessage): void => {
   publish(userId, message);
 };

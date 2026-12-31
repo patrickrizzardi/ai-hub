@@ -6,6 +6,7 @@ import { controlAgent } from '../../modules/sessions/controls';
 import { controlsPreview } from '../../modules/sessions/controlsPreview';
 import { ownedSession } from '../../modules/sessions/sessions';
 import type { AuthedContext } from '../hooks/auth';
+import { stringParam } from './params';
 
 /*
  * /agent-controls: the owner's Pause, Stop, Kill and Resume of one session, and no other
@@ -32,12 +33,7 @@ export const registerAgentControlRoutes = (api: RouteGroup): void => {
     api.post(
       `/agent-controls/:sessionId/${verb}`,
       async (ctx: AuthedContext): Promise<ControlResult> =>
-        controlAgent(
-          ctx.state.userId,
-          ctx.request.params?.['sessionId'] ?? '',
-          verb,
-          ctx.request.body,
-        ),
+        controlAgent(ctx.state.userId, stringParam(ctx, 'sessionId'), verb, ctx.request.body),
     );
   }
 };

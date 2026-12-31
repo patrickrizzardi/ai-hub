@@ -4,15 +4,6 @@ import type { AgentOutcome } from '../../../shared/validation/Scheduler';
 import { readClosingReply } from './outcome';
 import { scheduledRunText } from './runText';
 
-/*
- * readClosingReply: how a scheduled run's closing reply becomes its outcome and assumptions. Tier:
- * High (a parser of untrusted input; it decides what reaches the Inbox). Bugs caught: a misspelt or
- * invented outcome taken as one of the three, the template echoed back taken as an answer, an
- * earlier OUTCOME line in the body beating the closing one, the word "none" listed as an
- * assumption, a reply with no outcome line passing as nothing found, and a quiet run that ends
- * "Nothing found." read as unreported.
- */
-
 test.each<[string, string, AgentOutcome | null, Array<string>]>([
   [
     'the form the hub asks for',
@@ -60,12 +51,14 @@ test.each<[string, string, AgentOutcome | null, Array<string>]>([
   ['no line at all', 'All done, nothing to report.', null, []],
   ['empty reply', '', null, []],
   ['a sentence with the word outcome is not a line', 'The outcome: was fine', null, []],
-])('%s', (_name, reply, outcome, assumptions) => {
-  expect(readClosingReply(reply)).toEqual({ outcome, assumptions });
-});
+])(
+  'High: %s (bug: a misspelt or invented outcome taken as one of the three, the template echoed back taken as an answer, an earlier OUTCOME line in the body beating the closing one, the word "none" listed as an assumption, a reply with no outcome line passing as nothing found, and a quiet run that ends "Nothing found." read as unreported)',
+  (_name, reply, outcome, assumptions) => {
+    expect(readClosingReply(reply)).toEqual({ outcome, assumptions });
+  },
+);
 
-// Bug: the brief the hub sends drifting from what the parser reads, so every run ends unreported.
-test('the instructions the hub adds name the exact lines the parser reads', () => {
+test('High: the instructions the hub adds name the exact lines the parser reads (bug: the brief the hub sends drifting from what the parser reads, so every run ends unreported)', () => {
   const text = scheduledRunText({
     name: 'Nightly <b>',
     brief: 'Look for stale branches.',

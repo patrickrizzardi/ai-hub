@@ -6,6 +6,7 @@ import type { StartTurn } from '../modules/sessions/turns';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
+import { until } from './polling';
 
 /*
  * A hub message (the wake-up a lead gets when a worker reports) sent into a lead's running turn in
@@ -199,17 +200,12 @@ const owned = (sessionId: string, from: string | null = null) => ({
 });
 
 const LIVENESS_LIMIT_MS = 30_000;
-const until = async (condition: () => boolean, evidence?: () => unknown): Promise<void> => {
-  const startedAt = performance.now();
-  while (!condition()) {
-    if (performance.now() - startedAt > LIVENESS_LIMIT_MS) {
-      throw new Error(
-        `the condition never held in ${LIVENESS_LIMIT_MS} ms: ${JSON.stringify(evidence?.() ?? 'no state captured')}`,
-      );
-    }
-    await Bun.sleep(2);
-  }
-};
+const awaitCondition = (condition: () => boolean, evidence?: () => unknown): Promise<void> =>
+  until(condition, {
+    timeoutMs: LIVENESS_LIMIT_MS,
+    intervalMs: 2,
+    evidence: () => evidence?.() ?? 'no state captured',
+  });
 
 const deliveredIds = (events: Array<SessionEvent>): Array<string> =>
   events.flatMap((event) => (event.type === 'messageDelivered' ? [event.id] : []));
@@ -220,11 +216,7 @@ const answers = (events: Array<SessionEvent>): Array<string> =>
 const WAKE = 'WAKE-UP: the worker reported';
 
 describe('a hub message sent into a turn in its last moments', () => {
-  // Bug asked about (Medium tier): the lead's wake-up arrives as it writes its final answer. The
-  // CLI runs it as its own turn after the result (the drain). Observed: delivered once, no second
-  // turn, but the model's reply to it is NOT streamed (readStream skips the drain's frames); the
-  // owner's page gets it from the transcript re-read at turnEnd.
-  test('runs in the drain: delivered once with no new turn, its reply not streamed live', async () => {
+  test("Medium: runs in the drain: delivered once with no new turn, its reply not streamed live (bug: the lead's wake-up arrives as it writes its final answer. The CLI runs it as its own turn after the result (the drain). Observed: delivered once, no second turn, but the model's reply to it is NOT streamed (readStream skips the drain's frames); the owner's page gets it from the transcript re-read at turnEnd)", async () => {
     const lead = await seat();
     const worker = await seat();
     const { reportTo } = await import('../modules/sessions/reports');
@@ -262,7 +254,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       yield result();
     });
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 1);
+    await awaitCondition(() => lead.turns.length === 1);
     const ended: TurnResult = await (lead.turns[0] as Turn).done;
     expect(lead.turns).toHaveLength(1);
     expect(ended.undelivered).toEqual([]);
@@ -276,10 +268,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     await (worker.turns[0] as Turn).done;
   });
 
-  // Bug asked about (Medium tier): the CLI never starts the late message (it exits with its input
-  // closed). It must not be marked given and forgotten: readStream lists it undelivered and turns.ts
-  // starts a new turn with it.
-  test('never started by the CLI: carried into a new turn', async () => {
+  test('Medium: never started by the CLI: carried into a new turn (bug: the CLI never starts the late message (it exits with its input closed). It must not be marked given and forgotten: readStream lists it undelivered and turns.ts starts a new turn with it)', async () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
     scriptsOf(lead).push(
@@ -304,17 +293,13 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 2);
+    await awaitCondition(() => lead.turns.length === 2);
     expect(lead.prompts[1]).toBe(WAKE);
     const second: TurnResult = await (lead.turns[1] as Turn).done;
     expect(second.undelivered).toEqual([]);
   });
 
-  // Medium tier. Bug caught (seen live): a message the owner sent into a running turn waits in the
-  // chat as "queued" under the id the hub told the page. The CLI never started it, so the next turn
-  // carried it, but that turn reported its first message delivered under a fresh id: the page never
-  // matched it, and the message showed twice, delivered and still queued.
-  test('never started by the CLI: its new turn reports it delivered under the id the sender was told', async () => {
+  test('Medium: never started by the CLI: its new turn reports it delivered under the id the sender was told (bug: a message the owner sent into a running turn waits in the chat as "queued" under the id the hub told the page. The CLI never started it, so the next turn carried it, but that turn reported its first message delivered under a fresh id: the page never matched it, and the message showed twice, delivered and still queued (seen live))', async () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
     const told: Array<string> = [];
@@ -345,16 +330,13 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 2);
+    await awaitCondition(() => lead.turns.length === 2);
     await (lead.turns[1] as Turn).done;
     expect(told).toHaveLength(1);
     expect(deliveredIds(lead.events)).toContain(told[0] ?? '');
   });
 
-  // Bug asked about (Medium tier): the message is sent a moment after readStream settled the turn
-  // (control finished, pending taken), before the turn's done resolves. send() must answer null so
-  // turns.ts starts a turn for it, instead of pushing it into a CLI that is about to be closed.
-  test('sent just after the turn settled: a new turn starts with it', async () => {
+  test("Medium: sent just after the turn settled: a new turn starts with it (bug: the message is sent a moment after readStream settled the turn (control finished, pending taken), before the turn's done resolves. send() must answer null so turns.ts starts a turn for it, instead of pushing it into a CLI that is about to be closed)", async () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
     scriptsOf(lead).push(
@@ -377,16 +359,13 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(lead.sessionId), 'hello', lead.start, false);
-    await until(() => lead.turns.length === 2);
+    await awaitCondition(() => lead.turns.length === 2);
     expect(lead.prompts[1]).toBe(WAKE);
     expect(((await (lead.turns[0] as Turn).done) as TurnResult).undelivered).toEqual([]);
     await (lead.turns[1] as Turn).done;
   });
 
-  // Bug asked about (Medium tier): the message is sent while the hub records the result's usage
-  // (an await between reading the result and deciding whether anything is pending). The CLI is idle
-  // by then and starts the message at once, so the turn must go on as a drain, not settle.
-  test('sent while the hub records the result: the drain delivers it', async () => {
+  test("Medium: sent while the hub records the result: the drain delivers it (bug: the message is sent while the hub records the result's usage (an await between reading the result and deciding whether anything is pending). The CLI is idle by then and starts the message at once, so the turn must go on as a drain, not settle)", async () => {
     const lead = await seat();
     const { deliver } = await import('../modules/sessions/turns');
     let wakeId = '';
@@ -416,7 +395,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     });
     try {
       deliver(owned(lead.sessionId), 'hello', lead.start, false);
-      await until(() => lead.turns.length === 1);
+      await awaitCondition(() => lead.turns.length === 1);
       const ended: TurnResult = await (lead.turns[0] as Turn).done;
       expect(sentDuringWrite).toBe(true);
       expect(lead.turns).toHaveLength(1);
@@ -427,11 +406,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     }
   });
 
-  // Medium tier. Bug caught (seen live): a worker finished task A and wrote its reply; the
-  // follow-up for task B reached it as that turn ended, so the session ran again before it settled
-  // and its dispatcher got ONE report, carrying only task B's reply. reportOf (reports.ts) reads the
-  // last run alone, so every earlier run's reply of the same stretch of work is dropped.
-  test('two runs before one settle: the dispatcher is given the reply of each', async () => {
+  test("Medium: two runs before one settle: the dispatcher is given the reply of each (bug: a worker finished task A and wrote its reply; the follow-up for task B reached it as that turn ended, so the session ran again before it settled and its dispatcher got ONE report, carrying only task B's reply. reportOf (reports.ts) reads the last run alone, so every earlier run's reply of the same stretch of work is dropped (seen live))", async () => {
     const worker = await seat();
     const { reportTo } = await import('../modules/sessions/reports');
     const { reportText } = await import('../modules/claude/tools/agentReportText');
@@ -472,7 +447,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => reported.length > 0, stateOfRuns);
+    await awaitCondition(() => reported.length > 0, stateOfRuns);
     try {
       expect(worker.turns).toHaveLength(2);
       expect(reported).toHaveLength(1);
@@ -486,10 +461,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     }
   });
 
-  // Medium tier. Bug caught: a follow-up the CLI answers in the drain (after the turn's result) never
-  // reaches the dispatcher: the report's reply is built from the streamed blocks, and the drain's
-  // frames are not streamed, so the report carried only the first answer.
-  test('a follow-up answered in the drain reaches the dispatcher with the first answer', async () => {
+  test("Medium: a follow-up answered in the drain reaches the dispatcher with the first answer (bug: a follow-up the CLI answers in the drain (after the turn's result) never reaches the dispatcher: the report's reply is built from the streamed blocks, and the drain's frames are not streamed, so the report carried only the first answer)", async () => {
     const worker = await seat();
     const { reportTo } = await import('../modules/sessions/reports');
     const { reportText } = await import('../modules/claude/tools/agentReportText');
@@ -518,15 +490,14 @@ describe('a hub message sent into a turn in its last moments', () => {
       }
     });
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => reported.length > 0);
+    await awaitCondition(() => reported.length > 0);
     expect(worker.turns).toHaveLength(1);
     expect(reported).toHaveLength(1);
     expect(reported[0]).toContain('REPORT-A task A is done');
     expect(reported[0]).toContain('REPORT-B task B is done');
   });
 
-  // Medium tier. Bug caught: a single run's reply changed by the several-replies format.
-  test('one run with no drain reads as its closing reply alone', async () => {
+  test("Medium: one run with no drain reads as its closing reply alone (bug: a single run's reply changed by the several-replies format)", async () => {
     const worker = await seat();
     const { reportTo } = await import('../modules/sessions/reports');
     const { reportText } = await import('../modules/claude/tools/agentReportText');
@@ -545,17 +516,12 @@ describe('a hub message sent into a turn in its last moments', () => {
       yield result();
     });
     deliver(owned(worker.sessionId), 'task please', worker.start, false);
-    await until(() => reported.length > 0);
+    await awaitCondition(() => reported.length > 0);
     expect(reported[0]).toContain('Its closing reply:\nONLY reply');
     expect(reported[0]).not.toContain('Reply 1 of');
   });
 
-  // Medium tier. Bug caught (Fail Fast): wakeDispatcher dropped the dispatcher entry and told the
-  // owner's page the report was delivered before the send into the lead was known to work, and a
-  // rejected send was only logged, so the lead's wait_for_agents then said "already reached you"
-  // for a result it never got. A rejected wake leaves the report owed: the entry stays, and the
-  // lead's next wait takes it.
-  test('a wake whose send rejects leaves the report owed to the next wait', async () => {
+  test("Medium: a wake whose send rejects leaves the report owed to the next wait (bug: wakeDispatcher dropped the dispatcher entry and told the owner's page the report was delivered before the send into the lead was known to work, and a rejected send was only logged, so the lead's wait_for_agents then said \"already reached you\" for a result it never got. A rejected wake leaves the report owed: the entry stays, and the lead's next wait takes it (Fail Fast))", async () => {
     const worker = await seat();
     const lead = await seat();
     const { reportTo, dispatcherOf, hasOwedReport } = await import('../modules/sessions/reports');
@@ -578,8 +544,8 @@ describe('a hub message sent into a turn in its last moments', () => {
       yield result();
     });
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => failures > 0);
-    await until(() => dispatcherOf(worker.sessionId) !== undefined);
+    await awaitCondition(() => failures > 0);
+    await awaitCondition(() => dispatcherOf(worker.sessionId) !== undefined);
     expect(dispatcherOf(worker.sessionId)).toBe(dispatcher);
     expect(hasOwedReport(worker.sessionId)).toBe(true);
     const [entry] = await runWait(
@@ -608,11 +574,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(again).toMatchObject({ state: 'idle' });
   });
 
-  // High tier (data a lead is owed). Bug caught (Card #1688): a report sent to the session's parent
-  // because no dispatcher was bound was marked given when its send failed, so the lead's wait said
-  // it had already reached it. A rejected send to the parent leaves the report owed to the lead's
-  // next wait, which takes it once.
-  test('a report whose send to the parent failed stays fetchable by the lead', async () => {
+  test("High: a report whose send to the parent failed stays fetchable by the lead (bug: a report sent to the session's parent because no dispatcher was bound was marked given when its send failed, so the lead's wait said it had already reached it. A rejected send to the parent leaves the report owed to the lead's next wait, which takes it once (Card #1688))", async () => {
     const worker = await seat();
     const lead = await seat();
     const { receiverDispatcher, parentReceiverOf } = await import('../modules/sessions/handover');
@@ -655,8 +617,8 @@ describe('a hub message sent into a turn in its last moments', () => {
         yield result();
       });
       deliver(owned(worker.sessionId), 'task P please', worker.start, false);
-      await until(() => failures > 0);
-      await until(() => hasOwedReport(worker.sessionId));
+      await awaitCondition(() => failures > 0);
+      await awaitCondition(() => hasOwedReport(worker.sessionId));
       const waitOnWorker = async () =>
         runWait(
           { userId, sessionId: lead.sessionId },
@@ -678,12 +640,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     }
   });
 
-  // High tier (data a lead is owed). Bug caught (Card #1688, lead handed off): which session a
-  // report owed to a handed-off lead goes to was read from process memory (reports.ts liveEndOf),
-  // which a restart empties, so the report of a worker no dispatcher was bound to went to the
-  // retired lead. The stored hand-off (replacedBySessionId) names the successor, however many
-  // hand-offs the lead went through.
-  test('a report with no dispatcher bound goes to the live end of a handed-off lead', async () => {
+  test('High: a report with no dispatcher bound goes to the live end of a handed-off lead (bug: which session a report owed to a handed-off lead goes to was read from process memory (reports.ts liveEndOf), which a restart empties, so the report of a worker no dispatcher was bound to went to the retired lead. The stored hand-off (replacedBySessionId) names the successor, however many hand-offs the lead went through (Card #1688, lead handed off))', async () => {
     const { default: Session } = await import('../database/models/Session');
     const { parentReceiverOf } = await import('../modules/sessions/handover');
     const lead = await seat();
@@ -706,9 +663,7 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect((await parentReceiverOf(workerId))?.to).toBe(last.sessionId);
   });
 
-  // Medium tier. Bug caught: an owed report outlived the settle that superseded it. The lead's wait
-  // took the newer report, and its next wait on the idle worker was given the older one again.
-  test('an owed report is dropped when a later settle gives its report to a wait', async () => {
+  test("Medium: an owed report is dropped when a later settle gives its report to a wait (bug: an owed report outlived the settle that superseded it. The lead's wait took the newer report, and its next wait on the idle worker was given the older one again)", async () => {
     const worker = await seat();
     const lead = await seat();
     const { reportTo, hasOwedReport } = await import('../modules/sessions/reports');
@@ -744,8 +699,8 @@ describe('a hub message sent into a turn in its last moments', () => {
       );
     scriptReply('REPORT-A task A is done');
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => failures > 0);
-    await until(() => hasOwedReport(worker.sessionId));
+    await awaitCondition(() => failures > 0);
+    await awaitCondition(() => hasOwedReport(worker.sessionId));
     scriptReply('REPORT-B task B is done');
     deliver(owned(worker.sessionId), 'task B please', worker.start, false);
     const [taken] = await wait();
@@ -794,7 +749,7 @@ describe('a late result whose usage is not recorded at first', () => {
     });
     try {
       deliver(owned(lead.sessionId), 'hello', lead.start, false);
-      await until(() => lead.turns.length === 1);
+      await awaitCondition(() => lead.turns.length === 1);
       return await (lead.turns[0] as Turn).done;
     } finally {
       Usage.removeHook('beforeBulkCreate', hookName);
@@ -806,11 +761,7 @@ describe('a late result whose usage is not recorded at first', () => {
     return Usage.count({ where: { sessionId } });
   };
 
-  // Bug (Medium tier: usage drives the spend figures): readStream logged a failed record() of the
-  // drain's result and went on, so its tokens and cost went missing with only a console line. The
-  // failing record here is reportedTotals refusing a model id that names no family, which no retry
-  // can cure.
-  test('a result no retry can record ends the turn normally, with a notice naming it', async () => {
+  test("Medium: a result no retry can record ends the turn normally, with a notice naming it (bug: usage drives the spend figures; readStream logged a failed record() of the drain's result and went on, so its tokens and cost went missing with only a console line. The failing record here is reportedTotals refusing a model id that names no family, which no retry can cure)", async () => {
     const lead = await seat();
     const lateResult = result({ 'claude-mystery-9': modelUsage['claude-haiku-5-5'] });
     lateTurn(lead, lateResult);
@@ -824,8 +775,7 @@ describe('a late result whose usage is not recorded at first', () => {
     expect(await usageRows(lead.sessionId)).toBe(1);
   });
 
-  // Bug (Medium tier): a database blip on the drain's usage write losing the late turn's spend.
-  test('a failed write is retried and lands once, with no notice', async () => {
+  test("Medium: a failed write is retried and lands once, with no notice (bug: a database blip on the drain's usage write losing the late turn's spend)", async () => {
     const lead = await seat();
     lateTurn(lead, result());
     const { ConnectionError } = await import('sequelize');
@@ -869,7 +819,7 @@ describe('a first result whose usage is not recorded at first', () => {
     });
     try {
       deliver(owned(lead.sessionId), 'hello', lead.start, false);
-      await until(() => lead.turns.length === 1);
+      await awaitCondition(() => lead.turns.length === 1);
       return await (lead.turns[0] as Turn).done;
     } finally {
       Usage.removeHook('beforeBulkCreate', hookName);
@@ -881,9 +831,7 @@ describe('a first result whose usage is not recorded at first', () => {
     return Usage.count({ where: { sessionId } });
   };
 
-  // Bug (Medium tier: a database blip lost a good reply): the turn's first result was recorded with
-  // no retry, so one failed usage write threw out of readStream and failed the whole turn.
-  test('a failed write of the first result is retried and lands once, with no notice', async () => {
+  test("Medium: a failed write of the first result is retried and lands once, with no notice (bug: a database blip lost a good reply; the turn's first result was recorded with no retry, so one failed usage write threw out of readStream and failed the whole turn)", async () => {
     const lead = await seat();
     firstResultTurn(lead);
     const ended = await runWithFailingWrites(lead, (writes) => writes === 1);

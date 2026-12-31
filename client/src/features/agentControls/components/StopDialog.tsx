@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import type { ControlsScope } from '@shared/validation/AgentControls';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { SMALL_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 
 import { useAgentControl, useAllControl } from '../api/agentControls';
 import { useControlNames } from '../api/useControlNames';
@@ -43,7 +43,7 @@ interface StopDialogProps {
  */
 export const StopDialog = ({ scope, open, onOpenChange }: StopDialogProps): ReactElement => {
   const data = useControlsDialog(scope, 'stop');
-  const phone = useMediaQuery('(max-width: 639px)');
+  const phone = useMediaQuery(SMALL_QUERY);
   const primary = useRef<HTMLButtonElement>(null);
   const stopAll = useAllControl('stop');
   const stopOne = useAgentControl('stop');

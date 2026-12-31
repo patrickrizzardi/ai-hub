@@ -1,11 +1,12 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import type { ImageToolView, ToolchainsView } from '@shared/validation/Toolchains';
 
-import { EmptyState } from '@/components/ui/EmptyState';
+import { PageFailed } from '@/components/ui/PageFailed';
 import { Icon } from '@/components/ui/Icon';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { Switch } from '@/components/ui/Switch';
 import { useHashScroll } from '@/lib/useHashScroll';
 
@@ -73,9 +74,7 @@ const Header = ({ view }: { readonly view: ToolchainsView }): ReactElement => {
             {counts.failed > 1 ? <span className="sr-only">, go to the next</span> : null}
           </a>
         )}
-        <span>
-          {counts.allowed} {counts.allowed === 1 ? 'version' : 'versions'} allowed
-        </span>
+        <span>{plural(counts.allowed, 'version')} allowed</span>
       </div>
     </header>
   );
@@ -205,18 +204,12 @@ export const ToolchainsPage = (): ReactElement => {
   if (view.isPending) {
     return (
       <div className="flex h-full">
-        <Spinner className="m-auto" label="Loading the toolchains" />
+        <PageLoading label="Loading the toolchains" />
       </div>
     );
   }
   if (view.isError) {
-    return (
-      <EmptyState
-        className="h-full"
-        title="The toolchains could not be loaded"
-        description={view.error.message}
-      />
-    );
+    return <PageFailed what="toolchains" message={view.error.message} />;
   }
   return (
     <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-5 px-4 pt-5 pb-10 sm:gap-6 sm:px-8 sm:pt-7 sm:pb-16">

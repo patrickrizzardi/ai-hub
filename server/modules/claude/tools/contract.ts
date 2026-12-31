@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { GitOps } from './gitOps';
 import type {
   BlockedBy,
@@ -78,6 +79,49 @@ export const refuseWhenNotAllowed = (refusal: string | null): void => {
     throw new HubToolError(`your request was refused, so nothing was asked: ${refusal}`);
   }
 };
+
+export const readOnly = { annotations: { readOnlyHint: true } };
+
+const BRANCH_NAME_MAX = 200;
+
+interface BranchFieldOptions {
+  describe: string;
+}
+
+export function branchField(
+  options: BranchFieldOptions & { optional: true },
+): z.ZodOptional<z.ZodString>;
+export function branchField(options: BranchFieldOptions & { optional?: false }): z.ZodString;
+export function branchField({
+  describe,
+  optional = false,
+}: BranchFieldOptions & { optional?: boolean }): z.ZodString | z.ZodOptional<z.ZodString> {
+  const field = z.string().min(1).max(BRANCH_NAME_MAX);
+  return optional ? field.optional().describe(describe) : field.describe(describe);
+}
+
+interface ReasonFieldOptions {
+  max: number;
+  describe: string;
+  trim?: boolean;
+  allowEmpty?: boolean;
+}
+
+export function reasonField(
+  options: ReasonFieldOptions & { optional: true },
+): z.ZodOptional<z.ZodString>;
+export function reasonField(options: ReasonFieldOptions & { optional?: false }): z.ZodString;
+export function reasonField({
+  max,
+  describe,
+  trim = false,
+  allowEmpty = false,
+  optional = false,
+}: ReasonFieldOptions & { optional?: boolean }): z.ZodString | z.ZodOptional<z.ZodString> {
+  const trimmed = trim ? z.string().trim() : z.string();
+  const field = (allowEmpty ? trimmed : trimmed.min(1)).max(max);
+  return optional ? field.optional().describe(describe) : field.describe(describe);
+}
 
 export type DispatchRequest =
   | {

@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
-import { failure, toolText } from './contract';
+import { failure, toolText, readOnly } from './contract';
 import type { DispatchTargetEntry, HubOps } from './contract';
-import { escapePromptText } from '../../notes/promptText';
+import { escapePromptText, idLabel } from '../../notes/promptText';
 
 /*
  * list_agents: the agents the caller's seat may dispatch, each with a one-line description of what
@@ -15,9 +15,7 @@ export const LIST_AGENTS_DESCRIPTION =
   "List the agents you may dispatch with dispatch_agent (read-only): each one's agentId, name and what it is for, the projects you can start it in (projectId and name), any project attached to it that is not ready yet (still cloning, failed or its folder gone), which dispatch_agent refuses, whether it sends a back brief for your approval first, and its limit on runs at once. An agent with no project listed starts with no projectId.";
 
 const projectsText = (projects: DispatchTargetEntry['projects']): string =>
-  projects
-    .map(({ projectId, name }) => `${escapePromptText(name)} (projectId ${projectId})`)
-    .join(', ');
+  projects.map(({ projectId, name }) => idLabel(name, 'project', projectId)).join(', ');
 
 const entryText = (entry: DispatchTargetEntry): string => {
   const parts = [
@@ -31,7 +29,7 @@ const entryText = (entry: DispatchTargetEntry): string => {
     ...(entry.maxRunning === null ? [] : [`at most ${entry.maxRunning} of it run at once`]),
   ];
   const described = entry.description === null ? '' : `${escapePromptText(entry.description)}; `;
-  return `- ${escapePromptText(entry.name)} (agentId ${entry.agentId}): ${described}${parts.join('; ')}`;
+  return `- ${idLabel(entry.name, 'agent', entry.agentId)}: ${described}${parts.join('; ')}`;
 };
 
 export const listAgentsTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
@@ -51,5 +49,5 @@ export const listAgentsTool = (ops: HubOps): ReturnType<typeof tool<Record<strin
         return failure('List refused', error);
       }
     },
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

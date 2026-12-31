@@ -7,15 +7,13 @@ import type { SessionChecklist } from '@shared/validation/SessionChecklist';
 import { makeTask, makeTodo } from '../board/fixtures';
 import { checklistItem } from './checklist/fixtures';
 import { fakeSessionsServer, rootId, SessionsHarness } from './testServer';
+import { minutesAgo } from '@/test/kit';
 
 afterEach(() => {
   cleanup();
   jest.useRealTimers();
 });
 beforeEach(() => window.localStorage.clear());
-
-const minutesAgo = (minutes: number): string =>
-  new Date(Date.now() - minutes * 60_000).toISOString();
 
 const cards = (): SessionChecklist => ({
   items: [

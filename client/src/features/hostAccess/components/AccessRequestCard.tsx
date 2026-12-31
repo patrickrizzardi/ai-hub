@@ -8,6 +8,7 @@ import { WaitPulse } from '@/components/ui/QuestionCard';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
+import { formatClockTime } from '@/lib/duration';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useDecideChange } from '../../inbox/api/queries';
@@ -26,16 +27,12 @@ import { endsLabel } from '../logic/grantClock';
 import { untilWords } from '../logic/until';
 import { GrantSwap } from './GrantSwap';
 import { useUntilDraft } from './useUntilDraft';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 const cardLook = 'ml-6 grid min-w-0 rounded-control border max-sm:ml-0';
 const headLook =
   'flex flex-wrap items-center gap-2 px-3 pt-2.5 font-mono text-micro leading-none font-medium tracking-[0.06em] uppercase';
 const fromLook = 'font-sans text-small font-normal tracking-[0.02em] text-dim normal-case';
-const linkLook = 'text-acc underline decoration-acc-dash underline-offset-2';
-
-const clock = (iso: string): string =>
-  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
 /** A decided or moved card folds to one line, as an answered question does: what happened, then what it was. */
 const FoldedCard = ({
   request,
@@ -74,7 +71,7 @@ const FoldedCard = ({
       <span className={fromLook}>{request.proposed.agentName} asked</span>
       <span className="ml-auto text-dim">{accessWords(request.proposed.level)}</span>
       <time dateTime={at} className="font-mono text-micro tracking-normal text-dim normal-case">
-        {clock(at)}
+        {formatClockTime(Date.parse(at))}
       </time>
     </div>
     <div className="px-3 pt-1.5 pb-2.5 text-row leading-normal text-fg">
@@ -110,7 +107,7 @@ const FoldedState = ({
           {proposed.atRequest.base.kind === null
             ? ', then no access again. '
             : ', then back to its base access. '}
-          <Link to={`/library?tab=tools`} className={linkLook}>
+          <Link to={`/library?tab=tools`} className={LINK_CLASS_TIGHT}>
             Tools tab
           </Link>
         </>
@@ -138,7 +135,7 @@ const FoldedState = ({
         <>
           <span className="text-dim">Replaced by a newer request.</span>{' '}
           {request.replacedById === null ? null : (
-            <a href={`#access-request-${request.replacedById}`} className={linkLook}>
+            <a href={`#access-request-${request.replacedById}`} className={LINK_CLASS_TIGHT}>
               Go to it
             </a>
           )}
@@ -162,7 +159,7 @@ const FoldedState = ({
           Not answered in 15 min, so {proposed.agentName} went on without it. The request still
           waits.
         </span>{' '}
-        <Link to="/inbox" className={linkLook}>
+        <Link to="/inbox" className={LINK_CLASS_TIGHT}>
           Decide in Inbox
         </Link>
       </>
@@ -221,7 +218,7 @@ export const AccessRequestCard = ({
   const wait =
     waitUntil === null
       ? ''
-      : ` If you don’t answer by ${clock(new Date(waitUntil).toISOString())}, this moves to your Inbox and ${proposed.agentName} goes on without it.`;
+      : ` If you don’t answer by ${formatClockTime(waitUntil)}, this moves to your Inbox and ${proposed.agentName} goes on without it.`;
   const approving = busy && decide.variables.how === 'approve';
   const statusLine = (): string => {
     if (approving) {

@@ -19,9 +19,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a default that gives an old plan an empty reading (the Plan page would show "nothing
-  // unclear" for a plan nobody read) or a check that lets a bare string in as the stored reading.
-  afterUp: async (db) => {
+  afterUp: async function highDefaultGivesOldPlanEmptyReadingOrCheckAdmitsBareString(db) {
     expect(
       await db.rows(`SELECT "intentReading" FROM "boardPlans" WHERE "id" = $1`, [fixture.plan]),
     ).toEqual([{ intentReading: null }]);
@@ -40,8 +38,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

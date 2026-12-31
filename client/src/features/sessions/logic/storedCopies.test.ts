@@ -10,7 +10,6 @@ import { assembleTranscript } from './transcript';
 const thinking = (text: string): Block => ({ kind: 'thinking', text });
 const say = (text: string): Block => ({ kind: 'say', text });
 
-// Bug: a page that reads the transcript mid-turn draws a block twice (its stored copy and its live one), or drops a live block the transcript does not hold. Tier: High (the seam between the two sources is a pure function).
 test.each([
   {
     name: 'the live copy began after everything stored',
@@ -84,9 +83,12 @@ test.each([
     live: [say('answer')],
     copies: 0,
   },
-])('$name', ({ stored, live, copies }) => {
-  expect(storedCopyCount(stored, live)).toBe(copies);
-});
+])(
+  'High: $name (bug: a page that reads the transcript mid-turn draws a block twice (its stored copy and its live one), or drops a live block the transcript does not hold)',
+  ({ stored, live, copies }) => {
+    expect(storedCopyCount(stored, live)).toBe(copies);
+  },
+);
 
 const entry = (index: number): TranscriptEntry => {
   const turn: Array<TranscriptEntry> = [
@@ -171,7 +173,6 @@ const turnShape = (
 const liveFrom = (first: number, last: number): LiveSession =>
   events.slice(first, last).reduce(liveReducer, {})['s1'] ?? emptyLive;
 
-// Bug: after thinking and tool calls, a block is drawn twice or dropped when the page read the transcript mid-turn (opened or reloaded while the agent ran, or reconnected), depending on how the read and the live stream interleaved. The turn runs, so its last text is narration (B); a turn that is over shows it as the answer. Tier: High (the transcript's merge of stored and live entries, over every interleaving of a reload).
 test.each([
   // stored up to entry, live events from the first to the last (exclusive)
   { name: 'all of it stored, the live copy began at the thinking', stored: 6, from: 0, to: 5 },
@@ -187,19 +188,20 @@ test.each([
   { name: 'stored to the tool result, the live copy began after it', stored: 4, from: 3, to: 5 },
   { name: 'stored to the tool result, the live copy began at the tool', stored: 4, from: 1, to: 5 },
   { name: 'nothing live, a reload of a turn still running', stored: 6, from: 0, to: 0 },
-])('a page that read the transcript mid-turn: $name', ({ stored, from, to }) => {
-  const read = Array.from({ length: stored }, (_, index) => entry(index));
-  expect(turnShape(read, liveFrom(from, to), true)).toBe('thinking tool thinking interim');
-});
+])(
+  'High: a page that read the transcript mid-turn: $name (bug: after thinking and tool calls, a block is drawn twice or dropped when the page read the transcript mid-turn (opened or reloaded while the agent ran, or reconnected), depending on how the read and the live stream interleaved. The turn runs, so its last text is narration (B); a turn that is over shows it as the answer)',
+  ({ stored, from, to }) => {
+    const read = Array.from({ length: stored }, (_, index) => entry(index));
+    expect(turnShape(read, liveFrom(from, to), true)).toBe('thinking tool thinking interim');
+  },
+);
 
-// Bug: the same stored turn, read after it is over, shows no answer, or draws a block twice. Tier: High (the answer is chosen once the turn has ended).
-test('nothing live, as after a reload when the turn is over: the last text is the answer', () => {
+test('High: nothing live, as after a reload when the turn is over: the last text is the answer (bug: the same stored turn, read after it is over, shows no answer, or draws a block twice)', () => {
   const read = Array.from({ length: 6 }, (_, index) => entry(index));
   expect(turnShape(read, emptyLive, false)).toBe('thinking tool thinking final');
 });
 
-// Bug: a turn you just sent drops its first words because the previous turn's last words, in the transcript, are the same ("Done."). Tier: High (the seam is matched only for a live copy that began mid-turn).
-test("a turn you sent keeps its words even when they repeat the previous turn's last ones", () => {
+test('High: a turn you sent keeps its words even when they repeat the previous turn\'s last ones (bug: a turn you just sent drops its first words because the previous turn\'s last words, in the transcript, are the same ("Done."))', () => {
   const previous: Array<TranscriptEntry> = [
     { ...entry(0), index: 0 },
     {
@@ -351,13 +353,11 @@ const runOnce = [
   'tool: call-2',
 ];
 
-// Bug (Chief saw it live): a page open from the start of a run shows the run twice once the stored transcript is read mid-run: the stored history, then a live copy of the run's opening (the dispatcher's message, its rules line, every thinking block) below it. Tier: Medium (a user flow through the merge of stored and live entries); the match is the message's id, not its text.
-test('a stored read mid-run shows each message, rules line and thinking block once, in stored order', () => {
+test("Medium: a stored read mid-run shows each message, rules line and thinking block once, in stored order (bug: Chief saw it live: a page open from the start of a run shows the run twice once the stored transcript is read mid-run: the stored history, then a live copy of the run's opening (the dispatcher's message, its rules line, every thinking block) below it. ; the match is the message's id, not its text)", () => {
   const live = runEvents.reduce(liveReducer, {})['s1'] ?? emptyLive;
   expect(rowsOf(storedRun, live)).toEqual(runOnce);
 });
 
-// Bug: the same run shown twice after a reload or a socket reconnect mid-run. Reload: nothing live, only the transcript. Reconnect: the live copy is cleared and rebuilt from the join's blockSnapshots, which hold the turn's blocks and no message. Tier: Medium (the same merge, over how the page came to hold the run).
 const storedRows: Array<string> = [
   `user: ${dispatcherSays}`,
   'thinking: Read the scout notes.',
@@ -392,13 +392,15 @@ test.each([
     ],
     expected: storedRows,
   },
-])('a run still going, after a $name, shows once', ({ events: after, expected }) => {
-  const live = after.reduce(liveReducer, {})['s1'] ?? emptyLive;
-  expect(rowsOf(storedRun, live)).toEqual(expected);
-});
+])(
+  "Medium: a run still going, after a $name, shows once (bug: the same run shown twice after a reload or a socket reconnect mid-run. Reload: nothing live, only the transcript. Reconnect: the live copy is cleared and rebuilt from the join's blockSnapshots, which hold the turn's blocks and no message)",
+  ({ events: after, expected }) => {
+    const live = after.reduce(liveReducer, {})['s1'] ?? emptyLive;
+    expect(rowsOf(storedRun, live)).toEqual(expected);
+  },
+);
 
-// Bug: a message sent into the running turn shows twice (its live bubble and its stored copy, which the CLI keys by the message's id), or lands out of order against the thinking around it. Tier: Medium (the same merge, for a second message of the run).
-test('a message sent mid-run shows once, at its stored place, with the blocks after it', () => {
+test("Medium: a message sent mid-run shows once, at its stored place, with the blocks after it (bug: a message sent into the running turn shows twice (its live bubble and its stored copy, which the CLI keys by the message's id), or lands out of order against the thinking around it)", () => {
   const stored: ReadonlyArray<TranscriptEntry> = [
     ...storedRun,
     storedMessage(6, 'Also check the phone width.', {

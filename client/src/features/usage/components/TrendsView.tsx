@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { TrendMetric, UsageTrends } from '@shared/validation/UsageTabs';
 import { trendMetrics, trendSplits } from '@shared/validation/UsageTabs';
 import type { ReactElement } from 'react';
@@ -68,7 +69,7 @@ const TrendsTiles = ({
           name: `Per ${unit}`,
           value: show(tiles.perBucket),
           unit: 'average',
-          change: { kind: 'plain', text: `Over ${count} ${unit}${count === 1 ? '' : 's'}` },
+          change: { kind: 'plain', text: `Over ${plural(count, unit)}` },
         },
         {
           name: `Busiest ${unit}`,

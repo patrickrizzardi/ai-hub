@@ -1,5 +1,6 @@
 import { createPublicKey, verify } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
+import { isRecord } from './isRecord';
 
 type AccessVerdict =
   | { ok: true; email: string }
@@ -21,9 +22,6 @@ const KEY_LIFETIME_MS = 60 * 60 * 1000;
 const REFETCH_MIN_GAP_MS = 60 * 1000;
 const CLOCK_TOLERANCE_SECONDS = 30;
 const CERTS_TIMEOUT_MS = 5000;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const decodeJson = (segment: string): Record<string, unknown> | null => {
   try {

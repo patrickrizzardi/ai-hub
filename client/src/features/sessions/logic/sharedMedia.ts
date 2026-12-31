@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { SessionFile } from '@shared/validation/SessionFile';
 
 import { pad } from '@/lib/duration';
@@ -77,6 +78,6 @@ export const cannotPlayWords = (file: Pick<SessionFile, 'name' | 'codec'>): stri
 export const pdfCaption = (file: Pick<SessionFile, 'bytes' | 'pages'>): string =>
   [
     'PDF',
-    ...(file.pages === null ? [] : [`${file.pages} ${file.pages === 1 ? 'page' : 'pages'}`]),
+    ...(file.pages === null ? [] : [plural(file.pages, 'page')]),
     formatBytes(file.bytes),
   ].join(' · ');

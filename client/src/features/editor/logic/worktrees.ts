@@ -10,9 +10,6 @@ import { runState } from '../../org/running/sessionTrees';
  * the owner's that Commit… and Push act on.
  */
 
-export const plural = (count: number, one: string): string =>
-  `${count} ${one}${count === 1 ? '' : 's'}`;
-
 export interface WorktreeRow {
   readonly worktree: WorktreeView;
   /** The owner's own worktree, made from the Editor, rather than an agent's. */

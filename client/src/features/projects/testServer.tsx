@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -35,9 +35,10 @@ import type { SecretsSeed } from '../secrets/testServer';
 import { secretsHub } from '../secrets/testServer';
 import { fireRetriesAfter } from '../library/api/fireRetries';
 import { ArtifactsPage } from '../artifacts/ArtifactsPage';
-import { fakeEditor, json } from './fakeEditor';
+import { fakeEditor } from './fakeEditor';
 import { pauseAllOf } from './fakePauseAll';
 import { ProjectsPage } from './ProjectsPage';
+import { heldGate, json, later, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Projects page's flow tests. The network is mocked at the HTTP
@@ -52,7 +53,7 @@ import { ProjectsPage } from './ProjectsPage';
  * plan's page, no paragraphs), GET /plans/:id/planning (no planning recorded), GET
  * /tasks/:id/history (none) and GET /org/verifiers (none). The Credentials section's secrets, accounts and PUT /projects/:id/account are the
  * secrets test hub's (features/secrets/testServer.tsx), over the same projects. A project's DELETE takes its own rules and runbooks with it, as the server's
- * cascade does, and pushes nothing for them. The Git section's PUT /projects/:id/git-approvals sets
+ * cascade does, and pushes nothing for them. PUT /projects/pins replaces the owner's ordered pins and answers every project row, as the hub's does. The Git section's PUT /projects/:id/git-approvals sets
  * the switches named and answers the full row, and GET /worktrees?status=needsAttention answers the
  * seeded kept worktrees. The Editor's routes: GET /worktrees answers the seeded live worktrees (the
  * sessions they belong to are the secrets hub's, `secrets.sessions`) and any made since, POST
@@ -162,12 +163,6 @@ interface Hold {
 }
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
-
-const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toISOString();
 
 /** What the Plan section can change of a seeded plan: its own verifier list, and the version. */
 interface PlanEdits {
@@ -366,11 +361,24 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         gitApprovals: { ...DEFAULT_GIT_APPROVALS },
         status: input.githubUrl === undefined ? 'ready' : 'cloning',
         failure: null,
+        pinPosition: null,
         createdAt: stamp,
         updatedAt: stamp,
       };
       library.projects.push(created);
       return json(created, 201);
+    }
+    if (method === 'PUT' && path === '/projects/pins') {
+      const { ids } = body as { ids: Array<number> };
+      const foreign = ids.filter((id) => !library.projects.some((project) => project.id === id));
+      if (foreign.length > 0) {
+        return json({ error: `No such project: ${foreign.join(', ')}` }, 404);
+      }
+      library.projects = library.projects.map((project) => {
+        const position = ids.indexOf(project.id);
+        return { ...project, pinPosition: position < 0 ? null : position };
+      });
+      return json(library.projects.map((project) => ({ ...project, userId: 1 })));
     }
     const approvals = /^\/projects\/(\d+)\/git-approvals$/.exec(path);
     if (method === 'PUT' && approvals !== null) {
@@ -500,14 +508,8 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       return done;
     },
     holdNext: (method, path) => {
-      let release = (): void => undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let answered = (_body: unknown): void => undefined;
-      const reached = new Promise<unknown>((resolve) => {
-        answered = resolve;
-      });
+      const { promise: gate, release } = heldGate();
+      const { promise: reached, release: answered } = heldGate<unknown>();
       holds.push({ method, path, answered, gate });
       return { answered: reached, release };
     },
@@ -570,12 +572,7 @@ export const ProjectsHarness = ({
   readonly transport: Transport;
   readonly entry?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

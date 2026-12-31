@@ -13,9 +13,10 @@ import type {
   SessionsQuery,
 } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
+import { oneView } from '../oneView';
 import { carrierOfRoot, rootsOfObserverSessions, treeExtrasOf } from '../observers/panel';
 import type { TreeExtras } from '../observers/panel';
-import { hasListener, publishRowUpdated } from '../library/rowUpdated';
+import { hasListener, publishRow } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
 import { effectiveAccounts } from './account';
 import type { EffectiveAccount } from './account';
@@ -26,6 +27,8 @@ import { holdOf, markWaiting, pauseOf, runActivity } from './runState';
 import { currentToolCall, onToolCallsChange } from './toolCalls';
 import { isPaused, runningSessionIds, runningStarter } from './turns';
 import type { RunActivity, WaitReason } from './runState';
+import { findOwned } from '../findOwned';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * A user's sessions, read. Every read is scoped to the caller: a session that is someone else's
@@ -52,7 +55,7 @@ export const NO_SUCH_SESSION = 'No such session';
 
 const notFound = (): LibraryError => new LibraryError(NO_SUCH_SESSION, 'notFound');
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 // A session with no runs read: idle, never run.
 const NO_ACTIVITY: RunActivity = {
@@ -251,8 +254,7 @@ const viewsOfListed = async (sessions: Array<Session>): Promise<Array<SessionVie
 // column is a uuid and anything else would reach Postgres as a cast error.
 export const ownedSession = async (userId: number, id: string): Promise<Session> => {
   if (!UUID.test(id)) throw notFound();
-  const session = await Session.findOne({ where: { id, userId } });
-  if (session === null) throw notFound();
+  const session = await findOwned(Session, { id, userId }, notFound);
   return session;
 };
 
@@ -393,11 +395,8 @@ const whereOfSessionsQuery = async (
   return { where: { userId }, truncated: false };
 };
 
-export const findSession = async (userId: number, id: string): Promise<SessionView> => {
-  const [view] = await viewsOf([await ownedSession(userId, id)]);
-  if (view === undefined) throw notFound();
-  return view;
-};
+export const findSession = async (userId: number, id: string): Promise<SessionView> =>
+  oneView(viewsOf, await ownedSession(userId, id), notFound);
 
 export const findSessionViews = async (
   userId: number,
@@ -531,11 +530,7 @@ const pushView = async (userId: number, sessionId: string): Promise<void> => {
       const [costs, views] = await Promise.all([treeCosts(userId, sessionId), viewsOf([session])]);
       const extras = await treeExtrasOf(userId, views);
       for (const view of views) {
-        publishRowUpdated(userId, {
-          type: 'rowUpdated',
-          kind: 'session',
-          row: toTreeEntry(view, costs, extras),
-        });
+        publishRow(userId, 'session', toTreeEntry(view, costs, extras));
       }
     } while (pushing.get(sessionId) === true);
   } finally {
@@ -613,11 +608,7 @@ const pushBatch = async (userId: number, ids: Array<string>): Promise<void> => {
     const views = await viewsOf(sessions);
     const extras = await treeExtrasOf(userId, views);
     for (const view of views) {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'session',
-        row: toTreeEntry(view, costs, extras),
-      });
+      publishRow(userId, 'session', toTreeEntry(view, costs, extras));
     }
   } finally {
     const again = free.filter((id) => pushing.get(id) === true);

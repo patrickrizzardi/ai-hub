@@ -13,6 +13,7 @@ import type { GitProject } from '../worktrees/project';
 import { markNudgedAtHead, markWokenAtHead, openersOfPulls } from './store';
 import type { PullOpener } from './store';
 import { proofNudgeMessage } from './proofNudge';
+import { errorText } from '../../../shared/utils/errorText';
 
 type FailedCheck = Snapshot['checks'][number];
 
@@ -110,7 +111,7 @@ export const messageOpenersOfPulls = async (
       noteProblem(key, null);
     } catch (error) {
       if (stopsUser(error)) throw error;
-      const problem = error instanceof Error ? error.message : String(error);
+      const problem = errorText(error);
       noteProblem(
         key,
         `The hub could not message the opener of pull request #${pull.number} of project ${project.id} about its checks or front-end proof: ${problem}`,

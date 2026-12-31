@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Menu } from '@/components/ui/Menu';
@@ -47,7 +48,7 @@ export const SessionArtifactsButton = ({
           icon="art"
           label="Artifacts"
           count={count}
-          aria-label={`All ${count} ${count === 1 ? 'artifact' : 'artifacts'} made in this session`}
+          aria-label={`All ${plural(count, 'artifact')} made in this session`}
         />
       }
       items={artifacts.map((artifact) => ({

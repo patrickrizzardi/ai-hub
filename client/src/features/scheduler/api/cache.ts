@@ -2,7 +2,8 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { ScheduledJobView, ScheduledRunDetail } from '@shared/validation/Scheduler';
 
 import { inBackground } from '@/lib/background';
-import { compareNames } from '@/lib/sort';
+import { compareNames, newestBy } from '@/lib/sort';
+import { upsertRow } from '@/lib/upsertRow';
 
 import { schedulerKeys } from './keys';
 
@@ -14,26 +15,13 @@ import { schedulerKeys } from './keys';
  * hub's to work out. The hub's latest answer always replaces what is held.
  */
 
-/** A list with `row` in place of the row with its id, or added when it is new. */
-const upsert = <Row extends { id: number }>(
-  list: ReadonlyArray<Row> | undefined,
-  row: Row,
-): Array<Row> | undefined => {
-  if (list === undefined) {
-    return undefined;
-  }
-  return list.some((one) => one.id === row.id)
-    ? list.map((one) => (one.id === row.id ? row : one))
-    : [...list, row];
-};
-
 const byNameThenId = (a: ScheduledJobView, b: ScheduledJobView): number =>
   compareNames(a.name, b.name) || a.id - b.id;
 
 /** A job the hub wrote (a save's answer, a push): into the jobs list. */
 export const applyJob = (client: QueryClient, job: ScheduledJobView): void => {
   client.setQueryData<Array<ScheduledJobView>>(schedulerKeys.jobs, (list) =>
-    upsert(list, job)?.sort(byNameThenId),
+    upsertRow(list, job)?.sort(byNameThenId),
   );
 };
 
@@ -47,8 +35,7 @@ export const dropJob = (client: QueryClient, jobId: number): void => {
   inBackground(client.invalidateQueries({ queryKey: schedulerKeys.inbox }));
 };
 
-const newestFirst = (a: ScheduledRunDetail, b: ScheduledRunDetail): number =>
-  Date.parse(b.dueAt) - Date.parse(a.dueAt) || b.id - a.id;
+const newestFirst = newestBy((run: ScheduledRunDetail) => run.dueAt);
 
 /** A run the hub wrote: into the Inbox list its `inboxState` names, and out of the other. */
 export const applyRun = (client: QueryClient, run: ScheduledRunDetail): void => {

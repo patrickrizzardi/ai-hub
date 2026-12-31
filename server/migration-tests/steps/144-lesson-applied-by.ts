@@ -26,25 +26,28 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a default that makes an old lesson read as marked by an agent, an agent of another
-  // user recorded as the one who applied, an agent recorded on a lesson not applied, or an agent's
-  // delete that takes the lesson with it.
-  afterUp: async (db) => {
-    const { lesson, mine, theirs } = fixture;
-    const read = `SELECT "appliedByAgentId", "status" FROM "lessons" WHERE "id" = $1`;
-    expect(await db.rows(read, [lesson])).toEqual([{ appliedByAgentId: null, status: 'approved' }]);
-    const mark = `UPDATE "lessons" SET "appliedByAgentId" = $2, "status" = $3 WHERE "id" = $1`;
-    await db.probe(async (q) => {
-      expect(await q.refusal(mark, [lesson, theirs, 'applied'])).toBe('lessons_appliedBy_fkey');
-      expect(await q.refusal(mark, [lesson, mine, 'approved'])).toBe('lessons_appliedBy_check');
-      expect(await q.refusal(mark, [lesson, mine, 'applied'])).toBeNull();
-      await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [mine]);
-      expect(await q.rows(read, [lesson])).toEqual([{ appliedByAgentId: null, status: 'applied' }]);
-    });
-  },
+  afterUp:
+    async function highDefaultMakesOldLessonMarkedByAgentOrCrossUserAgentOrAgentDeleteTakesLesson(
+      db,
+    ) {
+      const { lesson, mine, theirs } = fixture;
+      const read = `SELECT "appliedByAgentId", "status" FROM "lessons" WHERE "id" = $1`;
+      expect(await db.rows(read, [lesson])).toEqual([
+        { appliedByAgentId: null, status: 'approved' },
+      ]);
+      const mark = `UPDATE "lessons" SET "appliedByAgentId" = $2, "status" = $3 WHERE "id" = $1`;
+      await db.probe(async (q) => {
+        expect(await q.refusal(mark, [lesson, theirs, 'applied'])).toBe('lessons_appliedBy_fkey');
+        expect(await q.refusal(mark, [lesson, mine, 'approved'])).toBe('lessons_appliedBy_check');
+        expect(await q.refusal(mark, [lesson, mine, 'applied'])).toBeNull();
+        await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [mine]);
+        expect(await q.rows(read, [lesson])).toEqual([
+          { appliedByAgentId: null, status: 'applied' },
+        ]);
+      });
+    },
 
-  // Bug caught: a rollback that leaves the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

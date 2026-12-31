@@ -15,7 +15,7 @@ import { askAuthorsToRedo, tellReplaced } from '../modules/sessions/changeDecisi
 import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { watchSshAccessEnds } from '../modules/sessions/sshAccessBoardEnds';
 import { setFollowDispatched, setHubAttach, sendHubMessage } from '../modules/sessions/dispatch';
-import { aarWakeMessage } from '../modules/sessions/hubMessage';
+import { aarWakeMessage } from '../modules/sessions/hubMessageBoard';
 import { handOffSession } from '../modules/sessions/handOff';
 import { setPullReadyListener } from '../modules/sessions/pullReadyListener';
 import { setHandOffSession } from '../modules/sessions/hubHandOff';

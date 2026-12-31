@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { LessonReviewsView, ReviewGroup } from '@shared/validation/LessonReview';
 import type { ReactElement, RefObject } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -95,8 +96,7 @@ const Summary = ({
             onJumpStuck();
           }}
         >
-          ◆ {stuck.length} review{stuck.length === 1 ? '' : 's'} stuck, oldest{' '}
-          {daysWord(oldestStuckDays(stuck, nowMs))}
+          ◆ {plural(stuck.length, 'review')} stuck, oldest {daysWord(oldestStuckDays(stuck, nowMs))}
         </a>
       )}
     </div>

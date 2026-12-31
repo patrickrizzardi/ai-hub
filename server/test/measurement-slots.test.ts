@@ -38,9 +38,7 @@ afterAll(async () => {
   await db.stop();
 });
 
-// Medium tier. Bug caught: a cold start booted one CLI per distinct text and hub-tool set at once
-// (the Dell's load average reached 132), so the load grew with the number of agents.
-test('measurement CLIs never run more than the cap at once, across texts and callers', async () => {
+test("Medium: measurement CLIs never run more than the cap at once, across texts and callers (bug: a cold start booted one CLI per distinct text and hub-tool set at once (the Dell's load average reached 132), so the load grew with the number of agents)", async () => {
   const { default: User } = await import('../database/models/User');
   const { createAccount } = await import('../modules/secrets/accounts');
   const { measureTokens } = await import('../modules/claude/tokenMeter');

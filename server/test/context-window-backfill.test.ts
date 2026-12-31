@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
 
 /*
  * The context window backfill (modules/claude/contextWindowBackfill.ts, run by
@@ -50,18 +51,12 @@ const newSession = async (
   parentSessionId: string | null = null,
   contextWindow = OLD_WINDOW,
 ): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId,
-    userId,
+  return seedSession(userId, accountId, {
     agentId: scoutId,
     parentSessionId,
     contextTokens,
     contextWindow,
   });
-  return id;
 };
 
 const addEntry = async (
@@ -197,9 +192,7 @@ describe('context window backfill', () => {
     expect(await storedPeak(open)).toEqual({ tokens: 120_000, window: 200_000 });
   });
 
-  // Bug caught (High, data integrity): guessing a peak session writes another session's window
-  // onto a run.
-  test('a run whose peak session is ambiguous, gone, or has no judgeable transcript is listed and left alone', async () => {
+  test("High: a run whose peak session is ambiguous, gone, or has no judgeable transcript is listed and left alone (bug: guessing a peak session writes another session's window onto a run)", async () => {
     const ambiguousRoot = await newSession(210_000);
     await addEntry(ambiguousRoot, HAIKU_5_5);
     const twin = await newSession(210_000, ambiguousRoot);
@@ -230,9 +223,7 @@ describe('context window backfill', () => {
     }
   });
 
-  // Bug caught (High, data integrity): peakContextAgentName is a snapshot, so requiring it to match
-  // skips a run whose agent was renamed since it settled; it only narrows twins.
-  test('a run whose peak agent was renamed is still corrected, and the name picks between twins', async () => {
+  test('High: a run whose peak agent was renamed is still corrected, and the name picks between twins (bug: peakContextAgentName is a snapshot, so requiring it to match skips a run whose agent was renamed since it settled; it only narrows twins)', async () => {
     const { default: Agent } = await import('../database/models/Agent');
     const { default: Session } = await import('../database/models/Session');
     const renamed = await Agent.create({

@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -20,13 +20,6 @@ const OTHERS = {
   worktreeRemove: false,
   workflowDispatch: true,
 };
-
-const newProject = async (q: Queries, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [fixture.owner, name, `/workspaces/${crypto.randomUUID()}`],
-  );
 
 const approvalsOf = async (q: Queries, id: number): Promise<unknown> =>
   (await q.one(`SELECT "gitApprovals" FROM "projects" WHERE "id" = $1`, [id]))['gitApprovals'];
@@ -51,47 +44,47 @@ const step: Step = {
 
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
-    fixture.waiting = await newProject(db, 'Waiting');
-    fixture.running = await newProject(db, 'Running');
+    fixture.waiting = await newProject(db, fixture.owner, 'Waiting');
+    fixture.running = await newProject(db, fixture.owner, 'Running');
     await setApprovals(db, fixture.waiting, { ...OTHERS, merge: true });
     await setApprovals(db, fixture.running, { ...OTHERS, merge: false });
   },
 
-  // Bug caught: an existing project that waited for merges coming out 'never'; a switch
-  // flipped or lost besides merge; a new project not starting 'gated'; a merge value the gate
-  // cannot read (a boolean, an unknown string, a missing key) let in.
-  afterUp: async (db) => {
-    expect(await approvalsOf(db, fixture.waiting)).toEqual({ ...OTHERS, merge: 'gated' });
-    expect(await approvalsOf(db, fixture.running)).toEqual({ ...OTHERS, merge: 'never' });
-    await db.probe(async (q) => {
-      const made = await newProject(q, 'New');
-      expect(await approvalsOf(q, made)).toEqual({
-        push: false,
-        prCreate: false,
-        issueCreate: false,
-        merge: 'gated',
-        worktreeRemove: true,
-        workflowDispatch: true,
+  afterUp:
+    async function highExistingMergeWaiterComesOutNeverOrSwitchFlippedOrNewProjectNotGatedOrBadValueAccepted(
+      db,
+    ) {
+      expect(await approvalsOf(db, fixture.waiting)).toEqual({ ...OTHERS, merge: 'gated' });
+      expect(await approvalsOf(db, fixture.running)).toEqual({ ...OTHERS, merge: 'never' });
+      await db.probe(async (q) => {
+        const made = await newProject(q, fixture.owner, 'New');
+        expect(await approvalsOf(q, made)).toEqual({
+          push: false,
+          prCreate: false,
+          issueCreate: false,
+          merge: 'gated',
+          worktreeRemove: true,
+          workflowDispatch: true,
+        });
+        const refused = 'projects_gitApprovals_check';
+        const { merge: _omitted, ...withoutMerge } = { ...OTHERS, merge: 'x' };
+        expect([
+          await setApprovals(q, made, { ...OTHERS, merge: 'always' }),
+          await setApprovals(q, made, { ...OTHERS, merge: 'gated' }),
+          await setApprovals(q, made, { ...OTHERS, merge: 'never' }),
+          await setApprovals(q, made, { ...OTHERS, merge: true }),
+          await setApprovals(q, made, { ...OTHERS, merge: 'sometimes' }),
+          await setApprovals(q, made, { ...OTHERS, merge: null }),
+          await setApprovals(q, made, withoutMerge),
+          await setApprovals(q, made, { ...OTHERS, merge: 'gated', push: 'yes' }),
+          await setApprovals(q, made, { ...OTHERS, merge: 'gated', deploy: true }),
+        ]).toEqual([null, null, null, refused, refused, refused, refused, refused, refused]);
       });
-      const refused = 'projects_gitApprovals_check';
-      const { merge: _omitted, ...withoutMerge } = { ...OTHERS, merge: 'x' };
-      expect([
-        await setApprovals(q, made, { ...OTHERS, merge: 'always' }),
-        await setApprovals(q, made, { ...OTHERS, merge: 'gated' }),
-        await setApprovals(q, made, { ...OTHERS, merge: 'never' }),
-        await setApprovals(q, made, { ...OTHERS, merge: true }),
-        await setApprovals(q, made, { ...OTHERS, merge: 'sometimes' }),
-        await setApprovals(q, made, { ...OTHERS, merge: null }),
-        await setApprovals(q, made, withoutMerge),
-        await setApprovals(q, made, { ...OTHERS, merge: 'gated', push: 'yes' }),
-        await setApprovals(q, made, { ...OTHERS, merge: 'gated', deploy: true }),
-      ]).toEqual([null, null, null, refused, refused, refused, refused, refused, refused]);
-    });
-  },
+    },
 
-  // Bug caught: the down leaving a string the older code cannot read, or turning a project that
-  // waited ('always', 'gated') into one that merges unasked.
-  beforeDown: async (db) => {
+  beforeDown: async function highDownLeavesUnreadableStringOrTurnsWaitingProjectIntoUnaskedMerge(
+    db,
+  ) {
     await setApprovals(db, fixture.waiting, { ...OTHERS, merge: 'always' });
   },
 
@@ -99,7 +92,7 @@ const step: Step = {
     expect(await approvalsOf(db, fixture.waiting)).toEqual({ ...OTHERS, merge: true });
     expect(await approvalsOf(db, fixture.running)).toEqual({ ...OTHERS, merge: false });
     await db.probe(async (q) => {
-      const made = await newProject(q, 'Old');
+      const made = await newProject(q, fixture.owner, 'Old');
       expect(await approvalsOf(q, made)).toEqual({
         push: false,
         prCreate: false,

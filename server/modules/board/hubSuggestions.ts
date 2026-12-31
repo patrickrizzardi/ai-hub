@@ -17,10 +17,12 @@ import type {
   HubSuggestionView,
 } from '../../../shared/validation/HubSuggestion';
 import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { BoardError } from './errors';
 import { fileOwnerCard } from './ownerCards';
 import { inBoardTransaction } from './write';
+import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 /*
  * Hub suggestions (shared/validation/HubSuggestion.ts has the shapes, the statuses and the routes).
@@ -52,7 +54,7 @@ export interface SuggestionWriter {
 }
 
 const publish = (userId: number, row: HubSuggestionView): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'hubSuggestion', row });
+  publishRow(userId, 'hubSuggestion', row);
 };
 
 // The suggestions as views, in the order given, with the project of each one's card read once.
@@ -93,11 +95,12 @@ const viewOf = async (
   userId: number,
   suggestion: HubSuggestion,
   transaction?: Transaction,
-): Promise<HubSuggestionView> => {
-  const [view] = await viewsOf(userId, [suggestion], transaction);
-  if (view === undefined) throw new Error('A hub suggestion has no view');
-  return view;
-};
+): Promise<HubSuggestionView> =>
+  oneView(
+    async (rows) => viewsOf(userId, rows, transaction),
+    suggestion,
+    () => new Error('A hub suggestion has no view'),
+  );
 
 export const fileSuggestion = async (
   userId: number,
@@ -265,7 +268,10 @@ export const findSuggestions = async (
 };
 
 export const findSuggestion = async (userId: number, id: number): Promise<HubSuggestionView> => {
-  const suggestion = await HubSuggestion.findOne({ where: { id, userId } });
-  if (suggestion === null) throw new BoardError('Hub suggestion not found', 'notFound');
+  const suggestion = await findOwned(
+    HubSuggestion,
+    { id, userId },
+    () => new BoardError('Hub suggestion not found', 'notFound'),
+  );
   return viewOf(userId, suggestion);
 };

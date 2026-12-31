@@ -11,6 +11,7 @@ import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * services_status and services_start (claude/tools/services.ts, sessions/hubServices.ts,
@@ -229,11 +230,7 @@ afterAll(async () => {
 spyOn(console, 'error').mockImplementation(() => undefined);
 
 describe('what a session reads and starts', () => {
-  // High tier (whose project). Bug caught: services_status or services_start taking a project from
-  // anything but the calling session's own row and user: one session reading (or starting) another
-  // project's databases and variable names, another user's included, or a project's name or databases showing in an answer
-  // meant for another.
-  test("status shows only the calling session's project, never another project's or user's", async () => {
+  test("High: status shows only the calling session's project, never another project's or user's (bug: services_status or services_start taking a project from anything but the calling session's own row and user: one session reading (or starting) another project's databases and variable names, another user's included, or a project's name or databases showing in an answer meant for another)", async () => {
     const shop = await h.newProject(owner, 'Shop');
     const blog = await h.newProject(owner, 'Blog');
     const theirs = await h.newProject(stranger, 'Their store');
@@ -288,11 +285,7 @@ describe('what a session reads and starts', () => {
     expect(states).toEqual(['stopped', 'stopped', 'running', 'stopped']);
   });
 
-  // Medium tier (the two states a caller handles differently). Bug caught: a session with no
-  // project, or a project with no attachment, answered with an error or an empty list instead of
-  // what to do; a running step that holds an instance not told so, or one that does not hold it not
-  // told it has no variables for it.
-  test('a session with no project, a project with none attached, and what the step holds', async () => {
+  test('Medium: a session with no project, a project with none attached, and what the step holds (bug: a session with no project, or a project with no attachment, answered with an error or an empty list instead of what to do; a running step that holds an instance not told so, or one that does not hold it not told it has no variables for it)', async () => {
     const lone = await caller(owner, agent, null);
     expect((await lone.call('mcp__hub__services_status')).text).toContain(
       "attaches them in the project's Credentials tab",
@@ -322,10 +315,7 @@ describe('what a session reads and starts', () => {
     expect(after.text).toContain('DATABASE_URL (url held_db)');
   });
 
-  // High tier. Bug caught: the optional service field starting an attachment the project does not
-  // have, one another project (or user) attaches, or every attachment when it names one; a refusal
-  // that lists another project's services.
-  test('the service field refuses a service the project does not attach, and narrows a start', async () => {
+  test("High: the service field refuses a service the project does not attach, and narrows a start (bug: the optional service field starting an attachment the project does not have, one another project (or user) attaches, or every attachment when it names one; a refusal that lists another project's services)", async () => {
     const here = await h.newProject(owner, 'Narrow');
     const there = await h.newProject(owner, 'Elsewhere');
     await attach(owner, here, 'postgres', ['narrow_db']);
@@ -351,12 +341,7 @@ describe('what a session reads and starts', () => {
 });
 
 describe('what an answer may hold', () => {
-  // High tier (secrets). Bug caught: a password, or a connection URL that carries one, in any answer
-  // of either tool: the admin password a container's log lines echo (a failed start), the project
-  // user's password a failure text holds (an attachment's stored failure, whatever wrote it), the
-  // variables listed with their values. Every state is read: running, stopped, a failed start, a
-  // failed attachment, a start that fails again.
-  test('no answer in any state holds a password or a URL that carries one', async () => {
+  test("High: no answer in any state holds a password or a URL that carries one (bug: a password, or a connection URL that carries one, in any answer of either tool: the admin password a container's log lines echo (a failed start), the project user's password a failure text holds (an attachment's stored failure, whatever wrote it), the variables listed with their values. Every state is read: running, stopped, a failed start, a failed attachment, a start that fails again)", async () => {
     const project = await h.newProject(owner, 'Secretive');
     const made = await attach(owner, project, 'postgres', ['vault']);
     const session = await caller(owner, agent, project);
@@ -408,11 +393,7 @@ describe('what an answer may hold', () => {
 });
 
 describe('starting', () => {
-  // High tier (the one door). Bug caught: a start that is not idempotent (a second call starting or
-  // recreating a container that is up), that starts a stopped instance by a path of its own (the
-  // sequence of calls to the daemon is the one door's: a start of the container, nothing made new),
-  // or that reports a stopped instance running.
-  test('is idempotent, and starts a stopped instance through the one door', async () => {
+  test("High: is idempotent, and starts a stopped instance through the one door (bug: a start that is not idempotent (a second call starting or recreating a container that is up), that starts a stopped instance by a path of its own (the sequence of calls to the daemon is the one door's: a start of the container, nothing made new), or that reports a stopped instance running)", async () => {
     const project = await h.newProject(owner, 'Idle');
     const made = await attach(owner, project, 'postgres', ['idle_db']);
     const session = await caller(owner, agent, project);
@@ -437,11 +418,7 @@ describe('starting', () => {
     expect((await (await instances()).find(made.instance.id)).state).toBe('running');
   });
 
-  // High tier. Bug caught: a failed start answered as a success, or without the container's last
-  // log lines; the instance left running for its restart policy to loop, or left starting; the lines
-  // carrying the admin password; a failed instance that a second call does not start again, so it
-  // stays failed until the owner clicks Start.
-  test('a failed start answers the scrubbed lines and leaves it failed, and the next call starts it again', async () => {
+  test("High: a failed start answers the scrubbed lines and leaves it failed, and the next call starts it again (bug: a failed start answered as a success, or without the container's last log lines; the instance left running for its restart policy to loop, or left starting; the lines carrying the admin password; a failed instance that a second call does not start again, so it stays failed until the owner clicks Start)", async () => {
     const project = await h.newProject(owner, 'Broken');
     const made = await attach(owner, project, 'postgres', ['broken_db']);
     const session = await caller(owner, agent, project);
@@ -473,10 +450,7 @@ describe('starting', () => {
     );
   });
 
-  // High tier (liveness). Bug caught: a call that outlasts the CLI's own timeout, and a wait that
-  // cuts the start itself short: a start slower than the wait must answer "still starting" (not an
-  // error) and finish on its own.
-  test('answers before the hub limit with a start still going', async () => {
+  test('High: answers before the hub limit with a start still going (bug: a call that outlasts the CLI\'s own timeout, and a wait that cuts the start itself short: a start slower than the wait must answer "still starting" (not an error) and finish on its own)', async () => {
     const project = await h.newProject(owner, 'Slow');
     const made = await attach(owner, project, 'postgres', ['slow_db']);
     const quick: HubToolLimits = { toolTimeoutMs: 3_040, waitMs: 40 };
@@ -499,11 +473,7 @@ describe('starting', () => {
     expect((await session.call('mcp__hub__services_status')).text).toContain('State: running');
   });
 
-  // High tier (liveness). Bug caught: a Stop that leaves the call waiting on a slow start, or that
-  // cuts the start short for everyone else; a Stop that has already fired and still starts instances.
-  // The call must return while the daemon still holds the start (only the Stop can have ended it,
-  // whatever the machine's speed), and the start it began finishes for anyone waiting on it.
-  test('a Stop ends the call at once and leaves the start going; one already fired starts nothing', async () => {
+  test("High: a Stop ends the call at once and leaves the start going; one already fired starts nothing (bug: a Stop that leaves the call waiting on a slow start, or that cuts the start short for everyone else; a Stop that has already fired and still starts instances. The call must return while the daemon still holds the start (only the Stop can have ended it, whatever the machine's speed), and the start it began finishes for anyone waiting on it)", async () => {
     const project = await h.newProject(owner, 'Stoppable');
     const made = await attach(owner, project, 'postgres', ['stoppable_db']);
     const door = await instances();
@@ -548,13 +518,8 @@ describe('starting', () => {
 });
 
 // Waits on the state itself (a row, a call) for up to about half a second, and says whether it held.
-const until = async (check: () => Promise<boolean>): Promise<boolean> => {
-  for (let tries = 0; tries < 250; tries += 1) {
-    if (await check()) return true;
-    await Bun.sleep(2);
-  }
-  return false;
-};
+const holds = (check: () => Promise<boolean>): Promise<boolean> =>
+  until(check, { tries: 250, intervalMs: 2, onTimeout: 'false' });
 
 const attachmentRow = async (
   id: number,
@@ -572,10 +537,7 @@ const breakAttachment = async (id: number, failure: string): Promise<void> => {
 };
 
 describe('a broken attachment', () => {
-  // High tier (an agent changed the instance's admin password). Bug caught: the hub's admin sign-in
-  // refused, recorded as a provision failure whose cure text says services_start tries again, which
-  // cannot cure it: only the owner's wipe does. The answer must say the wipe once and not offer a retry.
-  test('a refused admin sign-in is answered with the owner wiping the instance, not a retry', async () => {
+  test("High: a refused admin sign-in is answered with the owner wiping the instance, not a retry (bug: the hub's admin sign-in refused, recorded as a provision failure whose cure text says services_start tries again, which cannot cure it: only the owner's wipe does. The answer must say the wipe once and not offer a retry)", async () => {
     const project = await h.newProject(owner, 'Changed admin password');
     const made = await attach(owner, project, 'postgres', ['changed_db']);
     const session = await caller(owner, agent, project);
@@ -591,11 +553,7 @@ describe('a broken attachment', () => {
     expect(status.text).not.toContain('services_start tries again');
   });
 
-  // High tier (the one door's retry). Bug caught: the retry of a broken attachment run only after
-  // every instance has started (so Postgres's retry waits for Dragonfly's image pull, and on a
-  // cut-off is dropped, the answer then reading "running."): each retry must be gated on its own
-  // instance's start. The slow start is held at the daemon, and the retry must finish while it is.
-  test("is tried again on its own instance's start, not after another instance's slow one", async () => {
+  test("High: is tried again on its own instance's start, not after another instance's slow one (bug: the retry of a broken attachment run only after every instance has started (so Postgres's retry waits for Dragonfly's image pull, and on a cut-off is dropped, the answer then reading \"running.\"): each retry must be gated on its own instance's start. The slow start is held at the daemon, and the retry must finish while it is)", async () => {
     const project = await h.newProject(owner, 'Retry');
     const db = await attach(owner, project, 'postgres', ['retry_db']);
     const cache = await attach(owner, project, 'dragonfly');
@@ -606,7 +564,7 @@ describe('a broken attachment', () => {
     try {
       const pending = session.call('mcp__hub__services_start');
       await held.reached;
-      const cleared = await until(async () => (await attachmentRow(db.id)).failure === null);
+      const cleared = await holds(async () => (await attachmentRow(db.id)).failure === null);
       expect([cleared, held.open()]).toEqual([true, false]);
       held.release();
       const answer = await pending;
@@ -617,11 +575,7 @@ describe('a broken attachment', () => {
     }
   });
 
-  // High tier. Bug caught: a retry that fails again answered as "running." with the cause stated
-  // twice (once as the refusal, once as the attachment's note) and the cure worded twice, or not an
-  // error. The cause and the cure appear once, the headline says the attachment is not usable, and
-  // the attachment is made once the cause is cured (after the cooldown).
-  test('a retry that fails again is an error that says the cause and the cure once', async () => {
+  test('High: a retry that fails again is an error that says the cause and the cure once (bug: a retry that fails again answered as "running." with the cause stated twice (once as the refusal, once as the attachment\'s note) and the cure worded twice, or not an error. The cause and the cure appear once, the headline says the attachment is not usable, and the attachment is made once the cause is cured (after the cooldown))', async () => {
     const project = await h.newProject(owner, 'Stubborn');
     const made = await attach(owner, project, 'postgres', ['stubborn_db']);
     const session = await caller(owner, agent, project);
@@ -650,11 +604,6 @@ describe('a broken attachment', () => {
 });
 
 describe('a start that cannot be made', () => {
-  // High tier (what the agent is told). Bug caught: a refusal (a service switched off, a version
-  // no longer allowed) or a daemon that answered nothing sensible headlined "running." or "stopped."
-  // with no error, the daemon's own line (its route, its container) shown to the agent, a refusal
-  // held back by the cooldown when the owner has cured it, and a daemon failure NOT cooled, so a
-  // looping agent keeps the instance's lock busy.
   test.each([
     {
       name: 'a service the owner switched off',
@@ -680,54 +629,54 @@ describe('a start that cannot be made', () => {
       problem: 'The hub could not start it. Try again later.',
       cooled: true,
     },
-  ] as const)('$name', async ({ name, headline, problem, cooled }) => {
-    const project = await h.newProject(owner, `Refused ${name}`);
-    const made = await attach(owner, project, 'postgres', ['refused_db']);
-    const session = await caller(owner, agent, project);
-    const door = await instances();
-    const { default: Setting } = await import('../database/models/ServiceSetting');
-    const inspect = /\/containers\/[^/]+\/json$/;
-    if (name === 'a service the owner switched off') {
-      await door.stop(made.instance.id).done;
-      await Setting.update({ enabled: false }, { where: { service: 'postgres' } });
-    } else if (name === 'a version no longer allowed') {
-      await door.stop(made.instance.id).done;
-      await Setting.update({ allowedVersions: ['17'] }, { where: { service: 'postgres' } });
-    } else if (name === 'a daemon that refuses the check') {
-      fake.behaviour.fail = { path: inspect, status: 500, message: 'boom in /var/lib/docker' };
-    } else {
-      fake.behaviour.fail = { path: inspect, status: 200, message: 'not a container' };
-    }
-    try {
-      const first = await session.call('mcp__hub__services_start');
-      const second = await session.call('mcp__hub__services_start');
-      expect([first.error, first.text.split('\n')[0], first.text.includes(problem)]).toEqual([
-        true,
-        headline,
-        true,
-      ]);
-      for (const hidden of ['boom', '/var/lib', 'not a container', 'GET /containers']) {
-        expect([hidden, first.text.includes(hidden)]).toEqual([hidden, false]);
+  ] as const)(
+    'High: $name (bug: a refusal (a service switched off, a version no longer allowed) or a daemon that answered nothing sensible headlined "running." or "stopped." with no error, the daemon\'s own line (its route, its container) shown to the agent, a refusal held back by the cooldown when the owner has cured it, and a daemon failure NOT cooled, so a looping agent keeps the instance\'s lock busy)',
+    async ({ name, headline, problem, cooled }) => {
+      const project = await h.newProject(owner, `Refused ${name}`);
+      const made = await attach(owner, project, 'postgres', ['refused_db']);
+      const session = await caller(owner, agent, project);
+      const door = await instances();
+      const { default: Setting } = await import('../database/models/ServiceSetting');
+      const inspect = /\/containers\/[^/]+\/json$/;
+      if (name === 'a service the owner switched off') {
+        await door.stop(made.instance.id).done;
+        await Setting.update({ enabled: false }, { where: { service: 'postgres' } });
+      } else if (name === 'a version no longer allowed') {
+        await door.stop(made.instance.id).done;
+        await Setting.update({ allowedVersions: ['17'] }, { where: { service: 'postgres' } });
+      } else if (name === 'a daemon that refuses the check') {
+        fake.behaviour.fail = { path: inspect, status: 500, message: 'boom in /var/lib/docker' };
+      } else {
+        fake.behaviour.fail = { path: inspect, status: 200, message: 'not a container' };
       }
-      // a refusal is told again as it is; a failure to reach the daemon waits out the cooldown
-      expect(second.text.includes('short cooldown')).toBe(cooled);
-    } finally {
-      fake.behaviour.fail = null;
-      await Setting.update(
-        { enabled: true, allowedVersions: null },
-        { where: { service: 'postgres' } },
+      try {
+        const first = await session.call('mcp__hub__services_start');
+        const second = await session.call('mcp__hub__services_start');
+        expect([first.error, first.text.split('\n')[0], first.text.includes(problem)]).toEqual([
+          true,
+          headline,
+          true,
+        ]);
+        for (const hidden of ['boom', '/var/lib', 'not a container', 'GET /containers']) {
+          expect([hidden, first.text.includes(hidden)]).toEqual([hidden, false]);
+        }
+        // a refusal is told again as it is; a failure to reach the daemon waits out the cooldown
+        expect(second.text.includes('short cooldown')).toBe(cooled);
+      } finally {
+        fake.behaviour.fail = null;
+        await Setting.update(
+          { enabled: true, allowedVersions: null },
+          { where: { service: 'postgres' } },
+        );
+      }
+      const cured = await session.call('mcp__hub__services_start');
+      expect([cured.error, cured.text.split('\n')[0]]).toEqual(
+        cooled ? [true, headline] : [false, 'Postgres 18: running.'],
       );
-    }
-    const cured = await session.call('mcp__hub__services_start');
-    expect([cured.error, cured.text.split('\n')[0]]).toEqual(
-      cooled ? [true, headline] : [false, 'Postgres 18: running.'],
-    );
-  });
+    },
+  );
 
-  // High tier (a looping agent holding a failing instance's lock). Bug caught: a tool that starts a
-  // crash-looping instance again on every call; a cooldown that holds the owner's Start button or
-  // a launch back, that never ends, or that still blames an instance the owner has since started.
-  test('a failed start is not tried again for a short cooldown, and the owner’s Start is not held', async () => {
+  test("High: a failed start is not tried again for a short cooldown, and the owner’s Start is not held (bug: a tool that starts a crash-looping instance again on every call; a cooldown that holds the owner's Start button or a launch back, that never ends, or that still blames an instance the owner has since started)", async () => {
     const project = await h.newProject(owner, 'Looping');
     const made = await attach(owner, project, 'postgres', ['looping_db']);
     const session = await caller(owner, agent, project);
@@ -767,10 +716,7 @@ describe('a start that cannot be made', () => {
 });
 
 describe('several instances in one call', () => {
-  // High tier (one door, shared). Bug caught: two sessions of one project, each starting the stopped
-  // instance on its own (two creates, two start hooks racing to provision the same user). The
-  // daemon sees one start; both callers get the outcome.
-  test('two sessions of one project calling at once share one start', async () => {
+  test('High: two sessions of one project calling at once share one start (bug: two sessions of one project, each starting the stopped instance on its own (two creates, two start hooks racing to provision the same user). The daemon sees one start; both callers get the outcome)', async () => {
     const project = await h.newProject(owner, 'Crowd');
     const made = await attach(owner, project, 'postgres', ['crowd_db']);
     const [one, two] = [await caller(owner, agent, project), await caller(owner, agent, project)];
@@ -793,11 +739,7 @@ describe('several instances in one call', () => {
     }
   });
 
-  // High tier. Bug caught: a mixed outcome (one instance running, one failed) answered as all
-  // started or all failed, or listed in the order the starts happened to finish: the answer is an
-  // error, says each instance's own outcome, and lists them in the attachments' order. Dragonfly's
-  // start fails while Postgres's is still held at the daemon, so it finishes first.
-  test('one running and one failed answer each, in the attachments’ order', async () => {
+  test("High: one running and one failed answer each, in the attachments’ order (bug: a mixed outcome (one instance running, one failed) answered as all started or all failed, or listed in the order the starts happened to finish: the answer is an error, says each instance's own outcome, and lists them in the attachments' order. Dragonfly's start fails while Postgres's is still held at the daemon, so it finishes first)", async () => {
     const project = await h.newProject(owner, 'Mixed');
     const db = await attach(owner, project, 'postgres', ['mixed_db']);
     const cache = await attach(owner, project, 'dragonfly');
@@ -809,7 +751,7 @@ describe('several instances in one call', () => {
     try {
       const pending = session.call('mcp__hub__services_start');
       await held.reached;
-      const failedFirst = await until(
+      const failedFirst = await holds(
         async () => (await door.find(cache.instance.id)).state === 'failed',
       );
       expect([failedFirst, held.open()]).toEqual([true, false]);
@@ -828,10 +770,7 @@ describe('several instances in one call', () => {
 });
 
 describe('what an answer may name', () => {
-  // High tier (addresses and users in a failed start's lines). Bug caught: a failed instance's last
-  // log lines handed to the agent with the server's address, the services host, the instance's
-  // published port or a project's user name in them, or with its own database names taken out.
-  test('a failed instance’s lines name no address, host, port or user', async () => {
+  test("High: a failed instance’s lines name no address, host, port or user (bug: a failed instance's last log lines handed to the agent with the server's address, the services host, the instance's published port or a project's user name in them, or with its own database names taken out)", async () => {
     const alpha = await h.newProject(owner, 'Alpha');
     const mine = await attach(owner, alpha, 'mysql', ['alpha_data']);
     const { port } = mine.instance;
@@ -856,12 +795,7 @@ describe('what an answer may name', () => {
     ).toEqual([]);
   });
 
-  // High tier (secrets and addresses). Bug caught: an attachment's stored failure holding the
-  // driver's own text ("connect ECONNREFUSED <address>:<port>", the admin user), shown to the owner
-  // and to the agent while the spec says an answer holds no address or user; and a free text a later
-  // change stores raw (an address, the services host, a port, another project's user) leaving the
-  // tool unscrubbed. A connection refused is stored as the plain cause; the tool scrubs the rest.
-  test('a connection refused is stored in words, and no answer holds an address, host, port or user', async () => {
+  test("High: a connection refused is stored in words, and no answer holds an address, host, port or user (bug: an attachment's stored failure holding the driver's own text (\"connect ECONNREFUSED <address>:<port>\", the admin user), shown to the owner and to the agent while the spec says an answer holds no address or user; and a free text a later change stores raw (an address, the services host, a port, another project's user) leaving the tool unscrubbed. A connection refused is stored as the plain cause; the tool scrubs the rest)", async () => {
     const project = await h.newProject(owner, 'Refusing');
     const other = await h.newProject(owner, 'Next door');
     const made = await attach(owner, project, 'postgres', ['refusing_db']);

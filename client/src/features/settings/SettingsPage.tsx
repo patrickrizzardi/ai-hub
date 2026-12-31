@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
@@ -10,8 +11,8 @@ import {
 } from '@shared/validation/HubSettings';
 
 import { Badge } from '@/components/ui/Badge';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageFailed } from '@/components/ui/PageFailed';
+import { PageLoading } from '@/components/ui/PageLoading';
 
 import { useSettings } from './api/queries';
 import { ChoiceSetting } from './components/ChoiceSetting';
@@ -80,18 +81,12 @@ export const SettingsPage = (): ReactElement => {
   if (settings.isPending) {
     return (
       <div className="flex h-full">
-        <Spinner className="m-auto" label="Loading the settings" />
+        <PageLoading label="Loading the settings" />
       </div>
     );
   }
   if (settings.isError) {
-    return (
-      <EmptyState
-        className="h-full"
-        title="The settings could not be loaded"
-        description={settings.error.message}
-      />
-    );
+    return <PageFailed what="settings" message={settings.error.message} />;
   }
   const view = settings.data;
   // an open editor that holds a change; one just opened, or put back, is not an edit yet
@@ -117,7 +112,7 @@ export const SettingsPage = (): ReactElement => {
           {unsaved === 0 ? null : (
             <span className="flex items-center gap-2 text-warn">
               <span aria-hidden="true" className="size-[7px] rounded-round bg-warn" />
-              {unsaved} {unsaved === 1 ? 'edit' : 'edits'} not saved
+              {plural(unsaved, 'edit')} not saved
             </span>
           )}
           <span>

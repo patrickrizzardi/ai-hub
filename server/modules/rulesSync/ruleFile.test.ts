@@ -209,9 +209,7 @@ describe('freeRulePath', () => {
 const LONG = 'x'.repeat(300);
 
 describe('readRuleFileCandidate and checkRuleFields', () => {
-  // Bug caught: an over-long description cut to fit instead of refused (the owner must fix it), or
-  // the file's own value lost so the card could not show it.
-  test('keeps a description over the limit as written and the library refuses it by field', () => {
+  test("High: keeps a description over the limit as written and the library refuses it by field (bug: an over-long description cut to fit instead of refused (the owner must fix it), or the file's own value lost so the card could not show it)", () => {
     const read = readRuleFileCandidate(
       `---\nname: big\ndescription: ${LONG}\n---\n\nBody\n`,
       '.claude/rules/big.md',
@@ -236,9 +234,7 @@ describe('readRuleFileCandidate and checkRuleFields', () => {
 });
 
 describe('rewriteRuleFields', () => {
-  // Bug caught: a rename that touches more than `name:` (the body, the other fields) so the pull
-  // request shows changes nobody asked for, or a rewrite the parser reads differently.
-  test('a rename changes only the name line and keeps the body and the other fields', () => {
+  test('High: a rename changes only the name line and keeps the body and the other fields (bug: a rename that touches more than `name:` (the body, the other fields) so the pull request shows changes nobody asked for, or a rewrite the parser reads differently)', () => {
     const text =
       '---\nname: deploy\ndescription: Steps to deploy\npaths:\n  - deploy/**\n---\n\n## Deploy\n\n- keep   this  spacing\n';
     const rewritten = rewriteRuleFields(text, { name: 'deploy-staging' });

@@ -34,6 +34,7 @@ import type { SessionRuns } from '../../../shared/validation/Run';
 import type { Transcript } from '../../../shared/validation/Transcript';
 import type { SuggestionTexts } from '../../../shared/validation/SuggestionTexts';
 import type { AuthedContext } from '../hooks/auth';
+import { stringParam } from './params';
 
 // /sessions: read only, but for the hand-over and the owner's edit (PATCH /sessions/:id renames or retires one). A session is created by its first message on the
 // websocket (modules/sessions/dispatch.ts), and this is where a client reloads what it missed while
@@ -66,7 +67,7 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
   });
 
   api.get('/sessions/:id', async (ctx: AuthedContext): Promise<SessionView> =>
-    findSession(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+    findSession(ctx.state.userId, stringParam(ctx)),
   );
 
   api.patch('/sessions', async (ctx: AuthedContext): Promise<SessionBulkRetireResult> =>
@@ -75,54 +76,54 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
 
   // rename and retire, the owner's own bookkeeping (modules/sessions/sessionEdit.ts)
   api.patch('/sessions/:id', async (ctx: AuthedContext): Promise<SessionView> =>
-    editSession(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+    editSession(ctx.state.userId, stringParam(ctx), ctx.request.body),
   );
 
   api.patch('/sessions/:id/account', async (ctx: AuthedContext): Promise<SessionView> =>
-    pinSessionAccount(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+    pinSessionAccount(ctx.state.userId, stringParam(ctx), ctx.request.body),
   );
 
   api.get('/sessions/:id/children', async (ctx: AuthedContext): Promise<Array<SessionView>> =>
-    findChildren(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+    findChildren(ctx.state.userId, stringParam(ctx)),
   );
 
   api.get('/sessions/:id/tree', async (ctx: AuthedContext): Promise<Array<SessionTreeEntry>> =>
-    findTree(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+    findTree(ctx.state.userId, stringParam(ctx)),
   );
 
   api.get('/sessions/:id/checklist', async (ctx: AuthedContext): Promise<SessionChecklist> =>
-    findChecklist(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+    findChecklist(ctx.state.userId, stringParam(ctx)),
   );
 
   api.get('/sessions/:id/messages', async (ctx: AuthedContext): Promise<Transcript> =>
-    findTranscript(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
+    findTranscript(ctx.state.userId, stringParam(ctx), ctx.request.query),
   );
 
   api.get('/sessions/:id/suggestion-texts', async (ctx: AuthedContext): Promise<SuggestionTexts> =>
-    findSuggestionTexts(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
+    findSuggestionTexts(ctx.state.userId, stringParam(ctx), ctx.request.query),
   );
 
   // the session's runs, newest first, in pages
   api.get('/sessions/:id/runs', async (ctx: AuthedContext): Promise<SessionRuns> =>
-    findSessionRuns(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
+    findSessionRuns(ctx.state.userId, stringParam(ctx), ctx.request.query),
   );
 
   api.get(
     '/sessions/:id/context-breakdown',
     async (ctx: AuthedContext): Promise<ContextBreakdown> =>
-      findSessionContext(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+      findSessionContext(ctx.state.userId, stringParam(ctx)),
   );
 
   api.post('/sessions/:id/handover', async (ctx: AuthedContext): Promise<SessionView> =>
-    handOverSession(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+    handOverSession(ctx.state.userId, stringParam(ctx), ctx.request.body),
   );
 
   api.delete('/sessions/:id/handover', async (ctx: AuthedContext): Promise<SessionView> =>
-    takeBackSession(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+    takeBackSession(ctx.state.userId, stringParam(ctx)),
   );
 
   api.post('/sessions/:id/hand-off', async (ctx: AuthedContext): Promise<SessionView> => {
-    const sessionId = ctx.request.params?.['id'] ?? '';
+    const sessionId = stringParam(ctx);
     await requestHandOff(ctx.state.userId, sessionId);
     return findSession(ctx.state.userId, sessionId);
   });
@@ -130,12 +131,12 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
   api.get(
     '/sessions/:id/handover-receivers',
     async (ctx: AuthedContext): Promise<HandoverReceivers> =>
-      findHandoverReceivers(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+      findHandoverReceivers(ctx.state.userId, stringParam(ctx)),
   );
 
   // each API request of the session with its prompt-cache numbers, in pages
   api.get('/sessions/:id/requests', async (ctx: AuthedContext): Promise<SessionRequests> =>
-    findSessionRequests(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
+    findSessionRequests(ctx.state.userId, stringParam(ctx), ctx.request.query),
   );
 
   registerSessionPullRoutes(api);

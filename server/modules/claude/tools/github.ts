@@ -1,8 +1,8 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { runTool, signalOf } from './contract';
+import { branchField, runTool, signalOf, readOnly } from './contract';
 import type { HubOps } from './contract';
-import { reasonField } from './git';
+import { hubWrittenReasonField } from './git';
 import { OWNER_READS } from '../../../../shared/ownerText';
 import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
 
@@ -65,9 +65,6 @@ export const CI_RERUN_FAILED_DESCRIPTION = `Ask GitHub to rerun the failed jobs 
 
 const number = z.number().int().positive();
 
-const branchField = (whose: string, left: string): z.ZodOptional<z.ZodString> =>
-  z.string().min(1).max(200).optional().describe(`${whose}; ${left}`);
-
 const baseChoice = { base: z.string().min(1).max(200).optional() };
 
 const ownBranchOrNamed = {
@@ -78,25 +75,23 @@ const ownBranchOrNamed = {
 const prCreate = {
   title: z.string().min(1).max(256).describe('The title'),
   body: z.string().max(60_000).describe(`The pull request's body. ${OWNER_READS}`),
-  base: z
-    .string()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe(
+  base: branchField({
+    describe:
       "The branch to merge into; left out, the base of the worktree that holds the head branch, else the repository's default branch",
-    ),
+    optional: true,
+  }),
   draft: z
     .boolean()
     .optional()
     .describe(
       'false opens it ready for review; left out, a draft: the hub never merges a draft, so take it out of draft (pr_update readyForReview) when its work is done',
     ),
-  branch: branchField(
-    "The head branch: any branch pushed to the project's repository, wherever it is checked out (one your own worktree does not hold is refused when it is the default or a protected branch)",
-    "left out, your own worktree's branch (refused when you have no worktree)",
-  ),
-  reason: reasonField,
+  branch: branchField({
+    describe:
+      "The head branch: any branch pushed to the project's repository, wherever it is checked out (one your own worktree does not hold is refused when it is the default or a protected branch); left out, your own worktree's branch (refused when you have no worktree)",
+    optional: true,
+  }),
+  reason: hubWrittenReasonField,
 };
 
 const prNumber = {
@@ -132,7 +127,7 @@ const prMerge = {
     .optional()
     .describe('How to merge; left out, the first of squash, merge, rebase the repository allows'),
   deleteBranch: z.boolean().optional().describe('false keeps the branch on GitHub; left out, true'),
-  reason: reasonField,
+  reason: hubWrittenReasonField,
 };
 
 const issueNumber = { number: number.describe("The issue's number") };
@@ -162,7 +157,7 @@ const issueCreate = {
     .max(20)
     .optional()
     .describe('Label names, sent to GitHub as given; left out or empty, none'),
-  reason: reasonField,
+  reason: hubWrittenReasonField,
 };
 
 const ciLogs = {
@@ -235,7 +230,7 @@ const runNaming = {
     .regex(WORKFLOW_NAME)
     .optional()
     .describe('With branch: the workflow file or id'),
-  branch: z.string().min(1).max(200).optional().describe('With workflow: the branch the run is on'),
+  branch: branchField({ describe: 'With workflow: the branch the run is on', optional: true }),
 };
 
 const workflowDispatch = {
@@ -265,10 +260,8 @@ const workflowDispatch = {
     .describe(
       "The workflow's inputs by name; left out, none (GitHub then uses each input's own default)",
     ),
-  reason: reasonField,
+  reason: hubWrittenReasonField,
 };
-
-const readOnly = { annotations: { readOnlyHint: true } };
 
 export const prCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof prCreate>> =>
   tool('pr_create', PR_CREATE_DESCRIPTION, prCreate, async (input) =>

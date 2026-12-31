@@ -1,10 +1,11 @@
 import TaskTodo from '../../database/models/TaskTodo';
 import type { TaskTodoRemoved, TaskTodoView } from '../../../shared/validation/Board';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { BoardError } from './errors';
 import { viewOfTodo } from './views';
 import { inBoardTransaction, lockTask } from './write';
 import type { Write } from './write';
+import { findOwned } from '../findOwned';
 
 /*
  * A card's checklist. A todo write publishes the todo only: it does not touch the card's row, so it
@@ -33,13 +34,16 @@ export const addTodo = async (
     );
   });
   const row = viewOfTodo(todo);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'taskTodo', row });
+  publishRow(userId, 'taskTodo', row);
   return row;
 };
 
 const findTodo = async (userId: number, id: number): Promise<TaskTodo> => {
-  const todo = await TaskTodo.findOne({ where: { id, userId } });
-  if (todo === null) throw new BoardError('Todo not found', 'notFound');
+  const todo = await findOwned(
+    TaskTodo,
+    { id, userId },
+    () => new BoardError('Todo not found', 'notFound'),
+  );
   return todo;
 };
 
@@ -55,7 +59,7 @@ export const changeTodo = async (
     ...(input.position === undefined ? {} : { position: input.position }),
   });
   const row = viewOfTodo(todo);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'taskTodo', row });
+  publishRow(userId, 'taskTodo', row);
   return row;
 };
 
@@ -63,7 +67,7 @@ export const removeTodo = async (userId: number, id: number): Promise<TaskTodoRe
   const todo = await findTodo(userId, id);
   await todo.destroy();
   const row = { id: todo.id, taskId: todo.taskId };
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'taskTodoRemoved', row });
+  publishRow(userId, 'taskTodoRemoved', row);
   return row;
 };
 
@@ -133,7 +137,7 @@ export const applyTodoChanges = async (
 };
 
 export const publishTodos = (userId: number, todos: ReadonlyArray<TaskTodoView>): void => {
-  for (const row of todos) publishRowUpdated(userId, { type: 'rowUpdated', kind: 'taskTodo', row });
+  for (const row of todos) publishRow(userId, 'taskTodo', row);
 };
 
 // A card's checklist in order.

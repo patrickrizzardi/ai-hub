@@ -24,7 +24,8 @@ import { finishExperiment } from './experimentCommit';
 import type { ChatAsk } from './owner';
 import { finishRapid, runProject } from './rapid';
 import { finishStrategic } from './strategicCommit';
-import { CARD_STEPS, clipped } from './steps';
+import { clipped } from '../clipText';
+import { CARD_STEPS } from './steps';
 
 /*
  * What a guided session does when a sequence has nothing it needs left open (sessions.ts advance),

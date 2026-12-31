@@ -59,9 +59,6 @@ const noProject = (
 
 const ids = (...ns: Array<number>): Array<string> => ns.map(uuid);
 
-// Bug: a wrong lead (the user's own agent, a worker, a second tree missing) draws the wrong chart,
-// or puts a session under a lead it does not belong to. Tier: High (the lead rule is the chart's
-// whole structure, pure and table-driven).
 const rows: Array<[string, Array<SessionView>, Array<{ lead: number; members: Array<number> }>]> = [
   [
     'a session with no project is never a lead, and is no tree',
@@ -130,19 +127,19 @@ const rows: Array<[string, Array<SessionView>, Array<{ lead: number; members: Ar
   ],
 ];
 
-test.each(rows)('buildTrees: %s', (_name, sessions, expected) => {
-  const trees = buildTrees(sessions).map((tree) => ({
-    lead: tree.leadId,
-    members: tree.nodes.map((node) => node.session.id),
-  }));
-  expect(trees).toEqual(expected.map((e) => ({ lead: uuid(e.lead), members: ids(...e.members) })));
-});
+test.each(rows)(
+  "High: buildTrees: %s (bug: a wrong lead (the user's own agent, a worker, a second tree missing) draws the wrong chart, or puts a session under a lead it does not belong to)",
+  (_name, sessions, expected) => {
+    const trees = buildTrees(sessions).map((tree) => ({
+      lead: tree.leadId,
+      members: tree.nodes.map((node) => node.session.id),
+    }));
+    expect(trees).toEqual(
+      expected.map((e) => ({ lead: uuid(e.lead), members: ids(...e.members) })),
+    );
+  },
+);
 
-// Bug: a project's Sessions tab that lists only what the owner started hides every lead an agent
-// dispatched into it, or lists anything below the highest session of the project (a dispatch of its
-// own, or a later session of the chain that comes back into it) or a verifier as a row. Chief's
-// rule: a session shows when it is in the project and no dispatcher above it, retired ones included,
-// is. Tier: High (pure row selection, table-driven).
 const leadRows: Array<[string, Array<SessionView>, Array<number>]> = [
   [
     'a chief of staff with no project dispatching into the project: one row, the dispatch',
@@ -201,13 +198,14 @@ const leadRows: Array<[string, Array<SessionView>, Array<number>]> = [
   ],
 ];
 
-test.each(leadRows)('projectLeads: %s', (_name, sessions, expected) => {
-  expect(projectLeads(sessions, 7).map((lead) => lead.id)).toEqual(ids(...expected));
-});
+test.each(leadRows)(
+  "High: projectLeads: %s (bug: a project's Sessions tab that lists only what the owner started hides every lead an agent dispatched into it, or lists anything below the highest session of the project (a dispatch of its own, or a later session of the chain that comes back into it) or a verifier as a row. Chief's rule: a session shows when it is in the project and no dispatcher above it, retired ones included, is)",
+  (_name, sessions, expected) => {
+    expect(projectLeads(sessions, 7).map((lead) => lead.id)).toEqual(ids(...expected));
+  },
+);
 
-// Bug: a consult question's session drawn on a delegate line (wrong colour, wrong side of the tree).
-// Tier: High (same pure structure; one case for the line a node hangs off).
-test('buildTrees: a consult session hangs off its asker by a consult line', () => {
+test("High: buildTrees: a consult session hangs off its asker by a consult line (bug: a consult question's session drawn on a delegate line (wrong colour, wrong side of the tree))", () => {
   const [tree] = buildTrees([
     session(1, 7, null),
     session(2, 7, 1, 'consult'),
@@ -224,9 +222,6 @@ test('buildTrees: a consult session hangs off its asker by a consult line', () =
 
 const orphan = (id: number, parent: number | null): SessionView => session(id, null, parent);
 
-// Bug: the chief of staff is missing above the trees it started, is drawn over a project it was not
-// above, is flattened into the project trees, or an orphan (project deleted) is drawn as one.
-// Tier: High (which sessions head the chart's top row is its structure, pure and table-driven).
 const chiefRows: Array<
   [
     string,
@@ -283,30 +278,30 @@ const chiefRows: Array<
   ],
 ];
 
-test.each(chiefRows)('buildChiefs: %s', (_name, sessions, only, expected) => {
-  const trees = buildTrees(sessions).filter(
-    (tree) => only === undefined || tree.projectId === only,
-  );
-  const chiefs = buildChiefs(sessions, trees, () => true, { treeless: only === undefined }).map(
-    (chief) => ({
-      chief: chief.session.id,
-      parent: chief.parentId,
-      leads: [...chief.leadIds],
-    }),
-  );
-  expect(chiefs).toEqual(
-    expected.map((e) => ({
-      chief: uuid(e.chief),
-      parent: e.parent === null ? null : uuid(e.parent),
-      leads: ids(...e.leads),
-    })),
-  );
-});
+test.each(chiefRows)(
+  'High: buildChiefs: %s (bug: the chief of staff is missing above the trees it started, is drawn over a project it was not above, is flattened into the project trees, or an orphan (project deleted) is drawn as one)',
+  (_name, sessions, only, expected) => {
+    const trees = buildTrees(sessions).filter(
+      (tree) => only === undefined || tree.projectId === only,
+    );
+    const chiefs = buildChiefs(sessions, trees, () => true, { treeless: only === undefined }).map(
+      (chief) => ({
+        chief: chief.session.id,
+        parent: chief.parentId,
+        leads: [...chief.leadIds],
+      }),
+    );
+    expect(chiefs).toEqual(
+      expected.map((e) => ({
+        chief: uuid(e.chief),
+        parent: e.parent === null ? null : uuid(e.parent),
+        leads: ids(...e.leads),
+      })),
+    );
+  },
+);
 
-// Bug: a run with no project anywhere (a chief of staff dispatching no-project agents) missing from
-// the chart, which then says nothing is running while it runs (seen live), or kept up after
-// everything in it went quiet. Tier: High (which sessions the chart draws).
-test('buildChiefs: a chief with no tree is drawn with its kids while it or one of them is shown', () => {
+test('High: buildChiefs: a chief with no tree is drawn with its kids while it or one of them is shown (bug: a run with no project anywhere (a chief of staff dispatching no-project agents) missing from the chart, which then says nothing is running while it runs (seen live), or kept up after everything in it went quiet)', () => {
   const sessions = [
     noProject(1, null),
     noProject(2, 1),
@@ -332,10 +327,7 @@ test('buildChiefs: a chief with no tree is drawn with its kids while it or one o
   ]);
 });
 
-// Bug: a no-project session that sits below a chief and started no lead (a consultant, a specialist)
-// is left off the chart, or an old finished one stays up for good, or a no-project session in a
-// project's tree is drawn a second time as a chief. Tier: High (which sessions the chart draws).
-test('buildChiefs: a no-project child of a chief is shown below it while it or anything under it is shown', () => {
+test("High: buildChiefs: a no-project child of a chief is shown below it while it or anything under it is shown (bug: a no-project session that sits below a chief and started no lead (a consultant, a specialist) is left off the chart, or an old finished one stays up for good, or a no-project session in a project's tree is drawn a second time as a chief)", () => {
   const sessions = [
     noProject(1, null),
     session(2, 7, 1),
@@ -362,9 +354,6 @@ test('buildChiefs: a no-project child of a chief is shown below it while it or a
   ]);
 });
 
-// Bug: a dispatch into another project leaves the two trees side by side with no line between them,
-// or a lead under a chief gets a second line, or a line runs to a tree that is not shown. Tier: High
-// (which lines the chart draws, pure and table-driven).
 const linkRows: Array<
   [
     string,
@@ -400,18 +389,19 @@ const linkRows: Array<
   ],
 ];
 
-test.each(linkRows)('buildLinks: %s', (_name, sessions, only, expected) => {
-  const trees = buildTrees(sessions).filter(
-    (tree) => only === undefined || tree.projectId === only,
-  );
-  expect(buildLinks(sessions, trees)).toEqual(
-    expected.map((e) => ({ from: uuid(e.from), to: uuid(e.to), via: e.via })),
-  );
-});
+test.each(linkRows)(
+  'High: buildLinks: %s (bug: a dispatch into another project leaves the two trees side by side with no line between them, or a lead under a chief gets a second line, or a line runs to a tree that is not shown)',
+  (_name, sessions, only, expected) => {
+    const trees = buildTrees(sessions).filter(
+      (tree) => only === undefined || tree.projectId === only,
+    );
+    expect(buildLinks(sessions, trees)).toEqual(
+      expected.map((e) => ({ from: uuid(e.from), to: uuid(e.to), via: e.via })),
+    );
+  },
+);
 
-// Bug: the Activity bar listing a finished subtree above a running one, or a child separated from
-// its dispatcher. Tier: Low (the user asked for this ordering).
-test('orderByActivity puts running trees and branches first, each child after its parent', () => {
+test('Low: orderByActivity puts running trees and branches first, each child after its parent (bug: the Activity bar listing a finished subtree above a running one, or a child separated from its dispatcher)', () => {
   const done = (s: SessionView): SessionView => ({ ...s, state: 'idle', lastOutcome: 'finished' });
   const finishedTree = [done(session(1, 7, null)), done(session(2, 7, 1))];
   // a finished lead whose later child still runs ranks as running, above the finished branch

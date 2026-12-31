@@ -27,13 +27,9 @@ const step: Step = {
     fixture.session = await newSession(db, { accountId: account, userId: fixture.user });
   },
 
-  // Bug caught: a kind or title outside its limits stored; an artifact naming another user's
-  // project or agent; two rows for one version, or content over 2 MB; a mark on a version that does
-  // not exist, a shape that is not one of the four types or has no points, a snippet past 200
-  // characters, a sending session with no time; a deleted project, session or agent taking the
-  // artifact (or its versions) with it, or leaving a dangling id; a deleted artifact leaving
-  // versions or marks.
-  afterUp: async (db) => {
+  afterUp: async function highArtifactRulesBrokenOrCrossUserArtifactOrDuplicateVersionOrBadMark(
+    db,
+  ) {
     const { user, other, project, agent, session, otherAgent } = fixture;
     await db.probe(async (q) => {
       const insertArtifact = async (fields: Record<string, unknown>): Promise<string | null> => {
@@ -150,8 +146,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that leaves one of the three tables behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesOneOfThreeTablesBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."tables"

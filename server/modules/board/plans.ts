@@ -18,6 +18,7 @@ import { BoardError } from './errors';
 import { publishPlan, tellFinished } from './planEvents';
 import { pageOfPlan } from './views';
 import { defined } from './write';
+import { findOwned } from '../findOwned';
 
 export { onPlanFinished, publishPlan, tellFinished } from './planEvents';
 export type { FinishedPlan } from './planEvents';
@@ -322,8 +323,11 @@ export const updatePlan = async (
 };
 
 export const findPlan = async (userId: number, id: number): Promise<BoardPlanPageView> => {
-  const plan = await BoardPlan.findOne({ where: { id, userId } });
-  if (plan === null) throw new BoardError('Plan not found', 'notFound');
+  const plan = await findOwned(
+    BoardPlan,
+    { id, userId },
+    () => new BoardError('Plan not found', 'notFound'),
+  );
   return pageOf(plan);
 };
 

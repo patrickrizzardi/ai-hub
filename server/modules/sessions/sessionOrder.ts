@@ -1,9 +1,10 @@
+import { keyedQueue } from './keyedQueue';
 import { holdSession } from './turns';
 
 // Each session's messages, one after another in the order they arrived, keyed by user and session.
-const queues = new Map<string, Promise<void>>();
+const sessionQueue = keyedQueue<string>();
 
-export const deliveriesInFlight = (): Array<Promise<void>> => [...queues.values()];
+export const deliveriesInFlight = (): Array<Promise<void>> => sessionQueue.all();
 
 /*
  * Runs `work` once every earlier message of the session has been handed over, so a slow pick for
@@ -19,13 +20,7 @@ export const inSessionOrder = async <T>(
 ): Promise<T> => {
   const key = `${userId}:${sessionId.toLowerCase()}`;
   const release = holdSession(sessionId.toLowerCase());
-  const result = (queues.get(key) ?? Promise.resolve()).then(work);
+  const result = sessionQueue.run(key, work);
   result.then(release, release);
-  const settled = (): void => undefined;
-  // the queue's last link forgets the key once it settles, unless a later message has joined
-  const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (queues.get(key) === tail) queues.delete(key);
-  });
-  queues.set(key, tail);
   return result;
 };

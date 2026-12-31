@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, RefObject } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
@@ -7,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { useOrg } from '@/features/org/api/queries';
 import type { Running } from '@/features/org/running/useRunning';
@@ -15,7 +17,7 @@ import { usePauseAll } from '@/features/pauseAll/api/pauseAll';
 import { useProjectLeads } from '@/features/sessions/api/boundedReads';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { inBackground } from '@/lib/background';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { describeFailure } from '@/lib/failure';
 
 import { useProjectArtifacts } from '../artifacts/api/queries';
@@ -50,7 +52,8 @@ import { activityByProject, quietProject } from './projectActivity';
 import { ProjectHeader } from './ProjectHeader';
 import { newestLead } from './leadSession';
 import type { RailControls } from './ProjectRail';
-import { initialRail, ProjectRail, projectsNeedingYou, railRows, shortPlace } from './ProjectRail';
+import { initialRail, ProjectRail, projectsNeedingYou, railRows } from './ProjectRail';
+import { shortPlace } from './ProjectRow';
 import { CentreNote } from './CentreNote';
 import { ProjectCredentials } from './ProjectCredentials';
 import { ProjectGit } from './ProjectGit';
@@ -144,7 +147,7 @@ const NoProject = ({
   if (projects === undefined) {
     return (
       <Panel aria-label="Project">
-        <Spinner className="m-auto" label="Loading the projects" />
+        <PageLoading label="Loading the projects" />
       </Panel>
     );
   }
@@ -263,9 +266,6 @@ const SectionTabs = ({
     </TabsList>
   );
 };
-
-/** The width at and below which the Editor is a note: Chief's decision, phone width. */
-const PHONE_QUERY = '(max-width: 760px)';
 
 // a section kept mounted while another shows, so a switch keeps the picked plan, the open card and
 // the Library's filters where they were
@@ -443,8 +443,6 @@ const ProjectWorkspace = ({
   );
 };
 
-const counted = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
-
 /**
  * What the delete takes with it from the Library, as a sentence: "Its 2 rules and 1 runbook are
  * deleted with it." Nothing when it has none; while the count is on its way, or could not be read,
@@ -455,8 +453,8 @@ const goesWith = (counts: { rules: number; runbooks: number } | undefined): stri
     return ' Any rules and runbooks that belong to it are deleted with it.';
   }
   const parts = [
-    ...(counts.rules > 0 ? [counted(counts.rules, 'rule')] : []),
-    ...(counts.runbooks > 0 ? [counted(counts.runbooks, 'runbook')] : []),
+    ...(counts.rules > 0 ? [plural(counts.rules, 'rule')] : []),
+    ...(counts.runbooks > 0 ? [plural(counts.runbooks, 'runbook')] : []),
   ];
   if (parts.length === 0) {
     return '';

@@ -1,17 +1,15 @@
-import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
 
 import { holdReadsUntilSocketOpens, releaseReads } from '@/lib/socketGate';
 
 import { fakeSessionsServer, rootId, SessionsHarness } from './testServer';
+import { testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
 test('Medium: a session opened from its link shows the placeholder "agent" until the socket opens and releases the agents list', async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = testQueryClient();
   holdReadsUntilSocketOpens(client, 'inbox');
   const server = fakeSessionsServer();
   render(

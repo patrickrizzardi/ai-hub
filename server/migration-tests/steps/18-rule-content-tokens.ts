@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import type { Queries } from '../db';
+import type { Db, Queries } from '../db';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
 
@@ -32,6 +32,23 @@ const rename = async (q: Queries, table: 'rules' | 'runbooks', name: string): Pr
   ]);
 };
 
+const highRuleCountsOnContentAloneSurviveOrRunbookCountsThrownAway = async (
+  db: Db,
+): Promise<void> => {
+  expect(await counts(db, 'rules')).toEqual({ headerTokens: 5, contentTokens: null });
+  expect(await counts(db, 'runbooks')).toEqual({ headerTokens: 5, contentTokens: 50 });
+};
+
+const highRenamedRuleKeepsOldCountOrRunbookLosesBodyCount = async (db: Db): Promise<void> => {
+  await db.probe(async (q) => {
+    await measureBoth(q);
+    await rename(q, 'rules', 'r2');
+    await rename(q, 'runbooks', 'b2');
+    expect(await counts(q, 'rules')).toEqual({ headerTokens: null, contentTokens: null });
+    expect(await counts(q, 'runbooks')).toEqual({ headerTokens: null, contentTokens: 50 });
+  });
+};
+
 const step: Step = {
   // The up nulls every rule's count (measured on the content alone) for the worker to measure again,
   // and makes the reset trigger's function also null it on a rename.
@@ -55,25 +72,11 @@ const step: Step = {
   },
 
   afterUp: async (db) => {
-    // Bug caught: rule counts measured on the content alone surviving the migration, so they never
-    // describe the text sent (the worker only measures nulls), or runbook counts thrown away for no
-    // reason.
-    expect(await counts(db, 'rules')).toEqual({ headerTokens: 5, contentTokens: null });
-    expect(await counts(db, 'runbooks')).toEqual({ headerTokens: 5, contentTokens: 50 });
-
-    // Bug caught: a renamed rule keeping the content count of its old name, or a renamed runbook
-    // losing a body count its name is not part of.
-    await db.probe(async (q) => {
-      await measureBoth(q);
-      await rename(q, 'rules', 'r2');
-      await rename(q, 'runbooks', 'b2');
-      expect(await counts(q, 'rules')).toEqual({ headerTokens: null, contentTokens: null });
-      expect(await counts(q, 'runbooks')).toEqual({ headerTokens: null, contentTokens: 50 });
-    });
+    await highRuleCountsOnContentAloneSurviveOrRunbookCountsThrownAway(db);
+    await highRenamedRuleKeepsOldCountOrRunbookLosesBodyCount(db);
   },
 
-  // Bug caught: a down migration that fails or leaves the new trigger behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLeavesTriggerBehind(db) {
     await db.probe(async (q) => {
       await measureBoth(q);
       await rename(q, 'rules', 'r3');

@@ -1,3 +1,4 @@
+import { capitalise } from '@/lib/words';
 import { modelCallPurpose } from '@shared/validation/ModelCall';
 import type { UsageRangeName } from '@shared/validation/UsageStats';
 
@@ -48,9 +49,7 @@ const namedWhen: Readonly<Record<UsageRangeName, string>> = {
 
 export const namingNoneLine = (range: UsageRangeName, namingOn: boolean | null): string => {
   const none = namedWhen[range];
-  return namingOn === false
-    ? `Session naming is off, so ${none}.`
-    : `${none.charAt(0).toUpperCase()}${none.slice(1)}.`;
+  return namingOn === false ? `Session naming is off, so ${none}.` : `${capitalise(none)}.`;
 };
 
 export const namingSettingName = 'Name new sessions with Haiku';

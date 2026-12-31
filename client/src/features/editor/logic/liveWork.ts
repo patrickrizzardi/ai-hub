@@ -7,6 +7,8 @@ import type {
 } from '@shared/validation/LiveWork';
 import { PRESENCE_HOLD_MS, WRITE_METER_BUCKETS } from '@shared/validation/LiveWork';
 
+import { newestOf } from '@/lib/sort';
+
 /*
  * How the Editor reads the hub's live work feed (shared/validation/LiveWork.ts): the pushes that
  * patch the last snapshot, how long a presence marker shows, and the figures a channel strip draws.
@@ -68,9 +70,10 @@ export const presenceNow = (
 ): PresenceEntry | undefined => {
   const mine = activePresence(entries, now).filter((entry) => entry.worktreeId === worktreeId);
   const newest = (kind: PresenceEntry['kind']): PresenceEntry | undefined =>
-    mine
-      .filter((entry) => entry.kind === kind)
-      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+    newestOf(
+      mine.filter((entry) => entry.kind === kind),
+      (entry) => entry.at,
+    );
   return newest('editing') ?? newest('reading');
 };
 
@@ -82,9 +85,10 @@ export const lastPresence = (
   entries: ReadonlyArray<PresenceEntry>,
   worktreeId: number,
 ): PresenceEntry | undefined =>
-  entries
-    .filter((entry) => entry.worktreeId === worktreeId)
-    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  newestOf(
+    entries.filter((entry) => entry.worktreeId === worktreeId),
+    (entry) => entry.at,
+  );
 
 export interface LineCounts {
   readonly additions: number;
@@ -149,9 +153,10 @@ export const lastWrite = (
   worktreeId: number,
   now: number,
 ): { readonly secondsAgo: number; readonly path: string } | null => {
-  const [newest] = entries
-    .filter((entry) => entry.worktreeId === worktreeId && entry.kind === 'editing')
-    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const newest = newestOf(
+    entries.filter((entry) => entry.worktreeId === worktreeId && entry.kind === 'editing'),
+    (entry) => entry.at,
+  );
   return newest === undefined
     ? null
     : {

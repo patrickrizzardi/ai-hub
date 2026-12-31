@@ -69,11 +69,9 @@ const step: Step = {
     fixture.stranger = await newWorld(db, 'stranger');
   },
 
-  // Bug caught: a card naming another user's agent, session, plan or dependency (a key without
-  // userId); a blocked card with no reason, or a reason on a card that is not blocked; an accepted
-  // session on a card that is not inProgress; trigger fields with no trigger kind; a card
-  // depending on itself; a status or enum outside its list let in.
-  afterUp: async (db) => {
+  afterUp: async function highCardAcrossUsersOrInconsistentBlockedAcceptedTriggerOrSelfDependency(
+    db,
+  ) {
     await db.probe(async (q) => {
       const { owner, stranger } = fixture;
       const theirPlan = await insertId(q, 'boardPlans', { userId: stranger.user, title: 'P' });
@@ -187,10 +185,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: deleting a card's agent, session or plan deleting the card (instead of nulling its
-  // own column), deleting the card a trigger waits for deleting the parked card, deleting a card
-  // leaving its todos, dependencies or history, deleting the user leaving rows.
-  atLatest: async (db) => {
+  atLatest: async function highDeleteCascadesWrongWayOrLeavesTodosDependenciesHistory(db) {
     await db.probe(async (q) => {
       const { owner } = fixture;
       const plan = await insertId(q, 'boardPlans', {
@@ -258,9 +253,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a table or column behind, or drops the agents and hub
-  // settings row beside them.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableOrColumnOrDropsNeighbours(db) {
     for (const table of TABLES) expect(await exists(db, table)).toBe(false);
     expect(
       await db.rows(

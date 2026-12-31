@@ -87,14 +87,7 @@ const summaryOf = async (world: World, range: UsageRangeName = 'all') => {
 const tokensByKey = (rows: Array<{ key: string; tokens: number }>): Record<string, number> =>
   Object.fromEntries(rows.map((row) => [row.key, row.tokens]));
 
-/*
- * One card worked on the first account and verified on the second, a chat of each account, an agent
- * that ran on both, a plan whose planning chat ran on the second, and a session of no agent on the
- * first. Bug caught: a row of one account counted on the other (in a tile, a lens row, an outside
- * total or a detail), a card that ran on two accounts shown whole on each or on only one, or a lens
- * whose column no longer adds up to its own account's Tokens tile.
- */
-test('each account counts its own rows, and every lens adds up to its own Tokens tile', async () => {
+test("High: each account counts its own rows, and every lens adds up to its own Tokens tile (bug: a row of one account counted on the other (in a tile, a lens row, an outside total or a detail), a card that ran on two accounts shown whole on each or on only one, or a lens whose column no longer adds up to its own account's Tokens tile)", async () => {
   const { first, second } = await twoAccounts();
   const coder = await h.newAgent(first.userId, { name: 'coder' });
   const ux = await h.newAgent(first.userId, { name: 'ux' });
@@ -205,11 +198,6 @@ describe("each account's week", () => {
     second: at('2026-11-11T18:00:00.000Z'),
   };
 
-  /*
-   * In each case the other account reported last. Bug caught, one per case: the week anchored to
-   * whichever account reported last (the other account's reset) instead of the account's own; an
-   * account with no report of its own borrowing the other's reset instead of the last 7 days.
-   */
   const cases: Array<{ name: string; account: 'first' | 'second'; from: string }> = [
     {
       name: 'the default account resets Monday 00:00',
@@ -223,7 +211,7 @@ describe("each account's week", () => {
     },
   ];
   for (const c of cases) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: the week anchored to whichever account reported last (the other account's reset) instead of the account's own; an account with no report of its own borrowing the other's reset instead of the last 7 days)`, async () => {
       const two = await twoAccounts();
       const other = c.account === 'first' ? 'second' : 'first';
       await weekly(two[c.account], before(NOW, 3 * HOUR), resets[c.account]);
@@ -247,9 +235,7 @@ describe("each account's week", () => {
   });
 });
 
-// Bug caught: the current week, the list of reports or the 5-hour and weekly figures taken from the
-// default account (or from whichever reported last) on the second account's page.
-test('each account has its own current week, reports and plan-limit figures', async () => {
+test("High: each account has its own current week, reports and plan-limit figures (bug: the current week, the list of reports or the 5-hour and weekly figures taken from the default account (or from whichever reported last) on the second account's page)", async () => {
   const { first, second } = await twoAccounts();
   const resets = at('2026-11-16T00:00:00.000Z');
   for (let i = 0; i < 5; i++) {
@@ -290,9 +276,7 @@ describe('the endpoints', () => {
   const path = (route: string, query: Record<string, string> = {}): string =>
     `/api/v1/usage/${route}?${new URLSearchParams({ range: 'all', tz: 'UTC', ...query }).toString()}`;
 
-  // Medium tier. Bug caught: the default account not chosen when the read names none (both counted,
-  // or the oldest), or a named account not honoured.
-  test('a read naming no account counts the default, and a named one counts that one', async () => {
+  test('Medium: a read naming no account counts the default, and a named one counts that one (bug: the default account not chosen when the read names none (both counted, or the oldest), or a named account not honoured)', async () => {
     const { first, second } = await twoAccounts();
     await run(first, null, recent(), 5);
     await run(second, null, recent(), 70);
@@ -311,9 +295,7 @@ describe('the endpoints', () => {
     expect(rows.json.total.tokens).toBe(5);
   });
 
-  // Medium tier. Bug caught: the switch's list missing an account or the default flag, another
-  // user's account listed, or an account's reset placed in a week already past.
-  test('the accounts list names each account, its default and when its week resets', async () => {
+  test("Medium: the accounts list names each account, its default and when its week resets (bug: the switch's list missing an account or the default flag, another user's account listed, or an account's reset placed in a week already past)", async () => {
     const { first, second } = await twoAccounts();
     const stranger = await worldOf(h);
     const next = new Date(Date.now() + 2 * DAY);
@@ -336,13 +318,7 @@ describe('the endpoints', () => {
     expect(theirs.json.accounts.map((a: { id: number }) => a.id)).toEqual([stranger.accountId]);
   });
 
-  /*
-   * Authorization and input, one per case. Bug caught: another user's account readable by id
-   * through any read (or told apart from a missing one), a malformed id reaching the database as a
-   * 500 or read as the default, and an account of another user counting rows when a module is
-   * handed it directly.
-   */
-  test("another user's account and a missing one are not found, and a malformed one is a 400", async () => {
+  test("High: another user's account and a missing one are not found, and a malformed one is a 400 (bug: another user's account readable by id through any read (or told apart from a missing one), a malformed id reaching the database as a 500 or read as the default, and an account of another user counting rows when a module is handed it directly)", async () => {
     const { first } = await twoAccounts();
     const stranger = await worldOf(h);
     const agent = await h.newAgent(first.userId, { name: 'recon' });

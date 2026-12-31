@@ -1,9 +1,9 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { runTool } from './contract';
+import { runTool, readOnly } from './contract';
 import { rolesLine } from './libraryText';
 import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './contract';
-import { escapePromptText } from '../../notes/promptText';
+import { escapePromptText, idLabel } from '../../notes/promptText';
 import { textVersion } from '../../library/itemText';
 
 /*
@@ -30,7 +30,7 @@ const listText = (agents: Array<LibraryListEntry>): string =>
         'Agents:',
         ...agents.map(
           ({ name, id, description }) =>
-            `- ${escapePromptText(name)} (agentId ${id})${description === null ? '' : `: ${escapePromptText(description)}`}`,
+            `- ${idLabel(name, 'agent', id)}${description === null ? '' : `: ${escapePromptText(description)}`}`,
         ),
         '',
         'Call read_agent again with an agentId to see one agent whole.',
@@ -49,7 +49,7 @@ const refsOrNone = (items: Array<LibraryRef>, idName: string): string =>
 
 const agentText = (agent: LibraryAgentEntry): string =>
   [
-    `${escapePromptText(agent.name)} (agentId ${agent.id})`,
+    idLabel(agent.name, 'agent', agent.id),
     `Description: ${agent.description === null ? 'none' : escapePromptText(agent.description)}`,
     `Model: ${agent.model}`,
     `Effort: ${agent.effort}`,
@@ -89,5 +89,5 @@ export const readAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputS
           ? listText(await ops.libraryAgents())
           : agentText(await ops.libraryAgent(agentId)),
       ),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

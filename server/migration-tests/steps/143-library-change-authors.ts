@@ -63,65 +63,63 @@ const step: Step = {
     });
   },
 
-  // Bug caught (data integrity): a request left with no author row or with another's reason or
-  // agent, a decided request skipped, a pending card that starts with a clash, an author row naming
-  // another user's agent, a deleted agent taking the author row (or the request) with it, and a
-  // deleted request leaving its authors behind.
-  afterUp: async (db) => {
-    const authors = await db.rows(
-      `SELECT "changeId", "proposerAgentId", "reason", "askedAt" FROM "libraryChangeAuthors"
+  afterUp:
+    async function highRequestWithoutAuthorOrWrongReasonOrAgentOrDecidedSkippedOrCrossUserAuthor(
+      db,
+    ) {
+      const authors = await db.rows(
+        `SELECT "changeId", "proposerAgentId", "reason", "askedAt" FROM "libraryChangeAuthors"
        WHERE "userId" = $1 ORDER BY "changeId"`,
-      [fixture.user],
-    );
-    expect(authors).toEqual([
-      {
-        changeId: fixture.pending,
-        proposerAgentId: fixture.agent,
-        reason: 'Tighten it',
-        askedAt: null,
-      },
-      {
-        changeId: fixture.rejected,
-        proposerAgentId: fixture.agent,
-        reason: 'Earlier try',
-        askedAt: null,
-      },
-    ]);
-    expect(
-      await db.count(`SELECT count(*) AS n FROM "libraryChanges" WHERE "clash" IS NOT NULL`),
-    ).toBe(0);
-    expect(
-      await db.refusal(
-        `INSERT INTO "libraryChangeAuthors" ("userId", "changeId", "proposerAgentId", "reason")
-         VALUES ($1, $2, $3, 'x')`,
-        [fixture.user, fixture.pending, fixture.otherAgent],
-      ),
-    ).toBe('libraryChangeAuthors_agent_fkey');
-    await db.probe(async (q) => {
-      await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [fixture.agent]);
+        [fixture.user],
+      );
+      expect(authors).toEqual([
+        {
+          changeId: fixture.pending,
+          proposerAgentId: fixture.agent,
+          reason: 'Tighten it',
+          askedAt: null,
+        },
+        {
+          changeId: fixture.rejected,
+          proposerAgentId: fixture.agent,
+          reason: 'Earlier try',
+          askedAt: null,
+        },
+      ]);
       expect(
-        await q.count(
-          `SELECT count(*) AS n FROM "libraryChangeAuthors" WHERE "changeId" = $1 AND "proposerAgentId" IS NULL`,
-          [fixture.pending],
-        ),
-      ).toBe(1);
-      await q.rows(`DELETE FROM "libraryChanges" WHERE "id" = $1`, [fixture.pending]);
-      expect(
-        await q.count(`SELECT count(*) AS n FROM "libraryChangeAuthors" WHERE "changeId" = $1`, [
-          fixture.pending,
-        ]),
+        await db.count(`SELECT count(*) AS n FROM "libraryChanges" WHERE "clash" IS NOT NULL`),
       ).toBe(0);
-    });
-    // a second contribution to the pending card, so the down has something beyond the first to lose
-    await db.rows(
-      `INSERT INTO "libraryChangeAuthors" ("userId", "changeId", "proposerAgentId", "reason")
+      expect(
+        await db.refusal(
+          `INSERT INTO "libraryChangeAuthors" ("userId", "changeId", "proposerAgentId", "reason")
+         VALUES ($1, $2, $3, 'x')`,
+          [fixture.user, fixture.pending, fixture.otherAgent],
+        ),
+      ).toBe('libraryChangeAuthors_agent_fkey');
+      await db.probe(async (q) => {
+        await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [fixture.agent]);
+        expect(
+          await q.count(
+            `SELECT count(*) AS n FROM "libraryChangeAuthors" WHERE "changeId" = $1 AND "proposerAgentId" IS NULL`,
+            [fixture.pending],
+          ),
+        ).toBe(1);
+        await q.rows(`DELETE FROM "libraryChanges" WHERE "id" = $1`, [fixture.pending]);
+        expect(
+          await q.count(`SELECT count(*) AS n FROM "libraryChangeAuthors" WHERE "changeId" = $1`, [
+            fixture.pending,
+          ]),
+        ).toBe(0);
+      });
+      // a second contribution to the pending card, so the down has something beyond the first to lose
+      await db.rows(
+        `INSERT INTO "libraryChangeAuthors" ("userId", "changeId", "proposerAgentId", "reason")
        VALUES ($1, $2, $3, 'Second author')`,
-      [fixture.user, fixture.pending, fixture.agent],
-    );
-  },
+        [fixture.user, fixture.pending, fixture.agent],
+      );
+    },
 
-  // Bug caught: a down that deletes requests with their authors, or leaves the table or the column.
-  afterDown: async (db) => {
+  afterDown: async function highDownDeletesRequestsWithAuthorsOrLeavesTableOrColumn(db) {
     expect(
       await db.count(`SELECT count(*) AS n FROM "libraryChanges" WHERE "userId" = $1`, [
         fixture.user,

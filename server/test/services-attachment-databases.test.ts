@@ -182,11 +182,6 @@ describe("removing an attachment's database: refusals", () => {
     for (const instances of made.splice(0)) instances.close();
   });
 
-  // High tier (each refusal of removeDatabases, with its code, changing nothing in the hub or on
-  // the server). Bug caught: a removal of the first database (the default variables would point at
-  // nothing), of a name the attachment does not have or names twice, of a database a kept or a
-  // newly added variable still carries (its row would go with the database's by cascade, silently),
-  // or one while a session of the project holds the instance (its agent's database dropped under it).
   test.each([
     ['its first database', { removeDatabases: ['shop'] }, 'databaseFixed', 'first database'],
     ['a name it does not have', { removeDatabases: ['blog'] }, 'databaseFixed', 'not one of'],
@@ -212,23 +207,26 @@ describe("removing an attachment's database: refusals", () => {
       'attachmentInUse',
       'an untitled session',
     ],
-  ] as const)('refuses %s', async (_name, change, code, says) => {
-    const { w, view, server } = await shopWorld();
-    const lease =
-      'lease' in change
-        ? w.instances.acquireLease(
-            view.instance.id,
-            m.attachments.holderOf(shop, `session:${crypto.randomUUID()}`),
-          )
-        : null;
-    const before = await stateOf(w, server);
-    const { lease: _lease, ...patch } = { lease: false, ...change };
-    const refused = await refusalOf(w.attachments.update(user, view.id, patch));
-    lease?.release();
-    expect(refused.code).toBe(code);
-    expect(refused.message).toContain(says);
-    expect(await stateOf(w, server)).toEqual(before);
-  });
+  ] as const)(
+    "High: refuses %s (bug: a removal of the first database (the default variables would point at nothing), of a name the attachment does not have or names twice, of a database a kept or a newly added variable still carries (its row would go with the database's by cascade, silently), or one while a session of the project holds the instance (its agent's database dropped under it))",
+    async (_name, change, code, says) => {
+      const { w, view, server } = await shopWorld();
+      const lease =
+        'lease' in change
+          ? w.instances.acquireLease(
+              view.instance.id,
+              m.attachments.holderOf(shop, `session:${crypto.randomUUID()}`),
+            )
+          : null;
+      const before = await stateOf(w, server);
+      const { lease: _lease, ...patch } = { lease: false, ...change };
+      const refused = await refusalOf(w.attachments.update(user, view.id, patch));
+      lease?.release();
+      expect(refused.code).toBe(code);
+      expect(refused.message).toContain(says);
+      expect(await stateOf(w, server)).toEqual(before);
+    },
+  );
 });
 
 describe("removing an attachment's database", () => {
@@ -238,8 +236,7 @@ describe("removing an attachment's database", () => {
     for (const instances of made.splice(0)) instances.close();
   });
 
-  // High tier. Bug caught: a removeDatabases on Dragonfly (no databases) that reaches the drop.
-  test('refuses a service with no databases', async () => {
+  test('High: refuses a service with no databases (bug: a removeDatabases on Dragonfly (no databases) that reaches the drop)', async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, { service: 'dragonfly' });
     expect(
@@ -247,15 +244,7 @@ describe("removing an attachment's database", () => {
     ).toBe('databaseNameInvalid');
   });
 
-  // High tier (data loss across projects; the cascade). Bug caught: a removal that leaves the
-  // database's scratch database (`shop2_test`) or a session copy behind; one that keeps the user's
-  // grants on the removed name or on a session copy its agent already dropped (they would reach a
-  // database another project attaches under that name later; the fake revokes what MySQL's drop
-  // does, and the smoke shows the real REVOKE); a removal and an extra's removal in one patch
-  // refused although nothing would carry the database after it; a variable deleted by the cascade
-  // beyond the one the patch removes; and an add after a removal that takes a position still in use
-  // (the unique key fails the write).
-  test('drops it with its scratch and session copies, keeps the others, and frees the position', async () => {
+  test("High: drops it with its scratch and session copies, keeps the others, and frees the position (bug: a removal that leaves the database's scratch database (`shop2_test`) or a session copy behind; one that keeps the user's grants on the removed name or on a session copy its agent already dropped (they would reach a database another project attaches under that name later; the fake revokes what MySQL's drop does, and the smoke shows the real REVOKE); a removal and an extra's removal in one patch refused although nothing would carry the database after it; a variable deleted by the cascade beyond the one the patch removes; and an add after a removal that takes a position still in use (the unique key fails the write))", async () => {
     const { w, view, server, extra } = await shopWorld();
     // a session copy its agent dropped, whose grant MySQL keeps
     server.grants.set('shop2_s99999999999a', new Set([await databaseUser(view.id, 'shop2')]));
@@ -296,13 +285,6 @@ describe("removing an attachment's database", () => {
     expect(added.databases).toEqual(['shop', 'shop3', 'shop4']);
   });
 
-  /*
-   * High tier (data loss within one attachment; Postgres lets one attachment hold `shop` and
-   * `shop_test`). Bug caught, one per row: a removal of `shop` that also drops a database the
-   * attachment keeps because its name extends `shop`, or that database's own scratch database; one
-   * that drops the first database (`shop_main`), which every default variable carries; an edit
-   * that adds `shop_v2` and removes `shop` dropping the database it has just made.
-   */
   test.each<[string, Array<string>, Record<string, Array<string>>, Array<string>, Array<string>]>([
     [
       'a kept database that extends it',
@@ -325,26 +307,26 @@ describe("removing an attachment's database", () => {
       ['shop', 'shop_t1', 'shop_test_t1'],
       ['app', 'shop_v2'],
     ],
-  ])('on Postgres, keeps %s', async (_case, databases, patch, dropped, left) => {
-    const w = world();
-    const view = await w.attachments.attach(user, shop, { service: 'postgres', databases });
-    const server = w.servers.at(view.instance.port);
-    // each scratch database is made by the user of the database it belongs to (the longest name it
-    // extends): each database has a role of its own
-    for (const scratch of ['shop_t1', 'shop_test_t1']) {
-      const owner = [...databases]
-        .filter((name) => scratch.startsWith(`${name}_`))
-        .toSorted((a, b) => b.length - a.length)[0];
-      ownedBy(server, await databaseUser(view.id, owner ?? ''), scratch);
-    }
-    const result = await w.attachments.update(user, view.id, patch);
-    expect([[...result.dropped].sort(), projectDatabases(server)]).toEqual([dropped, left]);
-  });
+  ])(
+    "High: on Postgres, keeps %s (bug: a removal of `shop` that also drops a database the attachment keeps because its name extends `shop`, or that database's own scratch database; one that drops the first database (`shop_main`), which every default variable carries; an edit that adds `shop_v2` and removes `shop` dropping the database it has just made)",
+    async (_case, databases, patch, dropped, left) => {
+      const w = world();
+      const view = await w.attachments.attach(user, shop, { service: 'postgres', databases });
+      const server = w.servers.at(view.instance.port);
+      // each scratch database is made by the user of the database it belongs to (the longest name it
+      // extends): each database has a role of its own
+      for (const scratch of ['shop_t1', 'shop_test_t1']) {
+        const owner = [...databases]
+          .filter((name) => scratch.startsWith(`${name}_`))
+          .toSorted((a, b) => b.length - a.length)[0];
+        ownedBy(server, await databaseUser(view.id, owner ?? ''), scratch);
+      }
+      const result = await w.attachments.update(user, view.id, patch);
+      expect([[...result.dropped].sort(), projectDatabases(server)]).toEqual([dropped, left]);
+    },
+  );
 
-  // High tier (data loss in a failed edit's clean-up). Bug caught: the clean-up of an edit whose rows
-  // failed dropping the added `shop` with every database that extends it, the attachment's existing
-  // `shop_test` and its scratch database among them.
-  test('on Postgres, the clean-up of a failed add keeps an existing database that extends it', async () => {
+  test("High: on Postgres, the clean-up of a failed add keeps an existing database that extends it (bug: the clean-up of an edit whose rows failed dropping the added `shop` with every database that extends it, the attachment's existing `shop_test` and its scratch database among them)", async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
       service: 'postgres',
@@ -374,14 +356,8 @@ describe("removing an attachment's database", () => {
     ]);
   });
 
-  // High tier (all or nothing as far as the server allows, and an honest answer). Bug caught: a
-  // drop that fails midway (a client holding a lock on a scratch database) leaving the rows pointing
-  // at a database it already dropped, or its rows deleted anyway; rows that fail to write after the
-  // drop (a typed secret took a renamed variable's name meanwhile) leaving the attachment naming a
-  // database the server no longer has; either answer not saying the database lost its data, or a
-  // refusal of the rows losing the field it names.
   test.each([['the drop fails midway'], ['the rows fail after the drop']] as const)(
-    'puts the server back when %s',
+    "High: puts the server back when %s (bug: a drop that fails midway (a client holding a lock on a scratch database) leaving the rows pointing at a database it already dropped, or its rows deleted anyway; rows that fail to write after the drop (a typed secret took a renamed variable's name meanwhile) leaving the attachment naming a database the server no longer has; either answer not saying the database lost its data, or a refusal of the rows losing the field it names)",
     async (how) => {
       const { w, view, server, extra } = await shopWorld();
       const before = await stateOf(w, server);
@@ -421,13 +397,7 @@ describe("removing an attachment's database", () => {
     },
   );
 
-  // High tier (data loss the owner is told about, and a hub that dies mid-removal). Bug caught: a
-  // removal whose drop fails partway and whose putting back fails too, leaving rows that name a
-  // database the server lost while the answer says it was made again, or an attachment not marked
-  // broken, so the next launch hands the agent a database that is not there; a hub that dies between
-  // the drop and the rows leaving the attachment unmarked the same way; the next launch not making
-  // the lost database again, or keeping the attachment marked once it has.
-  test('a removal whose putting back fails marks the attachment, and the next launch heals it', async () => {
+  test('High: a removal whose putting back fails marks the attachment, and the next launch heals it (bug: a removal whose drop fails partway and whose putting back fails too, leaving rows that name a database the server lost while the answer says it was made again, or an attachment not marked broken, so the next launch hands the agent a database that is not there; a hub that dies between the drop and the rows leaving the attachment unmarked the same way; the next launch not making the lost database again, or keeping the attachment marked once it has)', async () => {
     const { w, view, server, extra } = await shopWorld();
     w.servers.failDrop.add('shop3');
     let during: string | null | undefined;
@@ -473,12 +443,7 @@ describe("each database's own user and password", () => {
     for (const instances of made.splice(0)) instances.close();
   });
 
-  // High tier (authz between databases; a retried write). Bug caught: two databases of one
-  // attachment sharing a user or a password, a database's user granted a sibling database, a
-  // password the hub never sealed; a launch's url for the second database carrying the first's
-  // user or password, or a password left out of the redactor; a start that provisions again making
-  // a new user or rotating a sealed password, so the variables a running agent holds stop working.
-  test('an attach seals one per database, a launch hands each out, and a restart keeps them', async () => {
+  test("High: an attach seals one per database, a launch hands each out, and a restart keeps them (bug: two databases of one attachment sharing a user or a password, a database's user granted a sibling database, a password the hub never sealed; a launch's url for the second database carrying the first's user or password, or a password left out of the redactor; a start that provisions again making a new user or rotating a sealed password, so the variables a running agent holds stop working)", async () => {
     const { w, view, server } = await shopWorld();
     const rows = await m.Database.findAll({
       where: { attachmentId: view.id },
@@ -519,15 +484,6 @@ describe("each database's own user and password", () => {
     ]).toEqual([sealed, passwords, 3]);
   });
 
-  // High tier (migration 89's rows on a server that keeps running). Bug caught: a database whose
-  // password was never sealed handed to a launch with no user on the server behind it; its user
-  // made with a password the hub then seals differently; the database left with the attachment's
-  // own user (still reachable from the first database's credentials) instead of moved to its own.
-  /*
-   * Puts every database of the attachment but the first back as migration 89 leaves it: no sealed
-   * password, its own user not made, and the attachment's own user holding it (MySQL's grants on it
-   * and its scratch pattern, Postgres's ownership). Answers those databases' rows.
-   */
   const asMigrated = async (
     view: AttachmentView,
     server: FakeServer,
@@ -549,11 +505,7 @@ describe("each database's own user and password", () => {
     return rows.map(({ id, name, dbUser }) => ({ id, name, dbUser }));
   };
 
-  // High tier (migration 89's rows on a server that keeps running). Bug caught: a database whose
-  // password was never sealed handed to a launch with no user on the server behind it; its user
-  // made with a password the hub then seals differently; the database left with the attachment's
-  // own user (still reachable from the first database's credentials) instead of moved to its own.
-  test('a database with no sealed password gets one, its user and its database at the next launch', async () => {
+  test("High: a database with no sealed password gets one, its user and its database at the next launch (bug: a database whose password was never sealed handed to a launch with no user on the server behind it; its user made with a password the hub then seals differently; the database left with the attachment's own user (still reachable from the first database's credentials) instead of moved to its own. Puts every database of the attachment but the first back as migration 89 leaves it: no sealed password, its own user not made, and the attachment's own user holding it (MySQL's grants on it and its scratch pattern, Postgres's ownership). Answers those databases' rows; a database whose password was never sealed handed to a launch with no user on the server behind it; its user made with a password the hub then seals differently; the database left with the attachment's own user (still reachable from the first database's credentials) instead of moved to its own)", async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
       service: 'mysql',
@@ -574,14 +526,8 @@ describe("each database's own user and password", () => {
     ]).toEqual([false, opened.get(sealed?.secretId ?? 0), [row?.dbUser ?? '']]);
   });
 
-  // High tier (the convergent step, pinned). Every password sealed, no failure recorded, the
-  // attachment not marked provisioned (as the migration that added the mark leaves every row), and
-  // the server wrong: a database owned (Postgres) or granted (MySQL) by the attachment's own user
-  // instead of its own. Bug caught: a launch that provisions only what is unsealed or marked failed,
-  // handing out a database's credentials while another of the project's users still holds it and
-  // its own cannot reach it.
   test.each(['postgres', 'mysql'] as const)(
-    "a launch makes a sealed, unfailed, unmarked database its own user's again: %s",
+    "High: a launch makes a sealed, unfailed, unmarked database its own user's again: %s (bug: a launch that provisions only what is unsealed or marked failed, handing out a database's credentials while another of the project's users still holds it and its own cannot reach it)",
     async (service) => {
       const w = world();
       const view = await w.attachments.attach(user, shop, {
@@ -607,11 +553,7 @@ describe("each database's own user and password", () => {
     },
   );
 
-  // High tier (convergence after a partial failure). Bug caught: a launch whose provisioning stopped
-  // at a later database (the service refused that one's user) leaving the earlier ones half moved,
-  // and a retry that decides from what was sealed or recorded, finds nothing to do and keeps them on
-  // the attachment's user; the retry rotating a password it sealed the first time.
-  test('a launch that fails at a later database converges on the next one', async () => {
+  test("High: a launch that fails at a later database converges on the next one (bug: a launch whose provisioning stopped at a later database (the service refused that one's user) leaving the earlier ones half moved, and a retry that decides from what was sealed or recorded, finds nothing to do and keeps them on the attachment's user; the retry rotating a password it sealed the first time)", async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
       service: 'postgres',
@@ -644,12 +586,7 @@ describe("each database's own user and password", () => {
     }
   });
 
-  // High tier (a migrated attachment edited before any launch). Bug caught: an edit that removes a
-  // database migration 89 left on the attachment's user acting through a per-database user the
-  // server does not have, or leaving the attachment's user granted the name and its scratch pattern
-  // (`reports`, `reports\_%`), which would reach a database of that name made later for another of
-  // the project's users; an edit that adds a database leaving the migrated one with no user of its own.
-  test('an edit of a migrated attachment makes its users first, and a removal leaves no grant behind', async () => {
+  test("High: an edit of a migrated attachment makes its users first, and a removal leaves no grant behind (bug: an edit that removes a database migration 89 left on the attachment's user acting through a per-database user the server does not have, or leaving the attachment's user granted the name and its scratch pattern (`reports`, `reports\\_%`), which would reach a database of that name made later for another of the project's users; an edit that adds a database leaving the migrated one with no user of its own)", async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
       service: 'mysql',
@@ -672,11 +609,7 @@ describe("each database's own user and password", () => {
     ]).toEqual([[], [], false, true, [ledger?.dbUser ?? ''], ['shop', 'ledger', 'notes']]);
   });
 
-  // High tier (a crashed attach). Bug caught: the next attach of the same names finding the
-  // databases a crash between its provisioning and its rows left (owned, or granted, by per-database
-  // users nobody holds a password for) and leaving them with those users, so its own users cannot
-  // reach them.
-  test('an attach after a crash between provisioning and rows takes the databases back', async () => {
+  test('High: an attach after a crash between provisioning and rows takes the databases back (bug: the next attach of the same names finding the databases a crash between its provisioning and its rows left (owned, or granted, by per-database users nobody holds a password for) and leaving them with those users, so its own users cannot reach them)', async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
       service: 'mysql',
@@ -715,76 +648,64 @@ describe('a failed edit takes back only what it made', () => {
     for (const instances of made.splice(0)) instances.close();
   });
 
-  /*
-   * High tier (data loss: the server's own data dropped by a failed edit while the answer says none
-   * was lost; madeByAttempt.ts). An edit names a database that is already on the server and removes
-   * another: on Postgres the agent's own `analytics` (its role has CREATEDB) with its scratch
-   * database `analytics_t1`; on MySQL an orphan of the project's own that the edit takes back. Bug caught, one per row: the put-back dropping that database (with its scratch database,
-   * by the scratch rule) or revoking its grant, because it was "added" by name, when the drop fails
-   * or when the rows fail after it.
-   */
   test.each([
     ['Postgres, the drop fails', 'postgres', 'drop'],
     ['Postgres, the rows fail after the drop', 'postgres', 'rows'],
     ['MySQL, the drop fails', 'mysql', 'drop'],
-  ] as const)('keeps a database that was there before it: %s', async (_case, service, how) => {
-    const w = world();
-    const view = await w.attachments.attach(user, shop, { service, databases: ['app', 'gone'] });
-    const server = w.servers.at(view.instance.port);
-    const kept = service === 'postgres' ? 'analytics' : 'legacy';
-    if (service === 'postgres') {
-      ownedBy(server, view.user, 'analytics', 'analytics_t1');
-    } else {
-      // a crash's orphan of this project's, with its scratch database: its user alone is granted
-      // it, so the edit takes it back
-      server.databases.add('legacy').add('legacy_t1');
-      server.grants.set('legacy', new Set([view.user]));
-    }
-    const entry = view.env.find(({ carries }) => carries === 'host')?.id ?? 0;
-    if (how === 'drop') {
-      w.servers.failDrop.add('gone');
-    } else {
-      w.servers.beforeDrop.run = async () => {
-        await m.store.createSecret(user, {
-          kind: 'project',
-          projectId: shop,
-          envName: 'TAKEN_LATER',
-          name: 'Typed',
-          value: 'typed-value-123',
-        });
-      };
-    }
-    const refused = await refusalOf(
-      w.attachments.update(user, view.id, {
-        addDatabases: [kept],
-        removeDatabases: ['gone'],
-        ...(how === 'rows' ? { rename: [{ id: entry, envName: 'TAKEN_LATER' }] } : {}),
-      }),
-    );
-    expect([
-      refused.code,
-      server.databases.has(kept),
-      server.databases.has(`${kept}_t1`),
-      // Postgres: still owned by the attachment's own role, the takeover given back; MySQL: its
-      // grant given back
-      service === 'postgres' ? [server.owners.get(kept)] : granteesOn(server, kept),
-      (await w.attachments.list(user, shop))[0]?.databases,
-    ]).toEqual(['editFailed', true, true, [view.user], ['app', 'gone']]);
-    expect(refused.message).toStartWith(
-      how === 'drop'
-        ? 'Nothing was removed and no database lost its data:'
-        : '"gone" lost its data:',
-    );
-  });
+  ] as const)(
+    'High: keeps a database that was there before it: %s (bug: the put-back dropping that database (with its scratch database, by the scratch rule) or revoking its grant, because it was "added" by name, when the drop fails or when the rows fail after it)',
+    async (_case, service, how) => {
+      const w = world();
+      const view = await w.attachments.attach(user, shop, { service, databases: ['app', 'gone'] });
+      const server = w.servers.at(view.instance.port);
+      const kept = service === 'postgres' ? 'analytics' : 'legacy';
+      if (service === 'postgres') {
+        ownedBy(server, view.user, 'analytics', 'analytics_t1');
+      } else {
+        // a crash's orphan of this project's, with its scratch database: its user alone is granted
+        // it, so the edit takes it back
+        server.databases.add('legacy').add('legacy_t1');
+        server.grants.set('legacy', new Set([view.user]));
+      }
+      const entry = view.env.find(({ carries }) => carries === 'host')?.id ?? 0;
+      if (how === 'drop') {
+        w.servers.failDrop.add('gone');
+      } else {
+        w.servers.beforeDrop.run = async () => {
+          await m.store.createSecret(user, {
+            kind: 'project',
+            projectId: shop,
+            envName: 'TAKEN_LATER',
+            name: 'Typed',
+            value: 'typed-value-123',
+          });
+        };
+      }
+      const refused = await refusalOf(
+        w.attachments.update(user, view.id, {
+          addDatabases: [kept],
+          removeDatabases: ['gone'],
+          ...(how === 'rows' ? { rename: [{ id: entry, envName: 'TAKEN_LATER' }] } : {}),
+        }),
+      );
+      expect([
+        refused.code,
+        server.databases.has(kept),
+        server.databases.has(`${kept}_t1`),
+        // Postgres: still owned by the attachment's own role, the takeover given back; MySQL: its
+        // grant given back
+        service === 'postgres' ? [server.owners.get(kept)] : granteesOn(server, kept),
+        (await w.attachments.list(user, shop))[0]?.databases,
+      ]).toEqual(['editFailed', true, true, [view.user], ['app', 'gone']]);
+      expect(refused.message).toStartWith(
+        how === 'drop'
+          ? 'Nothing was removed and no database lost its data:'
+          : '"gone" lost its data:',
+      );
+    },
+  );
 
-  /*
-   * High tier (an attachment shown healthy while its user and databases are missing). The instance
-   * is stopped, so the edit starts it, and the start hook's provision fails (a transient refusal)
-   * and records it on the attachment while the edit waits for the lock. Bug caught: the edit writing
-   * back the failure it read before the start (none), so the next launch skips the retry and the
-   * agent runs against a server with no user and no databases.
-   */
-  test("keeps a failure the instance's start recorded during the edit", async () => {
+  test("High: keeps a failure the instance's start recorded during the edit (bug: the edit writing back the failure it read before the start (none), so the next launch skips the retry and the agent runs against a server with no user and no databases)", async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
       service: 'postgres',
@@ -801,52 +722,50 @@ describe('a failed edit takes back only what it made', () => {
     ]);
   });
 
-  /*
-   * High tier (a database made with no row, granted to the project's live user). Bug caught, one per
-   * row: a provision that made the first added database and then failed on the second leaving the
-   * first on the server; a marker write that fails before the drop leaving the added database there.
-   */
   test.each([
     ['the provision fails on the second added name', 'provision'],
     ["the removal's marker cannot be written", 'marker'],
-  ] as const)('drops what it added when %s', async (_case, how) => {
-    const w = world();
-    const view = await w.attachments.attach(user, shop, {
-      service: 'postgres',
-      databases: ['shop', 'shop_b'],
-    });
-    const server = w.servers.at(view.instance.port);
-    const { refuseUpdates } = await import('./refuseWrites');
-    const allowWrites =
-      how === 'marker'
-        ? await refuseUpdates({
-            name: `refuseMarkerOf${view.id}`,
-            table: 'serviceAttachments',
-            when: `OLD."id" = ${view.id} AND OLD."failure" IS NULL AND NEW."failure" IS NOT NULL`,
-            message: 'the hub lost its database',
-          })
-        : null;
-    if (how === 'provision') w.servers.failCreate.add('shop_d');
-    try {
-      const refused = await refusalOf(
-        w.attachments.update(user, view.id, {
-          addDatabases: ['shop_c', 'shop_d'],
-          ...(how === 'marker' ? { removeDatabases: ['shop_b'] } : {}),
-        }),
-      );
-      expect([
-        refused.code,
-        projectDatabases(server),
-        (await w.attachments.list(user, shop))[0]?.databases,
-      ]).toEqual([
-        how === 'provision' ? 'editFailed' : 'none',
-        ['shop', 'shop_b'],
-        ['shop', 'shop_b'],
-      ]);
-    } finally {
-      await allowWrites?.();
-    }
-  });
+  ] as const)(
+    'High: drops what it added when %s (bug: a provision that made the first added database and then failed on the second leaving the first on the server; a marker write that fails before the drop leaving the added database there)',
+    async (_case, how) => {
+      const w = world();
+      const view = await w.attachments.attach(user, shop, {
+        service: 'postgres',
+        databases: ['shop', 'shop_b'],
+      });
+      const server = w.servers.at(view.instance.port);
+      const { refuseUpdates } = await import('./refuseWrites');
+      const allowWrites =
+        how === 'marker'
+          ? await refuseUpdates({
+              name: `refuseMarkerOf${view.id}`,
+              table: 'serviceAttachments',
+              when: `OLD."id" = ${view.id} AND OLD."failure" IS NULL AND NEW."failure" IS NOT NULL`,
+              message: 'the hub lost its database',
+            })
+          : null;
+      if (how === 'provision') w.servers.failCreate.add('shop_d');
+      try {
+        const refused = await refusalOf(
+          w.attachments.update(user, view.id, {
+            addDatabases: ['shop_c', 'shop_d'],
+            ...(how === 'marker' ? { removeDatabases: ['shop_b'] } : {}),
+          }),
+        );
+        expect([
+          refused.code,
+          projectDatabases(server),
+          (await w.attachments.list(user, shop))[0]?.databases,
+        ]).toEqual([
+          how === 'provision' ? 'editFailed' : 'none',
+          ['shop', 'shop_b'],
+          ['shop', 'shop_b'],
+        ]);
+      } finally {
+        await allowWrites?.();
+      }
+    },
+  );
 });
 
 describe('a user is made after its row, and a marked attachment is provisioned once', () => {
@@ -868,10 +787,7 @@ describe('a user is made after its row, and a marked attachment is provisioned o
     return record;
   };
 
-  // High tier (data integrity: a user no row names). Bug caught: an attach that makes its users
-  // before writing its rows, so a crash between the two leaves users on the server that nothing
-  // names, which no provision from the rows ever finds.
-  test('an attach has written its rows, unmarked, when its first user is made', async () => {
+  test('High: an attach has written its rows, unmarked, when its first user is made (bug: an attach that makes its users before writing its rows, so a crash between the two leaves users on the server that nothing names, which no provision from the rows ever finds)', async () => {
     const w = world();
     const record = rowsAtProvision(w);
     const view = await w.attachments.attach(user, shop, {
@@ -884,9 +800,7 @@ describe('a user is made after its row, and a marked attachment is provisioned o
     ]);
   });
 
-  // High tier (data integrity: a user no row names). Bug caught: an edit that adds a database making
-  // its user before its row exists, so a crash between the two leaves a user nothing names.
-  test("an edit that adds a database has written the database's row when its user is made", async () => {
+  test("High: an edit that adds a database has written the database's row when its user is made (bug: an edit that adds a database making its user before its row exists, so a crash between the two leaves a user nothing names)", async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
     const record: { seen: Array<{ rows: number; marked: boolean }> } = { seen: [] };
@@ -906,9 +820,7 @@ describe('a user is made after its row, and a marked attachment is provisioned o
     ]);
   });
 
-  // High tier (data integrity: a failed edit's row). Bug caught: an edit whose new user could not be
-  // made leaving the new database's row behind, so the attachment names a database it never got.
-  test('an edit whose new user cannot be made leaves no row for it', async () => {
+  test("High: an edit whose new user cannot be made leaves no row for it (bug: an edit whose new user could not be made leaving the new database's row behind, so the attachment names a database it never got)", async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
     w.servers.afterProvision.run = async () => {
@@ -926,10 +838,7 @@ describe('a user is made after its row, and a marked attachment is provisioned o
     ]).toEqual(['editFailed', [['shop']], 1, true]);
   });
 
-  // High tier (provisioning on every launch). Bug caught: every launch and every restart's first
-  // launch making each attachment's users again, an admin round trip per database, though nothing
-  // about its rows changed since they were made.
-  test('a launch of a marked attachment makes no user, and a restart makes them once', async () => {
+  test("High: a launch of a marked attachment makes no user, and a restart makes them once (bug: every launch and every restart's first launch making each attachment's users again, an admin round trip per database, though nothing about its rows changed since they were made)", async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
       service: 'mysql',

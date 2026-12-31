@@ -11,6 +11,7 @@ import type {
 } from '../claude/turnInput';
 import type { FileKind } from '../../../shared/validation/SessionFile';
 import type { Held } from './holdState';
+import { keyedQueue } from './keyedQueue';
 
 /*
  * The messages held for a paused session, kept in the database (heldMessages, migration 132) so a
@@ -74,7 +75,7 @@ const blocksOf = (entry: Held): Array<Message> => {
   return typeof entry.prompt === 'string' ? [entry.prompt] : entry.prompt;
 };
 
-const lines = new Map<string, Promise<void>>();
+const lines = keyedQueue<string>();
 const pending = new Map<string, number>();
 const failures = new Map<string, Array<unknown>>();
 
@@ -91,22 +92,22 @@ const enqueue = (sessionId: string, what: string, write: () => Promise<void>): v
       await write();
     }
   };
-  const run = (lines.get(sessionId) ?? Promise.resolve())
-    .then(attempt)
-    .catch((error: unknown) => {
-      console.error(`Writing ${what} of session ${sessionId} failed twice`, error);
-      failures.set(sessionId, [...(failures.get(sessionId) ?? []), error]);
-    })
-    .finally(() => {
-      const left = (pending.get(sessionId) ?? 1) - 1;
-      if (left === 0) {
-        pending.delete(sessionId);
-        if (lines.get(sessionId) === run) lines.delete(sessionId);
-      } else {
-        pending.set(sessionId, left);
+  lines
+    .run(sessionId, async () => {
+      try {
+        await attempt();
+      } catch (error: unknown) {
+        console.error(`Writing ${what} of session ${sessionId} failed twice`, error);
+        failures.set(sessionId, [...(failures.get(sessionId) ?? []), error]);
+      } finally {
+        const left = (pending.get(sessionId) ?? 1) - 1;
+        if (left === 0) pending.delete(sessionId);
+        else pending.set(sessionId, left);
       }
+    })
+    .catch((error: unknown) => {
+      console.error(`Tracking the write of ${what} of session ${sessionId} failed`, error);
     });
-  lines.set(sessionId, run);
 };
 
 /*
@@ -176,11 +177,11 @@ export const forgetAllHeld = (sessionId: string): void => {
  * threw.
  */
 export const flushed = (sessionId: string): Promise<void> | null => {
-  const line = lines.get(sessionId);
-  if (line === undefined) {
+  if (!pending.has(sessionId)) {
     failures.delete(sessionId);
     return null;
   }
+  const line = lines.lastOf(sessionId);
   // a write that failed before this call is not the caller's (it was logged when it failed); only
   // the ones that fail while the caller waits are, so it is never told of an earlier, unrelated one
   const alreadyFailed = failures.get(sessionId)?.length ?? 0;
@@ -203,7 +204,7 @@ export const flushed = (sessionId: string): Promise<void> | null => {
 export const flushAll = async (limitMs: number): Promise<Array<string>> => {
   const timedOut = Symbol('timedOut');
   const outcome = await Promise.race([
-    Promise.all(lines.values()).then(() => null),
+    Promise.all(lines.all()).then(() => null),
     new Promise<typeof timedOut>((resolve) => {
       setTimeout(() => {
         resolve(timedOut);

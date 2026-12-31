@@ -36,12 +36,7 @@ const asked = 'Which places should show that an agent is waiting on you?';
 // the agent writes markdown; the card's accessible name is the words without the marks
 const askedMarkdown = 'Which places should show that **an agent** is waiting on you?';
 
-// Bug: the question an agent pushes never shows in its conversation, the header does not say the
-// agent waits on you, Other's box does not open or lets an empty answer through, the answer sent is
-// not what was ticked, the card stays a live form once answered, or the agent's markdown shows as
-// literal asterisks. Tier: Medium (the answer flow,
-// through the page with the hub mocked at the transport, its question arriving as a push).
-test('a pushed question shows as a form where the agent stopped; ticking, Other and Submit send the answer and fold the card', async () => {
+test("Medium: a pushed question shows as a form where the agent stopped; ticking, Other and Submit send the answer and fold the card (bug: the question an agent pushes never shows in its conversation, the header does not say the agent waits on you, Other's box does not open or lets an empty answer through, the answer sent is not what was ticked, the card stays a live form once answered, or the agent's markdown shows as literal asterisks)", async () => {
   const user = userEvent.setup();
   const held: Array<SessionQuestionView> = [];
   const server = fakeSessionsServer(

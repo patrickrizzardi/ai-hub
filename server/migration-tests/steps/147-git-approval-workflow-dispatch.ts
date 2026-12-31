@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -19,13 +19,6 @@ const MIXED_BEFORE = {
   merge: false,
   worktreeRemove: true,
 };
-
-const newProject = async (q: Queries, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [fixture.owner, name, `/workspaces/${crypto.randomUUID()}`],
-  );
 
 const approvalsOf = async (q: Queries, id: number): Promise<unknown> =>
   (await q.one(`SELECT "gitApprovals" FROM "projects" WHERE "id" = $1`, [id]))['gitApprovals'];
@@ -46,57 +39,55 @@ const step: Step = {
 
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
-    fixture.mixed = await newProject(db, 'Mixed');
+    fixture.mixed = await newProject(db, fixture.owner, 'Mixed');
     await db.rows(`UPDATE "projects" SET "gitApprovals" = $1::jsonb WHERE "id" = $2`, [
       JSON.stringify(MIXED_BEFORE),
       fixture.mixed,
     ]);
   },
 
-  // Bug caught: an existing project losing or flipping one of its five switches, or coming out with
-  // workflowDispatch off; a new project not starting with it on; a shape the gate cannot read (the
-  // key missing, a fifth-key-only object, an extra key, a non-boolean) let in.
-  afterUp: async (db) => {
-    expect(await approvalsOf(db, fixture.mixed)).toEqual({
-      ...MIXED_BEFORE,
-      workflowDispatch: true,
-    });
-    await db.probe(async (q) => {
-      const made = await newProject(q, 'New');
-      expect(await approvalsOf(q, made)).toEqual({
-        push: false,
-        prCreate: false,
-        issueCreate: false,
-        merge: true,
-        worktreeRemove: true,
+  afterUp:
+    async function highExistingProjectLosesOrFlipsSwitchOrWorkflowDispatchOffOrUnreadableShapeAccepted(
+      db,
+    ) {
+      expect(await approvalsOf(db, fixture.mixed)).toEqual({
+        ...MIXED_BEFORE,
         workflowDispatch: true,
       });
-      const six = { ...MIXED_BEFORE, workflowDispatch: false };
-      const { workflowDispatch: _omitted, ...five } = six;
-      expect([
-        await setApprovals(q, made, JSON.stringify(six)),
-        await setApprovals(q, made, JSON.stringify(five)),
-        await setApprovals(q, made, JSON.stringify({ ...six, deploy: true })),
-        await setApprovals(q, made, JSON.stringify({ ...six, workflowDispatch: 'yes' })),
-        await setApprovals(q, made, JSON.stringify({ ...six, workflowDispatch: null })),
-        await setApprovals(q, made, '[true]'),
-      ]).toEqual([
-        null,
-        'projects_gitApprovals_check',
-        'projects_gitApprovals_check',
-        'projects_gitApprovals_check',
-        'projects_gitApprovals_check',
-        'projects_gitApprovals_check',
-      ]);
-    });
-  },
+      await db.probe(async (q) => {
+        const made = await newProject(q, fixture.owner, 'New');
+        expect(await approvalsOf(q, made)).toEqual({
+          push: false,
+          prCreate: false,
+          issueCreate: false,
+          merge: true,
+          worktreeRemove: true,
+          workflowDispatch: true,
+        });
+        const six = { ...MIXED_BEFORE, workflowDispatch: false };
+        const { workflowDispatch: _omitted, ...five } = six;
+        expect([
+          await setApprovals(q, made, JSON.stringify(six)),
+          await setApprovals(q, made, JSON.stringify(five)),
+          await setApprovals(q, made, JSON.stringify({ ...six, deploy: true })),
+          await setApprovals(q, made, JSON.stringify({ ...six, workflowDispatch: 'yes' })),
+          await setApprovals(q, made, JSON.stringify({ ...six, workflowDispatch: null })),
+          await setApprovals(q, made, '[true]'),
+        ]).toEqual([
+          null,
+          'projects_gitApprovals_check',
+          'projects_gitApprovals_check',
+          'projects_gitApprovals_check',
+          'projects_gitApprovals_check',
+          'projects_gitApprovals_check',
+        ]);
+      });
+    },
 
-  // Bug caught: the down leaving the sixth key, which the five-key check (and migration 79's code)
-  // refuses, or touching the five switches it keeps.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesSixthKeyOrTouchesFiveSwitches(db) {
     expect(await approvalsOf(db, fixture.mixed)).toEqual(MIXED_BEFORE);
     await db.probe(async (q) => {
-      const made = await newProject(q, 'Old');
+      const made = await newProject(q, fixture.owner, 'Old');
       expect(await approvalsOf(q, made)).toEqual({
         push: false,
         prCreate: false,

@@ -5,9 +5,6 @@ import { maxMountedRows, overscanRows, windowRange } from './window';
 const uniform = (count: number, size = 10): Array<number> =>
   Array.from({ length: count }, () => size);
 
-// Bug: the window picks the wrong rows at the edges of the chat (empty chat, the very top or bottom,
-// scrolled past the end, one row taller than the view) or mounts more than the cap when the view is huge.
-// Tier: High (pure math the whole windowing rests on).
 test.each([
   { name: 'an empty chat', sizes: [], top: 0, viewport: 100, expected: { start: 0, end: 0 } },
   {
@@ -66,15 +63,15 @@ test.each([
     viewport: 20,
     expected: { start: 0, end: 6 },
   },
-])('windowRange: $name', ({ sizes, top, viewport, expected }) => {
-  const range = windowRange(sizes, top, viewport);
-  expect(range).toEqual(expected);
-  expect(range.end - range.start).toBeLessThanOrEqual(maxMountedRows);
-});
+])(
+  'High: windowRange: $name (bug: the window picks the wrong rows at the edges of the chat (empty chat, the very top or bottom, scrolled past the end, one row taller than the view) or mounts more than the cap when the view is huge)',
+  ({ sizes, top, viewport, expected }) => {
+    const range = windowRange(sizes, top, viewport);
+    expect(range).toEqual(expected);
+    expect(range.end - range.start).toBeLessThanOrEqual(maxMountedRows);
+  },
+);
 
-// Bug: the window is recomputed to the exact rows on every pixel, so rows far from the view are taken out
-// and put back (and re-rendered) as estimates become measurements, or a jump keeps the old window as well.
-// Tier: High (same pure math, the keep rule at its edges).
 test.each([
   {
     name: 'a window with a margin either side is kept as it is',
@@ -106,6 +103,9 @@ test.each([
     held: { start: 0, end: 22 },
     expected: { start: 0, end: 22 },
   },
-])('windowRange with a held window: $name', ({ top, held, expected }) => {
-  expect(windowRange(uniform(1_000), top, 100, held)).toEqual(expected);
-});
+])(
+  'High: windowRange with a held window: $name (bug: the window is recomputed to the exact rows on every pixel, so rows far from the view are taken out and put back (and re-rendered) as estimates become measurements, or a jump keeps the old window as well)',
+  ({ top, held, expected }) => {
+    expect(windowRange(uniform(1_000), top, 100, held)).toEqual(expected);
+  },
+);

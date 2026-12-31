@@ -25,9 +25,7 @@ const row = (overrides: Partial<BudgetRow> = {}): BudgetRow => ({
   ...overrides,
 });
 
-// High tier (a validator at a boundary). Catches: a budget of 0 or 200,001, or text such as "1e3",
-// "12.5" or "-4", reaching the hub; a thousands comma the owner typed being refused.
-describe('parseBudget', () => {
+describe('High: parseBudget (bug: a budget of 0 or 200,001, or text such as "1e3", "12.5" or "-4", reaching the hub; a thousands comma the owner typed being refused)', () => {
   test.each([
     ['1', 1],
     ['200000', 200_000],
@@ -42,10 +40,7 @@ describe('parseBudget', () => {
   });
 });
 
-// High tier (the rule behind the banner and the "N over" count). Catches: an Off budget (0) read as
-// "everyone is over"; use exactly at the budget read as over; the banner naming a small overage
-// before the biggest one.
-describe('who is over', () => {
+describe('High: who is over (bug: an Off budget (0) read as "everyone is over"; use exactly at the budget read as over; the banner naming a small overage before the biggest one)', () => {
   test('Off is never over, and the budget itself is not over', () => {
     expect(isOver(row({ budgetTokens: 0, usedTokens: 5000 }))).toBe(false);
     expect(isOver(row({ usedTokens: 100 }))).toBe(false);
@@ -65,9 +60,7 @@ describe('who is over', () => {
   });
 });
 
-// Medium tier (picks what the owner first sees). Catches: opening on a project with no one over
-// while another has two; "No project" ordered before the projects.
-test('the tab opens on the project with most agents over, and No project comes last', () => {
+test('Medium: the tab opens on the project with most agents over, and No project comes last (bug: opening on a project with no one over while another has two; "No project" ordered before the projects)', () => {
   const rows = [
     row({ agentId: 1, projectId: null, usedTokens: 500 }),
     row({ agentId: 1, projectId: 6, usedTokens: 120 }),
@@ -100,9 +93,7 @@ describe('the strip', () => {
     aNote({ id: 8, headerTokens: 9, archivedAt: '2026-11-01T00:00:00.000Z' }),
   ];
 
-  // Medium tier. Catches: a car for a note the agent does not load, or a missing one; the order
-  // not being every agent, role, own with the oldest confirmation first; amber on the wrong car.
-  test('draws one car per loaded note, in order, amber from where the total passes the budget', () => {
+  test('Medium: draws one car per loaded note, in order, amber from where the total passes the budget (bug: a car for a note the agent does not load, or a missing one; the order not being every agent, role, own with the oldest confirmation first; amber on the wrong car)', () => {
     const cars = carsOf(notes, frontend, 5, 100);
     expect(cars.map((car) => [car.note.id, car.kind, car.past])).toEqual([
       [4, 'all', false], // 20, the oldest of the every-agent notes
@@ -112,8 +103,7 @@ describe('the strip', () => {
     ]);
   });
 
-  // Medium tier. Catches: an unmeasured note drawn as 0 and so hidden, or counted toward "past".
-  test('keeps a note that is not yet measured, as a car with no tokens that adds nothing', () => {
+  test('Medium: keeps a note that is not yet measured, as a car with no tokens that adds nothing (bug: an unmeasured note drawn as 0 and so hidden, or counted toward "past")', () => {
     const cars = carsOf(
       [aNote({ id: 1, headerTokens: null }), aNote({ id: 2, headerTokens: 60 })],
       frontend,
@@ -126,9 +116,7 @@ describe('the strip', () => {
     ]);
   });
 
-  // Low tier, scale only. Catches: the budget line falling off the strip when use is lower, and a
-  // zero scale (an Off budget with no use) that divides by 0.
-  test('the scale holds the larger of the budget and the use, and is never 0', () => {
+  test('Low: the scale holds the larger of the budget and the use, and is never 0 (bug: the budget line falling off the strip when use is lower, and a zero scale (an Off budget with no use) that divides by 0)', () => {
     expect(stripScale(500, 300)).toBeCloseTo(540);
     expect(stripScale(100, 300)).toBeCloseTo(324);
     expect(stripScale(0, 0)).toBeGreaterThan(0);
@@ -153,9 +141,7 @@ describe('the impact of a note on the budgets', () => {
     trigger: 'ALWAYS',
   };
 
-  // Medium tier. Catches: a shared note counted for its owner only; an agent pushed over left
-  // unnamed; one already over named as "pushed" again.
-  test('a new shared always-on note adds to every agent it reaches and names who it pushes over', () => {
+  test('Medium: a new shared always-on note adds to every agent it reaches and names who it pushes over (bug: a shared note counted for its owner only; an agent pushed over left unnamed; one already over named as "pushed" again)', () => {
     const impact = impactOf(draft, null, rows, agents);
     expect(impact?.headerTokens).toBe(18);
     expect(impact?.agentCount).toBe(2);
@@ -166,9 +152,7 @@ describe('the impact of a note on the budgets', () => {
     expect(impact?.pushedOver.map((line) => line.agentId)).toEqual([1]);
   });
 
-  // Medium tier. Catches: a note moved to Relevance still counted; a note not yet measured taking
-  // tokens off that the hub never added; a global note counted in one project only.
-  test('moving a note to Relevance takes its header off, and an unmeasured or archived one takes off nothing', () => {
+  test('Medium: moving a note to Relevance takes its header off, and an unmeasured or archived one takes off nothing (bug: a note moved to Relevance still counted; a note not yet measured taking tokens off that the hub never added; a global note counted in one project only)', () => {
     const current = aNote({ id: 9, agentId: 1, share: 'all', projectIds: [], headerTokens: 30 });
     const asRelevance = { ...draft, projectIds: [], trigger: 'RELEVANCE' as const };
     // both agents carry the 30-token note in their use

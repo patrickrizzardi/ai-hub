@@ -59,11 +59,7 @@ afterAll(async () => {
 });
 
 describe('a pushed row with no client connected', () => {
-  // Bug caught: pushAgents or pushView dropping the hasListener check, so every agent save and
-  // every session change reads the database to build a row nobody receives, which shows as a row
-  // published. The control with a client connected shows the same calls do publish, so the first
-  // half can see a read.
-  test('pushAgents and the session push publish nothing; with a client they publish their rows', async () => {
+  test('Medium: pushAgents and the session push publish nothing; with a client they publish their rows (bug: pushAgents or pushView dropping the hasListener check, so every agent save and every session change reads the database to build a row nobody receives, which shows as a row published. The control with a client connected shows the same calls do publish, so the first half can see a read)', async () => {
     const { pushAgents } = await import('../modules/library/agentStatus');
     const { publishSessionUpdated } = await import('../modules/sessions/sessions');
     const { findAllAgents } = await import('../modules/library/agents');

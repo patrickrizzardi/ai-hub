@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from 'react';
+import { plural } from '@/lib/words';
+import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import { AgentMessage, InterimLine, Narration } from '@/components/ui/AgentMessage';
@@ -19,18 +20,7 @@ import { ThinkingEvent } from '@/components/ui/ThinkingEvent';
 import { OutputText, ToolEvent, ToolOutput } from '@/components/ui/ToolEvent';
 import { UserMessage } from '@/components/ui/UserMessage';
 
-const Section = ({
-  title,
-  children,
-}: {
-  readonly title: string;
-  readonly children: ReactNode;
-}): ReactElement => (
-  <section className="grid gap-3 border-b border-line-solid pb-6">
-    <h2 className="m-0 text-label font-medium text-dim">{title}</h2>
-    {children}
-  </section>
-);
+import { ShowcaseSection } from './showcaseParts';
 
 const inboxPlan = `### Inbox page plan
 
@@ -122,7 +112,7 @@ const TranscriptSection = (): ReactElement => {
   const [selected, setSelected] = useState('executor');
   const [stops, setStops] = useState(0);
   return (
-    <Section title="Messages: yours, queued with Force send, the agent's narration and final answer, dispatch cards">
+    <ShowcaseSection title="Messages: yours, queued with Force send, the agent's narration and final answer, dispatch cards">
       <div className="mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] gap-3.5 bg-region px-6 py-5">
         <UserMessage source="Build phase 2 of the session socket plan. While that runs, have security re-check the seccomp profile." />
         <AgentMessage name="conductor">
@@ -176,10 +166,10 @@ const TranscriptSection = (): ReactElement => {
           onForceSend={() => setStops((count) => count + 1)}
         />
         <p className="m-0 text-right text-small text-faint">
-          Force send pressed {stops} {stops === 1 ? 'time' : 'times'}
+          Force send pressed {plural(stops, 'time')}
         </p>
       </div>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
@@ -200,7 +190,7 @@ const AgentPaneSection = (): ReactElement => {
   const agent = agents.find((node) => node.id === selected) ?? agents[0];
   const path = agent === undefined ? [] : pathTo(agent);
   return (
-    <Section title="Agent pane: dispatch tree, breadcrumb, thinking and tool events with their output, approval">
+    <ShowcaseSection title="Agent pane: dispatch tree, breadcrumb, thinking and tool events with their output, approval">
       <div className="flex h-[900px] w-full max-w-[540px] flex-col overflow-hidden bg-rail">
         <AgentTree
           nodes={agents}
@@ -327,7 +317,7 @@ const AgentPaneSection = (): ReactElement => {
           ) : null}
         </div>
       </div>
-    </Section>
+    </ShowcaseSection>
   );
 };
 
@@ -335,7 +325,7 @@ const ComposerSection = (): ReactElement => {
   const [draft, setDraft] = useState('');
   const [sentCount, setSentCount] = useState(0);
   return (
-    <Section title="Composer: grip on the top edge, Enter is a new line, Ctrl+Enter sends">
+    <ShowcaseSection title="Composer: grip on the top edge, Enter is a new line, Ctrl+Enter sends">
       <div className="bg-region">
         <Composer
           label="Message conductor"
@@ -357,10 +347,8 @@ const ComposerSection = (): ReactElement => {
           }
         />
       </div>
-      <p className="m-0 text-small text-faint">
-        Sent {sentCount} {sentCount === 1 ? 'message' : 'messages'}
-      </p>
-    </Section>
+      <p className="m-0 text-small text-faint">Sent {plural(sentCount, 'message')}</p>
+    </ShowcaseSection>
   );
 };
 
@@ -377,7 +365,7 @@ An inline <img src=x onerror="steal()"> tag and a [script link](javascript:steal
 </script>`;
 
 const MarkdownSection = (): ReactElement => (
-  <Section title="Markdown and code: headings, lists, tables, links; HTML an agent writes is shown as code">
+  <ShowcaseSection title="Markdown and code: headings, lists, tables, links; HTML an agent writes is shown as code">
     <div className="grid gap-4 md:grid-cols-2">
       <div className="bg-region p-4">
         <Markdown
@@ -428,7 +416,7 @@ See the [plan](https://example.com/plan) for the rest.`}
         ]}
       />
     </div>
-  </Section>
+  </ShowcaseSection>
 );
 
 const queueQuestion = 'Where should the job queue for verifier runs live?';
@@ -444,7 +432,7 @@ const nameQuestion = 'What should the release notes call the question tool?';
 
 /** An agent's question to you, as a form per kind, answered, and closed unanswered. */
 const QuestionSection = (): ReactElement => (
-  <Section title="A question an agent asks you: pick one, pick any, write an answer; answered; closed">
+  <ShowcaseSection title="A question an agent asks you: pick one, pick any, write an answer; answered; closed">
     <div className="grid max-w-[760px] gap-[18px]">
       <QuestionCard
         agent="planner"
@@ -517,7 +505,7 @@ const QuestionSection = (): ReactElement => (
         onSubmit={() => undefined}
       />
     </div>
-  </Section>
+  </ShowcaseSection>
 );
 
 /** The session page's atoms: messages, events, dispatch cards, the tree, approvals, questions, the composer. */

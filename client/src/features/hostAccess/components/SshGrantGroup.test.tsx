@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -11,6 +11,7 @@ import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import type { SshAccess } from '../api/types';
 import { SshGrantGroup } from './SshGrantGroup';
+import { fakeHub, json, testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -36,11 +37,9 @@ const baseOf = (id: number, level: SshAccess['level'], until: SshUntil): SshAcce
  * live base and no level is a 400, a PUT replaces the base (keeping its level when none is sent), a
  * card that is already done is a 409, and every PUT body is kept. The board lists two open cards.
  */
-const fakeHub = (): { transport: Transport; puts: Array<SshAccessPut> } => {
+const sshHub = (): { transport: Transport; puts: Array<SshAccessPut> } => {
   let base: SshAccess | null = null;
   const puts: Array<SshAccessPut> = [];
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   // the reads that never change
   const reads: Record<string, unknown> = {
     '/board': {
@@ -76,36 +75,24 @@ const fakeHub = (): { transport: Transport; puts: Array<SshAccessPut> } => {
     base = baseOf(puts.length, level, body.until);
     return json(base);
   };
-  const transport: Transport = {
-    openSocket: null,
-    fetch: async (input, init) => {
-      await Promise.resolve();
-      const path = new URL(input, 'http://localhost').pathname.replace(/^\/api\/v1/, '');
-      const method = init?.method ?? 'GET';
-      if (method === 'GET' && path === '/agents/7/ssh-access') {
-        return json({ base, layer: null });
-      }
-      if (method === 'GET' && path in reads) {
-        return json(reads[path]);
-      }
-      if (method === 'PUT' && path === '/agents/7/ssh-access' && typeof init?.body === 'string') {
-        return put(JSON.parse(init.body) as SshAccessPut);
-      }
-      return json({ error: `No fake route for ${method} ${path}` }, 404);
-    },
-  };
+  const { transport } = fakeHub(({ method, path, body }) => {
+    if (method === 'GET' && path === '/agents/7/ssh-access') {
+      return json({ base, layer: null });
+    }
+    if (method === 'GET' && path in reads) {
+      return json(reads[path]);
+    }
+    if (method === 'PUT' && path === '/agents/7/ssh-access' && body !== undefined) {
+      return put(body as SshAccessPut);
+    }
+    return null;
+  });
   return { transport, puts };
 };
 
 const renderGroup = (transport: Transport): void => {
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({
-          defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-        })
-      }
-    >
+    <QueryClientProvider client={testQueryClient()}>
       <TransportProvider transport={transport}>
         <MemoryRouter>
           <SshGrantGroup agentId={7} agentName="Ops Engineer" />
@@ -115,9 +102,8 @@ const renderGroup = (transport: Transport): void => {
   );
 };
 
-// Bug: the tick sends only { until } and the hub answers 400 for a missing level; or a flip drops the timer, loses "no limit" or a card timer, or does not show the level the hub answered; or a card timer is not sent or its refusal is hidden. Tier: Medium (user flow over PUT /agents/:id/ssh-access).
-test('ticking grants observe, a flip sends the other level with the timer kept, and a card timer is picked, kept on a flip and refused in place', async () => {
-  const { transport, puts } = fakeHub();
+test('Medium: ticking grants observe, a flip sends the other level with the timer kept, and a card timer is picked, kept on a flip and refused in place (bug: the tick sends only { until } and the hub answers 400 for a missing level; or a flip drops the timer, loses "no limit" or a card timer, or does not show the level the hub answered; or a card timer is not sent or its refusal is hidden)', async () => {
+  const { transport, puts } = sshHub();
   const user = userEvent.setup();
   renderGroup(transport);
 

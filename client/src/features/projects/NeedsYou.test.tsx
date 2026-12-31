@@ -38,15 +38,12 @@ const openProject = async (
   const transport = joinHubs(fakeProjectsServer(), fakeSessionsServer({}, { others }));
   render(<ProjectsHarness transport={transport} entry="/projects/1" />);
   await screen.findByRole('heading', { level: 1, name: 'ai-hub' });
-  const rail = within(screen.getByRole('list', { name: 'Projects' }));
+  const rail = within(screen.getByRole('region', { name: 'Projects' }));
   const row = await rail.findByRole('link', { name: /ai-hub/ });
   return { row, sessionsTab: screen.getByRole('tab', { name: /^Sessions/ }) };
 };
 
-// Medium tier (the needs-you count, one rule: Chief's own sessions). Catches: a dispatched
-// sub-agent's failed run, which its lead handles, counting as "needs you" in the project header,
-// the Sessions tab and the rail (card #851), while Chief's own failed session must still count.
-test('a failed sub-agent under a working lead is not counted as needing you; Chief’s own failed session is', async () => {
+test('Medium: a failed sub-agent under a working lead is not counted as needing you; Chief’s own failed session is (bug: a dispatched sub-agent\'s failed run, which its lead handles, counting as "needs you" in the project header, the Sessions tab and the rail (card #851), while Chief\'s own failed session must still count)', async () => {
   const quiet = await openProject([failedSubAgent]);
   expect(await within(quiet.row).findByText(/running/)).toBeDefined();
   expect(quiet.row.textContent).not.toContain('need you');

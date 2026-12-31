@@ -4,7 +4,7 @@ import { BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { plural } from '@/lib/plural';
+import { plural } from '@/lib/words';
 
 import type { BulkSelection } from '../logic/bulkRetire';
 import type { BulkPhase } from '../useBulkRetireFlow';

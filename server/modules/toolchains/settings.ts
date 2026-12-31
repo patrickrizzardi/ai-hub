@@ -23,7 +23,7 @@ import type {
   ToolchainVersionView,
   ToolchainView,
 } from '../../../shared/validation/Toolchains';
-import { publishHubRowUpdated, publishRowUpdated } from '../library/rowUpdated';
+import { publishHubRowUpdated, publishRow } from '../library/rowUpdated';
 import { namesOf } from '../services/errors';
 import { assertVersionForm } from './definition';
 import type { ToolchainDefinition } from './definition';
@@ -31,6 +31,9 @@ import { ToolchainsError } from './errors';
 import { imageTools } from './imageTools';
 import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
+import { errorText } from '../../../shared/utils/errorText';
+import { findOwned } from '../findOwned';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * Settings › Toolchains and a project's picks (docs/toolchains.md, "Settings, picks and install
@@ -58,7 +61,7 @@ interface Use {
   name: string;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 const usesOf = async (
   where: { toolchain?: string; version?: string },
@@ -461,9 +464,7 @@ export const installEnded = async (
     }
   } else {
     const { error } = end;
-    console.warn(
-      `Installing ${definition.label} ${version} failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.warn(`Installing ${definition.label} ${version} failed: ${errorText(error)}`);
   }
   await publishToolchain(definition.name, ctx);
 };
@@ -514,8 +515,11 @@ export const removeToolchainFiles = async (
 
 // The project, when it is the user's; another user's answers as one that does not exist.
 const ownProject = async (userId: number, projectId: number): Promise<Project> => {
-  const project = await Project.findOne({ where: { id: projectId, userId } });
-  if (project === null) throw new ToolchainsError('No such project', 'notFound', 'projectNotFound');
+  const project = await findOwned(
+    Project,
+    { id: projectId, userId },
+    () => new ToolchainsError('No such project', 'notFound', 'projectNotFound'),
+  );
   return project;
 };
 
@@ -648,7 +652,7 @@ const publishPickChange = async (
   { before, after }: PickChange,
   ctx: Toolchains,
 ): Promise<void> => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'projectToolchains', row: after });
+  publishRow(userId, 'projectToolchains', after);
   const key = ({ toolchain, version }: { toolchain: string; version: string }): string =>
     `${toolchain} ${version}`;
   const had = new Set(before.picks.map(key));
@@ -723,7 +727,7 @@ export const publishProjectPicks = async (
   ctx: Toolchains = toolchains(),
 ): Promise<void> => {
   const view = await picksView(projectId, ctx);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'projectToolchains', row: view });
+  publishRow(userId, 'projectToolchains', view);
   await publishToolchains(
     view.picks.map(({ toolchain }) => toolchain),
     ctx,

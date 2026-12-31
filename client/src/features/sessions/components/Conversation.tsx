@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { DragEvent, ReactElement } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -173,10 +174,7 @@ export const Conversation = ({
   };
   let dropping: string | null = null;
   if (dragged !== null) {
-    dropping =
-      dragged > 0
-        ? `Drop to attach ${dragged} ${dragged === 1 ? 'file' : 'files'}`
-        : 'Drop to attach files';
+    dropping = dragged > 0 ? `Drop to attach ${plural(dragged, 'file')}` : 'Drop to attach files';
   }
 
   return (

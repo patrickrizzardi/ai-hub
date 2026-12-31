@@ -1,6 +1,7 @@
 import { act } from '@testing-library/react';
 
 import type { SocketLike } from '../library/api/http';
+import { fakeSocket, settle } from '@/test/kit';
 
 export interface FakeSocketHub {
   readonly openSocket: () => SocketLike;
@@ -9,20 +10,6 @@ export interface FakeSocketHub {
   readonly dropSockets: () => Promise<void>;
   readonly failSocketAttempts: () => Promise<void>;
 }
-
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
-
-const newSocket = (): SocketLike => ({
-  onopen: null,
-  onmessage: null,
-  onclose: null,
-  readyState: 1,
-  send: () => undefined,
-  close: () => undefined,
-});
 
 export const fakeSocketHub = (holdSocketsClosed: boolean): FakeSocketHub => {
   const sockets: Array<SocketLike> = [];
@@ -46,7 +33,7 @@ export const fakeSocketHub = (holdSocketsClosed: boolean): FakeSocketHub => {
 
   return {
     openSocket: () => {
-      const socket = newSocket();
+      const socket = fakeSocket();
       sockets.push(socket);
       if (!holdSocketsClosed) {
         queueMicrotask(() => {

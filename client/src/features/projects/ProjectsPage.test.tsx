@@ -6,12 +6,13 @@ import type { Project } from '../library/api/types';
 import { fakeSessionsServer } from '../sessions/testServer';
 import { fakeProjectsServer, joinHubs, ProjectsHarness } from './testServer';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
+import { heldGate } from '@/test/kit';
 
 afterEach(cleanup);
 
 /** The rail's row for a project: its link, which carries the name and the state line. */
 const row = (name: string): HTMLElement =>
-  within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', {
+  within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', {
     name: new RegExp(name),
   });
 
@@ -36,11 +37,7 @@ const fillLocal = async (
 
 const disabled = (element: HTMLElement): boolean => (element as HTMLButtonElement).disabled;
 
-// Medium tier (the create flow). Catches: a GitHub project that is not sent with its address, that
-// is not selected after it is created, or whose row stays 'Cloning…' when the hub pushes the
-// finished clone; and a create that never reached the hub leaving the form silent or reading as
-// refused, where it must say it is unconfirmed (names are not unique, so a blind retry duplicates).
-test('a GitHub project is created, selected, shown cloning, and ready once the clone is pushed', async () => {
+test("Medium: a GitHub project is created, selected, shown cloning, and ready once the clone is pushed (bug: a GitHub project that is not sent with its address, that is not selected after it is created, or whose row stays 'Cloning…' when the hub pushes the finished clone; and a create that never reached the hub leaving the form silent or reading as refused, where it must say it is unconfirmed (names are not unique, so a blind retry duplicates))", async () => {
   const server = fakeProjectsServer();
   const user = userEvent.setup();
   render(<ProjectsHarness transport={server.transport} />);
@@ -72,12 +69,7 @@ test('a GitHub project is created, selected, shown cloning, and ready once the c
   expect(server.sent('PUT', '/agents/bulk')).toEqual([]);
 });
 
-// Medium tier (the create flow's second request). Catches: a refused attach that loses the
-// project, hides which agents were left out, or whose retry creates the project a second time; a
-// create that can be cancelled while in flight (made on the hub, never selected or attached); a
-// refusal lost when another project is created before it lands, or overwritten by that project's
-// own; and the agents list not re-read after an attach (a link-only change keeps `updatedAt`).
-test('an attach the hub refuses keeps the project, names the agents left out, and retries only the attach', async () => {
+test("Medium: an attach the hub refuses keeps the project, names the agents left out, and retries only the attach (bug: a refused attach that loses the project, hides which agents were left out, or whose retry creates the project a second time; a create that can be cancelled while in flight (made on the hub, never selected or attached); a refusal lost when another project is created before it lands, or overwritten by that project's own; and the agents list not re-read after an attach (a link-only change keeps `updatedAt`))", async () => {
   const server = fakeProjectsServer();
   server.refuseNextBulk(409, 'executor is being edited in another tab');
   const user = userEvent.setup();
@@ -137,10 +129,7 @@ test('an attach the hub refuses keeps the project, names the agents left out, an
   expect(server.sent('POST', '/projects')).toHaveLength(2);
 });
 
-// Medium tier (a response racing its own push; the fired parked trigger "a project's save
-// response can land after its clone's 'failed' push"). Catches: the POST's late 'cloning' answer
-// replacing the 'failed' row the hub pushed first, so the project reads as cloning until a reload.
-test('a clone that fails before the create answers shows as failed, not cloning', async () => {
+test("Medium: a clone that fails before the create answers shows as failed, not cloning (bug: the POST's late 'cloning' answer replacing the 'failed' row the hub pushed first, so the project reads as cloning until a reload)", async () => {
   const server = fakeProjectsServer();
   const user = userEvent.setup();
   render(<ProjectsHarness transport={server.transport} />);
@@ -165,11 +154,7 @@ test('a clone that fails before the create answers shows as failed, not cloning'
   expect(screen.getByRole('heading', { name: 'The clone failed' })).toBeTruthy();
 });
 
-// Medium tier (a destructive confirm; the server cascades without a push). Catches: a Remove
-// that never says the project's own rules and runbooks go with it, counts another project's items
-// or the global ones, or says "0 rules" for a project with none; and, after the delete, the
-// Library lists still showing the cascaded items because nothing re-read them.
-test('removing a project says how many of its own rules and runbooks go with it, and re-reads the lists', async () => {
+test('Medium: removing a project says how many of its own rules and runbooks go with it, and re-reads the lists (bug: a Remove that never says the project\'s own rules and runbooks go with it, counts another project\'s items or the global ones, or says "0 rules" for a project with none; and, after the delete, the Library lists still showing the cascaded items because nothing re-read them)', async () => {
   const server = fakeProjectsServer({
     library: (library) => {
       const failed = (id: number, name: string): Project => ({
@@ -182,6 +167,7 @@ test('removing a project says how many of its own rules and runbooks go with it,
         gitApprovals: { ...DEFAULT_GIT_APPROVALS },
         status: 'failed',
         failure: 'Could not clone that repository.',
+        pinPosition: null,
         createdAt: '2026-10-29T12:00:00.000Z',
         updatedAt: '2026-10-29T12:00:00.000Z',
       });
@@ -248,10 +234,6 @@ const keptWorktree = {
   removedAt: null,
 };
 
-// Medium tier (the Git section's flow). Catches: a switch that does not show the project's stored
-// setting, a flip that sends more than the one switch (overwriting another flipped meanwhile) or is
-// not swapped in from the hub's answer, a kept worktree of the project missing from the list or
-// without what holds it and its pull request, and one the hub removes since still listed.
 const withMergeGated = (library: { projects: Array<Project> }): void => {
   library.projects = library.projects.map((project) =>
     project.id === 1
@@ -260,7 +242,7 @@ const withMergeGated = (library: { projects: Array<Project> }): void => {
   );
 };
 
-test('the Git section flips one approval switch and lists the worktrees the hub kept', async () => {
+test("Medium: the Git section flips one approval switch and lists the worktrees the hub kept (bug: a switch that does not show the project's stored setting, a flip that sends more than the one switch (overwriting another flipped meanwhile) or is not swapped in from the hub's answer, a kept worktree of the project missing from the list or without what holds it and its pull request, and one the hub removes since still listed)", async () => {
   const server = fakeProjectsServer({ keptWorktrees: [keptWorktree], library: withMergeGated });
   const user = userEvent.setup();
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/git" />);
@@ -344,10 +326,7 @@ test('Medium: Never ask me saving without a confirm, or Cancel changing the sett
   });
 });
 
-// Medium tier (the /projects landing, HTTP). Catches: /projects redirecting on the project list
-// alone, before the sessions have loaded, when every project reads quiet and the first rail row is
-// the first by name, not the one a session is working in; the owner lands on an idle project.
-test('/projects waits for the sessions, then opens the project a session is working in', async () => {
+test('Medium: /projects waits for the sessions, then opens the project a session is working in (bug: /projects redirecting on the project list alone, before the sessions have loaded, when every project reads quiet and the first rail row is the first by name, not the one a session is working in; the owner lands on an idle project)', async () => {
   const projects = fakeProjectsServer({
     library: (library) => {
       const [aiHub] = library.projects;
@@ -358,10 +337,7 @@ test('/projects waits for the sessions, then opens the project a session is work
   });
   const joined = joinHubs(projects, fakeSessionsServer());
   // the sessions answer only once the test lets them
-  let releaseSessions: () => void = () => undefined;
-  const sessionsHeld = new Promise<void>((resolve) => {
-    releaseSessions = resolve;
-  });
+  const { promise: sessionsHeld, release: releaseSessions } = heldGate();
   render(
     <ProjectsHarness
       transport={{

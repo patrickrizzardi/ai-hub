@@ -11,8 +11,7 @@ import {
   toChanges,
 } from './staged';
 
-// Bug: a click on a bulk box stages the wrong change, or a third click never returns an item to "keep as it is". Tier: High (reducer driving a write to many agents).
-describe('a click on a bulk box', () => {
+describe('High: a click on a bulk box (bug: a click on a bulk box stages the wrong change, or a third click never returns an item to "keep as it is")', () => {
   test.each<[string, ItemChange, number, ItemChange]>([
     ['some have it: keep goes to add', 'keep', 2, 'add'],
     ['some have it: add goes to remove', 'add', 2, 'remove'],
@@ -26,19 +25,20 @@ describe('a click on a bulk box', () => {
   });
 });
 
-// Bug: the box shows today's state instead of what the save will leave, so a staged change looks like no change. Tier: High (reducer).
 test.each<[ItemChange, number, boolean | 'indeterminate']>([
   ['keep', 3, true],
   ['keep', 1, 'indeterminate'],
   ['keep', 0, false],
   ['add', 1, true],
   ['remove', 3, false],
-])('a box with %s staged on %i of 3 shows %p', (change, have, shown) => {
-  expect(shownCheck(change, have, 3)).toBe(shown);
-});
+])(
+  "High: a box with %s staged on %i of 3 shows %p (bug: the box shows today's state instead of what the save will leave, so a staged change looks like no change)",
+  (change, have, shown) => {
+    expect(shownCheck(change, have, 3)).toBe(shown);
+  },
+);
 
-// Bug: a field nobody touched goes into the bulk body and overwrites every agent, or nothing staged still posts a request. Tier: High (the body of an all-or-nothing write).
-test('only touched fields reach the request, in canonical order, and each tab counts its own', () => {
+test('High: only touched fields reach the request, in canonical order, and each tab counts its own (bug: a field nobody touched goes into the bulk body and overwrites every agent, or nothing staged still posts a request)', () => {
   expect(toChanges(emptyStaged)).toBeNull();
   const staged = (
     [
@@ -67,8 +67,7 @@ test('only touched fields reach the request, in canonical order, and each tab co
   expect(toChanges(stagedReducer(staged, { type: 'reset' }))).toBeNull();
 });
 
-// Bug: a role, rule, runbook or project deleted while bulk edit has it staged stays in the request, so the preview 404s and only Discard recovers. Tier: High (the body of an all-or-nothing write).
-test('a deleted item leaves the staging, and a list not loaded yet drops nothing', () => {
+test('High: a deleted item leaves the staging, and a list not loaded yet drops nothing (bug: a role, rule, runbook or project deleted while bulk edit has it staged stays in the request, so the preview 404s and only Discard recovers)', () => {
   const staged = (
     [
       { type: 'setItem', field: 'roles', id: 4, change: 'add' },

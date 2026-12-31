@@ -10,9 +10,6 @@ import { bashGroup, isTestCommand, testKey } from '../modules/usageStats/toolCla
  */
 
 describe('a test run', () => {
-  // Bug caught, one per case: a runner missed when it sits inside docker compose, sh -c quotes or
-  // after cd &&; the checks script not counted; a command that only mentions a runner or "test"
-  // in a path, a file name, a script name or a word taken for a test run.
   test.each([
     ['bun test', true],
     ['bun test server/test/x.test.ts', true],
@@ -37,15 +34,15 @@ describe('a test run', () => {
     ['git commit -m "add the test"', false],
     ['bun run testing', false],
     ['bun typecheck', false],
-  ])('%p is %p', (command, want) => {
-    expect(isTestCommand(command)).toBe(want);
-  });
+  ])(
+    'High: %p is %p (bug: a runner missed when it sits inside docker compose, sh -c quotes or after cd &&; the checks script not counted; a command that only mentions a runner or "test" in a path, a file name, a script name or a word taken for a test run)',
+    (command, want) => {
+      expect(isTestCommand(command)).toBe(want);
+    },
+  );
 });
 
 describe('a Bash group', () => {
-  // Bug caught, one per case: a script grouped by its path (each checkout its own group) instead of
-  // its file name; bash -c grouped as "-c"; docker compose, bun run and git grouped by the program
-  // alone, or by more than the subcommand; a cut label grouped differently from the whole command.
   test.each([
     ['bash scripts/migrate-rehearse.sh --dry', 'migrate-rehearse.sh'],
     ['sh ./run.sh', 'run.sh'],
@@ -59,15 +56,15 @@ describe('a Bash group', () => {
     ['  git   log  ', 'git log'],
     ['', ''],
     [`git commit -m "${'x'.repeat(100)}`, 'git commit'],
-  ])('%p is %p', (command, want) => {
-    expect(bashGroup(command)).toBe(want);
-  });
+  ])(
+    'High: %p is %p (bug: a script grouped by its path (each checkout its own group) instead of its file name; bash -c grouped as "-c"; docker compose, bun run and git grouped by the program alone, or by more than the subcommand; a cut label grouped differently from the whole command)',
+    (command, want) => {
+      expect(bashGroup(command)).toBe(want);
+    },
+  );
 });
 
 describe('a test key', () => {
-  // Bug caught, one per case: runs of one suite split by the files they name (or by a bare --), the
-  // script a bash line runs dropped as a path, or a flag with a dot (a version, a glob) dropped
-  // while a flag without one is kept.
   test.each([
     ['bun test server/test/a.test.ts', 'bun test'],
     ['bun test server/test/a.test.ts server/test/b.test.ts', 'bun test'],
@@ -83,7 +80,10 @@ describe('a test key', () => {
     ['yarn test -- --coverage', 'yarn test --coverage'],
     ['pytest -k slow tests/unit', 'pytest -k slow'],
     ['cargo test --features=a.b', 'cargo test'],
-  ])('%p is %p', (command, want) => {
-    expect(testKey(command)).toBe(want);
-  });
+  ])(
+    'High: %p is %p (bug: runs of one suite split by the files they name (or by a bare --), the script a bash line runs dropped as a path, or a flag with a dot (a version, a glob) dropped while a flag without one is kept)',
+    (command, want) => {
+      expect(testKey(command)).toBe(want);
+    },
+  );
 });

@@ -47,10 +47,7 @@ const observed = (): { seen: Array<string>; observer: Parameters<typeof createTo
   };
 };
 
-// Catches: the observer given the call after the tool ran (it must see the input before the write
-// lands), given a result it never saw the call of, or given a subagent's calls (a subagent's file
-// work is not the session's presence).
-test('the observer sees a main-loop call with its input, then its result, and no subagent', () => {
+test("Medium: the observer sees a main-loop call with its input, then its result, and no subagent (bug: the observer given the call after the tool ran (it must see the input before the write lands), given a result it never saw the call of, or given a subagent's calls (a subagent's file work is not the session's presence))", () => {
   const { seen, observer } = observed();
   const { note } = createToolTracker(() => undefined, NO_REDACTION, Date.now, observer);
 

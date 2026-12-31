@@ -3,6 +3,8 @@ import type { Turn, TurnResult } from '../modules/claude/execute';
 import { TurnError } from '../modules/claude/runError';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
+import { exec, sql } from './sql';
 
 /*
  * The runs table's bookkeeping (modules/sessions/runLog.ts) as the hub's turns write it: the real
@@ -28,7 +30,6 @@ let db: ScratchDatabase;
 let turns: typeof import('../modules/sessions/turns');
 let runLog: typeof import('../modules/sessions/runLog');
 let Run: typeof import('../database/models/Run').default;
-let Session: typeof import('../database/models/Session').default;
 let userId: number;
 let accountId: number;
 
@@ -40,7 +41,6 @@ beforeAll(async () => {
   userId = user.id;
   accountId = (await Account.create({ userId, name: 'Claude', weeklyReset: new Date() })).id;
   ({ default: Run } = await import('../database/models/Run'));
-  ({ default: Session } = await import('../database/models/Session'));
   turns = await import('../modules/sessions/turns');
   runLog = await import('../modules/sessions/runLog');
   (await import('../modules/usageStats/toolCapture')).startToolCallCapture();
@@ -49,12 +49,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.stop();
 });
-
-const newSession = async (): Promise<string> => {
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId });
-  return id;
-};
 
 const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
   blocks: [],
@@ -142,11 +136,6 @@ const LONG = 'x'.repeat(40_000);
 const SERVICE_DETAIL = `MySQL 9.7 did not start: It was not healthy after 60 s, so the agent did not run. Its last log lines:\n${'[ERROR] InnoDB: cannot allocate memory\n'.repeat(20)}`;
 
 describe('how a run ends', () => {
-  // High tier. Bug caught: a way of ending that leaves the run open, writes a second row, or records
-  // the wrong outcome, error, kind or reply: an error result taken for a finish, a stall for a plain
-  // stop or failure, a non-hub error's internals stored as the error, a failure stored with no kind
-  // (every failure reads "The run failed" again), a service's failure cut to the 200 characters
-  // other kinds keep or stored under another kind, or a long reply stored whole.
   test.each([
     [
       'finished',
@@ -271,22 +260,23 @@ describe('how a run ends', () => {
         replyTruncated: true,
       },
     ],
-  ] as const)('%s', async (_case, endIt, expected) => {
-    const sessionId = await newSession();
-    const c = controlled();
-    const runId = startWith(sessionId, c.turn);
-    const [open] = await runsWhen(sessionId, (rows) => rows.length === 1);
-    expect(open).toMatchObject({ runId, endedAt: null, outcome: null, reply: null });
-    endIt(c);
-    const [closed] = await runsWhen(sessionId, allClosed(1));
-    expect(closed).toMatchObject({ runId, ...expected });
-    expect((closed?.endedAt?.getTime() ?? 0) >= (closed?.startedAt.getTime() ?? 1)).toBe(true);
-  });
+  ] as const)(
+    'High: %s (bug: a way of ending that leaves the run open, writes a second row, or records the wrong outcome, error, kind or reply: an error result taken for a finish, a stall for a plain stop or failure, a non-hub error\'s internals stored as the error, a failure stored with no kind (every failure reads "The run failed" again), a service\'s failure cut to the 200 characters other kinds keep or stored under another kind, or a long reply stored whole)',
+    async (_case, endIt, expected) => {
+      const sessionId = await seedSession(userId, accountId);
+      const c = controlled();
+      const runId = startWith(sessionId, c.turn);
+      const [open] = await runsWhen(sessionId, (rows) => rows.length === 1);
+      expect(open).toMatchObject({ runId, endedAt: null, outcome: null, reply: null });
+      endIt(c);
+      const [closed] = await runsWhen(sessionId, allClosed(1));
+      expect(closed).toMatchObject({ runId, ...expected });
+      expect((closed?.endedAt?.getTime() ?? 0) >= (closed?.startedAt.getTime() ?? 1)).toBe(true);
+    },
+  );
 
-  // High tier. Bug caught: an interrupt recorded as a plain stop, the stopped run and the next one
-  // written as one row, or the next run never opened, so the session reads idle while it runs.
-  test('an interrupt ends the running run and the next one is a new row', async () => {
-    const sessionId = await newSession();
+  test('High: an interrupt ends the running run and the next one is a new row (bug: an interrupt recorded as a plain stop, the stopped run and the next one written as one row, or the next run never opened, so the session reads idle while it runs)', async () => {
+    const sessionId = await seedSession(userId, accountId);
     const first = controlled();
     startWith(sessionId, first.turn);
     await runsWhen(sessionId, (rows) => rows.length === 1);
@@ -322,11 +312,8 @@ describe('how a run ends', () => {
 });
 
 describe('a close that fails', () => {
-  // High tier (data integrity). Bug caught (card #1407): a run whose close write failed was
-  // forgotten with endedAt null, so its session read idle beside an open row until the next restart
-  // closed it as failed, and its tool calls were captured only then.
-  test('is tried again until the row is closed, and the run is announced closed once', async () => {
-    const sessionId = await newSession();
+  test('High: is tried again until the row is closed, and the run is announced closed once (bug: a run whose close write failed was forgotten with endedAt null, so its session read idle beside an open row until the next restart closed it as failed, and its tool calls were captured only then (card #1407))', async () => {
+    const sessionId = await seedSession(userId, accountId);
     const c = controlled();
     const runId = startWith(sessionId, c.turn);
     await runsWhen(sessionId, (rows) => rows.length === 1);
@@ -352,10 +339,8 @@ describe('a close that fails', () => {
 });
 
 describe('the start-up close', () => {
-  // High tier. Bug caught: a run a restart cut off left open (the session reads running forever),
-  // closed with no reason, or a closed run rewritten with the restart's outcome.
-  test('closes every open run as failed and leaves closed ones alone', async () => {
-    const sessionId = await newSession();
+  test("High: closes every open run as failed and leaves closed ones alone (bug: a run a restart cut off left open (the session reads running forever), closed with no reason, or a closed run rewritten with the restart's outcome)", async () => {
+    const sessionId = await seedSession(userId, accountId);
     const endedAt = new Date('2026-10-01T10:00:00Z');
     const done = await Run.create({
       runId: crypto.randomUUID(),
@@ -390,12 +375,6 @@ describe('the start-up close', () => {
 });
 
 describe('the tool-call capture', () => {
-  const sql = async (query: string, bind: Array<unknown> = []): Promise<Array<unknown>> => {
-    const { sequelize } = await import('../database/models');
-    const [rows] = await sequelize.query(query, { bind });
-    return rows;
-  };
-
   // A call and its result in the session's transcript, stored as the SDK mirrors them, now.
   const storeCall = async (sessionId: string, id: string): Promise<void> => {
     const { sessionStore } = await import('../modules/claude/sessionStore');
@@ -441,10 +420,8 @@ describe('the tool-call capture', () => {
     );
   };
 
-  // High tier (data integrity). Bug caught: a run's calls never written when it ends (the Tools
-  // tab reads nothing for every new run), or written with no run or another run.
-  test("a run's calls are written once its row is closed", async () => {
-    const sessionId = await newSession();
+  test("High: a run's calls are written once its row is closed (bug: a run's calls never written when it ends (the Tools tab reads nothing for every new run), or written with no run or another run)", async () => {
+    const sessionId = await seedSession(userId, accountId);
     const c = controlled();
     const runId = startWith(sessionId, c.turn);
     await runsWhen(sessionId, (rows) => rows.length === 1);
@@ -455,14 +432,10 @@ describe('the tool-call capture', () => {
     expect(await capturedCalls(sessionId)).toEqual([{ toolUseId: 'call-1', runId }]);
   });
 
-  // High tier (data integrity). Bug caught: a run the hub's restart cut off closed at start-up
-  // without its calls captured, so the Tools tab never reads the work it did before the restart; or,
-  // with more runs closed at once than captures may run, the ones queued behind the first four
-  // never started (a slot not handed on).
-  test('every run of a burst the restart closes has its calls captured', async () => {
+  test("High: every run of a burst the restart closes has its calls captured (bug: a run the hub's restart cut off closed at start-up without its calls captured, so the Tools tab never reads the work it did before the restart; or, with more runs closed at once than captures may run, the ones queued behind the first four never started (a slot not handed on))", async () => {
     const runs = await Promise.all(
       Array.from({ length: 6 }, async (_, index) => {
-        const sessionId = await newSession();
+        const sessionId = await seedSession(userId, accountId);
         const runId = crypto.randomUUID();
         await Run.create({ runId, sessionId, userId, startedAt: new Date(Date.now() - 1000) });
         await storeCall(sessionId, `burst-${index}`);
@@ -475,9 +448,7 @@ describe('the tool-call capture', () => {
     }
   });
 
-  // High tier. Bug caught: a restart's closed runs all captured at once, crowding the
-  // shared pool the boot queries need; or a queued capture jumping its turn or never run.
-  test('captures go four at a time, in the order their runs closed', async () => {
+  test("High: captures go four at a time, in the order their runs closed (bug: a restart's closed runs all captured at once, crowding the shared pool the boot queries need; or a queued capture jumping its turn or never run)", async () => {
     const { CAPTURES_AT_ONCE, inCaptureSlot } = await import('../modules/usageStats/toolCapture');
     let running = 0;
     let peak = 0;
@@ -506,16 +477,14 @@ describe('the tool-call capture', () => {
     expect([CAPTURES_AT_ONCE, peak, started]).toEqual([4, 4, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]]);
   });
 
-  // High tier. Bug caught: a capture that fails (here its table is missing) failing the run,
-  // leaving it open, or throwing out of the run's end.
-  test('a capture that fails leaves the run closed as it ended', async () => {
-    const sessionId = await newSession();
+  test("High: a capture that fails leaves the run closed as it ended (bug: a capture that fails (here its table is missing) failing the run, leaving it open, or throwing out of the run's end)", async () => {
+    const sessionId = await seedSession(userId, accountId);
     const c = controlled();
     startWith(sessionId, c.turn);
     await runsWhen(sessionId, (rows) => rows.length === 1);
     await storeCall(sessionId, 'call-2');
     const logged = spyOn(console, 'error').mockImplementation(() => undefined);
-    await sql('ALTER TABLE "toolCalls" RENAME TO "toolCallsAway"');
+    await exec('ALTER TABLE "toolCalls" RENAME TO "toolCallsAway"');
     try {
       const announced = nextClose(sessionId);
       c.end(result({ blocks: [{ kind: 'answer', text: 'done' }] }));
@@ -530,15 +499,13 @@ describe('the tool-call capture', () => {
         ),
       ).toBe(true);
     } finally {
-      await sql('ALTER TABLE "toolCallsAway" RENAME TO "toolCalls"');
+      await exec('ALTER TABLE "toolCallsAway" RENAME TO "toolCalls"');
       logged.mockRestore();
     }
   });
 
-  // High tier (state handling). Bug caught: a settle listener that throws becoming an unhandled
-  // rejection (a hub that can go down on it, the error dropped), or ending the other listeners.
-  test('a settle listener that throws is logged and the other listeners still run', async () => {
-    const sessionId = await newSession();
+  test('High: a settle listener that throws is logged and the other listeners still run (bug: a settle listener that throws becoming an unhandled rejection (a hub that can go down on it, the error dropped), or ending the other listeners)', async () => {
+    const sessionId = await seedSession(userId, accountId);
     const settledSessions: Array<string> = [];
     const unhandled: Array<unknown> = [];
     const onUnhandled = (reason: unknown): void => {

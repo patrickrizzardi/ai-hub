@@ -14,10 +14,7 @@ const accepted = (input: QuestionInput): unknown => {
   return checked.ok ? checked.value : `refused: ${checked.reason}`;
 };
 
-// Bug caught: a question the hub should refuse reaching the owner (five options, a lone option, an
-// Other the hub would then show twice, two options that read the same, an option on two lines that
-// breaks the answer text, options on an open question), or a fair one refused. Tier: High.
-describe('checkQuestion', () => {
+describe('High: checkQuestion (bug: a question the hub should refuse reaching the owner (five options, a lone option, an Other the hub would then show twice, two options that read the same, an option on two lines that breaks the answer text, options on an open question), or a fair one refused)', () => {
   const cases: Array<[string, QuestionInput, RegExp | object]> = [
     [
       'two options, trimmed',
@@ -92,10 +89,7 @@ const answered = (
   return checked.ok ? checked.value : `refused: ${checked.reason}`;
 };
 
-// Bug caught: an answer that does not fit its question being stored and sent to the agent (two
-// picks on a pick-one, Other with no words, an index past the options, a pick on an open question),
-// or a fair one refused. Tier: High.
-describe('checkAnswer', () => {
+describe('High: checkAnswer (bug: an answer that does not fit its question being stored and sent to the agent (two picks on a pick-one, Other with no words, an index past the options, a pick on an open question), or a fair one refused)', () => {
   const cases: Array<[string, Parameters<typeof checkAnswer>[0], QuestionAnswerBody, unknown]> = [
     ['choice: one option', CHOICE, { picked: [2], text: null }, { picked: [2], text: null }],
     [
@@ -156,9 +150,7 @@ describe('checkAnswer', () => {
   });
 });
 
-// Bug caught: an answer the agent can misread: an option without its number, Other's words that
-// could pass for another option, or a pick-any count that is off. Tier: High (the agent acts on it).
-describe('answerText', () => {
+describe("High: answerText (bug: an answer the agent can misread: an option without its number, Other's words that could pass for another option, or a pick-any count that is off)", () => {
   const cases: Array<
     [string, Parameters<typeof answerText>[0], Parameters<typeof answerText>[1], string]
   > = [

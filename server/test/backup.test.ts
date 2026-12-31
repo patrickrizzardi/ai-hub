@@ -8,7 +8,6 @@ import {
   spyOn,
   test,
 } from 'bun:test';
-import { QueryTypes } from 'sequelize';
 import { decryptChunks } from '../modules/backup/crypto';
 import { backupTimeOf } from '../modules/backup/objects';
 import { runBackup } from '../modules/backup/run';
@@ -18,6 +17,7 @@ import { startFakeS3 } from './fakeS3';
 import type { FakeS3 } from './fakeS3';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { exec, sql } from './sql';
 
 /*
  * The database backup (server/modules/backup/) through the real HTTP layer, a real database and a
@@ -35,11 +35,6 @@ let restoreEnv: () => void;
 
 const ACCESS_KEY_ID = 'AKIATESTACCESSKEYID1';
 const SECRET_ACCESS_KEY = 'tEsT/secret+access/key/value/0123456789';
-
-const sql = async <T extends object>(text: string, bind: unknown[] = []): Promise<T[]> => {
-  const { sequelize } = await import('../database/models');
-  return sequelize.query<T>(text, { bind, type: QueryTypes.SELECT });
-};
 
 beforeAll(async () => {
   h = await startHarness();
@@ -61,7 +56,7 @@ afterAll(async () => {
 });
 
 const resetSettings = async (): Promise<void> => {
-  await sql(`UPDATE "backupSettings" SET
+  await exec(`UPDATE "backupSettings" SET
       "endpointUrl" = NULL, "region" = NULL, "bucket" = NULL, "keyPrefix" = '',
       "runTime" = '03:00', "retentionDays" = 14,
       "accessKeyIdCiphertext" = NULL, "accessKeyIdNonce" = NULL, "accessKeyIdKeyVersion" = NULL,
@@ -90,9 +85,7 @@ const FULL_SETTINGS = {
 };
 
 describe('who may use the backup routes', () => {
-  // Bug caught: a route that forgets the admin check (every route, read and write), or an answer
-  // that differs by whether a backup is configured, which tells a non-admin about the config.
-  test('a user who is not the hub admin is refused, with the same answer whatever is configured', async () => {
+  test('High: a user who is not the hub admin is refused, with the same answer whatever is configured (bug: a route that forgets the admin check (every route, read and write), or an answer that differs by whether a backup is configured, which tells a non-admin about the config)', async () => {
     const refusals: Array<[number, unknown]> = [];
     for (const method of ['GET', 'PATCH'] as const) {
       const before = await h.api(
@@ -119,8 +112,7 @@ describe('who may use the backup routes', () => {
     expect((await h.api(admin, 'GET', '/api/v1/backup')).json.retentionDays).toBe(14);
   });
 
-  // Bug caught: with HUB_ADMIN_USER_ID unset everyone (or the first user) reads as admin.
-  test('with no hub admin set, nobody may use them', async () => {
+  test('High: with no hub admin set, nobody may use them (bug: with HUB_ADMIN_USER_ID unset everyone (or the first user) reads as admin)', async () => {
     delete Bun.env['HUB_ADMIN_USER_ID'];
     try {
       expect((await h.api(admin, 'GET', '/api/v1/backup')).status).toBe(403);
@@ -131,8 +123,6 @@ describe('who may use the backup routes', () => {
 });
 
 describe('the settings', () => {
-  // Bug caught: an invalid value stored, or its error not naming the field (the Settings page
-  // shows each issue under its field).
   test.each([
     ['endpointUrl', 'http://nyc3.digitaloceanspaces.com'],
     ['endpointUrl', 'https://nyc3.digitaloceanspaces.com/some/path'],
@@ -155,21 +145,20 @@ describe('the settings', () => {
     ['retentionDays', '14'],
     ['retentionDays', null],
     ['retentionDays', 3651],
-  ])('%s of %j is refused, naming the field', async (field, value) => {
-    const response = await h.api(admin, 'PATCH', '/api/v1/backup', { [field]: value });
-    expect(response.status).toBe(400);
-    expect(response.json.issues.map((issue: { path: string }) => issue.path)).toEqual([field]);
-  });
+  ])(
+    'High: %s of %j is refused, naming the field (bug: an invalid value stored, or its error not naming the field (the Settings page shows each issue under its field))',
+    async (field, value) => {
+      const response = await h.api(admin, 'PATCH', '/api/v1/backup', { [field]: value });
+      expect(response.status).toBe(400);
+      expect(response.json.issues.map((issue: { path: string }) => issue.path)).toEqual([field]);
+    },
+  );
 
   test('a field the page does not have is refused', async () => {
     expect((await h.api(admin, 'PATCH', '/api/v1/backup', { enabled: true })).status).toBe(400);
   });
 
-  // Bug caught: DigitalOcean's displayed address (the bucket already in the host) saved, then
-  // failing at run time with the bucket in the address twice. Checked in one place, so it must hold
-  // whichever of the two fields is saved last, and in one save of both; a refused save stores
-  // nothing; an endpoint that merely resembles the bucket is not refused.
-  test('an endpoint whose host starts with the bucket is refused on endpointUrl, whichever field is saved', async () => {
+  test("High: an endpoint whose host starts with the bucket is refused on endpointUrl, whichever field is saved (bug: DigitalOcean's displayed address (the bucket already in the host) saved, then failing at run time with the bucket in the address twice. Checked in one place, so it must hold whichever of the two fields is saved last, and in one save of both; a refused save stores nothing; an endpoint that merely resembles the bucket is not refused)", async () => {
     const wording =
       'Remove the bucket name from the endpoint and put it in Bucket, e.g. https://nyc3.digitaloceanspaces.com';
     const withBucket = 'https://hub-backups.nyc3.digitaloceanspaces.com';
@@ -211,9 +200,7 @@ describe('the settings', () => {
     }
   });
 
-  // Bug caught: the access key id or the secret leaking from any answer or the push, stored in
-  // clear, or opening when copied from one field to the other.
-  test('the keys are write-only: sealed at rest, bound to their field, never returned or pushed', async () => {
+  test('High: the keys are write-only: sealed at rest, bound to their field, never returned or pushed (bug: the access key id or the secret leaking from any answer or the push, stored in clear, or opening when copied from one field to the other)', async () => {
     const socket = h.connect(admin);
     await socket.opened;
     const saved = await h.api(admin, 'PATCH', '/api/v1/backup', FULL_SETTINGS);
@@ -251,7 +238,7 @@ describe('the settings', () => {
     });
 
     // copy the access key id's sealed value onto the secret's columns: it must not open there
-    await sql(
+    await exec(
       `UPDATE "backupSettings" SET "secretAccessKeyCiphertext" = "accessKeyIdCiphertext",
          "secretAccessKeyNonce" = "accessKeyIdNonce", "secretAccessKeyKeyVersion" = "accessKeyIdKeyVersion"`,
     );
@@ -270,9 +257,7 @@ describe('the settings', () => {
     await socket.close();
   });
 
-  // Bug caught: a push to a non-admin, or a save that returns less than the full row, or a
-  // normalised value (a trailing slash on the endpoint, on the prefix) stored as typed.
-  test('a save returns the whole row, normalised, and pushes it to the admin only', async () => {
+  test('High: a save returns the whole row, normalised, and pushes it to the admin only (bug: a push to a non-admin, or a save that returns less than the full row, or a normalised value (a trailing slash on the endpoint, on the prefix) stored as typed)', async () => {
     const ordinarySocket = h.connect(ordinary);
     await ordinarySocket.opened;
     const adminSocket = h.connect(admin);
@@ -308,7 +293,7 @@ describe('a run', () => {
   const configure = async (): Promise<void> => {
     await h.api(admin, 'PATCH', '/api/v1/backup', { ...FULL_SETTINGS, retentionDays: 14 });
     // the settings boundary takes https only; the stand-in server is http on loopback
-    await sql(`UPDATE "backupSettings" SET "endpointUrl" = $1`, [fake.endpoint]);
+    await exec(`UPDATE "backupSettings" SET "endpointUrl" = $1`, [fake.endpoint]);
   };
 
   const readBack = async (key: string): Promise<Buffer> => {
@@ -346,11 +331,7 @@ describe('a run', () => {
     fake.objects.set(key, { bytes: new Uint8Array(5), lastModified: new Date() });
   };
 
-  // Bug caught: a dump that is not what is restored (corrupted by the stream, the encryption or the
-  // multipart join), a multipart upload that is not multipart, a missing read-back, retention that
-  // deletes anything but this feature's own expired objects or the new one, a status that does not
-  // reach the page.
-  test('uploads the dump encrypted in parts, reads it back, then deletes only expired own objects', async () => {
+  test("High: uploads the dump encrypted in parts, reads it back, then deletes only expired own objects (bug: a dump that is not what is restored (corrupted by the stream, the encryption or the multipart join), a multipart upload that is not multipart, a missing read-back, retention that deletes anything but this feature's own expired objects or the new one, a status that does not reach the page)", async () => {
     await configure();
     const dump = Buffer.alloc(DUMP_BYTES, 0x5a);
     crypto.getRandomValues(dump.subarray(0, 1024 * 1024));
@@ -403,11 +384,7 @@ describe('a run', () => {
         m.kind === 'backup' && m.row.status.state === 'running' && m.row.status.bytesUploaded > 0,
     );
 
-  // Bug caught: no progress reaching the page during a run, an unthrottled push on every piece (a
-  // database write and a frame per MiB), progress sent to a user who is not the admin, a running
-  // view with no start time or last-success size to measure against, progress left on a finished
-  // run, and a run that logs no start or success line, or logs a secret.
-  test('pushes the upload progress to the admin only, throttled, and logs a start and a success line', async () => {
+  test('High: pushes the upload progress to the admin only, throttled, and logs a start and a success line (bug: no progress reaching the page during a run, an unthrottled push on every piece (a database write and a frame per MiB), progress sent to a user who is not the admin, a running view with no start time or last-success size to measure against, progress left on a finished run, and a run that logs no start or success line, or logs a secret)', async () => {
     await configure();
     const dump = Buffer.alloc(6 * 1024 * 1024, 0x5a);
     const adminSocket = h.connect(admin);
@@ -464,9 +441,7 @@ describe('a run', () => {
     await ordinarySocket.close();
   });
 
-  // Bug caught: the last successful size kept in the columns a failed run overwrites, so the banner
-  // has nothing to measure against right after a failure; a running view that drops it.
-  test('the size of the last success survives a failed run and shows while the next one runs', async () => {
+  test('High: the size of the last success survives a failed run and shows while the next one runs (bug: the last successful size kept in the columns a failed run overwrites, so the banner has nothing to measure against right after a failure; a running view that drops it)', async () => {
     await configure();
     const first = await runBackup({ startDump: dumpOf(Buffer.alloc(2048, 3)) });
     if (first.outcome !== 'succeeded') throw new Error('the first run did not succeed');
@@ -500,9 +475,7 @@ describe('a run', () => {
     expect((await status()).startedAt).not.toBeNull();
   });
 
-  // Bug caught: a vendor that answers 200 and stores less (the read-back skipped) counted as a
-  // good backup, or its retention run anyway and deleting the only good copy.
-  test('a size mismatch on read-back fails the run, deletes the bad object and deletes nothing else', async () => {
+  test('High: a size mismatch on read-back fails the run, deletes the bad object and deletes nothing else (bug: a vendor that answers 200 and stores less (the read-back skipped) counted as a good backup, or its retention run anyway and deleting the only good copy)', async () => {
     await configure();
     const expired = oldBackup(20);
     put(expired);
@@ -519,10 +492,7 @@ describe('a run', () => {
     expect((await status()).error).toContain('Read-back mismatch');
   });
 
-  // Bug caught: a dump that fails halfway (pg_dump killed, bad password) leaving a partial object
-  // that looks like a backup, retention deleting older backups anyway, or the error carrying a
-  // secret into the status the page shows.
-  test('a failed dump leaves no object, deletes nothing and records an error without secrets', async () => {
+  test('High: a failed dump leaves no object, deletes nothing and records an error without secrets (bug: a dump that fails halfway (pg_dump killed, bad password) leaving a partial object that looks like a backup, retention deleting older backups anyway, or the error carrying a secret into the status the page shows)', async () => {
     await configure();
     const expired = oldBackup(20);
     put(expired);
@@ -546,9 +516,7 @@ describe('a run', () => {
     expect(failed.error).not.toContain(SECRET_ACCESS_KEY);
   });
 
-  // Bug caught (High tier, data integrity): a throw after the claim (the dump cannot even start)
-  // leaving the status row 'running' for good, which blocks every later run until a restart.
-  test('a run whose dump cannot start is closed as failed, not left running', async () => {
+  test("High: a run whose dump cannot start is closed as failed, not left running (bug: a throw after the claim (the dump cannot even start) leaving the status row 'running' for good, which blocks every later run until a restart)", async () => {
     await configure();
     const logged = spyOn(console, 'error').mockImplementation(() => undefined);
     try {
@@ -565,10 +533,7 @@ describe('a run', () => {
     expect(await claimRun(new Date())).toBe(true);
   });
 
-  // Bug caught (High tier, data integrity): a run the hub's last process left 'running' (killed
-  // mid-run) blocking every later run for good, or the start-up close rewriting a run that had
-  // already ended or never started.
-  test('a run left going by a stopped hub is closed as failed at start-up, and only that one', async () => {
+  test("High: a run left going by a stopped hub is closed as failed at start-up, and only that one (bug: a run the hub's last process left 'running' (killed mid-run) blocking every later run for good, or the start-up close rewriting a run that had already ended or never started)", async () => {
     await configure();
     expect(await failInterruptedRun(new Date())).toBe(false);
     expect(await status()).toMatchObject({ state: 'never' });
@@ -586,8 +551,7 @@ describe('a run', () => {
     expect(await claimRun(new Date())).toBe(true);
   });
 
-  // Bug caught: a bucket that refuses the completing request counted as uploaded.
-  test('a bucket that fails the upload fails the run', async () => {
+  test('High: a bucket that fails the upload fails the run (bug: a bucket that refuses the completing request counted as uploaded)', async () => {
     await configure();
     fake.failCompleteWith = 500;
     const logged = spyOn(console, 'error').mockImplementation(() => undefined);
@@ -604,9 +568,7 @@ describe('a run', () => {
     expect((await status()).state).toBe('failed');
   });
 
-  // Bug caught: two runs at once (a tick during a long run, a second hub process), or a run that
-  // starts with nothing configured.
-  test('does not start while a run is going, nor when not configured', async () => {
+  test('High: does not start while a run is going, nor when not configured (bug: two runs at once (a tick during a long run, a second hub process), or a run that starts with nothing configured)', async () => {
     expect(await runBackup({ startDump: dumpOf(Buffer.alloc(1)) })).toMatchObject({
       outcome: 'skipped',
       reason: 'the backup is not configured',

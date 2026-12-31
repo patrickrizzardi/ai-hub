@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { hubTools } from '../../shared/validation/Claude';
+import { isRecord } from '../../shared/utils/isRecord';
 import { hubBlocks } from '../modules/claude/platformPrompt';
 import { HUB_TOOL_PREFIX, TOOL_BLOCKS } from '../modules/claude/toolGroups/toolBlocks';
 import { TOOL_MAP_HEADER, toolMapLine } from '../modules/claude/toolGroups/toolMap';
@@ -27,9 +28,6 @@ interface TextUnit {
   // the field's JSON schema node, for a field
   node?: Record<string, unknown> | undefined;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const fieldUnits = (
   node: unknown,
@@ -505,37 +503,27 @@ describe('tool text, rule 114 checks on every hub tool, block and map line', () 
     expect(units.filter((unit) => unit.place === 'description')).toHaveLength(hubTools.length);
   });
 
-  // Medium tier. Bug caught: a field text repeating its schema (a size bound, "required", a default
-  // or its enum values), which costs tokens in every session and goes stale when the schema changes.
-  test('item 7: no field text restates its schema', () => {
+  test('Medium: item 7: no field text restates its schema (bug: a field text repeating its schema (a size bound, "required", a default or its enum values), which costs tokens in every session and goes stale when the schema changes)', () => {
     expectNone([...findPatterns(SCHEMA_RESTATED, units), ...enumListings(units)]);
   });
 
-  // Medium tier. Bug caught: text describing a change ("renamed", "used to", "no longer takes")
-  // instead of what the tool does now.
-  test('item 9: no history', () => {
+  test('Medium: item 9: no history (bug: text describing a change ("renamed", "used to", "no longer takes") instead of what the tool does now)', () => {
     expectNone(findPatterns(HISTORY, units));
   });
 
-  // Medium tier. Bug caught: filler words and emphasis, which cost tokens and say nothing.
-  test('item 10: no filler or emphasis', () => {
+  test('Medium: item 10: no filler or emphasis (bug: filler words and emphasis, which cost tokens and say nothing)', () => {
     expectNone(findPatterns(FILLER, units));
   });
 
-  // Medium tier. Bug caught: text saying who holds the tool, true for one agent and wrong for another.
-  test('item 11: nothing says who holds the tool', () => {
+  test('Medium: item 11: nothing says who holds the tool (bug: text saying who holds the tool, true for one agent and wrong for another)', () => {
     expectNone(findPatterns(HOLDER, units));
   });
 
-  // Medium tier. Bug caught: the owner's or a Library agent's name in text the hub ships to every
-  // owner, wrong for any other owner.
-  test("item 14: no Library item and no owner's name", () => {
+  test("Medium: item 14: no Library item and no owner's name (bug: the owner's or a Library agent's name in text the hub ships to every owner, wrong for any other owner)", () => {
     expectNone(findPatterns(NAMES, units));
   });
 
-  // Medium tier. Bug caught: a sentence paid for twice, across tools, fields and block sections, or
-  // a tool's description and its own field saying the same thing.
-  test('item 8 and the batch level: no phrase appears twice', () => {
+  test("Medium: item 8 and the batch level: no phrase appears twice (bug: a sentence paid for twice, across tools, fields and block sections, or a tool's description and its own field saying the same thing)", () => {
     expectNone(repeatFindings(units));
   });
 });
@@ -548,8 +536,6 @@ describe('each check fails on a planted violation and passes on a clean text', (
     tools: ReadonlyArray<string> = ['planted_tool'],
   ): TextUnit => ({ owner: 'planted_tool', place, detail: 'planted', text, tools, node });
 
-  // Medium tier. Bug caught: a check whose pattern stopped matching (a refactor or a loosened
-  // regex), which would let the rule it enforces be broken with the suite green.
   test.each([
     ['item 9 used to', HISTORY, 'It used to take a path; it takes a number.'],
     ['item 9 renamed', HISTORY, 'The field was renamed from branch to ref.'],
@@ -579,15 +565,16 @@ describe('each check fails on a planted violation and passes on a clean text', (
     ['item 7 required once', SCHEMA_RESTATED, 'The id. Required once.'],
     ['item 7 required until', SCHEMA_RESTATED, 'The id. Required until approved.'],
     ['item 7 required by', SCHEMA_RESTATED, 'The id. Required by the server.'],
-  ] as Array<[string, PatternCheck, string]>)('%s is flagged', (_name, check, text) => {
-    const found = findPatterns(check, [planted('field', text)]);
-    expect(found.length).toBeGreaterThan(0);
-    expect(check.dodge).not.toBe('');
-    expect(messageOf(found[0] as Finding)).toContain(`Also not a fix: ${check.dodge}`);
-  });
+  ] as Array<[string, PatternCheck, string]>)(
+    'Medium: %s is flagged (bug: a check whose pattern stopped matching (a refactor or a loosened regex), which would let the rule it enforces be broken with the suite green)',
+    (_name, check, text) => {
+      const found = findPatterns(check, [planted('field', text)]);
+      expect(found.length).toBeGreaterThan(0);
+      expect(check.dodge).not.toBe('');
+      expect(messageOf(found[0] as Finding)).toContain(`Also not a fix: ${check.dodge}`);
+    },
+  );
 
-  // Medium tier. Bug caught: a check so broad it flags the clean present-tense wordings the
-  // tools carry, which would push agents to dodge it.
   test.each([
     [HISTORY, 'Its agent no longer exists; a file listed as only renamed has no patch.'],
     [FILLER, 'A note that is not yours answers that there is no such note.'],
@@ -599,12 +586,14 @@ describe('each check fails on a planted violation and passes on a clean text', (
       SCHEMA_RESTATED,
       'Required with lessonId; the repository default branch; optional with base only.',
     ],
-  ] as Array<[PatternCheck, string]>)('clean wording passes: %#', (check, text) => {
-    expect(findPatterns(check, [planted('field', text)])).toEqual([]);
-  });
+  ] as Array<[PatternCheck, string]>)(
+    'Medium: clean wording passes: %# (bug: a check so broad it flags the clean present-tense wordings the tools carry, which would push agents to dodge it)',
+    (check, text) => {
+      expect(findPatterns(check, [planted('field', text)])).toEqual([]);
+    },
+  );
 
-  // Medium tier. Bug caught: the enum check no longer reading the schema node.
-  test('a field text listing its enum values is flagged', () => {
+  test('Medium: a field text listing its enum values is flagged (bug: the enum check no longer reading the schema node)', () => {
     const listing = planted('field', 'One of "open", "closed" or "all"', {
       enum: ['open', 'closed', 'all'],
     });
@@ -616,9 +605,7 @@ describe('each check fails on a planted violation and passes on a clean text', (
     expect(enumListings([meaningful])).toEqual([]);
   });
 
-  // Medium tier. Bug caught: the repeat check missing a repeated phrase across two tools, or a
-  // tool's description and its own field, or flagging two different texts.
-  test('a phrase in two tools, or in a tool and its own field, is flagged', () => {
+  test("Medium: a phrase in two tools, or in a tool and its own field, is flagged (bug: the repeat check missing a repeated phrase across two tools, or a tool's description and its own field, or flagging two different texts)", () => {
     const phrase = 'shown to the owner beside the request when it needs approval, left out';
     const across = [
       { ...planted('field', `Reason: ${phrase}`), tools: ['one'] },
@@ -644,9 +631,7 @@ describe('each check fails on a planted violation and passes on a clean text', (
     expect(() => expectNone(repeatFindings(different))).not.toThrow();
   });
 
-  // Medium tier. Bug caught: a failure message that lacks what the agent needs to fix the cause: the
-  // tool, the field, the text, the item, and the dodges that do not count.
-  test('a failure message names the where, the text, the item, the root-cause fix and the dodges', () => {
+  test('Medium: a failure message names the where, the text, the item, the root-cause fix and the dodges (bug: a failure message that lacks what the agent needs to fix the cause: the tool, the field, the text, the item, and the dodges that do not count)', () => {
     const message = messageOf({
       item: 9,
       title: 'no history',

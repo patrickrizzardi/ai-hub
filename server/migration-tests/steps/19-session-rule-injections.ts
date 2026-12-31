@@ -36,6 +36,34 @@ const recorded = async (q: Queries): Promise<number> =>
 const countSessions = async (q: Queries): Promise<number> =>
   q.count(`SELECT count(*)::int AS "n" FROM "sessions"`);
 
+const highDuplicateOrCrossUserRuleRecordAccepted = async (q: Queries): Promise<void> => {
+  const [u0 = 0, u1 = 0] = fixture.users;
+  const [r0 = 0, r1 = 0] = fixture.rules;
+  const [s0 = ''] = fixture.sessions;
+  expect(await record(q, s0, r0, u0)).toBeNull();
+  expect(await record(q, s0, r0, u0)).not.toBeNull();
+  for (const [session, rule, user] of [
+    [s0, r1, u1],
+    [s0, r1, u0],
+    [fixture.ownerless, r0, u0],
+  ] as const) {
+    expect(await record(q, session, rule, user)).not.toBeNull();
+  }
+  expect(await recorded(q)).toBe(1);
+};
+
+const highDeleteLeavesInjectionRowsOrIsBlocked = async (q: Queries): Promise<void> => {
+  const [, u1 = 0] = fixture.users;
+  const [, r1 = 0] = fixture.rules;
+  const [s0 = '', s1 = ''] = fixture.sessions;
+  expect(await record(q, s1, r1, u1)).toBeNull();
+  expect(await recorded(q)).toBe(2);
+  await q.rows(`DELETE FROM "rules" WHERE "id" = $1`, [r1]);
+  expect(await recorded(q)).toBe(1);
+  await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [s0]);
+  expect(await recorded(q)).toBe(0);
+};
+
 const step: Step = {
   seed: async (db) => {
     let account = 0;
@@ -59,32 +87,9 @@ const step: Step = {
   },
 
   afterUp: async (db) => {
-    const [u0 = 0, u1 = 0] = fixture.users;
-    const [r0 = 0, r1 = 0] = fixture.rules;
-    const [s0 = '', s1 = ''] = fixture.sessions;
     await db.probe(async (q) => {
-      // Bug caught: a second row for the same session and rule accepted (the once-per-session
-      // record is the primary key), or a row naming one user's rule in another user's session, or
-      // in a session with no owner, accepted, which would let one user's rule be recorded as sent
-      // to someone else.
-      expect(await record(q, s0, r0, u0)).toBeNull();
-      expect(await record(q, s0, r0, u0)).not.toBeNull();
-      for (const [session, rule, user] of [
-        [s0, r1, u1],
-        [s0, r1, u0],
-        [fixture.ownerless, r0, u0],
-      ] as const) {
-        expect(await record(q, session, rule, user)).not.toBeNull();
-      }
-      expect(await recorded(q)).toBe(1);
-
-      // Bug caught: a deleted session or rule leaving its rows behind (or blocking the delete).
-      expect(await record(q, s1, r1, u1)).toBeNull();
-      expect(await recorded(q)).toBe(2);
-      await q.rows(`DELETE FROM "rules" WHERE "id" = $1`, [r1]);
-      expect(await recorded(q)).toBe(1);
-      await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [s0]);
-      expect(await recorded(q)).toBe(0);
+      await highDuplicateOrCrossUserRuleRecordAccepted(q);
+      await highDeleteLeavesInjectionRowsOrIsBlocked(q);
     });
   },
 
@@ -92,9 +97,7 @@ const step: Step = {
     sessionsBeforeDown = await countSessions(db);
   },
 
-  // Bug caught: a down migration that fails, loses a session, or leaves the sessions (id, userId)
-  // key behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLosesSessionOrKeepsSessionKey(db) {
     expect(await countSessions(db)).toBe(sessionsBeforeDown);
     expect(
       await db.rows(`SELECT 1 FROM "pg_constraint" WHERE "conname" = 'sessions_id_userId_key'`),

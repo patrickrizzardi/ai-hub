@@ -112,12 +112,9 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a backfill that casts the stored task id to BIGINT, which aborts the up on a stored
-  // number no BIGINT holds and reads a fraction as a card; a session open when this deploys that cannot cancel its own plan on abandon because
-  // its filed cards read as someone else's; a card claimed by another user's session, or by a
-  // session through R3 (a card with no plan), which would have its plan cancelled under it; the key
-  // letting a card name another user's session; a deleted session taking its cards with it.
-  afterUp: async (db) => {
+  afterUp: async function highBackfillCastsTaskIdToBigintOrSessionCannotCancelPlanOrCrossUserClaim(
+    db,
+  ) {
     const { owner, stranger } = fixture;
     expect(await filedBy(db, [owner.overlapCard, owner.commandCard])).toEqual([
       owner.session,
@@ -156,8 +153,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

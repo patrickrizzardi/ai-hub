@@ -47,11 +47,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a run recorded under another user than its session's, a run id used twice, an open
-  // run that already carries an outcome or reply, a closed one with none, an error on a run that
-  // did not fail, an outcome outside the five, a reply past the cap, or rows outliving their
-  // session.
-  afterUp: async (db) => {
+  afterUp: async function highRunUnderWrongUserOrInconsistentOutcomeAccepted(db) {
     await db.probe(async (q) => {
       const runId = crypto.randomUUID();
       expect(await refused(q, { runId })).toBe(false);
@@ -93,8 +89,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(await db.rows(`SELECT to_regclass('"runs"') AS "t"`)).toEqual([{ t: null }]);
   },
 };

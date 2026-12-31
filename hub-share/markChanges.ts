@@ -64,6 +64,17 @@ const refusalOfChange = (
     : null;
 };
 
+const stampAfterEarlierEvents = (
+  events: ReadonlyArray<MarkEvent>,
+  markId: string,
+  nowMs: number,
+): string => {
+  const latestEarlierMs = events
+    .filter((event) => event.target === markId)
+    .reduce((latest, event) => Math.max(latest, Date.parse(event.createdAt)), -Infinity);
+  return new Date(Math.max(nowMs, latestEarlierMs + 1)).toISOString();
+};
+
 const alreadyDone = (kind: MarkEventKind, before: FoldState): boolean =>
   (kind === 'delete' && before.deleted) || (kind === 'undelete' && !before.deleted);
 
@@ -102,7 +113,7 @@ export const changeMark = async (write: MarkChangeWrite): Promise<Response> => {
     target: markId,
     comment: edit.comment,
     shape: edit.shape,
-    createdAt: new Date(nowMs).toISOString(),
+    createdAt: stampAfterEarlierEvents(events, markId, nowMs),
   };
   const stored = await storeMarkEvent(inboxDirectory, event);
   if (!stored.ok) {

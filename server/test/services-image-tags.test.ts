@@ -123,16 +123,6 @@ afterAll(async () => {
 
 describe('looking a tag up on its registry', () => {
   const token = `GET /token?scope=repository%3Alibrary%2Fpostgres%3Apull&service=fake.registry - false`;
-  /*
-   * Bug caught, one per row: a tag that exists answered as anything else, or looked up without the
-   * pull token or the manifest index types (a multi-arch tag a registry would answer 404 for); one
-   * that does not exist answered as unverified (the owner is never told) or exists; a token realm
-   * on a host the registry does not list followed (an answer from the registry sends the hub
-   * anywhere); a redirect followed; a 429, a 5xx or no answer taken for the tag's absence (a
-   * busy registry refusing a good version) or hanging the update; a registry that asks no token
-   * not checked; the OAuth form's `access_token` not taken; a token body past 64 KB read whole (a
-   * registry answering 300 MB made the hub hold 323 MB), declared or only streamed.
-   */
   test.each<[string, Partial<Fake>, string, TagState, Array<string>]>([
     [
       'a tag that exists',
@@ -218,27 +208,27 @@ describe('looking a tag up on its registry', () => {
       'unverified',
       ['GET /v2/ - false', token],
     ],
-  ])('%s', async (_case, change, tag, state, seen) => {
-    Object.assign(fake, change);
-    // the same server under a name the registry does not list
-    if (fake.realm === 'REALM_ELSEWHERE') fake.realm = `http://localhost:${server.port}/token`;
-    const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      const registryNeverAnswers = Object.values(change.manifests ?? {}).includes('hang');
-      const checker = createTagChecker({
-        timeoutMs: registryNeverAnswers ? SHORT_DEADLINE_MS : LIVENESS_DEADLINE_MS,
-      });
-      expect(await checker.check(hub(), tag)).toBe(state);
-    } finally {
-      warned.mockRestore();
-    }
-    expect(fake.seen).toEqual(seen);
-  });
+  ])(
+    "High: %s (bug: a tag that exists answered as anything else, or looked up without the pull token or the manifest index types (a multi-arch tag a registry would answer 404 for); one that does not exist answered as unverified (the owner is never told) or exists; a token realm on a host the registry does not list followed (an answer from the registry sends the hub anywhere); a redirect followed; a 429, a 5xx or no answer taken for the tag's absence (a busy registry refusing a good version) or hanging the update; a registry that asks no token not checked; the OAuth form's `access_token` not taken; a token body past 64 KB read whole (a registry answering 300 MB made the hub hold 323 MB), declared or only streamed)",
+    async (_case, change, tag, state, seen) => {
+      Object.assign(fake, change);
+      // the same server under a name the registry does not list
+      if (fake.realm === 'REALM_ELSEWHERE') fake.realm = `http://localhost:${server.port}/token`;
+      const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const registryNeverAnswers = Object.values(change.manifests ?? {}).includes('hang');
+        const checker = createTagChecker({
+          timeoutMs: registryNeverAnswers ? SHORT_DEADLINE_MS : LIVENESS_DEADLINE_MS,
+        });
+        expect(await checker.check(hub(), tag)).toBe(state);
+      } finally {
+        warned.mockRestore();
+      }
+      expect(fake.seen).toEqual(seen);
+    },
+  );
 
-  // Bug caught: every check of one tag asking the registry again (an owner's edits of the list, one
-  // per keystroke of a typo, each a round of requests), a tag kept past its time (one pushed since
-  // stays refused), or an unverified answer kept (the registry is never asked again once it is up).
-  test('keeps an answer a while: a tag that exists 10 minutes, one that does not 1 minute, unverified never', async () => {
+  test("High: keeps an answer a while: a tag that exists 10 minutes, one that does not 1 minute, unverified never (bug: every check of one tag asking the registry again (an owner's edits of the list, one per keystroke of a typo, each a round of requests), a tag kept past its time (one pushed since stays refused), or an unverified answer kept (the registry is never asked again once it is up))", async () => {
     let now = 0;
     const checker = createTagChecker({ now: () => now });
     const asked = async (tag: string): Promise<number> => {
@@ -281,10 +271,7 @@ describe('looking a tag up on its registry', () => {
     authHosts: [],
   });
 
-  // Bug caught: the kept answers keyed on the tag alone (or the tag and one of the registry and the
-  // repository), so a cached "postgres:18 exists" answers "mysql:18", or the same repository's 18
-  // on another registry, without asking.
-  test('keeps an answer per registry and repository', async () => {
+  test('High: keeps an answer per registry and repository (bug: the kept answers keyed on the tag alone (or the tag and one of the registry and the repository), so a cached "postgres:18 exists" answers "mysql:18", or the same repository\'s 18 on another registry, without asking)', async () => {
     const network = stubbed(['https://one.test/v2/library/postgres/manifests/18']);
     const checker = createTagChecker({ fetch: network.fetch });
     expect([
@@ -295,9 +282,7 @@ describe('looking a tag up on its registry', () => {
     ]).toEqual(['exists', 'notFound', 'notFound', 6]);
   });
 
-  // Bug caught: checks of one tag made while its lookup is under way (the dialog checks as the owner
-  // types) each asking the registry again.
-  test('shares one lookup between checks made while it runs', async () => {
+  test('High: shares one lookup between checks made while it runs (bug: checks of one tag made while its lookup is under way (the dialog checks as the owner types) each asking the registry again)', async () => {
     const network = stubbed(['https://one.test/v2/library/postgres/manifests/18']);
     const checker = createTagChecker({ fetch: network.fetch });
     const registry = at('https://one.test', 'library/postgres');
@@ -305,9 +290,7 @@ describe('looking a tag up on its registry', () => {
     expect([answers, network.asked.length]).toEqual([['exists', 'exists', 'exists'], 2]);
   });
 
-  // Bug caught: the kept answers growing without bound (every tag the owner ever typed, for the life
-  // of the hub), or the cap dropping the newest answer instead of the oldest.
-  test('keeps at most 512 answers, dropping the oldest', async () => {
+  test('High: keeps at most 512 answers, dropping the oldest (bug: the kept answers growing without bound (every tag the owner ever typed, for the life of the hub), or the cap dropping the newest answer instead of the oldest)', async () => {
     const network = stubbed([]);
     const checker = createTagChecker({ fetch: network.fetch });
     const registry = at('https://one.test', 'library/postgres');
@@ -319,9 +302,7 @@ describe('looking a tag up on its registry', () => {
     expect([newest, network.asked.length - before]).toEqual([0, 2]);
   });
 
-  // Bug caught: an https registry's token realm on http taken (the anonymous token and the scope
-  // asked for in clear), because only the realm's host is checked.
-  test('refuses a realm on another protocol than its registry', async () => {
+  test("High: refuses a realm on another protocol than its registry (bug: an https registry's token realm on http taken (the anonymous token and the scope asked for in clear), because only the realm's host is checked)", async () => {
     const asked: Array<string> = [];
     const checker = createTagChecker({
       fetch: async (url) => {
@@ -348,8 +329,7 @@ describe('looking a tag up on its registry', () => {
     expect(asked).toEqual(['https://one.test/v2/']);
   });
 
-  // Bug caught: a tag outside the tag grammar (a path, a query) reaching the registry's URL.
-  test('refuses a tag that is not one before any request', async () => {
+  test("High: refuses a tag that is not one before any request (bug: a tag outside the tag grammar (a path, a query) reaching the registry's URL)", async () => {
     await expect(createTagChecker().check(hub(), '../../v2/_catalog')).rejects.toThrow(
       'is not an image tag',
     );
@@ -369,15 +349,7 @@ describe('a settings update that adds an allowed version', () => {
     await ServiceSetting.destroy({ where: {} });
   });
 
-  /*
-   * Medium tier (the settings route's outcomes the Add version dialog shows apart). Bug caught: a
-   * version the registry has no tag for saved (a start pulls it and fails, minutes later), refused
-   * without naming the tag and the registry or the field; a version the registry could not be
-   * asked about refused (a registry down blocks the owner) or answered as confirmed; a refusal
-   * that saved the rest of the list anyway; a version already allowed looked up again; a version
-   * outside the alphabet reaching the network.
-   */
-  test('refuses one the registry lacks, keeps one it could not ask about unconfirmed', async () => {
+  test('Medium: refuses one the registry lacks, keeps one it could not ask about unconfirmed (bug: a version the registry has no tag for saved (a start pulls it and fails, minutes later), refused without naming the tag and the registry or the field; a version the registry could not be asked about refused (a registry down blocks the owner) or answered as confirmed; a refusal that saved the rest of the list anyway; a version already allowed looked up again; a version outside the alphabet reaching the network)', async () => {
     const { updateServiceSettings } = await settings();
     const checker = createTagChecker({ timeoutMs: LIVENESS_DEADLINE_MS });
     const missing = await updateServiceSettings(
@@ -413,13 +385,7 @@ describe('a settings update that adds an allowed version', () => {
     expect([invalid instanceof Error, fake.seen.length]).toEqual([true, seenBefore]);
   });
 
-  /*
-   * High tier (an unchecked tag saved). Another update takes "99" off the list while this one, which
-   * keeps it, looks "17" up. Bug caught: the versions in force read before the write's transaction,
-   * so this update takes "99" for one already allowed and saves it unchecked, though the registry
-   * has no such tag.
-   */
-  test('a version another update removed meanwhile is looked up, not saved unchecked', async () => {
+  test('High: a version another update removed meanwhile is looked up, not saved unchecked (bug: the versions in force read before the write\'s transaction, so this update takes "99" for one already allowed and saves it unchecked, though the registry has no such tag)', async () => {
     const { updateServiceSettings, findServiceSettings } = await settings();
     const { default: ServiceSetting } = await import('../database/models/ServiceSetting');
     await ServiceSetting.upsert({
@@ -455,13 +421,7 @@ describe('a settings update that adds an allowed version', () => {
     ]).toEqual(['versionNotFound', ['18']]);
   });
 
-  /*
-   * High tier (a typed tag reaches a URL path). Bug caught: the dialog's check answering other than
-   * the update would (a tag the update refuses shown as there, one it saves unconfirmed shown as
-   * missing), not naming the registry, writing a setting, or a tag outside the alphabet reaching the
-   * network.
-   */
-  test('a version check answers what the update would, names the registry, and saves nothing', async () => {
+  test("High: a version check answers what the update would, names the registry, and saves nothing (bug: the dialog's check answering other than the update would (a tag the update refuses shown as there, one it saves unconfirmed shown as missing), not naming the registry, writing a setting, or a tag outside the alphabet reaching the network)", async () => {
     const { checkVersion, findServiceSettings } = await settings();
     const checker = createTagChecker({ timeoutMs: LIVENESS_DEADLINE_MS });
     const answers = await Promise.all(

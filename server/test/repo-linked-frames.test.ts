@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { commitToBranch, runGit, startHarness } from './harness';
 import type { Harness } from './harness';
+import { withTempDir } from './tempDir';
 
 /*
  * Repo-linked artifact frames (migration 154, modules/artifacts/repoFrames.ts): a frame that shows
@@ -55,15 +54,16 @@ const tipOfMain = async (): Promise<string> => {
 };
 
 const removeOnMain = async (path: string): Promise<void> => {
-  const work = await mkdtemp(join(tmpdir(), 'remove-'));
-  await rm(work, { recursive: true });
-  await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
-  try {
-    await runGit(work, ['rm', '--quiet', path]);
-    await runGit(work, ['commit', '--quiet', '-m', 'remove']);
-  } finally {
-    await runGit(world.repo, ['worktree', 'remove', '--force', work]);
-  }
+  await withTempDir('remove-', async (parent) => {
+    const work = join(parent, 'work');
+    await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
+    try {
+      await runGit(work, ['rm', '--quiet', path]);
+      await runGit(work, ['commit', '--quiet', '-m', 'remove']);
+    } finally {
+      await runGit(world.repo, ['worktree', 'remove', '--force', work]);
+    }
+  });
 };
 
 const agent = async () => {
@@ -130,9 +130,7 @@ const viewed = async (id: string, user = world.user) => {
 };
 
 describe('a repo-linked frame shows its file live', () => {
-  // Bug caught: a frame that stores the file when it is made (stale after the next commit, so the
-  // owner reviews old proof), or shows content with no commit sha, or repoints without a version.
-  test('shows content and sha, follows a new commit with no publish step, and repoints', async () => {
+  test('Medium: shows content and sha, follows a new commit with no publish step, and repoints (bug: a frame that stores the file when it is made (stale after the next commit, so the owner reviews old proof), or shows content with no commit sha, or repoints without a version)', async () => {
     await freshProject();
     const call = await agent();
     const { id, frameId } = await created(call, repoFrame('docs/map.html'));
@@ -171,10 +169,7 @@ describe('a repo-linked frame shows its file live', () => {
 });
 
 describe('what is refused', () => {
-  // High: untrusted input. Bugs caught: a path that names nothing accepted and shown as an empty
-  // file, a refusal that does not name path and ref, a file over the cap shown cut, a project of
-  // another user readable through a frame, and content or edits written onto a frame that shows a file.
-  test('High: a missing path, an over-cap file, a stranger project, content on a repo frame', async () => {
+  test('High: a missing path, an over-cap file, a stranger project, content on a repo frame (bug: a path that names nothing accepted and shown as an empty file, a refusal that does not name path and ref, a file over the cap shown cut, a project of another user readable through a frame, and content or edits written onto a frame that shows a file)', async () => {
     await freshProject();
     const call = await agent();
     await commitToBranch(world.repo, 'main', {
@@ -230,9 +225,7 @@ describe('what is refused', () => {
 });
 
 describe('a link that stops resolving after creation', () => {
-  // Bug caught: the viewer's whole artifact read failing (or showing the old file) when the path or
-  // project a frame points at is gone, so the owner loses the other frames and cannot tell why.
-  test('the artifact still reads and the frame says why, naming path and ref', async () => {
+  test("Medium: the artifact still reads and the frame says why, naming path and ref (bug: the viewer's whole artifact read failing (or showing the old file) when the path or project a frame points at is gone, so the owner loses the other frames and cannot tell why)", async () => {
     await freshProject();
     const call = await agent();
     const { id, frameId } = await created(call, repoFrame('docs/map.html', 'main'));

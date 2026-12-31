@@ -1,7 +1,4 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -13,6 +10,7 @@ import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
 import { loadSshdFixtures } from './sshdFixtures';
 import type { SshdFixtures } from './sshdFixtures';
+import { tempDirs } from './tempDir';
 
 /*
  * A work turn with a database entry attached (modules/mcp/database, mcp/turnServers.ts). The real
@@ -28,6 +26,7 @@ let db: ScratchDatabase;
 let fixtures: SshdFixtures;
 let run: typeof startTurn;
 let restoreEnv = (): void => undefined;
+const temp = tempDirs();
 let ownTemporaryFolder = '';
 let userId = 0;
 let serverId = 0;
@@ -103,7 +102,7 @@ beforeAll(async () => {
   const user = await User.create({ email: 'tunnel@test.local', password: 'unused', name: 'T' });
   userId = user.id;
   // the address policy lets only the hub admin reach the loopback sshd
-  ownTemporaryFolder = await mkdtemp(join(tmpdir(), 'tunnel-'));
+  ownTemporaryFolder = await temp.make('tunnel-');
   restoreEnv = setEnv({
     HUB_ADMIN_USER_ID: String(userId),
     HUB_SELF_ADDRESSES: '',
@@ -134,7 +133,7 @@ afterAll(async () => {
   const { closeAllServerConnections } = await import('../modules/hostAccess/serverConnector');
   await closeAllServerConnections();
   await db.stop();
-  await rm(ownTemporaryFolder, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 const PASSWORD = Bun.env['DB_ADMIN_PASSWORD'] ?? '';
@@ -217,10 +216,7 @@ const startedText = (): string =>
   JSON.stringify(started, (key, value: unknown) => (key === 'instance' ? undefined : value));
 
 describe('a work turn with a database attached', () => {
-  // High tier (secrets, authorization). Bug caught: the tool missing from the run's list, a call
-  // that does not reach the database, a write going through, or the password reaching the agent's
-  // process (environment, arguments, prompt) or a log line.
-  test('gives the run one read tool, answers a read and keeps the password out of the process', async () => {
+  test("High: gives the run one read tool, answers a read and keeps the password out of the process (bug: the tool missing from the run's list, a call that does not reach the database, a write going through, or the password reaching the agent's process (environment, arguments, prompt) or a log line)", async () => {
     logged = [];
     const options = await turnOptions('shop_direct');
     let listed: Array<{ name: string }> = [];
@@ -252,9 +248,7 @@ describe('a work turn with a database attached', () => {
     expect(logged.join('\n')).not.toContain(PASSWORD);
   });
 
-  // High tier (failure handling). Bug caught: a database that is down stopping the turn, or its tool
-  // dropped with no word, or a call that hangs.
-  test('runs the turn and answers the call with the reason when the database is not listening', async () => {
+  test('High: runs the turn and answers the call with the reason when the database is not listening (bug: a database that is down stopping the turn, or its tool dropped with no word, or a call that hangs)', async () => {
     const options = await turnOptions('shop_down', { port: 1 });
     let result: unknown = null;
     asCli('shop_down', async (client) => {
@@ -268,9 +262,7 @@ describe('a work turn with a database attached', () => {
     expect(textOf(result)).not.toContain(PASSWORD);
   });
 
-  // High tier (untrusted input). Bug caught: arguments the tool does not define reaching a database
-  // call as something else.
-  test('refuses a call that is not one text query', async () => {
+  test('High: refuses a call that is not one text query (bug: arguments the tool does not define reaching a database call as something else)', async () => {
     const options = await turnOptions('shop_args');
     const results: Array<unknown> = [];
     asCli('shop_args', async (client) => {
@@ -288,9 +280,7 @@ describe('a work turn with a database attached', () => {
 });
 
 describe('a database through a bastion', () => {
-  // High tier (authorization, forwarding). Bug caught: a call that does not go through the bastion's
-  // forward, or the agent being given an ssh tool along with the query tool.
-  test('is read through the SSH server the owner named', async () => {
+  test("High: is read through the SSH server the owner named (bug: a call that does not go through the bastion's forward, or the agent being given an ssh tool along with the query tool)", async () => {
     const options = await turnOptions('shop_jump', {
       bastionServerId: serverId,
       host: bastionLoopbackHost,
@@ -309,9 +299,7 @@ describe('a database through a bastion', () => {
     expect(started['tools']).toEqual(['Read', 'mcp__shop_jump__query', 'ToolSearch']);
   });
 
-  // High tier (authorization). Bug caught: a database reached through a bastion with the owner's SSH
-  // switch off, or a failure that is not one call's error.
-  test('is refused with the SSH switch off, as one failed call', async () => {
+  test("High: is refused with the SSH switch off, as one failed call (bug: a database reached through a bastion with the owner's SSH switch off, or a failure that is not one call's error)", async () => {
     const options = await turnOptions('shop_off', { bastionServerId: serverId });
     let result: unknown = null;
     asCli('shop_off', async (client) => {
@@ -329,9 +317,7 @@ describe('a database through a bastion', () => {
     expect(textOf(result)).toContain('SSH tunnel through server');
   });
 
-  // High tier (authorization). Bug caught: a host the bastion's key may not forward to answered with
-  // a hang or someone else's rows.
-  test('answers with an error for a host the bastion will not forward to', async () => {
+  test("High: answers with an error for a host the bastion will not forward to (bug: a host the bastion's key may not forward to answered with a hang or someone else's rows)", async () => {
     const options = await turnOptions('shop_far', {
       bastionServerId: serverId,
       host: 'database.example.invalid',
@@ -345,8 +331,7 @@ describe('a database through a bastion', () => {
     expect(isError(result)).toBe(true);
   });
 
-  // High tier (data integrity). Bug caught: an SSH server deleted while a database goes through it.
-  test('keeps its SSH server from being deleted until the entry is gone', async () => {
+  test('High: keeps its SSH server from being deleted until the entry is gone (bug: an SSH server deleted while a database goes through it)', async () => {
     const { createMcpServer, deleteMcpServer } = await import('../modules/mcp/servers');
     const { deleteServer } = await import('../modules/hostAccess/servers');
     const entry = await createMcpServer(userId, {

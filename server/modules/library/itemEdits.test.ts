@@ -17,7 +17,6 @@ const given = (overrides: Partial<EditsGiven>): EditsGiven => ({
 });
 
 describe('edits of an item’s long text', () => {
-  // High: edits that apply wrongly corrupt a runbook or an agent definition the owner then approves
   test.each([
     {
       name: 'one edit replaces its single match',
@@ -37,12 +36,13 @@ describe('edits of an item’s long text', () => {
       edits: [{ oldText: 'beta\n', newText: '', replaceAll: true }],
       expected: ['alpha', 'gamma'].join('\n'),
     },
-  ])('High: wrong text made from edits: $name', ({ edits, expected }) => {
-    expect(resolveItemEdits(given({ edits }))).toEqual({ ok: true, text: expected });
-  });
+  ])(
+    'High: wrong text made from edits: $name (bug: edits that apply wrongly corrupt a runbook or an agent definition the owner then approves)',
+    ({ edits, expected }) => {
+      expect(resolveItemEdits(given({ edits }))).toEqual({ ok: true, text: expected });
+    },
+  );
 
-  // High: a refused call that is applied anyway, or refused without naming what to fix, leaves
-  // the agent to guess and the owner reviewing text nobody meant
   test.each([
     {
       name: 'the whole text given too',
@@ -79,9 +79,12 @@ describe('edits of an item’s long text', () => {
       overrides: { edits: [{ oldText: '', newText: 'x' }] },
       says: 'oldText cannot be empty',
     },
-  ])('High: refused call applied or unexplained: $name', ({ overrides, says }) => {
-    const resolved = resolveItemEdits(given(overrides));
-    expect(resolved.ok).toBe(false);
-    expect(resolved.ok ? '' : resolved.message).toContain(says);
-  });
+  ])(
+    'High: refused call applied or unexplained: $name (bug: a refused call that is applied anyway, or refused without naming what to fix, leaves the agent to guess and the owner reviewing text nobody meant)',
+    ({ overrides, says }) => {
+      const resolved = resolveItemEdits(given(overrides));
+      expect(resolved.ok).toBe(false);
+      expect(resolved.ok ? '' : resolved.message).toContain(says);
+    },
+  );
 });

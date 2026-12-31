@@ -12,6 +12,8 @@ import { assertProjectItem } from './projectItems';
 import { assertRolesOwned } from './roles';
 import { tellProjectRuleWrite } from './ruleWrites';
 import { within } from './transaction';
+import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 export const viewsOfRules = async (
   rows: Array<Rule>,
@@ -34,11 +36,12 @@ export const viewsOfRules = async (
   }));
 };
 
-export const viewOfRule = async (row: Rule, transaction?: Transaction): Promise<RuleView> => {
-  const [view] = await viewsOfRules([row], transaction);
-  if (view === undefined) throw new LibraryError('No such rule', 'notFound');
-  return view;
-};
+export const viewOfRule = async (row: Rule, transaction?: Transaction): Promise<RuleView> =>
+  oneView(
+    async (rows) => viewsOfRules(rows, transaction),
+    row,
+    () => new LibraryError('No such rule', 'notFound'),
+  );
 
 export const findAllRules = async (userId: number, query?: unknown): Promise<Array<RuleView>> => {
   const { projectId } = v.parse(ItemProjectQuerySchema, query ?? {});
@@ -67,8 +70,11 @@ export const findRuleList = async (
   }));
 
 const findRuleRow = async (userId: number, id: number): Promise<Rule> => {
-  const row = await Rule.findOne({ where: { id, userId } });
-  if (row === null) throw new LibraryError('No such rule', 'notFound');
+  const row = await findOwned(
+    Rule,
+    { id, userId },
+    () => new LibraryError('No such rule', 'notFound'),
+  );
   return row;
 };
 

@@ -1,6 +1,7 @@
 import { callHaiku } from '../relevance/haikuCall';
 import { PICKER_MODEL, pickerFolder } from '../relevance/haikuPicker';
 import type { PickUsage } from '../relevance/picker';
+import { cutCodePoints } from '../cutCodePoints';
 
 /*
  * The model call behind session naming (sessionNamer.ts): one Haiku call that turns the first
@@ -73,7 +74,7 @@ const title = async (
     token: await token(),
     model: PICKER_MODEL,
     systemPrompt: TITLE_CALL_INSTRUCTIONS,
-    prompt: `<message>\n${Array.from(message).slice(0, TITLE_CALL_INPUT_CHARACTERS).join('')}\n</message>`,
+    prompt: `<message>\n${cutCodePoints(message, TITLE_CALL_INPUT_CHARACTERS).text}\n</message>`,
     cwd: pickerFolder(),
     title: TITLE,
     signal,

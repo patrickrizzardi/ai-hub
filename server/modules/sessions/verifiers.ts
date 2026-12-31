@@ -12,9 +12,11 @@ import { pausedAll } from './allHold';
 import { dispatch, hubAttachOf } from './dispatch';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { drainHandBacks, sessionIsIdle } from './handBacks';
+import { keyedQueue } from './keyedQueue';
 import { reservePlaces } from './places';
 import { isPaused, heldCount, onCountsChange, onSettled } from './turns';
 import { queuedVerifications, usersWithQueuedVerifications } from './verifierQueue';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * The sessions side of verification (board/verify.ts). Each round a board write committed is
@@ -121,10 +123,7 @@ const startFrom = async (
       attach: hubAttachOf,
     });
   } catch (error) {
-    await endLaunch(
-      row,
-      `it could not be started: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    await endLaunch(row, `it could not be started: ${errorText(error)}`);
   } finally {
     release();
   }
@@ -148,7 +147,7 @@ const tryStart = async (row: TaskVerification): Promise<void> => {
 };
 
 const usersWithWaitingLaunches = new Set<number>();
-const scheduled = new Set<number>();
+const scheduled = new Map<number, Promise<void>>();
 
 const startQueuedFor = async (userId: number): Promise<void> => {
   for (const row of await queuedVerifications(userId)) await tryStart(row);
@@ -156,23 +155,22 @@ const startQueuedFor = async (userId: number): Promise<void> => {
   else if (!scheduled.has(userId)) usersWithWaitingLaunches.delete(userId);
 };
 
-const tails = new Map<number, Promise<void>>();
+const passes = keyedQueue<number>();
 
 // One pass over the user's waiting launches, after any pass already under way; requests that come
 // while one is waiting to begin join it.
 export const requestVerifierStarts = async (userId: number): Promise<void> => {
   usersWithWaitingLaunches.add(userId);
-  const tail = tails.get(userId) ?? Promise.resolve();
-  if (scheduled.has(userId)) return tail;
-  scheduled.add(userId);
-  const pass = tail.then(async () => {
+  const waiting = scheduled.get(userId);
+  if (waiting !== undefined) return waiting;
+  const pass = passes.run(userId, async () => {
     scheduled.delete(userId);
     await startQueuedFor(userId).catch(
       failed(`Starting the waiting verifiers of user ${userId} failed`),
     );
     await drainHandBacks();
   });
-  tails.set(userId, pass);
+  scheduled.set(userId, pass);
   return pass;
 };
 

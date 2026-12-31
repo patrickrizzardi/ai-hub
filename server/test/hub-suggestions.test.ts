@@ -116,12 +116,7 @@ const toolDescription = {
 };
 
 describe('hub suggestions', () => {
-  // Medium tier. Bug caught: a sixth open suggestion from one agent stored (the cap not held, or
-  // held per call and not per agent), a targetTool that is no hub tool stored, an archive with no
-  // reason let through, a card made without marking the suggestion filed (or filed without its
-  // card), a second card made from a filed suggestion, agent text reaching the card unescaped, or
-  // an agent's suggestion never reaching the owner's open clients.
-  test('an agent files up to five, the owner archives one and makes a card from another', async () => {
+  test("Medium: an agent files up to five, the owner archives one and makes a card from another (bug: a sixth open suggestion from one agent stored (the cap not held, or held per call and not per agent), a targetTool that is no hub tool stored, an archive with no reason let through, a card made without marking the suggestion filed (or filed without its card), a second card made from a filed suggestion, agent text reaching the card unescaped, or an agent's suggestion never reaching the owner's open clients)", async () => {
     const user = await h.newUser();
     await h.newAccount(user);
     const project = await h.newProject(user, 'alpha');
@@ -201,9 +196,7 @@ describe('hub suggestions', () => {
     expect(stale.json.current).toMatchObject({ id: first, status: 'archived', version: 2 });
   });
 
-  // High tier (authorization). Bug caught: another user reading, archiving or making a card from
-  // the owner's suggestion, or being listed it; a card made in another user's project.
-  test('another user cannot list, read, archive or file a card from the owner suggestion', async () => {
+  test("High: another user cannot list, read, archive or file a card from the owner suggestion (bug: another user reading, archiving or making a card from the owner's suggestion, or being listed it; a card made in another user's project)", async () => {
     const owner = await h.newUser();
     await h.newAccount(owner);
     const project = await h.newProject(owner, 'alpha');

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 
@@ -6,7 +7,7 @@ import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import { Button } from '@/components/ui/Button';
 
 import { Hint, joinNotices } from '../../secrets/components/dialogParts';
-import { listNames, plural } from '../../secrets/logic/format';
+import { listNames } from '../../secrets/logic/format';
 import type { ServicesRefusal } from '../logic/refusals';
 import { BlockedButton } from './BlockedButton';
 import { RefusalNotice } from './RefusalNotice';

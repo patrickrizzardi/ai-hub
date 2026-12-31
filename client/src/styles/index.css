@@ -225,6 +225,7 @@
   --animate-banner-out: banner-out 100ms ease-in forwards;
   /* a row or tool call that just appeared in the Stop and Kill dialogs: a cyan wash fading out */
   --animate-control-fresh: control-fresh 1.2s ease-out;
+  --animate-pin-fresh: control-fresh 600ms ease-out;
   /* the Plan tab: the box of the step a worker is on breathes a cyan ring */
   --animate-plan-ring: plan-ring 1.4s ease-out infinite;
   /* an install's bar: the hub reports no progress, so a segment sweeps along it */

@@ -185,14 +185,7 @@ const renderPage = (): ToolchainsServer => {
   return server;
 };
 
-// Bug: an owner turns a toolchain on and adds a version, and the screen (a) saves a version the
-// vendor does not list or says nothing about why, or only says so after saving, (b) offers Add on a
-// version the check refused, or saves one the vendor could not be asked about without having said
-// so first, or (c) never shows an install the hub finished or failed after the answer (the push),
-// or shows a failure with no reason.
-// Tier: Medium (the Settings page's flow, with its pushed install states). One test with the
-// refusals below would be slow when the suite runs in parallel.
-test('Settings › Toolchains: switch on, add a version (refused, saved, saved unchecked), and see an install end by push', async () => {
+test('Medium: Settings › Toolchains: switch on, add a version (refused, saved, saved unchecked), and see an install end by push (bug: an owner turns a toolchain on and adds a version, and the screen (a) saves a version the vendor does not list or says nothing about why, or only says so after saving, (b) offers Add on a version the check refused, or saves one the vendor could not be asked about without having said so first, or (c) never shows an install the hub finished or failed after the answer (the push), or shows a failure with no reason. One test with the refusals below would be slow when the suite runs in parallel)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = renderPage();
 
@@ -200,11 +193,7 @@ test('Settings › Toolchains: switch on, add a version (refused, saved, saved u
   await installEnds(user, server, go);
 });
 
-// Bug: the screen (d) hides why a version cannot leave the list or lose its files, or shows the
-// hub's log wording instead of the page's words, or (e) shows image-tool versions the hub did not
-// report, or hides why one could not be read.
-// Tier: Medium (the Settings page's refusals and its image tools).
-test('Settings › Toolchains: read each refusal in words and the image tools the hub reported', async () => {
+test("Medium: Settings › Toolchains: read each refusal in words and the image tools the hub reported (bug: the screen (d) hides why a version cannot leave the list or lose its files, or shows the hub's log wording instead of the page's words, or (e) shows image-tool versions the hub did not report, or hides why one could not be read)", async () => {
   const user = userEvent.setup({ delay: null });
   renderPage();
 

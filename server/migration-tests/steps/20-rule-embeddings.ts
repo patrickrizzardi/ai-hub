@@ -8,8 +8,7 @@ import { vectorColumns } from './22-drop-rule-embeddings';
  */
 
 const step: Step = {
-  // Bug caught: a 22 down that restores the columns in a shape 20's down cannot remove.
-  afterDown: async (db) => {
+  afterDown: async function highDown22RestoresColumnsDown20CannotRemove(db) {
     expect(await vectorColumns(db)).toEqual([]);
   },
 };

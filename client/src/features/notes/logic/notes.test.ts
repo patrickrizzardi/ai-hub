@@ -21,10 +21,7 @@ const ownerName = (id: number): string => agents.find((agent) => agent.id === id
 const titles = (notes: ReadonlyArray<{ title: string }>): Array<string> =>
   notes.map((note) => note.title);
 
-// Bug: the "unconfirmed" flag appears one day early or late (89 vs 90), or lands on an archived
-// note that no session loads, so the owner chases notes that cannot matter. Tier: High (a boundary
-// the owner acts on, plan #14).
-describe('needsLook', () => {
+describe('High: needsLook (bug: the "unconfirmed" flag appears one day early or late (89 vs 90), or lands on an archived note that no session loads, so the owner chases notes that cannot matter)', () => {
   test.each([
     ['89 days is still fine', 89, null, false],
     ['90 days needs a look', 90, null, true],
@@ -34,10 +31,7 @@ describe('needsLook', () => {
   });
 });
 
-// Bug: a filter ignores its neighbours (the project filter drops the global notes an agent
-// receives, "receives" shows only the agent's own notes, archived notes leak into Active), so the
-// list lies about what an agent carries. Tier: High (filtering is the page's core logic).
-describe('filterNotes', () => {
+describe('High: filterNotes (bug: a filter ignores its neighbours (the project filter drops the global notes an agent receives, "receives" shows only the agent\'s own notes, archived notes leak into Active), so the list lies about what an agent carries)', () => {
   const mine = aNote({ id: 1, title: 'Mine, private', agentId: 1 });
   const viaRole = aNote({ id: 2, title: 'Role note', agentId: 2, share: 'role', roleIds: [10] });
   const everyone = aNote({ id: 3, title: 'Everyone, global', agentId: 2, share: 'all' });
@@ -101,10 +95,7 @@ describe('filterNotes', () => {
   });
 });
 
-// Bug: the default order is not oldest-confirmed-first (the notes that need a look sink), or a note
-// with no token count / no expiry sorts first instead of last. Tier: High (the default view and
-// the sort contract of the table).
-describe('sortNotes', () => {
+describe('High: sortNotes (bug: the default order is not oldest-confirmed-first (the notes that need a look sink), or a note with no token count / no expiry sorts first instead of last)', () => {
   const fresh = aNote({
     id: 1,
     title: 'Fresh',
@@ -141,9 +132,7 @@ describe('sortNotes', () => {
   });
 });
 
-// Bug: "Reaches N agents" counts or names the wrong agents (a role note reaching an agent without
-// the role, the owner missing). Tier: Medium.
-test('a note reaches its owner, then the agents of its roles or every agent', () => {
+test('Medium: a note reaches its owner, then the agents of its roles or every agent (bug: "Reaches N agents" counts or names the wrong agents (a role note reaching an agent without the role, the owner missing))', () => {
   expect(audienceOf(aNote({ agentId: 2 }), agents).map((agent) => agent.name)).toEqual([
     'Backend Engineer',
   ]);
@@ -155,10 +144,7 @@ test('a note reaches its owner, then the agents of its roles or every agent', ()
   expect(audienceOf(aNote({ agentId: 1, share: 'all' }), agents)).toHaveLength(3);
 });
 
-// Bug: a link from the Budget tab ("see them") opens the list with other filters than it names, or
-// a filter written to the address does not read back the same. Tier: Medium (the address is the
-// contract between the two tabs).
-test('filters round-trip through the address, and defaults leave it empty', () => {
+test('Medium: filters round-trip through the address, and defaults leave it empty (bug: a link from the Budget tab ("see them") opens the list with other filters than it names, or a filter written to the address does not read back the same)', () => {
   const filters = {
     ...noFilters,
     agentId: 3,

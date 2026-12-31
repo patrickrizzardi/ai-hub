@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import { RULE_CONFLICT_TITLE_PREFIX } from '../../../shared/validation/RuleSync';
 import Task from '../../database/models/Task';
+import { clipped } from '../clipText';
 import { shownText } from '../worktrees/errors';
 import { closeFiled, fileForOwner, ownerDecision } from '../board/moves';
 import { insertTask } from '../board/tasks';
@@ -23,7 +24,6 @@ import { inBoardTransaction } from '../board/write';
 
 // The most of each text a card shows; the rest is said to be cut.
 const SHOWN_MAX = 20_000;
-const TITLE_MAX = 300;
 
 export type CardAnswer =
   | { state: 'waiting' }
@@ -43,8 +43,7 @@ const fenced = (text: string, language: string): string => {
   return `${fence}${language}\n${shown}\n${fence}`;
 };
 
-const titleOf = (text: string): string =>
-  text.length > TITLE_MAX ? `${text.slice(0, TITLE_MAX - 1)}…` : text;
+const titleOf = (text: string): string => clipped(text);
 
 export interface ConflictCard {
   path: string;

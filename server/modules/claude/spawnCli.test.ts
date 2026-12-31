@@ -56,11 +56,7 @@ const sdkCwdFor = async (cwd: string): Promise<unknown> => {
   return seen.options['cwd'];
 };
 
-// Bug caught: the SDK keys the transcript it hands a resumed session (projects/<cwd>/<id>.jsonl) by
-// the cwd it is given, while the CLI looks for it by the directory it runs in; a worktree at
-// /work/repo inside the sandbox but at its host path in the SDK's options, and every resumed turn
-// in a worktree finds no conversation.
-test("a worktree session's SDK cwd is the path inside the sandbox, so a resume finds its transcript", async () => {
+test("Medium: a worktree session's SDK cwd is the path inside the sandbox, so a resume finds its transcript (bug: the SDK keys the transcript it hands a resumed session (projects/<cwd>/<id>.jsonl) by the cwd it is given, while the CLI looks for it by the directory it runs in; a worktree at /work/repo inside the sandbox but at its host path in the SDK's options, and every resumed turn in a worktree finds no conversation)", async () => {
   const worktree = join(worktrees, '0f8f7c2e-1a2b-4c3d-8e4f-5a6b7c8d9e0f');
   expect(await sdkCwdFor(worktree)).toBe('/work/repo');
 });

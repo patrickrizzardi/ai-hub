@@ -6,6 +6,7 @@ import { GitError } from './errors';
 import { baseEnv, configEnv, isSha, run, scrub } from './git';
 import type { GitConfigEntry, GitResult, SpawnSpec } from './git';
 import { lowerBackgroundGit } from './priority';
+import { cutAfter } from '../clipText';
 
 /*
  * How repoGit.ts runs one git (repoGit.ts says why each rule is there): the hardened environment
@@ -234,7 +235,7 @@ const ownWords = (stderr: string): string | null => {
     .map((line) => line.trim())
     .filter((line) => line !== '' && !line.startsWith('hint:'))
     .join(' ');
-  return said.length > 400 ? `${said.slice(0, 400)}...` : said;
+  return cutAfter(said, 400, '...');
 };
 
 export const explainFailure = (result: GitResult): string => {

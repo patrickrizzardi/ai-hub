@@ -7,6 +7,7 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { FAKE_MCP_URL, startFakeMcpServer } from './fakeMcpServer';
 import type { FakeMcpServer } from './fakeMcpServer';
+import { until } from './polling';
 
 /*
  * The remote MCP servers' routes (transport/http/mcpServers.ts, modules/mcp/servers.ts) through the
@@ -64,9 +65,7 @@ const addServer = async (
 };
 
 describe('an MCP server', () => {
-  // High tier (secrets). Bug caught: a response, list, push or log line that carries the key or part
-  // of it; a write that does not answer the full row; a key not sealed as a secret of its own kind.
-  test('is created, listed, edited and deleted without the key ever coming back', async () => {
+  test('High: is created, listed, edited and deleted without the key ever coming back (bug: a response, list, push or log line that carries the key or part of it; a write that does not answer the full row; a key not sealed as a secret of its own kind)', async () => {
     logged = [];
     const user = await harness.newUser();
     const created = await addServer(user, { name: 'meshy' });
@@ -121,9 +120,7 @@ describe('an MCP server', () => {
     expect(said).not.toContain(KEY.slice(0, 16));
   });
 
-  // High tier (secrets). Bug caught: the key stored in plain text, or as a secret the generic
-  // routes can rename, replace, delete or list, or one a turn's scrubbing misses.
-  test('keeps its key as a sealed secret only its own routes can change, scrubbed from transcripts', async () => {
+  test("High: keeps its key as a sealed secret only its own routes can change, scrubbed from transcripts (bug: the key stored in plain text, or as a secret the generic routes can rename, replace, delete or list, or one a turn's scrubbing misses)", async () => {
     const user = await harness.newUser();
     const created = await addServer(user);
     const { default: Secret } = await import('../database/models/Secret');
@@ -150,8 +147,6 @@ describe('an MCP server', () => {
     expect((await redactionEntries(user)).map(({ value }) => value)).toContain(KEY);
   });
 
-  // High tier (untrusted input). Bug caught: a name or url the hub would connect to or prefix tools
-  // with wrongly: the hub's own name, a name the CLI cannot split, plain http, a user:password url.
   test.each([
     ['the hub name', { name: 'hub' }],
     ['an upper case name', { name: 'Meshy' }],
@@ -160,21 +155,21 @@ describe('an MCP server', () => {
     ['plain http', { url: 'http://mcp.test.invalid/mcp' }],
     ['a user and password', { url: 'https://user:pass@mcp.test.invalid/mcp' }],
     ['no url', { url: undefined }],
-  ])('refuses %s', async (_what, fields) => {
-    const user = await harness.newUser();
-    const refused = await harness.api(user, 'POST', `${api}/mcp-servers`, {
-      name: 'meshy',
-      url: FAKE_MCP_URL,
-      ...fields,
-    });
-    expect(refused.status).toBe(400);
-    expect(refused.text).not.toContain('pass@');
-  });
+  ])(
+    "High: refuses %s (bug: a name or url the hub would connect to or prefix tools with wrongly: the hub's own name, a name the CLI cannot split, plain http, a user:password url)",
+    async (_what, fields) => {
+      const user = await harness.newUser();
+      const refused = await harness.api(user, 'POST', `${api}/mcp-servers`, {
+        name: 'meshy',
+        url: FAKE_MCP_URL,
+        ...fields,
+      });
+      expect(refused.status).toBe(400);
+      expect(refused.text).not.toContain('pass@');
+    },
+  );
 
-  // High tier (data integrity). Bug caught: two servers of one name, which would share a tool prefix.
-  // Bug caught: a hosted MCP server saved at the hub host's own loopback or the cloud metadata
-  // address (SSRF the first Test or run then fires), by create or by edit.
-  test('High: is refused at an address on the hub host itself, on create and on edit', async () => {
+  test("High: is refused at an address on the hub host itself, on create and on edit (bug: two servers of one name, which would share a tool prefix; a hosted MCP server saved at the hub host's own loopback or the cloud metadata address (SSRF the first Test or run then fires), by create or by edit)", async () => {
     const user = await harness.newUser();
     for (const url of [
       'https://127.0.0.1:8443/mcp',
@@ -210,9 +205,7 @@ describe('an MCP server', () => {
     ).toBe(201);
   });
 
-  // High tier (authorization). Bug caught: one user reading, changing, testing or deleting another's
-  // server, or listing it.
-  test("is another user's 404 on every route, and not in their list", async () => {
+  test("High: is another user's 404 on every route, and not in their list (bug: one user reading, changing, testing or deleting another's server, or listing it)", async () => {
     const [user, other] = [await harness.newUser(), await harness.newUser()];
     const mine = await addServer(user);
     const attempts = [
@@ -225,9 +218,7 @@ describe('an MCP server', () => {
     expect(view((await harness.api(user, 'GET', `${api}/mcp-servers`)).json[0])).toEqual(mine);
   });
 
-  // Medium tier. Bug caught: a Test that sends no key or the wrong header, stores nothing, or keeps a
-  // result for a key since replaced.
-  test('is tested with its key as a bearer token, and the stored test is cleared by a new key', async () => {
+  test('Medium: is tested with its key as a bearer token, and the stored test is cleared by a new key (bug: a Test that sends no key or the wrong header, stores nothing, or keeps a result for a key since replaced)', async () => {
     const user = await harness.newUser();
     await harness.newAccount(user);
     const created = await addServer(user);
@@ -289,9 +280,7 @@ describe('an MCP server', () => {
     expect((await attach()).tokens).toBe(1);
   });
 
-  // Medium tier. Bug caught: a server's push missing its attached agents, or an agent update that
-  // accepts another user's server.
-  test("is attached through the agent's update, and only the owner's own servers can be", async () => {
+  test("Medium: is attached through the agent's update, and only the owner's own servers can be (bug: a server's push missing its attached agents, or an agent update that accepts another user's server)", async () => {
     const [user, other] = [await harness.newUser(), await harness.newUser()];
     const mine = await addServer(user);
     const theirs = await addServer(other);
@@ -333,7 +322,7 @@ describe('an MCP server', () => {
         mcpServerIds: [],
       });
       expect(detached.json.mcpServerIds).toEqual([]);
-      await until(() =>
+      await awaitCondition(() =>
         socket.received.some(
           (message) =>
             message.type === 'rowUpdated' &&
@@ -350,22 +339,14 @@ describe('an MCP server', () => {
 });
 
 // Polls until the condition holds; a wait that runs out fails the test.
-const until = async (condition: () => boolean): Promise<void> => {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (condition()) return;
-    await Bun.sleep(10);
-  }
-  throw new Error('The condition never held');
-};
+const awaitCondition = (condition: () => boolean): Promise<void> =>
+  until(condition, { tries: 100, intervalMs: 10 });
 
 describe('the hub tools for MCP servers', () => {
   const textOf = (result: ToolText): string =>
     result.content.map((block) => ('text' in block ? block.text : '')).join('\n');
 
-  // High tier (authorization, data integrity). Bug caught: write_agent's mcpServerIds not reaching the
-  // stored change, an approval that attaches nothing, a server of another user accepted, the key in
-  // anything an agent can read.
-  test('write_agent proposes mcpServerIds, an approval attaches them, and read_agent and read_tools show them without the key', async () => {
+  test("High: write_agent proposes mcpServerIds, an approval attaches them, and read_agent and read_tools show them without the key (bug: write_agent's mcpServerIds not reaching the stored change, an approval that attaches nothing, a server of another user accepted, the key in anything an agent can read)", async () => {
     const [user, other] = [await harness.newUser(), await harness.newUser()];
     const server = await addServer(user, { name: 'meshy' });
     await harness.api(user, 'POST', `${api}/mcp-servers/${server.id}/test`);
@@ -432,9 +413,7 @@ describe('the hub tools for MCP servers', () => {
     }
   });
 
-  // High tier (data integrity). Bug caught: a request filed before agents had MCP servers failing to
-  // read, or approving as if it set the list.
-  test('reads a stored agent change that has no mcpServerIds as one with none', async () => {
+  test('High: reads a stored agent change that has no mcpServerIds as one with none (bug: a request filed before agents had MCP servers failing to read, or approving as if it set the list)', async () => {
     const { readableChangeFields } = await import('../../shared/validation/LibraryChange');
     expect(readableChangeFields({ tools: ['Read'], name: 'Old' }) as object).toEqual({
       mcpServerIds: [],

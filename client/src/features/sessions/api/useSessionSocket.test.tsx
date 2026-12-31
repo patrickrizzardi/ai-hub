@@ -27,8 +27,7 @@ const subscribes = (sent: ReadonlyArray<Record<string, unknown>>, from = 0): Arr
       frame['type'] === 'subscribe' ? [frame['sessionIds'] as Array<string>] : [],
     );
 
-// Bug: a tree of more than 30 sessions subscribed one frame per session, which the hub's message rate limit (30 per 10 s) answers by closing the socket on every open, so the page reconnects and refetches every second; or a reconnect that leaves part of the tree unsubscribed. Tier: Medium (live sync of a session tree), a bug that shipped.
-test('a big tree is subscribed in a few frames on every open, each session once', async () => {
+test("Medium: a big tree is subscribed in a few frames on every open, each session once (bug: a tree of more than 30 sessions subscribed one frame per session, which the hub's message rate limit (30 per 10 s) answers by closing the socket on every open, so the page reconnects and refetches every second; or a reconnect that leaves part of the tree unsubscribed. , a bug that shipped)", async () => {
   const server = fakeSessionsServer();
   render(
     <HubHarness transport={server.transport} entry="/sessions">

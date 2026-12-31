@@ -34,9 +34,7 @@ const step: Step = {
     ];
   },
 
-  // Bug caught: existing projects left with a NULL description (which the schema's string refuses
-  // on every read), or a project created without one refused instead of taking ''.
-  afterUp: async (db) => {
+  afterUp: async function highExistingProjectsLeftWithNullDescriptionOrCreateWithoutOneRefused(db) {
     expect(await descriptions(db)).toEqual(['', '']);
     await db.probe(async (q) => {
       await q.rows(
@@ -53,8 +51,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column, or loses the projects with it.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesProjects(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

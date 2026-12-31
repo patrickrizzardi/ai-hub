@@ -6,6 +6,7 @@ import { readFileBytes, readFileInfo } from '../files/store';
 import type { FileDownload } from '../files/store';
 import { signedInBy } from '../../transport/hooks/auth';
 import { isAllowedOrigin, readAllowedOrigins } from '../../transport/ws/options';
+import { BASE_STATUS } from '../../transport/errors';
 import { ImageError } from './errors';
 import { putChunk, readImage } from './store';
 
@@ -79,11 +80,7 @@ const answer = (response: ServerResponse, status: number, body: unknown): void =
   response.end(text);
 };
 
-const IMAGE_STATUS: Record<ImageError['kind'], number> = {
-  invalid: 400,
-  notFound: 404,
-  conflict: 409,
-};
+const IMAGE_STATUS: Record<ImageError['kind'], number> = { ...BASE_STATUS };
 
 // Each user's requests in the current minute, per kind; a fixed window, forgotten as it ends.
 const createLimiter = (perMinute: number): ((userId: number) => boolean) => {

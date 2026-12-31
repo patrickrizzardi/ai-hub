@@ -17,12 +17,6 @@ const sides = (before: string, after: string): [string, string] | null => {
 
 const long = Array.from({ length: 400 }, (_, index) => `w${index}`).join(' ');
 
-// Bug, one row each: an identical or one-sided pair marked; a changed word split into letters or
-// its neighbours marked with it; a case change (qa to QA) not marked; punctuation fused into the
-// word next to it; an edit left unmarked because its punctuation counted as words; an unrelated
-// replacement marked word by word as noise; a very long line building
-// a table the size of a page instead of falling back to no marks. Tier: High (pure function behind
-// what the owner reads before approving).
 const rows: Array<[string, string, string, [string, string] | null]> = [
   [
     'one word changed',
@@ -77,9 +71,7 @@ const keptText = (segments: ReadonlyArray<{ text: string; changed: boolean }>): 
       .join(''),
   );
 
-// Bug: a word diff that loses or invents text on either side, marks as kept a word that differs between
-// the two lines, leaves empty or unmerged runs, or marks an identical or blank pair. Tier: High.
-test('High: a word diff that changes either line’s text, keeps a word the other side lacks, or marks an identical or blank pair', () => {
+test('High: a word diff that changes either line’s text, keeps a word the other side lacks, or marks an identical or blank pair (bug: a word diff that loses or invents text on either side, marks as kept a word that differs between the two lines, leaves empty or unmerged runs, or marks an identical or blank pair)', () => {
   assertProperty(
     fc.property(lineText, lineText, (before, after) => {
       const words = wordDiff(before, after);
@@ -101,6 +93,9 @@ test('High: a word diff that changes either line’s text, keeps a word the othe
   );
 });
 
-test.each(rows)('%s', (_what, before, after, expected) => {
-  expect(sides(before, after)).toEqual(expected);
-});
+test.each(rows)(
+  'High: %s (bug: one row each: an identical or one-sided pair marked; a changed word split into letters or its neighbours marked with it; a case change (qa to QA) not marked; punctuation fused into the word next to it; an edit left unmarked because its punctuation counted as words; an unrelated replacement marked word by word as noise; a very long line building a table the size of a page instead of falling back to no marks)',
+  (_what, before, after, expected) => {
+    expect(sides(before, after)).toEqual(expected);
+  },
+);

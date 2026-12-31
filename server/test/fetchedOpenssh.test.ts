@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { downloadPackage } from './fetchedOpenssh';
 import type { PinnedDebianPackage } from './fetchedOpenssh';
+import { tempDirs } from './tempDir';
 
 const PINNED_BYTES = new TextEncoder().encode('the package the pin was taken from');
 const SWAPPED_BYTES = new TextEncoder().encode('different bytes a tampered mirror serves');
@@ -14,24 +14,16 @@ const pinned: PinnedDebianPackage = {
   sha256: createHash('sha256').update(PINNED_BYTES).digest('hex'),
 };
 
-const downloadFolders: Array<string> = [];
+const temp = tempDirs();
 
-const newDownloadFolder = async (): Promise<string> => {
-  const folder = await mkdtemp(join(tmpdir(), 'fetched-openssh-test-'));
-  downloadFolders.push(folder);
-  return folder;
-};
+const newDownloadFolder = async (): Promise<string> => temp.make('fetched-openssh-test-');
 
 afterEach(async () => {
-  await Promise.all(
-    downloadFolders.splice(0).map(async (folder) => rm(folder, { recursive: true })),
-  );
+  await temp.removeAll();
 });
 
 describe('downloading a pinned Debian package', () => {
-  // High tier (untrusted input: downloaded bytes are executed). Bug caught: a download whose bytes
-  // do not match the pinned sha256 being written out to be unpacked and run.
-  test('refuses bytes that do not match the pin and leaves nothing in the folder', async () => {
+  test('High: refuses bytes that do not match the pin and leaves nothing in the folder (bug: a download whose bytes do not match the pinned sha256 being written out to be unpacked and run)', async () => {
     const folder = await newDownloadFolder();
     const fetched = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(SWAPPED_BYTES));
     try {

@@ -15,6 +15,7 @@ import {
   STATUS_WORD,
   waitsOnOwner,
 } from './stand';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 const titleTone: Record<ChecklistItem['status'], string> = {
   backlog: 'text-prose',
@@ -70,10 +71,7 @@ const StandingLine = ({
     >
       <span className="min-w-0 truncate">{text}</span>
       {toOwner ? (
-        <Link
-          to="/inbox"
-          className="flex-none text-acc underline decoration-acc-dash underline-offset-2"
-        >
+        <Link to="/inbox" className={cx(LINK_CLASS_TIGHT, 'flex-none')}>
           Open in Inbox ›
         </Link>
       ) : null}

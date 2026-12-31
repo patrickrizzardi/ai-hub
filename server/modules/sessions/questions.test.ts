@@ -123,12 +123,10 @@ const cases: Array<[string, () => Promise<unknown>, unknown]> = [
 ];
 
 describe('the questions an agent asks the agent that dispatched it', () => {
-  // High tier (a state machine). Bug caught, one row each: a question seen by the wrong session; a
-  // second open question per asker, or one asker blocking another; an answer accepted from a
-  // session that was not asked, or twice; a question marked delivered on the send rather than on
-  // the SDK's messageDelivered; a withdrawn question still answerable, its asker still blocked from
-  // asking again; a wait that sleeps through a question already open, or wakes for someone else's.
-  test.each(cases)('%s', async (_name, scenario, expected) => {
-    expect(await scenario()).toEqual(expected);
-  });
+  test.each(cases)(
+    "High: %s (bug: a question seen by the wrong session; a second open question per asker, or one asker blocking another; an answer accepted from a session that was not asked, or twice; a question marked delivered on the send rather than on the SDK's messageDelivered; a withdrawn question still answerable, its asker still blocked from asking again; a wait that sleeps through a question already open, or wakes for someone else's)",
+    async (_name, scenario, expected) => {
+      expect(await scenario()).toEqual(expected);
+    },
+  );
 });

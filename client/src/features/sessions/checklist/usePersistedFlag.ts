@@ -1,32 +1,18 @@
 import { useCallback, useState } from 'react';
 
-const read = (storageKey: string, initial: boolean): boolean => {
-  try {
-    const stored = window.localStorage.getItem(storageKey);
-    return stored === null ? initial : stored === 'true';
-  } catch {
-    return initial;
-  }
-};
-
-const store = (storageKey: string, value: boolean): boolean => {
-  try {
-    window.localStorage.setItem(storageKey, String(value));
-    return true;
-  } catch {
-    return false;
-  }
-};
+import { readStored, writeStored } from '@/lib/usePersistedChoice';
 
 export const usePersistedFlag = (
   storageKey: string,
   initial: boolean,
 ): readonly [boolean, (next: boolean) => void] => {
-  const [flag, setFlag] = useState(() => read(storageKey, initial));
+  const [flag, setFlag] = useState(() =>
+    readStored(storageKey, (stored) => (stored === null ? initial : stored === 'true'), initial),
+  );
   const change = useCallback(
     (next: boolean): void => {
       setFlag(next);
-      store(storageKey, next);
+      writeStored(storageKey, String(next));
     },
     [storageKey],
   );

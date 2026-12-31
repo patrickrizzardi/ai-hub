@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -10,6 +11,8 @@ import { DriveStatusChip, TagChip } from './DriveStatusChip';
 import { RouteLine } from './RouteLine';
 import type { TaggedDrive } from '../logic/proofModel';
 import { stationsOf } from '../logic/proofModel';
+import { LINK_CLASS } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 const clockText = (iso: string): string =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -67,7 +70,10 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
         {drive.sessionId === null ? null : (
           <Link
             to={`/sessions?id=${drive.sessionId}`}
-            className="inline-flex items-center font-mono text-small text-acc underline decoration-acc-dash underline-offset-[3px] max-sm:min-h-11"
+            className={cx(
+              LINK_CLASS,
+              'inline-flex items-center font-mono text-small max-sm:min-h-11',
+            )}
           >
             {drive.sessionId.slice(0, 8)}…
           </Link>
@@ -100,7 +106,7 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
         {drive.artifactId === null ? null : (
           <Link
             to={`/artifacts/${drive.artifactId}`}
-            className="inline-flex items-center text-label text-acc underline decoration-acc-dash underline-offset-[3px] max-sm:min-h-11"
+            className={cx(LINK_CLASS, 'inline-flex items-center text-label max-sm:min-h-11')}
           >
             Open in viewer
           </Link>
@@ -108,7 +114,7 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
       </div>
       <div className="mt-2.5">
         <h3 className="m-0 text-meta font-semibold tracking-[0.02em] text-dim">
-          Route line · {stations.length} {stations.length === 1 ? 'route' : 'routes'}{' '}
+          Route line · {plural(stations.length, 'route')}{' '}
           {drive.status === 'finished' ? 'visited, in order' : 'reached before it stopped'}
         </h3>
         <RouteLine

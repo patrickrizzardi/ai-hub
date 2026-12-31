@@ -37,6 +37,7 @@ import {
 import { takeOverWorktree } from './worktreeHandoff';
 import { publishWalkthrough } from './walkthroughs/store';
 import { moveWalkthroughs } from './walkthroughs/handOffMove';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Handing a session's work to a fresh successor (handOffSession), and asking a session to do it
@@ -372,7 +373,7 @@ const start = async (userId: number, old: Session, made: Made): Promise<void> =>
       attach: hubAttachOf,
     });
   } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
+    const why = errorText(error);
     throw conflict(
       `The hand-off was made to session ${made.successorId}, but its first run did not start: ${why}`,
     );

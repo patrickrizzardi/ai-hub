@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter, Route, Routes, useSearchParams } from 'react-router';
@@ -11,6 +11,7 @@ import { TransportProvider } from '../library/api/http';
 import type { NoteCleanup, NoteCleanupChange, NoteCleanupNote } from './api/types';
 import { NotesPage } from './NotesPage';
 import type { NotesServer } from './testServer';
+import { json, testQueryClient } from '@/test/kit';
 
 /*
  * The hub's notes-cleanup routes (server/transport/http/noteCleanups.ts) laid over the Notes page's
@@ -20,12 +21,6 @@ import type { NotesServer } from './testServer';
  * leaving the open list. `propose` is the agent's proposal tool: it turns the running cleanup into
  * a proposal over the notes as they are now.
  */
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
 
 export const CLEANUP_AGENT_ID = 1;
 export const CLEANUP_PROJECT_ID = 5;
@@ -254,12 +249,7 @@ export const CleanupHarness = ({
   readonly transport: Transport;
   readonly path: '/notes' | '/inbox';
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TransportProvider transport={transport}>

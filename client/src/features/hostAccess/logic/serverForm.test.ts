@@ -10,7 +10,6 @@ const valid: ServerDraft = {
   sshUser: 'deploy',
 };
 
-// Bug: a public key is sent as the private key, or a real one is refused. Tier: High (validator of untrusted input).
 test.each<[string, string | null]>([
   ['', null],
   ['   \n', null],
@@ -27,12 +26,14 @@ test.each<[string, string | null]>([
     'hello',
     'This is not a private key. Paste the private key, the one that starts with "-----BEGIN".',
   ],
-])('keyProblem(%p)', (text, expected) => {
-  expect(keyProblem(text)).toBe(expected);
-});
+])(
+  'High: keyProblem(%p) (bug: a public key is sent as the private key, or a real one is refused)',
+  (text, expected) => {
+    expect(keyProblem(text)).toBe(expected);
+  },
+);
 
-// Bug: the dialog accepts an address or user the hub refuses, so the error shows only after a round trip. Tier: High (validator).
-test('a valid draft has no problems and its body is what the hub parses', () => {
+test('High: a valid draft has no problems and its body is what the hub parses (bug: the dialog accepts an address or user the hub refuses, so the error shows only after a round trip)', () => {
   expect(serverProblems(valid)).toEqual({});
   expect(serverBody({ ...valid, name: ' web-2 ', port: ' 2222 ' })).toEqual({
     name: 'web-2',

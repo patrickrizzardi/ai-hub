@@ -1,9 +1,9 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { runTool } from './contract';
+import { runTool, readOnly } from './contract';
 import type { HubOps, OrgAgentEntry, OrgChartEntry, OrgLineEntry, OrgSeatEntry } from './contract';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
-import { escapePromptText } from '../../notes/promptText';
+import { escapePromptText, idLabel } from '../../notes/promptText';
 
 /*
  * view_org: the caller's user's org chart, read only, for an agent unsure how agents reach each
@@ -27,7 +27,7 @@ const inputSchema = {
 };
 
 const seatText = ({ name, agentId, description }: OrgSeatEntry): string =>
-  `${escapePromptText(name)} (agentId ${agentId})${description === null ? '' : `: ${escapePromptText(description)}`}`;
+  `${idLabel(name, 'agent', agentId)}${description === null ? '' : `: ${escapePromptText(description)}`}`;
 
 const ARROW_IN_VIEW_ORG: Readonly<Record<OrgLineKind, string>> = {
   delegate: '->',
@@ -48,7 +48,7 @@ const lineText = (line: OrgLineEntry): string => {
   const arrow = ARROW_IN_VIEW_ORG[line.kind];
   const switches = switchesOf(line);
   const kind = switches.length === 0 ? line.kind : `${line.kind}; ${switches.join(', ')}`;
-  return `- ${escapePromptText(line.from.name)} (agentId ${line.from.agentId}) ${arrow} ${escapePromptText(line.to.name)} (agentId ${line.to.agentId}) (${kind})`;
+  return `- ${idLabel(line.from.name, 'agent', line.from.agentId)} ${arrow} ${idLabel(line.to.name, 'agent', line.to.agentId)} (${kind})`;
 };
 
 const listed = (seats: Array<OrgSeatEntry>): Array<string> =>
@@ -106,5 +106,5 @@ export const viewOrgTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSch
           ? chartText(await ops.orgChart())
           : agentText(await ops.orgAgent(agentId)),
       ),
-    { annotations: { readOnlyHint: true } },
+    readOnly,
   );

@@ -2,6 +2,7 @@ import type { UUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { FileKind } from '../../../shared/validation/SessionFile';
 import type { ImageMime } from '../../../shared/validation/SessionImage';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * The prompt channel of one turn. The SDK only honours interrupt() and the other control requests
@@ -247,8 +248,6 @@ export const createTurnInput = (): TurnInput => {
 
   return { iterable: generate(), push, close };
 };
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const uuidOf = (id: string): UUID => {
   if (!UUID_PATTERN.test(id)) {

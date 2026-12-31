@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import { Banner } from '@/components/ui/Banner';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -5,9 +6,9 @@ import { useState } from 'react';
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type { ServiceInstanceView, ServiceSettingsView } from '@shared/validation/Services';
 
-import { EmptyState } from '@/components/ui/EmptyState';
+import { PageFailed } from '@/components/ui/PageFailed';
 import { Icon } from '@/components/ui/Icon';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { describeFailure } from '@/lib/failure';
 import { useHashScroll } from '@/lib/useHashScroll';
 
@@ -110,9 +111,7 @@ const Header = ({
             {counts.failed > 1 ? <span className="sr-only">, go to the next</span> : null}
           </a>
         )}
-        <span>
-          {counts.total} {counts.total === 1 ? 'instance' : 'instances'}
-        </span>
+        <span>{plural(counts.total, 'instance')}</span>
       </div>
     </header>
   );
@@ -146,18 +145,12 @@ export const ServicesPage = (): ReactElement => {
   if (view.isPending || instances.isPending) {
     return (
       <div className="flex h-full">
-        <Spinner className="m-auto" label="Loading the services" />
+        <PageLoading label="Loading the services" />
       </div>
     );
   }
   if (view.isError || instances.isError) {
-    return (
-      <EmptyState
-        className="h-full"
-        title="The services could not be loaded"
-        description={(view.error ?? instances.error)?.message ?? ''}
-      />
-    );
+    return <PageFailed what="services" message={(view.error ?? instances.error)?.message ?? ''} />;
   }
   const all = instances.data;
   // a failed Start or Stop shows on the row that was pressed

@@ -7,6 +7,7 @@ import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChan
 import { answerQuestion, listQuestions } from '../../modules/sessions/ownerQuestions';
 import { listSessionRequests } from '../../modules/sessions/sshAccessDecisions';
 import type { AuthedContext } from '../hooks/auth';
+import { stringParam } from './params';
 
 /*
  * The questions agents ask the owner in their sessions (shared/validation/SessionQuestion.ts has
@@ -15,7 +16,7 @@ import type { AuthedContext } from '../hooks/auth';
  */
 export const registerQuestionRoutes = (api: RouteGroup): void => {
   api.get('/sessions/:id/questions', async (ctx: AuthedContext): Promise<SessionQuestionList> => ({
-    questions: await listQuestions(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+    questions: await listQuestions(ctx.state.userId, stringParam(ctx)),
   }));
 
   // the SSH access requests a session's agent made, whole, oldest first: the chat's cards
@@ -23,10 +24,10 @@ export const registerQuestionRoutes = (api: RouteGroup): void => {
   api.get(
     '/sessions/:id/ssh-access-requests',
     async (ctx: AuthedContext): Promise<Array<LibraryChangeDetail>> =>
-      listSessionRequests(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+      listSessionRequests(ctx.state.userId, stringParam(ctx)),
   );
 
   api.post('/questions/:id/answer', async (ctx: AuthedContext): Promise<SessionQuestionView> =>
-    answerQuestion(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+    answerQuestion(ctx.state.userId, stringParam(ctx), ctx.request.body),
   );
 };

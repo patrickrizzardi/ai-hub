@@ -54,8 +54,7 @@ describe('nextRunWords', () => {
     );
   });
 
-  // Bug: "in under a minute" shown alone read as a run-time limit; the clock time must sit beside it.
-  test('the clock time is the time alone today and the short date and time another day', () => {
+  test('High: the clock time is the time alone today and the short date and time another day (bug: "in under a minute" shown alone read as a run-time limit; the clock time must sit beside it)', () => {
     const soon = nextRunWords('2025-11-29T16:00:30.000Z', saturdayAfternoon, zone);
     expect(soon).toMatchObject({ relative: 'in under a minute', clock: '16:00' });
     expect(nextRunWords('2025-12-01T09:00:00.000Z', saturdayAfternoon, zone)).toMatchObject({

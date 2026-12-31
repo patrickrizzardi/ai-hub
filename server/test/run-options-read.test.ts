@@ -3,12 +3,6 @@ import type { HubToolSet } from '../modules/claude/tools';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
-/*
- * Medium: the tool list a turn runs with (sessions/runOptions.ts). Bug caught: an agent whose
- * definition grants only hub tools (the Runbook Author on card #2026) runs without the CLI's Read,
- * so a tool result over the inline limit, which the CLI saves to a file, can never be opened.
- */
-
 let db: ScratchDatabase;
 let userId: number;
 
@@ -68,7 +62,7 @@ const toolsOfTurn = async ({
   return options.tools;
 };
 
-test('Medium: every run that holds a tool holds Read once, and a run that holds none gets nothing', async () => {
+test("Medium: every run that holds a tool holds Read once, and a run that holds none gets nothing (bug: an agent whose definition grants only hub tools (the Runbook Author on card #2026) runs without the CLI's Read, so a tool result over the inline limit, which the CLI saves to a file, can never be opened)", async () => {
   const hubToolsOnly = await toolsOfTurn({
     agentTools: [],
     hubTools: hubToolSet,

@@ -306,11 +306,7 @@ const finish = async ({ turn, fake }: Started): Promise<void> => {
 };
 
 describe('the run time nudge', () => {
-  // Medium tier. Bug caught: a lead blocked in wait_for_agents nudged for time it spent waiting, a
-  // nudge sent twice in one run, a second run inheriting the first's clock (never nudged, or nudged
-  // at once), or the nudge reported to the client as its own message or carried into a new run, or
-  // delivered into the run with no nudge event for the live view.
-  test('fires once per run after its active time, leaving out time spent waiting', async () => {
+  test("Medium: fires once per run after its active time, leaving out time spent waiting (bug: a lead blocked in wait_for_agents nudged for time it spent waiting, a nudge sent twice in one run, a second run inheriting the first's clock (never nudged, or nudged at once), or the nudge reported to the client as its own message or carried into a new run, or delivered into the run with no nudge event for the live view)", async () => {
     await only({ runNudgeSeconds: 60 });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -365,13 +361,7 @@ describe('the run time nudge', () => {
 });
 
 describe('the context size nudge', () => {
-  // Medium tier. Bug caught: the nudge never sent because the context is read only at the end of
-  // a run, sent below the threshold, sent at every step past it, or sent again at the first step of
-  // every later run of a session that stays large (the Research Writer a lead kept resuming was told
-  // to stop and reply with a checklist 8 times, and its closing reply was never the answer); and,
-  // seen live, a lead that drifted past the threshold across many short runs reached 707k and 560k
-  // tokens with no nudge because each run wanted 30k more than it started with.
-  test('fires once per level: the setting, 500k, then every 100k, across runs and a legacy row', async () => {
+  test('Medium: fires once per level: the setting, 500k, then every 100k, across runs and a legacy row (bug: the nudge never sent because the context is read only at the end of a run, sent below the threshold, sent at every step past it, or sent again at the first step of every later run of a session that stays large (the Research Writer a lead kept resuming was told to stop and reply with a checklist 8 times, and its closing reply was never the answer); and, seen live, a lead that drifted past the threshold across many short runs reached 707k and 560k tokens with no nudge because each run wanted 30k more than it started with)', async () => {
     await only({ contextNudgeLevels: [1000, 500_000] });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -450,13 +440,7 @@ describe('the context size nudge', () => {
 });
 
 describe('the context nudge at the end of a run', () => {
-  // Medium tier. Bug caught (seen live: a worker's context nudge sat after its final answer, never
-  // read): the nudge is pushed into the CLI at the first step over the threshold, which can be the
-  // run's last. The run then ends before the CLI began the nudge (it is not in `pending`, so the
-  // result settles the turn and the CLI is closed), yet the session was already marked nudged, so
-  // no later run asks again: the agent is never told. Whatever the fix does (carry the nudge into the
-  // drain, or leave the session unmarked), a session marked nudged must be one whose model began it.
-  test('a session is marked nudged only when its model began the nudge', async () => {
+  test("Medium: a session is marked nudged only when its model began the nudge (bug: a worker's context nudge sat after its final answer, never read; the nudge is pushed into the CLI at the first step over the threshold, which can be the run's last. The run then ends before the CLI began the nudge (it is not in `pending`, so the result settles the turn and the CLI is closed), yet the session was already marked nudged, so no later run asks again: the agent is never told. Whatever the fix does (carry the nudge into the drain, or leave the session unmarked), a session marked nudged must be one whose model began it (seen live))", async () => {
     await only({ contextNudgeLevels: [1000, 500_000] });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -522,12 +506,7 @@ const runAndReport = async (
 };
 
 describe("the dispatcher's note on a large context", () => {
-  // Medium tier. Bug caught: a dispatcher handed a checklist as if it were the answer to its task
-  // with nothing to say the hub asked for it (it reported "stop messages I did not send"); a
-  // session that stays large giving it no figure after its one nudge, so it keeps resuming a
-  // session it should replace; the checklist claim made for a reply no nudge produced; or a note
-  // on a session under the threshold, or with the setting off.
-  test('gives the figure on every report at or over the threshold and names the checklist only when the nudge ran', async () => {
+  test('Medium: gives the figure on every report at or over the threshold and names the checklist only when the nudge ran (bug: a dispatcher handed a checklist as if it were the answer to its task with nothing to say the hub asked for it (it reported "stop messages I did not send"); a session that stays large giving it no figure after its one nudge, so it keeps resuming a session it should replace; the checklist claim made for a reply no nudge produced; or a note on a session under the threshold, or with the setting off)', async () => {
     await only({ contextNudgeLevels: [1000, 500_000] });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -593,10 +572,7 @@ describe("the dispatcher's note on a large context", () => {
 });
 
 describe('the stall watchdog', () => {
-  // Medium tier. Bug caught: a hung run left running forever, stopped by a path other than the
-  // cancel (so not wound down), stopped without a notice, or reported to its dispatcher as an
-  // ordinary stop instead of a stall.
-  test('stops a run that sends nothing, and its dispatcher is told it stalled', async () => {
+  test('Medium: stops a run that sends nothing, and its dispatcher is told it stalled (bug: a hung run left running forever, stopped by a path other than the cancel (so not wound down), stopped without a notice, or reported to its dispatcher as an ordinary stop instead of a stall)', async () => {
     await only({ stallSeconds: 600 });
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -647,9 +623,7 @@ describe('the stall watchdog', () => {
     }
   });
 
-  // Medium tier. Bug caught: a long Bash command, or a manager blocked in wait_for_agents, taken
-  // for a hung run and stopped; or the clock not starting again once the call returns.
-  test('leaves a run alone while a tool call is open, and counts again from its result', async () => {
+  test('Medium: leaves a run alone while a tool call is open, and counts again from its result (bug: a long Bash command, or a manager blocked in wait_for_agents, taken for a hung run and stopped; or the clock not starting again once the call returns)', async () => {
     await only({ stallSeconds: 600 });
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -703,10 +677,7 @@ describe('the stall watchdog', () => {
     }
   });
 
-  // Medium tier. Bug caught: a stalled agent that ignores the interrupt (a frozen process) left
-  // running, ended twice (an error and a turnEnd, or two errors), or reported to its dispatcher or
-  // recorded in the runs table as a plain failure because the kill leaves no result.
-  test('kills a stalled run that does not wind down, ends it once and calls it stalled', async () => {
+  test('Medium: kills a stalled run that does not wind down, ends it once and calls it stalled (bug: a stalled agent that ignores the interrupt (a frozen process) left running, ended twice (an error and a turnEnd, or two errors), or reported to its dispatcher or recorded in the runs table as a plain failure because the kill leaves no result)', async () => {
     await only({ stallSeconds: 60 });
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -769,9 +740,7 @@ describe('the stall watchdog', () => {
 });
 
 describe('a setting of 0', () => {
-  // Medium tier. Bug caught: 0 read as "at once" instead of "off", nudging or stopping every run
-  // the moment it starts.
-  test('turns each feature off', async () => {
+  test('Medium: turns each feature off (bug: 0 read as "at once" instead of "off", nudging or stopping every run the moment it starts)', async () => {
     await only({});
     jest.useFakeTimers();
     const started = await startRun();

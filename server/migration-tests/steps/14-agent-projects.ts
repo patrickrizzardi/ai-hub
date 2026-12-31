@@ -1,6 +1,6 @@
 import type { Step } from '../step';
 import { projects } from './13-project-tags';
-import { assertLinkKeysCarryUser, linkFixture } from './6-agent-rules';
+import { assertHighLinkKeysCarryUser, linkFixture } from './6-agent-rules';
 
 /*
  * Migration 14 (agentProjects), over migration 6's step's agents and migration 13's step's
@@ -10,7 +10,7 @@ import { assertLinkKeysCarryUser, linkFixture } from './6-agent-rules';
 const step: Step = {
   afterUp: async (db) => {
     const f = linkFixture;
-    await assertLinkKeysCarryUser(
+    await assertHighLinkKeysCarryUser(
       db,
       'agentProjects',
       { column: 'agentId', a: f.agentA, b: f.agentB, key: 'agentProjects_agent_fkey' },

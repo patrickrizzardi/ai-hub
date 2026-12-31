@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { BoardPlanView, BoardView, TaskView } from '@shared/validation/Board';
 import type { SshUntil } from '@shared/validation/SshAccess';
 
@@ -53,7 +54,7 @@ export const untilOf = (choice: TimerChoice): SshUntil | null => {
 /** The picker trigger's words for a live grant's `until`: "For 4 hours", "No limit", "Until card #12 done". */
 export const untilTrigger = (until: SshUntil): string => {
   if (until.kind === 'hours') {
-    return `For ${until.hours} ${until.hours === 1 ? 'hour' : 'hours'}`;
+    return `For ${plural(until.hours, 'hour')}`;
   }
   return waitsOn(until) ? `Until ${waitsTarget(until)} done` : 'No limit';
 };

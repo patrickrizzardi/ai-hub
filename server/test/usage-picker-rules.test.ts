@@ -85,13 +85,7 @@ const ALWAYS = { by: 'ALWAYS' };
 const RELEVANCE = { by: 'RELEVANCE' };
 
 describe('rule effectiveness', () => {
-  /*
-   * Bug caught: an ALWAYS rule's reach read from injections (it has none, so it would read 0
-   * sessions and 0 tokens added), a GLOB rule's from the agent's sessions (every session, not the
-   * ones it fired in), or a session outside the range or of an agent that does not carry the rule
-   * counted.
-   */
-  test("an ALWAYS rule's sessions reached against a GLOB rule's injections", async () => {
+  test("High: an ALWAYS rule's sessions reached against a GLOB rule's injections (bug: an ALWAYS rule's reach read from injections (it has none, so it would read 0 sessions and 0 tokens added), a GLOB rule's from the agent's sessions (every session, not the ones it fired in), or a session outside the range or of an agent that does not carry the rule counted)", async () => {
     const world = await newWorld();
     const alpha = await h.newAgent(world.userId, { name: 'alpha' });
     const beta = await h.newAgent(world.userId, { name: 'beta' });
@@ -149,11 +143,7 @@ describe('rule effectiveness', () => {
     expect(alwaysByTokens).toEqual([always]);
   });
 
-  /*
-   * Bug caught: "carried by" worked out apart from the Library, so a rule counted for an agent that
-   * excluded it or missed the agent that has it only through a role.
-   */
-  test('a rule carried by an agent through a role, one that excluded it, and one that has it by hand', async () => {
+  test('High: a rule carried by an agent through a role, one that excluded it, and one that has it by hand (bug: "carried by" worked out apart from the Library, so a rule counted for an agent that excluded it or missed the agent that has it only through a role)', async () => {
     const world = await newWorld();
     const role = await h.newRole(world.userId, 'reviewers');
     const viaRole = await rule(world.userId, 'role rule', ALWAYS, 10, { roleIds: [role] });
@@ -172,11 +162,7 @@ describe('rule effectiveness', () => {
     expect(effect).toMatchObject({ agents: 2, sessions: 2, tokensAdded: 20 });
   });
 
-  /*
-   * Bug caught: a project rule's reach counted by the agents carrying it, so it reads 0 sessions
-   * while it is in the prompt of every session in its project.
-   */
-  test('an ALWAYS project rule reaches the sessions in its project', async () => {
+  test("High: an ALWAYS project rule reaches the sessions in its project (bug: a project rule's reach counted by the agents carrying it, so it reads 0 sessions while it is in the prompt of every session in its project)", async () => {
     const world = await newWorld();
     const project = await h.newProject(world.userId, 'site');
     const agent = await h.newAgent(world.userId, { name: 'builder', projectIds: [project] });
@@ -194,12 +180,7 @@ describe('rule effectiveness', () => {
     expect(effect?.carriedBy.map((a) => a.name)).toEqual(['builder']);
   });
 
-  /*
-   * Picked, already sent and never picked. Bug caught: a pick outside the range making a rule look
-   * picked, already sent going negative when a rule was injected more often than picked in the
-   * range, or a rule picked by no call missing from the never-picked list.
-   */
-  test('picked, already sent, and never picked', async () => {
+  test('High: picked, already sent, and never picked (bug: a pick outside the range making a rule look picked, already sent going negative when a rule was injected more often than picked in the range, or a rule picked by no call missing from the never-picked list)', async () => {
     const world = await newWorld();
     const agent = await h.newAgent(world.userId, { name: 'asker' });
     const r1 = await rule(world.userId, 'r1', RELEVANCE, 20);

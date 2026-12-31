@@ -6,7 +6,7 @@ import {
   SSH_ACCESS_MIN_HOURS,
   sshAccessLevels,
 } from '../../../../shared/validation/SshAccess';
-import { failure, signalOf, toolText } from './contract';
+import { failure, reasonField, signalOf, toolText } from './contract';
 import type { HubOps } from './contract';
 
 const minutesText = (waitMs: number): string => {
@@ -49,11 +49,10 @@ const inputShape = {
     .optional()
     .describe('Give this or until. The same as an until of hours; null for no time limit'),
   level: z.enum(sshAccessLevels).optional().describe('Left out: admin'),
-  reason: z
-    .string()
-    .min(1)
-    .max(NOTE_MAX_LENGTH)
-    .describe('Why you need SSH access and what you will do with it'),
+  reason: reasonField({
+    max: NOTE_MAX_LENGTH,
+    describe: 'Why you need SSH access and what you will do with it',
+  }),
 };
 
 export const sshAccessRequestTool = (

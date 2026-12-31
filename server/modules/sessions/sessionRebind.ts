@@ -3,6 +3,7 @@ import Agent from '../../database/models/Agent';
 import Session from '../../database/models/Session';
 import { LibraryError } from '../library';
 import { sessionPlace } from './sessionPlace';
+import { findOwned } from '../findOwned';
 
 const REBIND_REFUSED_AGENT_PRESENT = 'This session still has its agent';
 const REBIND_REFUSED_HANDED_OVER = 'This session was handed over to another session';
@@ -24,8 +25,11 @@ export const assertCanRebind = async (
   if (session.replacedBySessionId !== null) {
     throw new LibraryError(REBIND_REFUSED_HANDED_OVER, 'conflict');
   }
-  const agent = await Agent.findOne({ where: { id: agentId, userId }, transaction });
-  if (agent === null) throw new LibraryError('No such agent', 'notFound');
+  await findOwned(
+    Agent,
+    { id: agentId, userId, transaction },
+    () => new LibraryError('No such agent', 'notFound'),
+  );
   if ((await sessionPlace(userId, agentId, session)) === null) {
     throw new LibraryError(REBIND_REFUSED_NO_PLACE, 'conflict');
   }

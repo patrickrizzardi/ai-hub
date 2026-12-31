@@ -21,6 +21,7 @@ const storefront: Project = {
   gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
+  pinPosition: null,
   createdAt: '2026-10-01T09:00:00.000Z',
   updatedAt: '2026-10-01T09:00:00.000Z',
 };
@@ -44,14 +45,7 @@ const openEdit = async (
 
 const pressed = (button: HTMLElement): boolean => (button as HTMLButtonElement).disabled;
 
-// Bug: Attach sends a name the preview refused (or none), leaves a switched-off service out of the
-// picker with no reason (or lets it be picked), the refusal shows nowhere near the name or is lost
-// on the next try, a first attach whose start failed points at Settings (where the removed instance
-// is gone) instead of showing its log lines or, with none, saying nothing was attached, a refusal on a running instance hides the
-// server's line or points at Settings, a password row (the project's or the admin's) shows or asks for a value, the attach
-// re-reads the list instead of swapping the answer in, or the new attachment is missing from the
-// Services group. Tier: Medium (the attach flow, through the real HTTP calls).
-test('attach shows the preview, refuses an invalid name at its field, shows a failed start with its lines and a refusal with its detail, then adds the row', async () => {
+test("Medium: attach shows the preview, refuses an invalid name at its field, shows a failed start with its lines and a refusal with its detail, then adds the row (bug: Attach sends a name the preview refused (or none), leaves a switched-off service out of the picker with no reason (or lets it be picked), the refusal shows nowhere near the name or is lost on the next try, a first attach whose start failed points at Settings (where the removed instance is gone) instead of showing its log lines or, with none, saying nothing was attached, a refusal on a running instance hides the server's line or points at Settings, a password row (the project's or the admin's) shows or asks for a value, the attach re-reads the list instead of swapping the answer in, or the new attachment is missing from the Services group)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = credentials({ invalid: ['Bad-Shop'], dragonflyOff: true });
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
@@ -164,13 +158,7 @@ test('attach shows the preview, refuses an invalid name at its field, shows a fa
   expect(server.sent('GET', '/service-attachments')).toHaveLength(1);
 });
 
-// Bug: a second Postgres in a project is refused on all eight default names with nothing suggested
-// (both versions default to DB_HOST and the rest), the dialog fires an alert per name that the
-// suggestion makes false a moment later, the rewrite is not announced, the suggested names are
-// not what is sent, or a
-// preview that fails takes the Databases field and the table with it so the name that caused it
-// cannot be fixed. Tier: Medium (the attach dialog's preview, through the real HTTP calls).
-test('attach suggests names under the service when the defaults are taken, and keeps its fields when the preview fails', async () => {
+test('Medium: attach suggests names under the service when the defaults are taken, and keeps its fields when the preview fails (bug: a second Postgres in a project is refused on all eight default names with nothing suggested (both versions default to DB_HOST and the rest), the dialog fires an alert per name that the suggestion makes false a moment later, the rewrite is not announced, the suggested names are not what is sent, or a preview that fails takes the Databases field and the table with it so the name that caused it cannot be fixed)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = credentials({
     attachments: [
@@ -246,11 +234,7 @@ const withTestDatabase = (): ReturnType<typeof credentials> =>
     ],
   });
 
-// Bug: the edit lets the first database go (the default variables carry it), lets another go while
-// a variable still carries it (the hub refuses it after the owner waited), or keeps blocking it
-// after the variable is removed in the same edit. Tier: Medium (the edit flow, through the real HTTP
-// calls).
-test('edit keeps the first database, and blocks dropping one a variable carries until that variable is removed too', async () => {
+test('Medium: edit keeps the first database, and blocks dropping one a variable carries until that variable is removed too (bug: the edit lets the first database go (the default variables carry it), lets another go while a variable still carries it (the hub refuses it after the owner waited), or keeps blocking it after the variable is removed in the same edit)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = withTestDatabase();
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
@@ -293,13 +277,7 @@ test('edit keeps the first database, and blocks dropping one a variable carries 
   expect(pressed(save)).toBe(false);
 });
 
-// Bug: the edit sends something other than what the owner changed, sends it twice when the drop is
-// pressed again while it is on its way, leaves focus on the page when a refusal puts Save back,
-// drops a database with no confirm
-// that names it, loses the draft when the hub refuses, hides the databases the hub dropped, or
-// leaves the Credentials list showing a variable or database the edit removed. Tier: Medium (the
-// edit flow, through the real HTTP calls).
-test('edit confirms a drop, keeps the draft when the hub refuses, and shows what was dropped and the list it left', async () => {
+test('Medium: edit confirms a drop, keeps the draft when the hub refuses, and shows what was dropped and the list it left (bug: the edit sends something other than what the owner changed, sends it twice when the drop is pressed again while it is on its way, leaves focus on the page when a refusal puts Save back, drops a database with no confirm that names it, loses the draft when the hub refuses, hides the databases the hub dropped, or leaves the Credentials list showing a variable or database the edit removed)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = withTestDatabase();
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
@@ -382,11 +360,7 @@ test('edit confirms a drop, keeps the draft when the hub refuses, and shows what
   expect(server.sent('GET', '/service-attachments')).toHaveLength(reads);
 });
 
-// Bug: focus falls to the dialog or the page at a swap in the edit dialog: a new database row or
-// the add-variable form opens without focus, a removed row or a closed form leaves focus nowhere, a
-// removed variable's row offers nothing to take it back. Tier: Medium (the edit dialog's keyboard
-// flow).
-test('the edit dialog moves focus to what each add, remove or close leaves in its place', async () => {
+test("Medium: the edit dialog moves focus to what each add, remove or close leaves in its place (bug: focus falls to the dialog or the page at a swap in the edit dialog: a new database row or the add-variable form opens without focus, a removed row or a closed form leaves focus nowhere, a removed variable's row offers nothing to take it back)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = withTestDatabase();
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
@@ -430,10 +404,7 @@ test('the edit dialog moves focus to what each add, remove or close leaves in it
   expect(focused()).toBe('Remove variable TEST_DATABASE_URL');
 });
 
-// Bug: an edit the hub refuses as a whole (a session holds the instance, so nothing can be dropped)
-// shows no reason, because the refusal names no field the dialog renders. Tier: Medium (the edit
-// flow's whole-form refusal, through the real HTTP calls).
-test('an edit refused because a session holds the instance says why in the foot', async () => {
+test('Medium: an edit refused because a session holds the instance says why in the foot (bug: an edit the hub refuses as a whole (a session holds the instance, so nothing can be dropped) shows no reason, because the refusal names no field the dialog renders)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = credentials({
     attachments: [
@@ -459,12 +430,7 @@ test('an edit refused because a session holds the instance says why in the foot'
   expect(server.attachments()[0]?.databases).toEqual(['storefront', 'storefront_test']);
 });
 
-// Bug: Remove is pressable while a session holds the instance (the hub refuses after the owner
-// confirmed), says nothing of who holds it, removes without listing the databases it drops, or a
-// failed attachment shows no reason or the wrong next step: a password the hub's key cannot open
-// told the next start retries it (it never cures), or a retryable one told to remove and lose its
-// data. Tier: Medium (the remove flow, through the real HTTP calls).
-test('remove is blocked with the sessions named, confirms with the databases, and a failed attachment says why', async () => {
+test("Medium: remove is blocked with the sessions named, confirms with the databases, and a failed attachment says why (bug: Remove is pressable while a session holds the instance (the hub refuses after the owner confirmed), says nothing of who holds it, removes without listing the databases it drops, or a failed attachment shows no reason or the wrong next step: a password the hub's key cannot open told the next start retries it (it never cures), or a retryable one told to remove and lose its data)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = credentials({
     attachments: [
@@ -542,11 +508,7 @@ test('remove is blocked with the sessions named, confirms with the databases, an
   expect(screen.getByRole('listitem', { name: 'Postgres 17' })).toBeDefined();
 });
 
-// Bug: a password-looking value in a field the contract does not have (a hub that starts sending it,
-// or a client change that spreads a whole row into the page) reaches the screen: in text, a
-// tooltip's description, an attribute or an input's value, in any state of the attach, edit or
-// secret dialogs. Tier: High (a service password is sealed and must never be shown).
-test('a password in a field no screen reads is on none of them, in any state of the attach, edit or secret flow', async () => {
+test("High: a password in a field no screen reads is on none of them, in any state of the attach, edit or secret flow (bug: a password-looking value in a field the contract does not have (a hub that starts sending it, or a client change that spreads a whole row into the page) reaches the screen: in text, a tooltip's description, an attribute or an input's value, in any state of the attach, edit or secret dialogs)", async () => {
   const leak = 'hunter2-S3cr3tPw';
   const user = userEvent.setup({ delay: null });
   const server = credentials({

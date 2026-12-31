@@ -1,3 +1,4 @@
+import { capitalise, plural } from '@/lib/words';
 import type {
   LibraryChangeAuthor,
   LibraryChangeDetail,
@@ -39,7 +40,7 @@ export const kindWord = (kind: LibraryChangeKind): string => {
 export const changeSummary = (entry: LibraryChangeEntry): string => {
   if (entry.kind === 'org') {
     const count = entry.changedFields.length;
-    return `org chart: ${count} ${count === 1 ? 'change' : 'changes'}`;
+    return `org chart: ${plural(count, 'change')}`;
   }
   if (entry.kind === 'sshAccess' || entry.kind === 'toolchain') {
     return entry.targetName;
@@ -74,8 +75,6 @@ export const shortAge = (iso: string, now: number): string =>
 
 /** The same, as "4m ago". */
 export const longAge = (iso: string, now: number): string => agoFrom(iso, now);
-
-const capitalized = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
 /**
  * Why an approval would be refused, for the banner on a stale pending request. Only a request the
@@ -152,7 +151,7 @@ export const appliedMessage = (detail: LibraryChangeDetail): string => {
   }
   return detail.kind === 'org'
     ? 'The org chart is updated.'
-    : `${capitalized(detail.kind)} ${detail.proposed.name} ${
+    : `${capitalise(detail.kind)} ${detail.proposed.name} ${
         { create: 'is now in the library.', update: 'is updated.', delete: 'is deleted.' }[
           detail.operation
         ]

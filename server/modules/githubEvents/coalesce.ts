@@ -1,4 +1,5 @@
 import { oneAtATime } from '../eventWork';
+import { errorText } from '../../../shared/utils/errorText';
 
 const works = new Map<string, () => Promise<void>>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -8,9 +9,7 @@ const runOne = oneAtATime(async (key: string): Promise<void> => {
   try {
     await works.get(key)?.();
   } catch (error) {
-    console.warn(
-      `Work for the GitHub delivery ${key} failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.warn(`Work for the GitHub delivery ${key} failed: ${errorText(error)}`);
   }
 });
 

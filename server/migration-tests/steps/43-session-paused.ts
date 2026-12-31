@@ -28,14 +28,11 @@ const step: Step = {
     fixture.before = await newSession(db, { accountId: fixture.accountId, userId: fixture.owner });
   },
 
-  // Bug caught: a column that is nullable or has no default, so a session from before it, or one
-  // written by an insert that names no pause, reads as paused or fails to read.
-  afterUp: async (db) => {
+  afterUp: async function highPausedColumnNullableOrWithoutDefault(db) {
     expect(await pausedColumn(db)).toEqual([{ is_nullable: 'NO', column_default: 'false' }]);
   },
 
-  // Bug caught: a stored pause the view does not show, or the raw flag in the view.
-  atLatest: async (db) => {
+  atLatest: async function highStoredPauseHiddenByViewOrRawFlagExposed(db) {
     const sessions = await import('../../modules/sessions/sessions');
     fixture.after = await newSession(db, { accountId: fixture.accountId, userId: fixture.owner });
     await db.rows(`UPDATE "sessions" SET "paused" = true WHERE "id" = $1`, [fixture.after]);
@@ -50,9 +47,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a rollback that leaves the column or loses a session, or an up after it that brings
-  // a pause back.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesSessionOrUpBringsPauseBack(db) {
     expect(await pausedColumn(db)).toEqual([]);
     expect(await ownSessions(db)).toBe(2);
     await db.probe(async (q) => {

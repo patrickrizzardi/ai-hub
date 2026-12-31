@@ -4,6 +4,8 @@ import type { SessionImage } from '@shared/validation/SessionImage';
 import { IMAGE_MIMES } from '@shared/validation/SessionImage';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
+import { json } from '@/test/kit';
+
 /*
  * The image, file and question routes of the Sessions flow tests' in-memory hub (testServer.tsx), split
  * out of it to keep that file under the line cap. The fixed ids and timestamp they share with it
@@ -122,8 +124,6 @@ export const imageRoutes = (
   heldFiles: Record<string, Array<SessionFile>> = {},
 ): ((path: string, url: URL, init: RequestInit | undefined) => Response | undefined) => {
   const uploads = new Map<string, HeldUpload>();
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status });
   return (path, url, init) => {
     const method = init?.method ?? 'GET';
     const listed = listAnswer(path, held, heldFiles);
@@ -161,8 +161,6 @@ export const questionRoute = (
   method: string,
   body: unknown,
 ): Response | undefined => {
-  const json = (answer: unknown, status = 200): Response =>
-    new Response(JSON.stringify(answer), { status });
   const list = /^\/sessions\/([^/]+)\/questions$/.exec(path);
   if (method === 'GET' && list?.[1] !== undefined) {
     return json({ questions: held[list[1]] ?? [] });

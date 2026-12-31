@@ -16,11 +16,13 @@ import type {
   LessonUpdate,
   LessonView,
 } from '../../../shared/validation/Lesson';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { delegateReach } from '../org/reach';
 import { hasItem, itemLines } from './aarItems';
 import { BoardError } from './errors';
 import { assertSees } from './visibility';
+import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 /*
  * Lessons (shared/validation/Lesson.ts has the shapes, the statuses and who may move them).
@@ -136,14 +138,15 @@ export const viewOf = async (
   userId: number,
   lesson: Lesson,
   transaction?: Transaction,
-): Promise<LessonView> => {
-  const [view] = await viewsOf(userId, [lesson], transaction);
-  if (view === undefined) throw new Error('A lesson has no view');
-  return view;
-};
+): Promise<LessonView> =>
+  oneView(
+    async (rows) => viewsOf(userId, rows, transaction),
+    lesson,
+    () => new Error('A lesson has no view'),
+  );
 
 export const publishLesson = (userId: number, row: LessonView): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'lesson', row });
+  publishRow(userId, 'lesson', row);
 };
 
 const assertItemExists = (planId: number, aar: StoredAar | null, item: AarItemRef): void => {
@@ -417,8 +420,11 @@ export const readyToSend = async (
   id: number,
   version: number,
 ): Promise<{ view: LessonView; approvedNow: boolean }> => {
-  const lesson = await Lesson.findOne({ where: { id, userId } });
-  if (lesson === null) throw new BoardError('Lesson not found', 'notFound');
+  const lesson = await findOwned(
+    Lesson,
+    { id, userId },
+    () => new BoardError('Lesson not found', 'notFound'),
+  );
   if (lesson.version !== version) {
     throw new BoardError(
       'This lesson changed since you loaded it',
@@ -507,7 +513,10 @@ export const findLessons = async (
 };
 
 export const findLesson = async (userId: number, id: number): Promise<LessonView> => {
-  const lesson = await Lesson.findOne({ where: { id, userId } });
-  if (lesson === null) throw new BoardError('Lesson not found', 'notFound');
+  const lesson = await findOwned(
+    Lesson,
+    { id, userId },
+    () => new BoardError('Lesson not found', 'notFound'),
+  );
   return viewOf(userId, lesson);
 };

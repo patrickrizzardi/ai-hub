@@ -11,10 +11,7 @@ const OUTPUT: Record<string, string> = {
 };
 
 describe('the image tools read', () => {
-  // Medium tier. Bug caught: a version typed in the client that outlives the image's own (the
-  // Toolchains page naming versions the image no longer has); a tool that cannot be read shown as
-  // a made-up version instead of an error the page can say.
-  test('takes each version from the tool and reports one it cannot read as an error', async () => {
+  test("Medium: takes each version from the tool and reports one it cannot read as an error (bug: a version typed in the client that outlives the image's own (the Toolchains page naming versions the image no longer has); a tool that cannot be read shown as a made-up version instead of an error the page can say.)", async () => {
     const answered: RunCommand = async (command) => OUTPUT[command] ?? '';
     expect(await readImageTools(answered)).toEqual([
       { tool: 'bun', label: 'Bun', version: '1.4.4', error: null },

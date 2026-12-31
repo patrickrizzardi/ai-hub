@@ -5,7 +5,7 @@ import { cardReplaced } from './cardReplaced';
 import type { CardReplacedNotice } from './cardReplaced';
 import { cardReturned } from './cardReturned';
 import { LibraryError } from './errors';
-import { publishRowUpdated } from './rowUpdated';
+import { publishRow } from './rowUpdated';
 
 export interface TextNote {
   how: 'editsOnPending' | 'wholeTextOverEdit';
@@ -49,7 +49,7 @@ export const publishFiled = async (userId: number, filed: Filed): Promise<Propos
     throw new CardReturnedError(filed.text, filed.returned);
   }
   const entry = await findEntry(userId, filed.id);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'libraryChange', row: entry });
+  publishRow(userId, 'libraryChange', entry);
   for (const old of filed.replaced) await publishChange(userId, old);
   if (filed.told !== undefined) await cardReplaced(userId, filed.told);
   const named = filed.foldedInto ?? (filed.told === undefined ? null : filed.id);

@@ -49,10 +49,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught (data integrity): two messages at one position of a session (order lost); one id held
-  // twice; a negative position refused (an interrupt's follow-up goes ahead); a shape outside its set;
-  // blocks that are not a list; a row in another user's session; a deleted session's rows left behind.
-  afterUp: async (db) => {
+  afterUp: async function highHeldMessageRulesBrokenOrCrossUserRowOrDeletedSessionRowLeft(db) {
     const sameId = randomUUID();
     await db.probe(async (q) => {
       expect(await insertHeld(q, { id: sameId })).toBeNull();
@@ -75,8 +72,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that fails, or leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLeavesTableBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."tables"

@@ -23,6 +23,7 @@ const storefront: Project = {
   gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
+  pinPosition: null,
   createdAt: '2026-10-01T09:00:00.000Z',
   updatedAt: '2026-10-01T09:00:00.000Z',
 };
@@ -40,16 +41,11 @@ const imported = (id: number, projectId: number, envName: string): SecretEventVi
 });
 
 const railRow = (name: string): HTMLElement =>
-  within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', {
+  within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', {
     name: new RegExp(name),
   });
 
-// Bug: the account choice saves nothing (or the wrong id, a project id where the account's belongs,
-// or not null to follow the default), an arrow key saves each option it passes over (a PUT and a
-// change-log line per stop), the card and the rail keep the old account after the hub answered, the
-// tab hides that a secret is due, or the section lists another project's secrets or change log.
-// Tier: Medium (the project Credentials flow, through the real HTTP calls).
-test('the Credentials section pins the project to an account and back to the default, and shows only its own secrets', async () => {
+test("Medium: the Credentials section pins the project to an account and back to the default, and shows only its own secrets (bug: the account choice saves nothing (or the wrong id, a project id where the account's belongs, or not null to follow the default), an arrow key saves each option it passes over (a PUT and a change-log line per stop), the card and the rail keep the old account after the hub answered, the tab hides that a secret is due, or the section lists another project's secrets or change log)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeProjectsServer({
     library: (library) => library.projects.push(storefront),
@@ -123,10 +119,7 @@ test('the Credentials section pins the project to an account and back to the def
   expect(server.sent('GET', '/projects')).toHaveLength(projectReads);
 });
 
-// Bug: the account choice shows no warning for an account whose token the last Test refused (only
-// for one with no token), so the owner picks a default or a card whose next turn fails. Tier: Medium
-// (the Credentials section's warnings on the account choice).
-test('the account choice warns about a default or a card whose token was refused or is missing', async () => {
+test('Medium: the account choice warns about a default or a card whose token was refused or is missing (bug: the account choice shows no warning for an account whose token the last Test refused (only for one with no token), so the owner picks a default or a card whose next turn fails)', async () => {
   const refused = (id: number, name: string): ReturnType<typeof accountView> =>
     accountView(id, name, { token: modelToken(900 + id, name, { testResult: 'refused' }) });
   const server = fakeProjectsServer({

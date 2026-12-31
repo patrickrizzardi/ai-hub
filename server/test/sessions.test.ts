@@ -40,12 +40,14 @@ import {
   upgradeStatus,
 } from './harness';
 import type { Harness, SocketClient } from './harness';
+import { agentBody } from './seeds';
 import { standInSession } from './signInStandIn';
 import { settleHubWork } from './settleHubWork';
 import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
+import { until } from './polling';
 
 /*
  * Sessions over the websocket (/api/v1/ws) and REST (/api/v1/sessions), through the real app and a
@@ -253,24 +255,15 @@ const setUpUser = async (): Promise<{ user: number; projectId: number; agentId: 
   const project = await h.api(user, 'POST', '/api/v1/projects', { name: 'Work' });
   expect(project.status).toBe(201);
   const projectId = project.json.id as number;
-  const agent = await h.api(user, 'POST', '/api/v1/agents', agentBody('Helper', [projectId]));
+  const agent = await h.api(
+    user,
+    'POST',
+    '/api/v1/agents',
+    agentBody({ name: 'Helper', projectIds: [projectId] }),
+  );
   expect(agent.status).toBe(201);
   return { user, projectId, agentId: agent.json.id as number };
 };
-
-const agentBody = (name: string, projectIds: Array<number>) => ({
-  name,
-  definition: `You are ${name}.`,
-  defaultModel: 'haiku',
-  defaultEffort: 'low',
-  tools: ['Read'],
-  ruleIds: [],
-  runbookIds: [],
-  roleIds: [],
-  excludedRuleIds: [],
-  excludedRunbookIds: [],
-  projectIds,
-});
 
 const opened = async (client: SocketClient): Promise<SocketClient> => {
   await client.opened;
@@ -339,9 +332,7 @@ const touch = async (
 };
 
 describe('a path with no route', () => {
-  // High tier (authentication). Bug caught: the route map, an unsigned caller told 404 on a
-  // made-up path and 401 on a real one, so probing reveals which routes exist.
-  test('answers 401 unsigned and 404 signed in', async () => {
+  test('High: answers 401 unsigned and 404 signed in (bug: the route map, an unsigned caller told 404 on a made-up path and 401 on a real one, so probing reveals which routes exist)', async () => {
     const unsigned = await fetch(`${h.baseUrl}/api/v1/no-such-route`);
     expect(unsigned.status).toBe(401);
     const signedIn = await h.api(await h.newUser(), 'GET', '/api/v1/no-such-route');
@@ -350,10 +341,7 @@ describe('a path with no route', () => {
 });
 
 describe('the health route', () => {
-  // Medium tier (an endpoint). Bug caught: the check left behind authentication (the compose
-  // healthcheck sends no credentials, so the container would be unhealthy forever), or the public
-  // list widened to more than the one path, or a body that carries anything beyond ok.
-  test('answers 200 { ok: true } with no sign-in while the routes beside it stay protected', async () => {
+  test('Medium: answers 200 { ok: true } with no sign-in while the routes beside it stay protected (bug: the check left behind authentication (the compose healthcheck sends no credentials, so the container would be unhealthy forever), or the public list widened to more than the one path, or a body that carries anything beyond ok)', async () => {
     const health = await fetch(`${h.baseUrl}/api/v1/health`);
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ ok: true });
@@ -363,39 +351,33 @@ describe('the health route', () => {
 });
 
 describe('opening the session socket', () => {
-  // High tier (authentication). Bug caught: an upgrade accepted from a foreign page (cross-site
-  // websocket hijacking) or from nobody signed in, or a refusal whose status says the wrong thing
-  // (401 is "sign in", 403 is "not from here").
   test.each([
     ['a wrong origin', 'signed-in', 'https://evil.example', 403],
     ['a lookalike origin', 'signed-in', `${TEST_ORIGIN}.evil.example`, 403],
     ['nobody signed in', 'anonymous', TEST_ORIGIN, 401],
     ['nobody signed in, no origin', 'anonymous', null, 401],
-  ] as const)('refuses %s', async (_case, who, origin, status) => {
-    const user = await h.newUser();
-    expect(await h.upgradeStatus(who === 'anonymous' ? null : user, { origin })).toBe(status);
-  });
+  ] as const)(
+    'High: refuses %s (bug: an upgrade accepted from a foreign page (cross-site websocket hijacking) or from nobody signed in, or a refusal whose status says the wrong thing (401 is "sign in", 403 is "not from here"))',
+    async (_case, who, origin, status) => {
+      const user = await h.newUser();
+      expect(await h.upgradeStatus(who === 'anonymous' ? null : user, { origin })).toBe(status);
+    },
+  );
 
-  // Paired with the refusals above: without them these would also pass if nothing could connect.
-  // A client with no Origin header (curl, a bot, a backend such as the hub's own test client) is no
-  // browser: only a browser can be made to use a visitor's cookies, and it always sends Origin. Bug
-  // caught: that client locked out by an Origin check that stops nothing, since any client can send
-  // whatever Origin it likes.
   test.each([
     ['a signed-in user from the allowed origin', TEST_ORIGIN],
     ['a signed-in client that sends no Origin header', null],
-  ] as const)('accepts %s', async (_case, origin) => {
-    const client = await opened(h.connect(await h.newUser(), { origin }));
-    client.send({ type: 'ping' });
-    expect(await client.next((m) => m.type === 'pong')).toEqual({ type: 'pong' });
-    await client.close();
-  });
+  ] as const)(
+    'High: accepts %s (bug: that client locked out by an Origin check that stops nothing, since any client can send whatever Origin it likes)',
+    async (_case, origin) => {
+      const client = await opened(h.connect(await h.newUser(), { origin }));
+      client.send({ type: 'ping' });
+      expect(await client.next((m) => m.type === 'pong')).toEqual({ type: 'pong' });
+      await client.close();
+    },
+  );
 
-  // High tier (authentication). Bug caught: a websocket route open to anyone on an app where no hook
-  // signed the caller in (requireUser removed, or the route made public), because the helper stopped
-  // refusing on its own. This app's one hook stores a user as requireUser does but never refuses, so
-  // only the helper can refuse here.
-  test('a route registered through the helper refuses a caller no hook signed in', async () => {
+  test("High: a route registered through the helper refuses a caller no hook signed in (bug: a websocket route open to anyone on an app where no hook signed the caller in (requireUser removed, or the route made public), because the helper stopped refusing on its own. This app's one hook stores a user as requireUser does but never refuses, so only the helper can refuse here)", async () => {
     const { registerWsRoute } = await import('../transport/ws/register');
     const app = new YinzerFlow({
       port: CONSTRUCTION_ONLY_PORT,
@@ -458,8 +440,6 @@ describe("one user's session, reached by another", () => {
     await Promise.all([aSocket.close(), bSocket.close()]);
   });
 
-  // High tier (authorization, IDOR). Bug caught: a session, an agent or a turn of user A reachable
-  // by user B who knows or guesses its id. Each refusal must also start no turn.
   test.each([
     ["resume A's session", () => ({ type: 'send', sessionId, text: 'hi' }), 'No such session'],
     ["cancel A's session", () => ({ type: 'cancel', sessionId }), 'No such session'],
@@ -488,19 +468,17 @@ describe("one user's session, reached by another", () => {
       () => ({ type: 'send', agentId: b.agentId, projectId: a.projectId, text: 'hi' }),
       'No such project for this agent',
     ],
-  ])('B cannot %s', async (_case, message, refusal) => {
-    const runs = calls.length;
-    bSocket.send(message());
-    expect(await nextError(bSocket)).toBe(refusal);
-    expect(calls.length).toBe(runs);
-  });
+  ])(
+    'High: B cannot %s (bug: a session, an agent or a turn of user A reachable by user B who knows or guesses its id. Each refusal must also start no turn)',
+    async (_case, message, refusal) => {
+      const runs = calls.length;
+      bSocket.send(message());
+      expect(await nextError(bSocket)).toBe(refusal);
+      expect(calls.length).toBe(runs);
+    },
+  );
 
-  // High tier (authorization), and the bug that shipped. Bug caught: a refused subscribe that still
-  // joins the channel, so another user receives A's live turn; one of A's ids in a batch refusing
-  // the subscriber's own ids with it; and a tree of more than 30 sessions subscribed one frame
-  // each, which the message rate limit (30 per 10 s) answers by closing the connection with 1008
-  // on every open. A user of its own, so B's session list stays empty for the REST test below.
-  test("a batch of 41 of C's sessions and one of A's joins only C's, and C stays connected", async () => {
+  test("High: a batch of 41 of C's sessions and one of A's joins only C's, and C stays connected (bug: a refused subscribe that still joins the channel, so another user receives A's live turn; one of A's ids in a batch refusing the subscriber's own ids with it; and a tree of more than 30 sessions subscribed one frame each, which the message rate limit (30 per 10 s) answers by closing the connection with 1008 on every open. A user of its own, so B's session list stays empty for the REST test below)", async () => {
     const c = await setUpUser();
     const [cSocket, cOther] = await Promise.all([
       opened(h.connect(c.user)),
@@ -540,12 +518,7 @@ describe("one user's session, reached by another", () => {
     await Promise.all([cSocket.close(), cOther.close()]);
   });
 
-  // High tier (authorization). Bug caught: user A's rule or runbook injected into user B's agent's
-  // prompt, A's GLOB rule sent to B's agent when it touches a matching file, or A's RELEVANCE rule
-  // in the index B's relevance picker is shown (and so sent with B's message), whether B attaches
-  // it through the API or an agent's id list holds it some other way (a loader dropping its userId
-  // filter).
-  test("A's rules and runbooks never reach B's agent", async () => {
+  test("High: A's rules and runbooks never reach B's agent (bug: user A's rule or runbook injected into user B's agent's prompt, A's GLOB rule sent to B's agent when it touches a matching file, or A's RELEVANCE rule in the index B's relevance picker is shown (and so sent with B's message), whether B attaches it through the API or an agent's id list holds it some other way (a loader dropping its userId filter))", async () => {
     const rule = await h.api(a.user, 'POST', '/api/v1/rules', {
       name: 'Secret rule',
       description: 'd',
@@ -576,7 +549,7 @@ describe("one user's session, reached by another", () => {
     ];
     const runbookIds = [runbook.json.id as number];
     const attach = await h.api(b.user, 'PUT', `/api/v1/agents/${b.agentId}`, {
-      ...agentBody('Helper', [b.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [b.projectId] }),
       ruleIds,
     });
     expect(attach.status).toBe(404);
@@ -635,9 +608,7 @@ describe("one user's session, reached by another", () => {
     ]);
   });
 
-  // High tier (authorization). Bug caught: REST reading or listing another user's session, its
-  // children, tree or runs, or answering in a way that tells a probe the id exists.
-  test("B cannot read or list A's session over REST", async () => {
+  test("High: B cannot read or list A's session over REST (bug: REST reading or listing another user's session, its children, tree or runs, or answering in a way that tells a probe the id exists)", async () => {
     const theirs = await h.api(b.user, 'GET', `/api/v1/sessions/${sessionId}`);
     const missing = await h.api(b.user, 'GET', `/api/v1/sessions/${crypto.randomUUID()}`);
     expect(theirs.status).toBe(404);
@@ -656,55 +627,56 @@ describe("one user's session, reached by another", () => {
 });
 
 describe('the launch checks', () => {
-  // High tier (authorization). Bug caught: an agent run in a project it was never given, or kept
-  // running in one after it was taken away or after the agent was deleted, through a resume that
-  // skips the launch check. Each refusal must start no turn.
   test.each([
     ['a project not attached to the agent', 'unattached'],
     ['a resume after the project was detached', 'detached'],
     ['a resume after the agent was deleted', 'deleted'],
-  ] as const)('refuses %s', async (_case, kind) => {
-    const u = await setUpUser();
-    const socket = await opened(h.connect(u.user));
-    try {
-      let message: object;
-      let refusal: string;
-      if (kind === 'unattached') {
-        const other = await h.api(u.user, 'POST', '/api/v1/projects', { name: 'Other' });
-        message = { type: 'send', agentId: u.agentId, projectId: other.json.id, text: 'hi' };
-        refusal = 'No such project for this agent';
-      } else {
-        const sessionId = await startSession(socket, u.agentId, u.projectId);
-        const change =
-          kind === 'detached'
-            ? await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, agentBody('Helper', []))
-            : await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
-        expect(change.status).toBeLessThan(300);
-        message = { type: 'send', sessionId, text: 'still there?' };
-        refusal =
-          kind === 'detached'
-            ? 'No such project for this agent'
-            : "This session's agent or project no longer exists";
+  ] as const)(
+    'High: refuses %s (bug: an agent run in a project it was never given, or kept running in one after it was taken away or after the agent was deleted, through a resume that skips the launch check. Each refusal must start no turn)',
+    async (_case, kind) => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      try {
+        let message: object;
+        let refusal: string;
+        if (kind === 'unattached') {
+          const other = await h.api(u.user, 'POST', '/api/v1/projects', { name: 'Other' });
+          message = { type: 'send', agentId: u.agentId, projectId: other.json.id, text: 'hi' };
+          refusal = 'No such project for this agent';
+        } else {
+          const sessionId = await startSession(socket, u.agentId, u.projectId);
+          const change =
+            kind === 'detached'
+              ? await h.api(
+                  u.user,
+                  'PUT',
+                  `/api/v1/agents/${u.agentId}`,
+                  agentBody({ name: 'Helper' }),
+                )
+              : await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
+          expect(change.status).toBeLessThan(300);
+          message = { type: 'send', sessionId, text: 'still there?' };
+          refusal =
+            kind === 'detached'
+              ? 'No such project for this agent'
+              : "This session's agent or project no longer exists";
+        }
+        const runs = calls.length;
+        socket.send(message);
+        expect(await nextError(socket)).toBe(refusal);
+        expect(calls.length).toBe(runs);
+      } finally {
+        await socket.close();
       }
-      const runs = calls.length;
-      socket.send(message);
-      expect(await nextError(socket)).toBe(refusal);
-      expect(calls.length).toBe(runs);
-    } finally {
-      await socket.close();
-    }
-  });
+    },
+  );
 });
 
 describe('giving a session whose agent was deleted a new agent', () => {
   const patch = (user: number, sessionId: string, body: object) =>
     h.api(user, 'PATCH', `/api/v1/sessions/${sessionId}`, body);
 
-  // High tier (authorization and data integrity). Bug caught: a session that still has its agent
-  // handed to another agent, a handed-over session rebound, another user's agent given to the
-  // session, or an agent that cannot launch in the session's project bound to it, so the message
-  // after the rebind is refused. The refusals change nothing.
-  test('refuses a rebind unless the agent is gone and the session is not handed over', async () => {
+  test("High: refuses a rebind unless the agent is gone and the session is not handed over (bug: a session that still has its agent handed to another agent, a handed-over session rebound, another user's agent given to the session, or an agent that cannot launch in the session's project bound to it, so the message after the rebind is refused. The refusals change nothing)", async () => {
     const u = await setUpUser();
     const stranger = await setUpUser();
     const socket = await opened(h.connect(u.user));
@@ -714,7 +686,7 @@ describe('giving a session whose agent was deleted a new agent', () => {
         u.user,
         'POST',
         '/api/v1/agents',
-        agentBody('Spare', [u.projectId]),
+        agentBody({ name: 'Spare', projectIds: [u.projectId] }),
       );
       const spareId = spare.json.id as number;
       const attempt = { agentId: spareId, retired: false };
@@ -723,7 +695,12 @@ describe('giving a session whose agent was deleted a new agent', () => {
 
       const successorId = await startSession(socket, u.agentId, u.projectId);
       await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
-      const unattached = await h.api(u.user, 'POST', '/api/v1/agents', agentBody('Elsewhere', []));
+      const unattached = await h.api(
+        u.user,
+        'POST',
+        '/api/v1/agents',
+        agentBody({ name: 'Elsewhere' }),
+      );
       const refusals: Array<[number, string, object]> = [
         [404, 'an agent of another user', { agentId: stranger.agentId, retired: false }],
         [
@@ -748,16 +725,13 @@ describe('giving a session whose agent was deleted a new agent', () => {
     }
   });
 
-  // Medium tier (the endpoint, then the next message). Bug caught: the rebind saved without
-  // bringing the session back or returning the full row, or a message after it still refused, or
-  // the continued run started over, or run as the deleted agent instead of the new one.
-  test('binds the new agent, and the next message continues the conversation as that agent', async () => {
+  test('Medium: binds the new agent, and the next message continues the conversation as that agent (bug: the rebind saved without bringing the session back or returning the full row, or a message after it still refused, or the continued run started over, or run as the deleted agent instead of the new one)', async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     try {
       const sessionId = await startSession(socket, u.agentId, u.projectId);
       const spare = await h.api(u.user, 'POST', '/api/v1/agents', {
-        ...agentBody('Spare', [u.projectId]),
+        ...agentBody({ name: 'Spare', projectIds: [u.projectId] }),
         definition: 'You are the replacement.',
         tools: ['Read', 'Grep'],
       });
@@ -793,10 +767,7 @@ describe('giving a session whose agent was deleted a new agent', () => {
 });
 
 describe("the hub's Max turns", () => {
-  // High tier (the cap bounds how long a run goes on). Bug caught: a stored Max turns that never
-  // reaches the turn's options (every run takes 50), a value read once and kept across a resume, a
-  // cleared value not returning to the default of 50, or an agent save still taking a cap of its own.
-  test('every turn runs with the stored value, 50 when none is stored', async () => {
+  test("High: every turn runs with the stored value, 50 when none is stored (bug: a stored Max turns that never reaches the turn's options (every run takes 50), a value read once and kept across a resume, a cleared value not returning to the default of 50, or an agent save still taking a cap of its own)", async () => {
     const u = await setUpUser();
     const setMaxTurns = async (maxTurns: number | null) =>
       h.api(u.user, 'PATCH', '/api/v1/settings', { maxTurns });
@@ -823,7 +794,7 @@ describe("the hub's Max turns", () => {
 
     // the agent has no cap of its own: its body and its stored row carry none
     const saved = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       maxTurns: 7,
     });
     expect(saved.json).not.toHaveProperty('maxTurns');
@@ -831,13 +802,7 @@ describe("the hub's Max turns", () => {
 });
 
 describe('a conversation over the session socket', () => {
-  // Medium tier (the dispatch flow). Bug caught: events lost, reordered or missing their session
-  // id on the way from the runner to the client, a session row written without its owner, agent,
-  // project or title, a second message that starts a fresh conversation, or runs another agent, in
-  // another folder or under another title, instead of resuming, or a turn run with no title, which
-  // makes the CLI spend an API call of its own on one every turn; a new session's send answered
-  // with no `sent` naming the session it created, or after the session's first event.
-  test('streams a turn in order, then resumes the same session in the same agent and project', async () => {
+  test("Medium: streams a turn in order, then resumes the same session in the same agent and project (bug: events lost, reordered or missing their session id on the way from the runner to the client, a session row written without its owner, agent, project or title, a second message that starts a fresh conversation, or runs another agent, in another folder or under another title, instead of resuming, or a turn run with no title, which makes the CLI spend an API call of its own on one every turn; a new session's send answered with no `sent` naming the session it created, or after the session's first event)", async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     const sessionId = await startSession(socket, u.agentId, u.projectId);
@@ -892,11 +857,7 @@ describe('a conversation over the session socket', () => {
     await socket.close();
   });
 
-  // Medium tier (the socket's send contract). Bugs caught: replies that carry no label of their
-  // send, so a client pairs them by order and a refused send nothing is awaiting (an interrupt with
-  // no text, a frame that fails the schema) takes the place of an older send; a label echoed on a
-  // frame that carried none or an invalid one.
-  test('echoes the clientId of a send on its sent and on its error, and nothing when it has none', async () => {
+  test('Medium: echoes the clientId of a send on its sent and on its error, and nothing when it has none (bug: replies that carry no label of their send, so a client pairs them by order and a refused send nothing is awaiting (an interrupt with no text, a frame that fails the schema) takes the place of an older send; a label echoed on a frame that carried none or an invalid one)', async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     const answerTo = async (label: string): Promise<Record<string, unknown>> =>
@@ -945,11 +906,7 @@ describe('a conversation over the session socket', () => {
 });
 
 describe("an agent's live status", () => {
-  // Medium tier (the dispatch flow and what a client believes about a row). Bug caught: an agent
-  // that never shows live while its session runs, or stays live after the turn ended, a flip not
-  // pushed to the owner's open client (the Live chip and the row's dot go stale), or a list that
-  // does not say it.
-  test('is live while a session has a running turn, idle after, pushed to the owner and listed', async () => {
+  test("Medium: is live while a session has a running turn, idle after, pushed to the owner and listed (bug: an agent that never shows live while its session runs, or stays live after the turn ended, a flip not pushed to the owner's open client (the Live chip and the row's dot go stale), or a list that does not say it)", async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     const listedLive = async (): Promise<boolean> =>
@@ -1051,7 +1008,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       ruleIds.push(saved.json.id as number);
     }
     const agent = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       runbookIds,
       ruleIds,
     });
@@ -1078,13 +1035,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     }
   };
 
-  // Medium tier (the dispatch flow). Bug caught: an agent's runbooks or ALWAYS rules never reach the
-  // turn, reach it out of name order, ahead of the definition or rules ahead of runbooks (which
-  // reorders the cached prefix), a rule cut short, a runbook carrying its body, which this session
-  // cannot see by design, a GLOB or RELEVANCE rule leaking into the prompt, a rules section sent
-  // for an agent that has no ALWAYS rule, or a part sent outside its tag (the definition outside
-  // agent-definition, the rules in the `rules` tag a relevance rule is appended in).
-  test('sends the definition, the runbook names by name, then the ALWAYS rules in full by name, nothing else', async () => {
+  test("Medium: sends the definition, the runbook names by name, then the ALWAYS rules in full by name, nothing else (bug: an agent's runbooks or ALWAYS rules never reach the turn, reach it out of name order, ahead of the definition or rules ahead of runbooks (which reorders the cached prefix), a rule cut short, a runbook carrying its body, which this session cannot see by design, a GLOB or RELEVANCE rule leaking into the prompt, a rules section sent for an agent that has no ALWAYS rule, or a part sent outside its tag (the definition outside agent-definition, the rules in the `rules` tag a relevance rule is appended in))", async () => {
     const u = await setUpRunbooks();
     const { options, text } = await promptOf(u);
     expect(options.systemPrompt).toBe('You are Helper.');
@@ -1117,7 +1068,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
 
     // the same agent left with only its GLOB and RELEVANCE rules has no rules section at all
     const onlyTriggered = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       runbookIds: u.runbookIds,
       ruleIds: [glob, relevance],
     });
@@ -1129,9 +1080,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     expect(without.text).not.toContain('alphaword');
   });
 
-  // Medium tier (the dispatch flow). Bug caught: a project's ALWAYS rule missing from the prompt of
-  // a session started in that project, or sent to the same agent's session in another project.
-  test("a project's ALWAYS rule is in its project's sessions and in no other project's", async () => {
+  test("Medium: a project's ALWAYS rule is in its project's sessions and in no other project's (bug: a project's ALWAYS rule missing from the prompt of a session started in that project, or sent to the same agent's session in another project)", async () => {
     const u = await setUpUser();
     const other = await h.api(u.user, 'POST', '/api/v1/projects', { name: 'Elsewhere' });
     expect(other.status).toBe(201);
@@ -1139,7 +1088,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       u.user,
       'PUT',
       `/api/v1/agents/${u.agentId}`,
-      agentBody('Helper', [u.projectId, other.json.id as number]),
+      agentBody({ name: 'Helper', projectIds: [u.projectId, other.json.id as number] }),
     );
     expect(both.status).toBe(200);
     const rule = await h.api(u.user, 'POST', '/api/v1/rules', {
@@ -1156,11 +1105,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     expect(there.text).not.toContain('workonlyword');
   });
 
-  // High tier (data integrity between what is stored and what is sent). Bug caught: the count
-  // worker measures a runbook's header or an ALWAYS rule as one text and the turn is sent another,
-  // so the stored headerTokens or contentTokens silently stops describing what the model receives,
-  // or a renamed rule keeps the count of its old name.
-  test("stores as a runbook's headerTokens and a rule's contentTokens the count of the exact text sent", async () => {
+  test("High: stores as a runbook's headerTokens and a rule's contentTokens the count of the exact text sent (bug: the count worker measures a runbook's header or an ALWAYS rule as one text and the turn is sent another, so the stored headerTokens or contentTokens silently stops describing what the model receives, or a renamed rule keeps the count of its old name)", async () => {
     const u = await setUpRunbooks();
     const { measureRow } = await import('../modules/library/tokenCounts');
     // measureRow measures [header, content]; each entry is the text one count is stored for
@@ -1210,11 +1155,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     expect(stored.json.contentTokens).toBe(fakeCount(remeasured));
   });
 
-  // Medium tier (the agent GET). Bug caught: the breakdown drifting from what a turn is sent: a
-  // part the turn sends missing from it or out of order, an ALWAYS rule counted at less than its
-  // full content, a runbook counted with its body, a GLOB or RELEVANCE rule counted up front, or a
-  // total that is not the sum of its items.
-  test("the agent's GET lists what a turn sends in order, with a total that is the sum of the items", async () => {
+  test("Medium: the agent's GET lists what a turn sends in order, with a total that is the sum of the items (bug: the breakdown drifting from what a turn is sent: a part the turn sends missing from it or out of order, an ALWAYS rule counted at less than its full content, a runbook counted with its body, a GLOB or RELEVANCE rule counted up front, or a total that is not the sum of its items)", async () => {
     const u = await setUpRunbooks();
     // this test's rows only: measureMissing would measure every row the earlier tests left
     const { measureAgent, measureRow } = await import('../modules/library/tokenCounts');
@@ -1282,7 +1223,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     expect(b.onDemand.complete).toBe(true);
     const [zetaId, alphaId] = u.ruleIds;
     const onlyAlways = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       runbookIds: u.runbookIds,
       ruleIds: [zetaId, alphaId],
     });
@@ -1296,9 +1237,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     expect(list.json[0]).not.toHaveProperty('contextBreakdown');
   });
 
-  // Medium tier (the agent GET). Bug caught: a count not measured yet reported as 0, so an agent
-  // whose rule has not been measured looks smaller than it is and nothing says the total is short.
-  test('a count not measured yet is reported pending and the total says it is incomplete', async () => {
+  test('Medium: a count not measured yet is reported pending and the total says it is incomplete (bug: a count not measured yet reported as 0, so an agent whose rule has not been measured looks smaller than it is and nothing says the total is short)', async () => {
     const u = await setUpUser();
     const rule = await h.api(u.user, 'POST', '/api/v1/rules', {
       name: 'Fresh rule',
@@ -1307,7 +1246,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       trigger: { by: 'ALWAYS' },
     });
     const saved = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       ruleIds: [rule.json.id],
     });
     expect(saved.status).toBe(200);
@@ -1345,11 +1284,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
   const receivedBy = (sessionId: string): Array<string> =>
     calls.filter((call) => call.session.id === sessionId).map((call) => newestText(call.prompt));
 
-  // Medium tier (what a running session is told of its library). Bug caught: an edit made after a
-  // session started never reaching it (the CLI replays the prompt it started with), reaching it on
-  // a later message too, missing the item that was detached, or carrying a rule that is not part
-  // of the prompt (GLOB and RELEVANCE rules arrive when triggered).
-  test('an edit to the library reaches a running session on its next message, once', async () => {
+  test('Medium: an edit to the library reaches a running session on its next message, once (bug: an edit made after a session started never reaching it (the CLI replays the prompt it started with), reaching it on a later message too, missing the item that was detached, or carrying a rule that is not part of the prompt (GLOB and RELEVANCE rules arrive when triggered))', async () => {
     const u = await setUpRunbooks();
     const [, alpha, glob, relevance] = u.ruleIds;
     const [zulu] = u.runbookIds;
@@ -1378,7 +1313,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
         roleIds: [],
       });
       await saved(`/api/v1/agents/${u.agentId}`, {
-        ...agentBody('Helper', [u.projectId]),
+        ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
         definition: 'You are Helper, edited.',
         runbookIds: u.runbookIds,
         // Zeta detached, Late attached; the GLOB and RELEVANCE rules stay
@@ -1409,10 +1344,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     }
   });
 
-  // Medium tier (what a running session is served and told of its org chart). Bug caught: the hub
-  // tools a session is served, or the text it is told about its lines, staying what they were when
-  // it started, or the two disagreeing (a tool with no text about it).
-  test('a line drawn after a session started grants its hub tools and is told in the next message', async () => {
+  test('Medium: a line drawn after a session started grants its hub tools and is told in the next message (bug: the hub tools a session is served, or the text it is told about its lines, staying what they were when it started, or the two disagreeing (a tool with no text about it))', async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     try {
@@ -1434,10 +1366,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     }
   });
 
-  // High tier (data integrity of what the agent is told). Bug caught: two messages racing for one
-  // change both carrying it (or neither), a session from before migration 58 given a note for edits
-  // it cannot be shown, or a note that never reached the agent staying claimed.
-  test('one of two racing messages claims a change, a session with no record gets one with no note, and a release gives it back', async () => {
+  test('High: one of two racing messages claims a change, a session with no record gets one with no note, and a release gives it back (bug: two messages racing for one change both carrying it (or neither), a session from before migration 58 given a note for edits it cannot be shown, or a note that never reached the agent staying claimed)', async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     let sessionId: string;
@@ -1523,9 +1452,6 @@ describe('glob-triggered rules', () => {
     return globRules(rules, cwd, record ?? recordRuleInjections);
   };
 
-  // High tier (data integrity). Bug caught: a rule sent for a file its globs do not cover, for a
-  // file outside the project (a sibling folder sharing the name as a prefix, a path climbing out
-  // with ..), or not sent for a file at the project root, which `**/` must cover.
   test.each([
     ['a .ts file at the project root', `${cwd}/a.ts`, true],
     ['a .ts file in a nested folder', `${cwd}/src/deep/b.ts`, true],
@@ -1533,23 +1459,23 @@ describe('glob-triggered rules', () => {
     ['a .ts file outside the project', '/elsewhere/a.ts', false],
     ['a .ts file in a sibling folder sharing the prefix', `${cwd}-other/a.ts`, false],
     ['a .ts path climbing out of the project', `${cwd}/../other/a.ts`, false],
-  ] as const)('touching %s', async (_case, filePath, sent) => {
-    const rules = await saveRules([
-      {
-        name: `TS ${crypto.randomUUID()}`,
-        content: 'tsword',
-        trigger: { by: 'GLOB', globs: ['**/*.ts'] },
-      },
-    ]);
-    const text = await touch(await hooksFor(rules), await newSession(), filePath);
-    if (sent) expect(text).toContain('tsword');
-    else expect(text).toBeNull();
-  });
+  ] as const)(
+    'High: touching %s (bug: a rule sent for a file its globs do not cover, for a file outside the project (a sibling folder sharing the name as a prefix, a path climbing out with ..), or not sent for a file at the project root, which `**/` must cover)',
+    async (_case, filePath, sent) => {
+      const rules = await saveRules([
+        {
+          name: `TS ${crypto.randomUUID()}`,
+          content: 'tsword',
+          trigger: { by: 'GLOB', globs: ['**/*.ts'] },
+        },
+      ]);
+      const text = await touch(await hooksFor(rules), await newSession(), filePath);
+      if (sent) expect(text).toContain('tsword');
+      else expect(text).toBeNull();
+    },
+  );
 
-  // High tier (data integrity). Bug caught: a rule sent again on a later match in the same session,
-  // or again after a resume (a new process, so a new hook with nothing in memory), or never sent
-  // in a second session because the record is not per session.
-  test('sends a rule once per session, a resumed one included, and again in another session', async () => {
+  test('High: sends a rule once per session, a resumed one included, and again in another session (bug: a rule sent again on a later match in the same session, or again after a resume (a new process, so a new hook with nothing in memory), or never sent in a second session because the record is not per session)', async () => {
     const [rule] = await saveRules([
       { name: 'TS once', content: 'onceword', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
     ]);
@@ -1563,10 +1489,7 @@ describe('glob-triggered rules', () => {
     expect(await touch(await hooksFor([rule]), second, `${cwd}/a.ts`)).toBe(renderRule(rule));
   });
 
-  // High tier (data integrity). Bug caught: several rules matched by one touch sent out of name
-  // order (or in a locale's order), in a format other than the one an ALWAYS rule is sent and
-  // measured in, or a rule of another trigger sent by the hook.
-  test('sends every matching rule in name order, joined by a blank line, and only GLOB rules', async () => {
+  test("High: sends every matching rule in name order, joined by a blank line, and only GLOB rules (bug: several rules matched by one touch sent out of name order (or in a locale's order), in a format other than the one an ALWAYS rule is sent and measured in, or a rule of another trigger sent by the hook)", async () => {
     // saved Zeta first, so name order is not the order they were saved or loaded in
     const [zeta, always, alpha] = await saveRules([
       { name: 'Zeta ts', content: 'zetats', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
@@ -1581,9 +1504,7 @@ describe('glob-triggered rules', () => {
     expect(text).toBe([renderRule(alpha), renderRule(zeta)].join('\n\n'));
   });
 
-  // High tier (data integrity). Bug caught: a record that fails either breaking the turn (the hook
-  // throws) or sending the rule unrecorded, so it is sent again at the next match.
-  test('sends nothing when the record fails, and the rule at the next match that records it', async () => {
+  test('High: sends nothing when the record fails, and the rule at the next match that records it (bug: a record that fails either breaking the turn (the hook throws) or sending the rule unrecorded, so it is sent again at the next match)', async () => {
     const rules = await saveRules([
       { name: 'TS failing', content: 'failword', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
     ]);
@@ -1637,7 +1558,7 @@ describe('relevance-triggered rules', () => {
       ids.push(saved.json.id as number);
     }
     const agent = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
+      ...agentBody({ name: 'Helper', projectIds: [u.projectId] }),
       ruleIds: ids,
     });
     expect(agent.status).toBe(200);
@@ -1661,13 +1582,8 @@ describe('relevance-triggered rules', () => {
 
   // Waits until `check` holds: the usage row is written after the message is handed over, which
   // the client sees no event for.
-  const eventually = async (check: () => Promise<boolean>): Promise<void> => {
-    const deadline = Date.now() + 5000;
-    while (!(await check())) {
-      if (Date.now() > deadline) throw new Error('condition never held');
-      await Bun.sleep(10);
-    }
-  };
+  const eventually = (check: () => Promise<boolean>): Promise<void> =>
+    until(check, { timeoutMs: 5000, intervalMs: 10 });
 
   const rowCount = async (sessionId: string, n: number): Promise<void> =>
     eventually(async () => (await usageRows(sessionId)).length === n);
@@ -1709,10 +1625,7 @@ describe('relevance-triggered rules', () => {
     pickNoteIds = [];
   });
 
-  // Medium tier. Bug caught (card #931): a rule or note picked for a mid-turn message that a plain
-  // cancel dropped before the model read it, still counted as sent, so no later message of the
-  // session ever sends it.
-  test('sends again the rule and note a cancelled turn dropped with their message', async () => {
+  test('Medium: sends again the rule and note a cancelled turn dropped with their message (bug: a rule or note picked for a mid-turn message that a plain cancel dropped before the model read it, still counted as sent, so no later message of the session ever sends it (card #931))', async () => {
     const u = await setUpAgent();
     const note = await h.api(u.user, 'POST', '/api/v1/notes', {
       agentId: u.agentId,
@@ -1799,12 +1712,7 @@ describe('relevance-triggered rules', () => {
     }
   });
 
-  // Medium tier (the dispatch flow). Bug caught: a picked rule that never reaches the agent, reaches
-  // it again on a later message of the session, lands in the system prompt or in the user's own
-  // text (the session's title), a picker shown another trigger's rules or anything but the user's
-  // words, a usage row missing or recording the wrong picks, or the rulesInjected event missing
-  // or arriving after the turn's own events.
-  test('sends a picked rule with the message once per session and records every pick', async () => {
+  test("Medium: sends a picked rule with the message once per session and records every pick (bug: a picked rule that never reaches the agent, reaches it again on a later message of the session, lands in the system prompt or in the user's own text (the session's title), a picker shown another trigger's rules or anything but the user's words, a usage row missing or recording the wrong picks, or the rulesInjected event missing or arriving after the turn's own events)", async () => {
     const u = await setUpAgent();
     const socket = await opened(h.connect(u.user));
     try {
@@ -1869,10 +1777,8 @@ describe('relevance-triggered rules', () => {
     }
   });
 
-  // Medium tier. Bug caught: the picker called (spending a model call and writing a row) for a
-  // message whose sender marked it as the same task, or with the kill switch set.
   test.each(['skipRelevance', 'RELEVANCE_PICKER=off'] as const)(
-    'runs no picker and records nothing with %s',
+    'Medium: runs no picker and records nothing with %s (bug: the picker called (spending a model call and writing a row) for a message whose sender marked it as the same task, or with the kill switch set)',
     async (how) => {
       const u = await setUpAgent();
       const socket = await opened(h.connect(u.user));
@@ -1896,11 +1802,8 @@ describe('relevance-triggered rules', () => {
     },
   );
 
-  // Medium tier. Bug caught: a picker that hangs holding the user's message past its cap, or one
-  // that fails breaking the dispatch, instead of the message going out as written, or either
-  // leaving no usage row (the timeout rate is how the cap is judged).
   test.each(['timeout', 'error'] as const)(
-    'sends the message unchanged on a picker %s and records it',
+    "Medium: sends the message unchanged on a picker %s and records it (bug: a picker that hangs holding the user's message past its cap, or one that fails breaking the dispatch, instead of the message going out as written, or either leaving no usage row (the timeout rate is how the cap is judged))",
     async (outcome) => {
       const u = await setUpAgent();
       const socket = await opened(h.connect(u.user));
@@ -1937,10 +1840,7 @@ describe('relevance-triggered rules', () => {
     },
   );
 
-  // Medium tier. Bug caught: a failed record of the picked rule (here the rule deleted while the
-  // pick ran, so the database refuses the row) breaking the dispatch or sending the rule anyway,
-  // instead of the bare message going out, with the pick still recorded as having injected nothing.
-  test('sends the bare message when recording the picked rule fails', async () => {
+  test('Medium: sends the bare message when recording the picked rule fails (bug: a failed record of the picked rule (here the rule deleted while the pick ran, so the database refuses the row) breaking the dispatch or sending the rule anyway, instead of the bare message going out, with the pick still recorded as having injected nothing)', async () => {
     const u = await setUpAgent();
     const socket = await opened(h.connect(u.user));
     const logged = spyOn(console, 'error').mockImplementation(() => undefined);
@@ -1970,12 +1870,7 @@ describe('relevance-triggered rules', () => {
     }
   });
 
-  // Medium tier. Bug caught: a slow pick for one mid-turn message letting the next one overtake it
-  // into the running turn, or a mid-turn message's rules not appended or reported as a new turn;
-  // and the `sent` replies to two sends on one connection, for different sessions, coming back out
-  // of send order (the client pairs each reply with its oldest unanswered send) because the first
-  // send's slow pick let the second finish first, or a cancel held behind a send still in its pick.
-  test('keeps messages in order when the first pick is slower, and a cancel never waits behind a send', async () => {
+  test("Medium: keeps messages in order when the first pick is slower, and a cancel never waits behind a send (bug: a slow pick for one mid-turn message letting the next one overtake it into the running turn, or a mid-turn message's rules not appended or reported as a new turn; and the `sent` replies to two sends on one connection, for different sessions, coming back out of send order (the client pairs each reply with its oldest unanswered send) because the first send's slow pick let the second finish first, or a cancel held behind a send still in its pick)", async () => {
     const u = await setUpAgent();
     const socket = await opened(h.connect(u.user));
     try {
@@ -2038,9 +1933,7 @@ describe('relevance-triggered rules', () => {
     }
   });
 
-  // Medium tier. Bug caught: a message whose pick finished after the running turn ended lost
-  // (send() answering null into a turn nobody reads) instead of starting a new turn with its rules.
-  test('starts a new turn with the message when the turn ended during the pick', async () => {
+  test('Medium: starts a new turn with the message when the turn ended during the pick (bug: a message whose pick finished after the running turn ended lost (send() answering null into a turn nobody reads) instead of starting a new turn with its rules)', async () => {
     const u = await setUpAgent();
     const socket = await opened(h.connect(u.user));
     try {
@@ -2072,10 +1965,7 @@ describe('relevance-triggered rules', () => {
       await socket.close();
     }
   });
-  // Medium tier. Bug caught: a turn the pick left to start, because the running one ended during it,
-  // working in the folder the session had when the message arrived, not the one its own agent
-  // moved it to meanwhile (change_project), so the agent's next work lands in the project it left.
-  test('a turn started after the pick works in the folder the session was moved to meanwhile', async () => {
+  test("Medium: a turn started after the pick works in the folder the session was moved to meanwhile (bug: a turn the pick left to start, because the running one ended during it, working in the folder the session had when the message arrived, not the one its own agent moved it to meanwhile (change_project), so the agent's next work lands in the project it left)", async () => {
     const u = await setUpAgent();
     const socket = await opened(h.connect(u.user));
     try {
@@ -2124,99 +2014,89 @@ describe('relevance-triggered rules', () => {
         .filter((m) => m.sessionId === sessionId)
         .map((m) => m.type as string);
 
-    // Medium tier (the interrupt flow), one row per way the hub treats an interrupt differently.
-    // Bug caught: an interrupt that does not cancel the running turn, or starts the new turn as a
-    // fresh conversation; the note missing, sent when nothing was stopped (no turn, or a turn that
-    // finished on its own as the cancel went out), or put anywhere but first; a message the stopped
-    // turn never delivered dropped, reordered, sent after the new one or not reported as carried;
-    // the picked rule missing from the new message, or the picker run with skipRelevance; the
-    // session's title (the stored user text) taking the note; turnInterrupted missing, sent for a
-    // turn that was not stopped, or arriving after the new turn's events; a `sent` that is missing,
-    // carries another id than the turn gave the message (send()'s id for the queued one, the
-    // turn's opening id for the interrupt's own), or comes after the new turn's events.
     test.each([
       { case: 'stops a running turn', turn: 'running', queued: true, skip: false, noted: true },
       { case: 'with skipRelevance', turn: 'running', queued: false, skip: true, noted: true },
       { case: 'with no turn running', turn: 'none', queued: false, skip: false, noted: false },
       { case: 'racing a turn ending', turn: 'ending', queued: true, skip: false, noted: false },
-    ] as const)('$case', async ({ turn: running, queued, skip, noted }) => {
-      const u = await setUpAgent();
-      const socket = await opened(h.connect(u.user));
-      try {
-        const first = running === 'ending' ? `${HOLD} on, ${IGNORES_CANCEL}` : `${HOLD} on`;
-        const { sessionId, turn } = await heldSession(socket, u, first);
-        if (queued) {
-          socket.send({ type: 'send', sessionId, text: 'queued first' });
-          await eventually(async () => turn.sent.length === 1);
+    ] as const)(
+      "Medium: $case (bug: an interrupt that does not cancel the running turn, or starts the new turn as a fresh conversation; the note missing, sent when nothing was stopped (no turn, or a turn that finished on its own as the cancel went out), or put anywhere but first; a message the stopped turn never delivered dropped, reordered, sent after the new one or not reported as carried; the picked rule missing from the new message, or the picker run with skipRelevance; the session's title (the stored user text) taking the note; turnInterrupted missing, sent for a turn that was not stopped, or arriving after the new turn's events; a `sent` that is missing, carries another id than the turn gave the message (send()'s id for the queued one, the turn's opening id for the interrupt's own), or comes after the new turn's events)",
+      async ({ turn: running, queued, skip, noted }) => {
+        const u = await setUpAgent();
+        const socket = await opened(h.connect(u.user));
+        try {
+          const first = running === 'ending' ? `${HOLD} on, ${IGNORES_CANCEL}` : `${HOLD} on`;
+          const { sessionId, turn } = await heldSession(socket, u, first);
+          if (queued) {
+            socket.send({ type: 'send', sessionId, text: 'queued first' });
+            await eventually(async () => turn.sent.length === 1);
+            await socket.next(
+              (m) => m.type === 'sent' && m.sessionId === sessionId && m.id === turn.ids[0],
+            );
+          }
+          if (running === 'none') {
+            turn.release();
+            await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
+          }
+          pickWith = picking(u.login);
+          const picksBefore = picks.length;
+          const before = socket.received.length;
+          const text = 'stop, build the login instead';
+          socket.send({ type: 'send', sessionId, text, interrupt: true, skipRelevance: skip });
+          if (running === 'ending') {
+            await eventually(async () => turn.cancelled());
+            turn.release();
+          }
+          await eventually(async () => runsOf(sessionId).length === 2);
+          const next = runsOf(sessionId)[1];
+          const sent = skip ? text : withRules(text, [loginBody]);
+          const carried = running === 'none' ? [] : turn.sent;
+          const blocks = [...(noted ? [INTERRUPT_NOTE_BLOCK] : []), ...carried, sent];
+          expect(next?.prompt).toEqual(blocks.length === 1 ? sent : blocks);
+          expect(next?.carried).toEqual(running === 'none' ? [] : turn.ids);
+          expect(next?.session.resume).toBe(true);
           await socket.next(
-            (m) => m.type === 'sent' && m.sessionId === sessionId && m.id === turn.ids[0],
+            (m) =>
+              m.type === 'sent' &&
+              m.sessionId === sessionId &&
+              m.id === next?.openingId &&
+              socket.received.indexOf(m) >= before,
           );
+          expect(turn.cancelled()).toBe(running !== 'none');
+          expect(picks.length).toBe(picksBefore + (skip ? 0 : 1));
+          await socket.next(
+            (m) =>
+              m.type === 'turnEnd' &&
+              m.sessionId === sessionId &&
+              socket.received.indexOf(m) > before &&
+              typesAfter(socket, sessionId, before).filter((t) => t === 'turnEnd').length ===
+                (running === 'none' ? 1 : 2),
+          );
+          const handover = skip ? [] : ['rulesInjected'];
+          const stopped = running === 'none' ? [] : stubEvents(sessionId).map((e) => e.type);
+          expect(typesAfter(socket, sessionId, before)).toEqual([
+            ...stopped,
+            ...(noted ? ['turnInterrupted'] : []),
+            'sent',
+            ...handover,
+            ...stubEvents(sessionId).map((e) => e.type),
+          ]);
+          if (noted) {
+            expect(socket.received.find((m) => m.type === 'turnEnd')).toMatchObject({
+              sessionId,
+              cancelled: true,
+              undelivered: turn.ids,
+            });
+          }
+          const session = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
+          expect(session.json.title).toBe(first);
+        } finally {
+          await socket.close();
         }
-        if (running === 'none') {
-          turn.release();
-          await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
-        }
-        pickWith = picking(u.login);
-        const picksBefore = picks.length;
-        const before = socket.received.length;
-        const text = 'stop, build the login instead';
-        socket.send({ type: 'send', sessionId, text, interrupt: true, skipRelevance: skip });
-        if (running === 'ending') {
-          await eventually(async () => turn.cancelled());
-          turn.release();
-        }
-        await eventually(async () => runsOf(sessionId).length === 2);
-        const next = runsOf(sessionId)[1];
-        const sent = skip ? text : withRules(text, [loginBody]);
-        const carried = running === 'none' ? [] : turn.sent;
-        const blocks = [...(noted ? [INTERRUPT_NOTE_BLOCK] : []), ...carried, sent];
-        expect(next?.prompt).toEqual(blocks.length === 1 ? sent : blocks);
-        expect(next?.carried).toEqual(running === 'none' ? [] : turn.ids);
-        expect(next?.session.resume).toBe(true);
-        await socket.next(
-          (m) =>
-            m.type === 'sent' &&
-            m.sessionId === sessionId &&
-            m.id === next?.openingId &&
-            socket.received.indexOf(m) >= before,
-        );
-        expect(turn.cancelled()).toBe(running !== 'none');
-        expect(picks.length).toBe(picksBefore + (skip ? 0 : 1));
-        await socket.next(
-          (m) =>
-            m.type === 'turnEnd' &&
-            m.sessionId === sessionId &&
-            socket.received.indexOf(m) > before &&
-            typesAfter(socket, sessionId, before).filter((t) => t === 'turnEnd').length ===
-              (running === 'none' ? 1 : 2),
-        );
-        const handover = skip ? [] : ['rulesInjected'];
-        const stopped = running === 'none' ? [] : stubEvents(sessionId).map((e) => e.type);
-        expect(typesAfter(socket, sessionId, before)).toEqual([
-          ...stopped,
-          ...(noted ? ['turnInterrupted'] : []),
-          'sent',
-          ...handover,
-          ...stubEvents(sessionId).map((e) => e.type),
-        ]);
-        if (noted) {
-          expect(socket.received.find((m) => m.type === 'turnEnd')).toMatchObject({
-            sessionId,
-            cancelled: true,
-            undelivered: turn.ids,
-          });
-        }
-        const session = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
-        expect(session.json.title).toBe(first);
-      } finally {
-        await socket.close();
-      }
-    });
+      },
+    );
 
-    // Medium tier. Bug caught: a message sent while an interrupt waits for the stopped turn to end
-    // overtaking it (starting a turn of its own, or carried into the note's message ahead of the
-    // interrupt), instead of waiting its turn and going into the new turn after it.
-    test('keeps a message sent during the interrupt behind it', async () => {
+    test("Medium: keeps a message sent during the interrupt behind it (bug: a message sent while an interrupt waits for the stopped turn to end overtaking it (starting a turn of its own, or carried into the note's message ahead of the interrupt), instead of waiting its turn and going into the new turn after it)", async () => {
       const u = await setUpAgent();
       const socket = await opened(h.connect(u.user));
       try {
@@ -2240,11 +2120,7 @@ describe('relevance-triggered rules', () => {
       }
     });
 
-    // Medium tier. Bug caught: "Stop and send" delivering the message the page had already queued
-    // twice, because an interrupt needed text of its own: with none it carries the queued message
-    // once behind the note, adds no message, asks no picker and sends no `sent`; with nothing queued
-    // it only stops the step and starts no turn.
-    test('an interrupt with no text carries what is queued once and sends nothing of its own', async () => {
+    test('Medium: an interrupt with no text carries what is queued once and sends nothing of its own (bug: "Stop and send" delivering the message the page had already queued twice, because an interrupt needed text of its own: with none it carries the queued message once behind the note, adds no message, asks no picker and sends no `sent`; with nothing queued it only stops the step and starts no turn)', async () => {
       const u = await setUpAgent();
       const socket = await opened(h.connect(u.user));
       try {
@@ -2298,14 +2174,7 @@ describe('relevance-triggered rules', () => {
         .filter((m) => m.type === 'rowUpdated' && m.kind === 'session' && m.row.id === sessionId)
         .map((m) => m.row.pause as string);
 
-    // High tier (a state machine in the delivery path), one step per edge, read from the pushed row
-    // and from GET alike. Bug caught: a pause of a running session read as paused before its closing
-    // reply, or of an idle one as pausing; a run that closes while paused reading none on the way
-    // (the page would unlock and send into a session that holds); a resume that leaves it pausing or
-    // paused; a resume while still pausing that does not hand the held message to the running turn
-    // under the id its `sent` carried; a repeated pause, or a resume of a session that is not paused,
-    // changing the state or starting a run; the stored flag shown instead of the derived field.
-    test('goes from none to pausing to paused and back at the right moments', async () => {
+    test('High: goes from none to pausing to paused and back at the right moments (bug: a pause of a running session read as paused before its closing reply, or of an idle one as pausing; a run that closes while paused reading none on the way (the page would unlock and send into a session that holds); a resume that leaves it pausing or paused; a resume while still pausing that does not hand the held message to the running turn under the id its `sent` carried; a repeated pause, or a resume of a session that is not paused, changing the state or starting a run; the stored flag shown instead of the derived field)', async () => {
       const u = await setUpUser();
       const socket = await opened(h.connect(u.user));
       try {
@@ -2501,17 +2370,7 @@ describe("a session's transcript", () => {
     },
   ];
 
-  // Medium tier (an endpoint), with the authorization negative. Bug caught: a transcript that
-  // drops stored thinking (so a reload or a finished agent's pane shows none), shows a blank one, or
-  // numbers it out of its row's order (an entry of thinking, text and a call comes back in that
-  // order, not with its words ahead of its thinking), shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
-  // the middle of an interrupt's message included), or a hub message (the report of a dispatched
-  // session) as something the user typed, loses the interrupted or mid-turn marker or the order,
-  // lists a tool result's text, the CLI's bookkeeping or its interruption marker as words, leaves a
-  // tool call out of the order it happened in, pages wrongly (after, limit), or answers another
-  // user's session, or loses the id a user message carries (the client's only way to match it to
-  // its live copy, so a lost one shows the message twice).
-  test("returns the words in order with the hub's additions cut off, pages, and refuses another user", async () => {
+  test("Medium: returns the words in order with the hub's additions cut off, pages, and refuses another user (bug: a transcript that drops stored thinking (so a reload or a finished agent's pane shows none), shows a blank one, or numbers it out of its row's order (an entry of thinking, text and a call comes back in that order, not with its words ahead of its thinking), shows the hub's appended rules or its interrupt note as the user's own words (a rules block in the middle of an interrupt's message included), or a hub message (the report of a dispatched session) as something the user typed, loses the interrupted or mid-turn marker or the order, lists a tool result's text, the CLI's bookkeeping or its interruption marker as words, leaves a tool call out of the order it happened in, pages wrongly (after, limit), or answers another user's session, or loses the id a user message carries (the client's only way to match it to its live copy, so a lost one shows the message twice))", async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     let sessionId: string;
@@ -2637,10 +2496,7 @@ describe("a session's transcript", () => {
 });
 
 describe("a session's API requests", () => {
-  // Medium tier (an endpoint), with the authorization negative. Bug caught: requests listed out
-  // of order or paged wrongly (after, limit), the session id or anything beyond the numbers
-  // returned, or another user's session answered.
-  test('lists the recorded requests in order, pages, and refuses another user', async () => {
+  test("Medium: lists the recorded requests in order, pages, and refuses another user (bug: requests listed out of order or paged wrongly (after, limit), the session id or anything beyond the numbers returned, or another user's session answered)", async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     let sessionId: string;
@@ -2734,13 +2590,7 @@ describe("a session's state, runs and tree", () => {
     throw new Error('the held turn never started');
   };
 
-  // Medium tier (the session view and the runs endpoint). Bug caught: a running session shown
-  // idle or an ended one still running, the last outcome or run count wrong or stale, a cancel
-  // recorded as a finish, runs listed oldest first or paged wrongly, or the run time missing; over
-  // the socket, a run's open and close not pushed as session rows in order, or a closed run pushed
-  // as idle beside the previous run's outcome; a read between a turn's end and its close landing
-  // in the database (held here at the write) showing idle with the run's outcome still missing.
-  test('shows a run as running, then how it ended, and lists the runs newest first', async () => {
+  test("Medium: shows a run as running, then how it ended, and lists the runs newest first (bug: a running session shown idle or an ended one still running, the last outcome or run count wrong or stale, a cancel recorded as a finish, runs listed oldest first or paged wrongly, or the run time missing; over the socket, a run's open and close not pushed as session rows in order, or a closed run pushed as idle beside the previous run's outcome; a read between a turn's end and its close landing in the database (held here at the write) showing idle with the run's outcome still missing)", async () => {
     const u = await setUpUser();
     const { default: Run } = await import('../database/models/Run');
     const write = Run.update.bind(Run) as (...args: Array<unknown>) => Promise<unknown>;
@@ -2827,11 +2677,7 @@ describe("a session's state, runs and tree", () => {
     }
   });
 
-  // Medium tier (the session list read). Bug caught: an observer session (parentless, never
-  // dispatched) listed as a top-level chat of its own beside the one it watches, doubling the
-  // owner's chats; or fixed by giving it a parent link, which would put it in the watched
-  // session's dispatch tree and cost; or an observer's view that does not name what it watches.
-  test('lists an observer session under the session it watches, not as a top-level one', async () => {
+  test("Medium: lists an observer session under the session it watches, not as a top-level one (bug: an observer session (parentless, never dispatched) listed as a top-level chat of its own beside the one it watches, doubling the owner's chats; or fixed by giving it a parent link, which would put it in the watched session's dispatch tree and cost; or an observer's view that does not name what it watches)", async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     let watched: string;
@@ -2867,10 +2713,7 @@ describe("a session's state, runs and tree", () => {
     expect(tree.json.map((entry: SessionView) => entry.id)).toEqual([watched]);
   });
 
-  // Medium tier. Bug caught: the list reads fewer columns than a session's own view, so a column the
-  // view needs left out of the list (the brief flag, a hold, a hand-over, a title, a context
-  // size) shows on the list as a value the session's own view contradicts.
-  test('every list entry equals the session own view, the brief flag and holds included', async () => {
+  test("Medium: every list entry equals the session own view, the brief flag and holds included (bug: the list reads fewer columns than a session's own view, so a column the view needs left out of the list (the brief flag, a hold, a hand-over, a title, a context size) shows on the list as a value the session's own view contradicts)", async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     let root: string;
@@ -2921,14 +2764,7 @@ describe("a session's state, runs and tree", () => {
     expect(listed.json.find((view: SessionView) => view.id === held).hold).not.toBeNull();
   });
 
-  // Medium tier (the list, children and tree reads, and the cost push). Bug caught: a dispatched
-  // session or a hub-launched verifier session (parentless on purpose) listed among the top-level
-  // ones, children out of order or missing, the tree missing a
-  // grandchild, a cost left out of a subtree or counted twice, or a parent link written into a loop
-  // hanging the request or counting a session more than once; a usage row that pushes no row for its
-  // session or leaves an ancestor's subtree cost stale on the client, pushes a session it does not
-  // move, or a pushed row that differs from the tree route's entry for that session.
-  test('lists top-level sessions, children and the whole tree with its costs, through a loop', async () => {
+  test("Medium: lists top-level sessions, children and the whole tree with its costs, through a loop (bug: a dispatched session or a hub-launched verifier session (parentless on purpose) listed among the top-level ones, children out of order or missing, the tree missing a grandchild, a cost left out of a subtree or counted twice, or a parent link written into a loop hanging the request or counting a session more than once; a usage row that pushes no row for its session or leaves an ancestor's subtree cost stale on the client, pushes a session it does not move, or a pushed row that differs from the tree route's entry for that session)", async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
     let root: string;
@@ -3112,12 +2948,7 @@ describe('renaming and retiring a session', () => {
       (await h.api(owner.user, 'GET', `/api/v1/sessions/${sessionId}`)).json,
     );
 
-  // Medium tier (an endpoint), with the authorization negative. Bug caught: a rename or a retire
-  // that is not saved or not returned as the session's view, a body with a blank name or no field
-  // accepted, another user able to edit the session, a retire that bumps updatedAt (the session's
-  // last activity, which orders the list), and a message to a retired session that leaves it
-  // retired, so the user talks to a session the default list still hides.
-  test('renames and retires a session, refuses bad edits, and a message brings it back', async () => {
+  test("Medium: renames and retires a session, refuses bad edits, and a message brings it back (bug: a rename or a retire that is not saved or not returned as the session's view, a body with a blank name or no field accepted, another user able to edit the session, a retire that bumps updatedAt (the session's last activity, which orders the list), and a message to a retired session that leaves it retired, so the user talks to a session the default list still hides)", async () => {
     const before = await view();
     expect(before.retired).toBe(false);
 
@@ -3157,10 +2988,7 @@ describe('renaming and retiring a session', () => {
     expect([(await view()).retired, (await view()).title]).toEqual([false, 'Billing export fix']);
   });
 
-  // Medium tier (a contract between modules). Bug caught (card #696): every continued message, a
-  // dispatched agent's report included, cleared `retired`, so a session the owner retired to clear
-  // his list kept coming back; only the owner's own message revives it.
-  test('a hub message to a retired session leaves it retired', async () => {
+  test("Medium: a hub message to a retired session leaves it retired (bug: every continued message, a dispatched agent's report included, cleared `retired`, so a session the owner retired to clear his list kept coming back; only the owner's own message revives it (card #696))", async () => {
     await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, { retired: true });
     const turnsEnded = (): number => socket.received.filter((m) => m.type === 'turnEnd').length;
     const endedBefore = turnsEnded();
@@ -3219,10 +3047,7 @@ describe('retiring a session with sub-agents', () => {
     return { lead, child, grandchild };
   };
 
-  // High tier (data integrity: one write over a tree). Bug caught (card #845): sub-agents never
-  // retired with their lead, so they pile up with their scratch databases; a retire that reaches only
-  // the first level; a bring-back that also brings back the sub-agents.
-  test('retires the whole idle tree, at any depth, and bringing the lead back leaves them retired', async () => {
+  test('High: retires the whole idle tree, at any depth, and bringing the lead back leaves them retired (bug: sub-agents never retired with their lead, so they pile up with their scratch databases; a retire that reaches only the first level; a bring-back that also brings back the sub-agents (card #845))', async () => {
     const { lead, child, grandchild } = await tree('grandchild turn that ends on its own');
     for (let i = 0; i < 1000; i += 1) {
       const view = await h.api(owner.user, 'GET', `/api/v1/sessions/${grandchild}`);
@@ -3237,10 +3062,7 @@ describe('retiring a session with sub-agents', () => {
     expect(await retiredOf(lead, child, grandchild)).toEqual([false, true, true]);
   });
 
-  // High tier (data integrity). Bug caught (card #2429): retiring a chat left its observer live, and
-  // the live observer dragged the retired chat back into the owner's list; the owner's PATCH or
-  // message bringing the chat back left its observer retired. An observer of another chat is left.
-  test('retires the observer with its chat and brings it back with the chat, by PATCH or by a message', async () => {
+  test("High: retires the observer with its chat and brings it back with the chat, by PATCH or by a message (bug: retiring a chat left its observer live, and the live observer dragged the retired chat back into the owner's list; the owner's PATCH or message bringing the chat back left its observer retired. An observer of another chat is left (card #2429))", async () => {
     const { default: Session } = await import('../database/models/Session');
     const { saveObserverSession } = await import('../modules/observers/store');
     const chat = await startSession(socket, owner.agentId, owner.projectId);
@@ -3342,10 +3164,7 @@ describe('retiring a session with sub-agents', () => {
     expect(await retiredOf(replaced, current)).toEqual([true, false]);
   });
 
-  // High tier (data integrity). Bug caught (card #845): a retire that goes ahead while a sub-agent
-  // is mid-run, or one refused after retiring part of the tree, or a refusal that does not say which
-  // sub-agent to stop.
-  test('refuses while a grandchild runs, names it, and retires nothing', async () => {
+  test('High: refuses while a grandchild runs, names it, and retires nothing (bug: a retire that goes ahead while a sub-agent is mid-run, or one refused after retiring part of the tree, or a refusal that does not say which sub-agent to stop (card #845))', async () => {
     const { lead, child, grandchild } = await tree(`${HOLD} grandchild still working`);
     await h.api(owner.user, 'PATCH', `/api/v1/sessions/${grandchild}`, { title: 'Index rebuild' });
     const refused = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${lead}`, { retired: true });
@@ -3357,10 +3176,7 @@ describe('retiring a session with sub-agents', () => {
     held.get(grandchild)?.release();
   });
 
-  // High tier (data integrity). Bug caught (card #845): the cascade following parentSessionId through
-  // a session the owner handed over, which is his own top-level session (findAllSessions, migration
-  // 130): retiring the lead retired it, or was refused by its running sub-agent.
-  test('leaves a handed-over session below the lead, and its running subtree, alone', async () => {
+  test('High: leaves a handed-over session below the lead, and its running subtree, alone (bug: the cascade following parentSessionId through a session the owner handed over, which is his own top-level session (findAllSessions, migration 130): retiring the lead retired it, or was refused by its running sub-agent (card #845))', async () => {
     const { lead, child, grandchild } = await tree(`${HOLD} grandchild of a handed-over session`);
     const { default: Session } = await import('../database/models/Session');
     await Session.update({ handedOver: true }, { where: { id: child } });
@@ -3524,11 +3340,7 @@ describe('asking a session to hand off', () => {
 
   const handOffPath = (sessionId: string): string => `/api/v1/sessions/${sessionId}/hand-off`;
 
-  // Medium tier (an endpoint), with the authorization negative. Bug caught: a route that answers
-  // without sending the hub's hand-off message, answers something other than the old session's
-  // view (no successor exists yet), lets another user ask for a session that is not theirs, or
-  // answers a retired or already handed-off session with anything but a 409 and its reason.
-  test('sends the hand-off message and answers the session, refuses a stranger and a session that cannot hand off', async () => {
+  test("Medium: sends the hand-off message and answers the session, refuses a stranger and a session that cannot hand off (bug: a route that answers without sending the hub's hand-off message, answers something other than the old session's view (no successor exists yet), lets another user ask for a session that is not theirs, or answers a retired or already handed-off session with anything but a 409 and its reason)", async () => {
     const sessionId = await startSession(socket, owner.agentId, owner.projectId);
     const callsBefore = calls.length;
 
@@ -3567,10 +3379,7 @@ describe('asking a session to hand off', () => {
 });
 
 describe('the model-call summary', () => {
-  // Medium tier (an endpoint), with the authorization negative. Bug caught: the summary counting
-  // another user's calls, a since filter ignored, or an aggregate wrong (timeouts in the pick rate,
-  // a p95 that is not one, the estimate summed as text).
-  test("sums the user's own calls only", async () => {
+  test("Medium: sums the user's own calls only (bug: the summary counting another user's calls, a since filter ignored, or an aggregate wrong (timeouts in the pick rate, a p95 that is not one, the estimate summed as text))", async () => {
     const [a, b] = await Promise.all([h.newUser(), h.newUser()]);
     const { recordModelCall } = await import('../modules/modelCalls/modelCalls');
     const row = {
@@ -3660,15 +3469,11 @@ describe('the model-call summary', () => {
 });
 
 describe('token counts measured while the text changes', () => {
-  // High tier (data integrity). Bug caught: the compare-and-set in tokenCounts.ts lost, so a slow
-  // measurement of the old text stores its count on the edited row, where it describes text the row
-  // no longer holds and nothing ever measures it again (the worker only measures nulls). The
-  // runbook case also catches the opposite: a count whose text did not change thrown away.
   test.each([
     ['a renamed rule', 'rules', { headerTokens: null, contentTokens: null }],
     ['a runbook whose body changed', 'runbooks', { headerTokens: 'kept', contentTokens: null }],
   ] as const)(
-    'stores nothing on %s, and the next measurement lands',
+    'High: stores nothing on %s, and the next measurement lands (bug: the compare-and-set in tokenCounts.ts lost, so a slow measurement of the old text stores its count on the edited row, where it describes text the row no longer holds and nothing ever measures it again (the worker only measures nulls). The runbook case also catches the opposite: a count whose text did not change thrown away)',
     async (_case, table, expected) => {
       const u = await setUpUser();
       const body =

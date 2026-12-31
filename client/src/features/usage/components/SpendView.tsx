@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
+import { useEscape } from '@/lib/useEscape';
+
 import { readFailure, useAgentUsage, useUsageRows, useUsageSummary } from '../api/queries';
 import type { LensViews } from '../logic/useLensViews';
-import { useEscape } from '../logic/useEscape';
 import { ColumnsControl } from './ColumnsControl';
 import { LensList } from './LensList';
 import { ReadStatus } from './Notes';

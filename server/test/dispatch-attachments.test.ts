@@ -267,13 +267,7 @@ const unpassable = async (
 };
 
 describe('dispatch_agent attachmentIds: who may pass what to whom', () => {
-  // High tier (authorization: the owner's attachments are data of one session of one user). Bug
-  // caught, one id each: an upload still waiting in the composer passed (the owner never sent it);
-  // another session's attachment passed (the id alone granted it); an id that does not exist or is
-  // not an id answering a 500 or a bare database error, or silently dropped so the agent is told
-  // nothing; nine ids accepted; and in every case a session started anyway, or a copy of the valid
-  // ids left behind (all or nothing).
-  test('a new agent: refuses an unsent upload, another session’s file, a missing and a malformed id and nine ids, starting and copying nothing', async () => {
+  test("High: a new agent: refuses an unsent upload, another session’s file, a missing and a malformed id and nine ids, starting and copying nothing (bug: an upload still waiting in the composer passed (the owner never sent it); another session's attachment passed (the id alone granted it); an id that does not exist or is not an id answering a 500 or a bare database error, or silently dropped so the agent is told nothing; nine ids accepted; and in every case a session started anyway, or a copy of the valid ids left behind (all or nothing))", async () => {
     const chain = await chainOf(h, 'da1');
     const refused = await unpassable(chain);
     const before = await countsOf(chain.user);
@@ -286,9 +280,7 @@ describe('dispatch_agent attachmentIds: who may pass what to whom', () => {
     expect(runs.filter((run) => run.prompt === 'GATE da1-new')).toEqual([]);
   });
 
-  // High tier (authorization). Bug caught: the follow-up path copying before it checked the ids, or
-  // sending the message without its attachments when one is refused.
-  test('a follow-up: refuses the same ids, copying nothing and sending nothing', async () => {
+  test('High: a follow-up: refuses the same ids, copying nothing and sending nothing (bug: the follow-up path copying before it checked the ids, or sending the message without its attachments when one is refused)', async () => {
     const chain = await chainOf(h, 'da1f');
     const refused = await unpassable(chain);
     const before = await countsOf(chain.user);
@@ -306,10 +298,7 @@ describe('dispatch_agent attachmentIds: who may pass what to whom', () => {
     expect(chain.lead.taken).toHaveLength(leadBefore);
   });
 
-  // High tier (authorization: one user's data never reaches another's). Bug caught: another user's
-  // sent image or file passed because its id was known (the copy statement not scoped to the
-  // caller's user), or its refusal differing from a missing id's.
-  test('refuses another user’s image and file, copying nothing', async () => {
+  test("High: refuses another user’s image and file, copying nothing (bug: another user's sent image or file passed because its id was known (the copy statement not scoped to the caller's user), or its refusal differing from a missing id's)", async () => {
     const chain = await chainOf(h, 'da1u');
     const other = await chainOf(h, 'da1v');
     const otherSent = await ownerSends(other, 'da1v');
@@ -323,10 +312,7 @@ describe('dispatch_agent attachmentIds: who may pass what to whom', () => {
     expect(await countsOf(other.user)).toMatchObject({ images: 1, files: 2 });
   });
 
-  // High tier (authorization). Bug caught: an attachment passed to an agent the caller has no
-  // delegate line to, or to a session it did not start, because only the ids were checked: the
-  // attachment would reach a session the caller may not message.
-  test('passes nothing to an agent without a delegate line, or to a session the caller did not start', async () => {
+  test('High: passes nothing to an agent without a delegate line, or to a session the caller did not start (bug: an attachment passed to an agent the caller has no delegate line to, or to a session it did not start, because only the ids were checked: the attachment would reach a session the caller may not message)', async () => {
     const chain = await chainOf(h, 'da2');
     const sent = await ownerSends(chain, 'da2');
     const before = await countsOf(chain.user);
@@ -360,13 +346,7 @@ describe('a hand-over that fails after the copies were made', () => {
     return ids;
   };
 
-  // High tier (data integrity: the copies are the owner's data). Bug caught: a dispatch whose
-  // hand-over fails before its message took the copies leaving them in the target session as
-  // unsent uploads nothing can send or show again (discardingOnFailure); or deleting a copy that a
-  // message already carries, whose bytes the agent was given. The hand-over is stubbed to fail: no
-  // real hand-over fails between the copy and the message on demand (the turn's start fails only
-  // after the message was told, when the copies are the message's).
-  test('deletes the unsent copies and keeps the ones a message carries, and fails as the hand-over did', async () => {
+  test("High: deletes the unsent copies and keeps the ones a message carries, and fails as the hand-over did (bug: a dispatch whose hand-over fails before its message took the copies leaving them in the target session as unsent uploads nothing can send or show again (discardingOnFailure); or deleting a copy that a message already carries, whose bytes the agent was given. The hand-over is stubbed to fail: no real hand-over fails between the copy and the message on demand (the turn's start fails only after the message was told, when the copies are the message's))", async () => {
     const chain = await chainOf(h, 'da8');
     const sent = await ownerSends(chain, 'da8');
     const { copyAttachments, discardingOnFailure } = await import('../modules/images/pass');
@@ -503,12 +483,7 @@ describe('a message linking its attachments while they are copied on', () => {
 });
 
 describe('what the dispatched agent is given', () => {
-  // Medium tier. Bug caught: the attachments not delivered to a new agent in its first turn, in
-  // any form (an image not an image block, a PDF not a document, a text file not an <attachment>
-  // block); the ids block naming the sender's ids (a copy the agent cannot pass on, or an id of
-  // the sender's session); the copies not in the target session's file and image lists (no chips
-  // after a reload); the ids block shown as the owner's words; the sender's own attachments lost.
-  test('a new agent gets the image, the PDF and the text file as the owner would give them, as copies of its own', async () => {
+  test("Medium: a new agent gets the image, the PDF and the text file as the owner would give them, as copies of its own (bug: the attachments not delivered to a new agent in its first turn, in any form (an image not an image block, a PDF not a document, a text file not an <attachment> block); the ids block naming the sender's ids (a copy the agent cannot pass on, or an id of the sender's session); the copies not in the target session's file and image lists (no chips after a reload); the ids block shown as the owner's words; the sender's own attachments lost)", async () => {
     const chain = await chainOf(h, 'da3');
     const sent = await ownerSends(chain, 'da3');
     const targetId = dispatched(
@@ -568,10 +543,7 @@ describe('what the dispatched agent is given', () => {
     );
   });
 
-  // Medium tier. Bug caught: the follow-up path not carrying them (only a new session did), the
-  // attachment landing in the next turn instead of the running one, or merged with the wrong
-  // message.
-  test('a follow-up to a running agent carries them in its turn', async () => {
+  test('Medium: a follow-up to a running agent carries them in its turn (bug: the follow-up path not carrying them (only a new session did), the attachment landing in the next turn instead of the running one, or merged with the wrong message)', async () => {
     const chain = await chainOf(h, 'da4');
     const sent = await ownerSends(chain, 'da4');
     const before = chain.lead.taken.length;
@@ -594,10 +566,7 @@ describe('what the dispatched agent is given', () => {
     expect(chip?.files?.map(({ id }) => id)).toEqual(copies);
   });
 
-  // High tier (data integrity: the copy is the receiver's own). Bug caught: the copy linked to the
-  // sender's row, so deleting the sender's session (which cascades its attachments) takes the
-  // receiver's chip and bytes with it.
-  test('keeps the copies and their bytes when the sender’s session is deleted', async () => {
+  test("High: keeps the copies and their bytes when the sender’s session is deleted (bug: the copy linked to the sender's row, so deleting the sender's session (which cascades its attachments) takes the receiver's chip and bytes with it)", async () => {
     const chain = await chainOf(h, 'da5');
     const sent = await ownerSends(chain, 'da5');
     const targetId = dispatched(await dispatchNew(chain, 'GATE da5-new', [sent.image, sent.notes]));
@@ -649,12 +618,7 @@ const relayed = async (tag: string) => {
 };
 
 describe('forward_file up the chain', () => {
-  // Medium tier with the High-tier edge of who sees what: the hop up is the dispatcher's or the
-  // owner's, not the other. Bug caught, one each: "owner" delivered to the dispatcher (or the
-  // reverse); the hub message not naming the sending agent and session or the new file id; the file
-  // not a document block in the receiver's turn, or its chip missing from the receiver's reload;
-  // the receiver's ids block naming the sender's id; the sender's own file lost.
-  test('lands in the dispatcher’s and the owner’s chat as a tagged hub message with the file under it', async () => {
+  test("High: lands in the dispatcher’s and the owner’s chat as a tagged hub message with the file under it (bug: \"owner\" delivered to the dispatcher (or the reverse); the hub message not naming the sending agent and session or the new file id; the file not a document block in the receiver's turn, or its chip missing from the receiver's reload; the receiver's ids block naming the sender's id; the sender's own file lost)", async () => {
     const { chain, askerPdf } = await relayed('da6');
     const { user, root, lead, asker } = chain;
     const leadBefore = lead.taken.length;
@@ -698,11 +662,7 @@ describe('forward_file up the chain', () => {
     );
   });
 
-  // High tier (authorization: the id is not a grant). Bug caught, one each: an image forwarded
-  // through the file tool; another session's file, or one never sent, forwarded by its id; an id
-  // that does not exist accepted; the top of the chain forwarding to nobody or to itself; any of
-  // these leaving a copy or a message behind.
-  test('refuses an image, another session’s file, an unsent one, a missing id, and the top of the chain, copying nothing', async () => {
+  test("High: refuses an image, another session’s file, an unsent one, a missing id, and the top of the chain, copying nothing (bug: an image forwarded through the file tool; another session's file, or one never sent, forwarded by its id; an id that does not exist accepted; the top of the chain forwarding to nobody or to itself; any of these leaving a copy or a message behind)", async () => {
     const { chain, sent, askerImage } = await relayed('da7');
     const { user, root, asker } = chain;
     const unsent = await uploaded(user, asker.sessionId, 'later.txt', NOTES);
@@ -742,12 +702,7 @@ describe('forward_file up the chain', () => {
 });
 
 describe('consult_agent attachmentIds', () => {
-  // High tier (data integrity and authorization: the owner's files reach a read-only consultant
-  // with no project). Bug caught: the consult path dropping attachments (a new question or a
-  // follow-up), a copy written to disk where a consultant with no project has none to read (path
-  // set), the ids block missing so the consultant cannot say which it read, or the chips missing
-  // from the consultant's reload.
-  test('a new question and a follow-up reach a consultant with no project as blocks, with the bytes in the database', async () => {
+  test("High: a new question and a follow-up reach a consultant with no project as blocks, with the bytes in the database (bug: the consult path dropping attachments (a new question or a follow-up), a copy written to disk where a consultant with no project has none to read (path set), the ids block missing so the consultant cannot say which it read, or the chips missing from the consultant's reload)", async () => {
     const chain = await chainOf(h, 'ca1', { consultant: true });
     const sent = await ownerSends(chain, 'ca1');
     const call = toolsOf(chain.root);
@@ -803,10 +758,7 @@ describe('consult_agent attachmentIds', () => {
     expect(blocksOf(second).map((block) => block.type)).toEqual(['document', 'text', 'text']);
   });
 
-  // High tier (authorization). Bug caught: a consult that starts the consultant, or leaves copies,
-  // before a bad id refuses it; or another user's or another session's attachment, or an unsent
-  // upload, passed because its id was known.
-  test('refuses what dispatch_agent refuses, starting, copying and sending nothing', async () => {
+  test("High: refuses what dispatch_agent refuses, starting, copying and sending nothing (bug: a consult that starts the consultant, or leaves copies, before a bad id refuses it; or another user's or another session's attachment, or an unsent upload, passed because its id was known)", async () => {
     const chain = await chainOf(h, 'ca2', { consultant: true });
     const other = await chainOf(h, 'ca2o');
     const otherSent = await ownerSends(other, 'ca2o');
@@ -872,11 +824,7 @@ describe('ask_agent and answer_agent attachmentIds', () => {
   const asking = (chain: Chain, attachmentIds: Array<string>) =>
     toolsOf(chain.asker)('ask_agent', { text: 'which of these?', attachmentIds });
 
-  // High tier for the flow of owner data between two agents, both ways. Bug caught: the question's
-  // attachments missing from the dispatcher's turn, or sent only when no wait heard the question;
-  // the answer's attachments missing from the asker's turn; the receiver's ids block naming the
-  // sender's ids (so it could not pass them on); a copy left unsent after delivery.
-  test('a question and its answer each carry attachments as blocks to the other agent', async () => {
+  test("High: a question and its answer each carry attachments as blocks to the other agent (bug: the question's attachments missing from the dispatcher's turn, or sent only when no wait heard the question; the answer's attachments missing from the asker's turn; the receiver's ids block naming the sender's ids (so it could not pass them on); a copy left unsent after delivery)", async () => {
     const { chain, askerPdf, askerNotes } = await relayed('aa1');
     const leadBefore = chain.lead.taken.length;
     const asked = asking(chain, [askerPdf, askerNotes]);
@@ -912,9 +860,7 @@ describe('ask_agent and answer_agent attachmentIds', () => {
     expect(carried).toHaveLength(1);
   });
 
-  // High tier (authorization). Bug caught, ask_agent: a question opened, or a message or copy sent,
-  // before a bad id refused it, so the asker's retry fails with "you already have a question open".
-  test('ask_agent refuses what dispatch_agent refuses, opening no question and sending nothing', async () => {
+  test('High: ask_agent refuses what dispatch_agent refuses, opening no question and sending nothing (bug: a question opened, or a message or copy sent, before a bad id refused it, so the asker\'s retry fails with "you already have a question open")', async () => {
     const { chain, askerPdf } = await relayed('aa2');
     const other = await chainOf(h, 'aa2o');
     const otherSent = await ownerSends(other, 'aa2o');
@@ -938,10 +884,7 @@ describe('ask_agent and answer_agent attachmentIds', () => {
     expect(textOf(await asked)).toBe('ok');
   });
 
-  // High tier (authorization). Bug caught, answer_agent: a bad id refusing after the answer was
-  // given (the asker carries on without what the answerer meant to send), or leaving a copy or a
-  // message in the asker's session.
-  test('answer_agent refuses what dispatch_agent refuses, leaving the question open and sending nothing', async () => {
+  test("High: answer_agent refuses what dispatch_agent refuses, leaving the question open and sending nothing (bug: a bad id refusing after the answer was given (the asker carries on without what the answerer meant to send), or leaving a copy or a message in the asker's session)", async () => {
     const { chain, askerPdf } = await relayed('aa3');
     const other = await chainOf(h, 'aa3o');
     const otherSent = await ownerSends(other, 'aa3o');
@@ -972,10 +915,7 @@ describe('ask_agent and answer_agent attachmentIds', () => {
     expect(textOf(await asked)).toBe('plain');
   });
 
-  // High tier (data integrity: the owner's files must reach whoever answers). Bug caught: the
-  // answerer handed off while a question with attachments is open, and the successor, which is
-  // given the question again (handOff.ts), reads its text without them.
-  test('a question that carried attachments reaches the answerer’s successor with them', async () => {
+  test('High: a question that carried attachments reaches the answerer’s successor with them (bug: the answerer handed off while a question with attachments is open, and the successor, which is given the question again (handOff.ts), reads its text without them)', async () => {
     const { chain, askerPdf } = await relayed('aa4');
     const leadBefore = chain.lead.taken.length;
     const asked = asking(chain, [askerPdf]);
@@ -1007,10 +947,7 @@ describe('ask_agent and answer_agent attachmentIds', () => {
     expect(textOf(await asked)).toBe('done');
   });
 
-  // High tier (authorization, data integrity). Bug caught: ask_agent copying the attachments before
-  // it noticed a question is already open, leaving copies in the dispatcher's session; answer_agent
-  // copying for a question that is gone (withdrawn or never asked of the caller).
-  test('a second question while one is open, and an answer to a question that is gone, copy and send nothing', async () => {
+  test("High: a second question while one is open, and an answer to a question that is gone, copy and send nothing (bug: ask_agent copying the attachments before it noticed a question is already open, leaving copies in the dispatcher's session; answer_agent copying for a question that is gone (withdrawn or never asked of the caller))", async () => {
     const { chain, askerPdf } = await relayed('aa5');
     const leadBefore = chain.lead.taken.length;
     const asked = asking(chain, [askerPdf]);
@@ -1054,12 +991,7 @@ describe('attachments across a hand-off chain', () => {
     return { chain, leadIds, first: await runOf(first.id), last: await runOf(second.id) };
   };
 
-  // High tier (data integrity: the owner's uploads must survive a hand-off). Bug caught: the ids a
-  // predecessor held refused with "not in your session" in its successor, or only in the first
-  // successor and not the second; the successor's first message not naming the ids it inherits, so
-  // it cannot know they exist. forward_image takes only what an agent shared or was forwarded
-  // (images/forward.ts), which the passed-down image is.
-  test('a chain of 3: the third session passes on the first one’s image and file by their ids, and the first successor is told them', async () => {
+  test('High: a chain of 3: the third session passes on the first one’s image and file by their ids, and the first successor is told them (bug: the ids a predecessor held refused with "not in your session" in its successor, or only in the first successor and not the second; the successor\'s first message not naming the ids it inherits, so it cannot know they exist. forward_image takes only what an agent shared or was forwarded (images/forward.ts), which the passed-down image is)', async () => {
     const { chain, leadIds, first, last } = await handedOffTwice('ho1');
     const [leadImage = '', leadPdf = ''] = leadIds;
 
@@ -1085,10 +1017,7 @@ describe('attachments across a hand-off chain', () => {
     await until(() => (chain.root.taken.length >= rootBefore + 2 ? true : undefined));
   });
 
-  // High tier (authorization: nothing leaves the chain or the user). Bug caught: the chain check
-  // granting an id to a session that merely shares a parent or child with the chain, to a session
-  // the chain dispatched, or to another user's session that knows the id.
-  test('the same ids stay refused in a dispatched agent’s session, in a sibling’s and in another user’s, copying nothing', async () => {
+  test("High: the same ids stay refused in a dispatched agent’s session, in a sibling’s and in another user’s, copying nothing (bug: the chain check granting an id to a session that merely shares a parent or child with the chain, to a session the chain dispatched, or to another user's session that knows the id)", async () => {
     const { chain, leadIds } = await handedOffTwice('ho2');
     const [leadImage = '', leadPdf = ''] = leadIds;
     const other = await chainOf(h, 'ho2o');

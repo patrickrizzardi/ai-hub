@@ -80,12 +80,7 @@ const defaults = async (user: number): Promise<Array<string>> =>
     .map(({ name }) => name);
 
 describe('editing accounts', () => {
-  // Medium tier (the endpoint flow). Bug caught: the first account not made the default; a token
-  // not sealed, not readable by the hub, shown in an answer or a push, or kept with the line break
-  // it was pasted with (a broken Authorization header); a rename that leaves the token under the old
-  // name; a replaced token keeping the old token's plan limits; a project set that adds without
-  // removing, or whose moved projects are not pushed; the log missing a step.
-  test('create, add a token, rename, assign projects, and move one project', async () => {
+  test("Medium: create, add a token, rename, assign projects, and move one project (bug: the first account not made the default; a token not sealed, not readable by the hub, shown in an answer or a push, or kept with the line break it was pasted with (a broken Authorization header); a rename that leaves the token under the old name; a replaced token keeping the old token's plan limits; a project set that adds without removing, or whose moved projects are not pushed; the log missing a step)", async () => {
     const user = await h.newUser();
     const client = h.connect(user);
     await client.opened;
@@ -191,9 +186,7 @@ describe('editing accounts', () => {
 });
 
 describe("an account's project set and its updatedAt", () => {
-  // Bug caught: moving projects on or off an account leaving its updatedAt as it was, so a client
-  // that orders pushed account rows by updatedAt drops the newer one as stale. Tier: Medium.
-  test('moves on every change to the set, for both accounts a project moves between', async () => {
+  test('Medium: moves on every change to the set, for both accounts a project moves between (bug: moving projects on or off an account leaving its updatedAt as it was, so a client that orders pushed account rows by updatedAt drops the newer one as stale)', async () => {
     const user = await h.newUser();
     const one = view(await h.api(user, 'POST', `${api}/accounts`, { name: 'Claude · One' }));
     const two = view(await h.api(user, 'POST', `${api}/accounts`, { name: 'Claude · Two' }));
@@ -221,10 +214,7 @@ describe("an account's project set and its updatedAt", () => {
 });
 
 describe('the default account', () => {
-  // High tier (data integrity). Bug caught: a flip that leaves two defaults or none, at any moment
-  // or under concurrent requests (the per-user lock and the one-default index); makeDefault on a
-  // new account not taking the default; makeDefault false accepted as a way to have none.
-  test('stays exactly one, however the flips race', async () => {
+  test('High: stays exactly one, however the flips race (bug: a flip that leaves two defaults or none, at any moment or under concurrent requests (the per-user lock and the one-default index); makeDefault on a new account not taking the default; makeDefault false accepted as a way to have none)', async () => {
     const user = await h.newUser();
     const a = await create(user, { name: 'A' });
     const b = await create(user, { name: 'B', makeDefault: true });
@@ -244,12 +234,7 @@ describe('the default account', () => {
 });
 
 describe('deleting an account', () => {
-  // High tier (data integrity). Bug caught: a delete allowed that would leave the other accounts
-  // with no default, silently move a project onto the default (its key's SET NULL), or cascade
-  // away sessions with their transcripts and usage (running or not), or the usage of a session
-  // that has since moved to another account; a refusal without its reasons; an allowed delete
-  // that keeps its token or writes no line, or takes a session pinned to it instead of the pin.
-  test('is refused with every reason, and an unused account goes with its token', async () => {
+  test("High: is refused with every reason, and an unused account goes with its token (bug: a delete allowed that would leave the other accounts with no default, silently move a project onto the default (its key's SET NULL), or cascade away sessions with their transcripts and usage (running or not), or the usage of a session that has since moved to another account; a refusal without its reasons; an allowed delete that keeps its token or writes no line, or takes a session pinned to it instead of the pin)", async () => {
     const user = await h.newUser();
     const main = await create(user, { name: 'Main' });
     const spare = await create(user, { name: 'Spare', token: 'sk-spare' });
@@ -340,12 +325,7 @@ describe('deleting an account', () => {
 });
 
 describe("removing an account's token", () => {
-  // Medium tier (the endpoint). Bug caught: the token left in the store (still readable, still
-  // scrubbing), the account deleted with it, or kept showing 'ready'; a removal refused because the
-  // account is the default, runs a project or has a session; the sessions on it not pushed; no
-  // 'deleted' line; the next turn on it started with no token instead of refused with what to do;
-  // an account with no token answered as if one was removed.
-  test('deletes the token, keeps the account, and the next turn asks for a token', async () => {
+  test("Medium: deletes the token, keeps the account, and the next turn asks for a token (bug: the token left in the store (still readable, still scrubbing), the account deleted with it, or kept showing 'ready'; a removal refused because the account is the default, runs a project or has a session; the sessions on it not pushed; no 'deleted' line; the next turn on it started with no token instead of refused with what to do; an account with no token answered as if one was removed)", async () => {
     const user = await h.newUser();
     const account = await create(user, { name: 'Main', token: 'sk-ant-oat01-removed' });
     const projectId = await h.newProject(user, 'Shop');
@@ -389,10 +369,7 @@ describe("removing an account's token", () => {
 });
 
 describe("another user's accounts", () => {
-  // High tier (authz), one negative per resource type. Bug caught: user B renaming, re-tokening,
-  // removing the token of, defaulting or deleting A's account, putting A's project on B's account
-  // or B's project on A's.
-  test("are untouchable, and projects only move between their own user's accounts", async () => {
+  test("High: are untouchable, and projects only move between their own user's accounts (bug: user B renaming, re-tokening, removing the token of, defaulting or deleting A's account, putting A's project on B's account or B's project on A's)", async () => {
     const owner = await h.newUser();
     const stranger = await h.newUser();
     const theirs = await create(owner, { name: 'Theirs' });
@@ -432,32 +409,15 @@ const newSession = async (
   ran: number,
   fields: { projectId?: number; parentSessionId?: string; pinnedAccountId?: number } = {},
 ): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId: ran,
-    userId: user,
+  return h.newSession(user, ran, {
     projectId: fields.projectId ?? null,
     noProject: fields.projectId === undefined,
     parentSessionId: fields.parentSessionId ?? null,
     pinnedAccountId: fields.pinnedAccountId ?? null,
   });
-  return id;
 };
 
 describe('which account a turn runs on', () => {
-  /*
-   * High tier (money: the account billed, and the account's token handed to the agent). Bug
-   * caught, one per case: a session's own pin ignored; an ancestor's pin losing to the session's
-   * own project, so a child dispatched or consulted into another project leaves its tree's account;
-   * a child's own pin losing to an ancestor's; the walk stopping at the parent instead of the
-   * nearest pin; a project's account ignored; the default not taken when nothing else decides, with
-   * or without a project. Each row is checked twice, through GET /sessions (the one recursive query
-   * the list reads) and through the turn's own resolution with its token, so the view and the turn
-   * can never disagree. Seven cases where High tier gets about eight per unit: one per rung of the
-   * five-rung rule plus the two ways the tree overrides a project, and nothing more.
-   */
   const w = {
     user: 0,
     def: 0,
@@ -509,27 +469,27 @@ describe('which account a turn runs on', () => {
     ["its project's account", 'lone', 'project', 'project'],
     ['the default, for a project with no account', 'plain', 'def', 'default'],
     ['the default, for a session with no project', 'none', 'def', 'default'],
-  ] as const)('is %s', async (_case, session, account, source) => {
-    const id = w.sessions[session] ?? '';
-    const expected = w[account];
-    const listed = (await h.api(w.user, 'GET', `${api}/sessions?ids=${id}`)).json as Array<{
-      id: string;
-      accountId: number;
-      accountName: string;
-      accountSource: string;
-    }>;
-    const [row] = listed;
-    expect([row?.accountId, row?.accountSource]).toEqual([expected, source]);
-    expect(await accountForTurn(w.user, id)).toEqual({
-      accountId: expected,
-      token: tokenOf[expected] ?? '',
-    });
-  });
+  ] as const)(
+    "High: is %s (bug: a session's own pin ignored; an ancestor's pin losing to the session's own project, so a child dispatched or consulted into another project leaves its tree's account; a child's own pin losing to an ancestor's; the walk stopping at the parent instead of the nearest pin; a project's account ignored; the default not taken when nothing else decides, with or without a project. Each row is checked twice, through GET /sessions (the one recursive query the list reads) and through the turn's own resolution with its token, so the view and the turn can never disagree. Seven cases where gets about eight per unit: one per rung of the five-rung rule plus the two ways the tree overrides a project, and nothing more)",
+    async (_case, session, account, source) => {
+      const id = w.sessions[session] ?? '';
+      const expected = w[account];
+      const listed = (await h.api(w.user, 'GET', `${api}/sessions?ids=${id}`)).json as Array<{
+        id: string;
+        accountId: number;
+        accountName: string;
+        accountSource: string;
+      }>;
+      const [row] = listed;
+      expect([row?.accountId, row?.accountSource]).toEqual([expected, source]);
+      expect(await accountForTurn(w.user, id)).toEqual({
+        accountId: expected,
+        token: tokenOf[expected] ?? '',
+      });
+    },
+  );
 
-  // Bug caught: a new session started on its project's account when its parent's tree is pinned
-  // (a dispatched or consulted child leaving its dispatcher's account), or on the default when its
-  // project has one.
-  test("a new session starts on its parent's tree, else its project's account", async () => {
+  test("High: a new session starts on its parent's tree, else its project's account (bug: a new session started on its project's account when its parent's tree is pinned (a dispatched or consulted child leaving its dispatcher's account), or on the default when its project has one)", async () => {
     const { default: Session } = await import('../database/models/Session');
     const child = await Session.findByPk(w.sessions['child']);
     const projectId = child?.projectId ?? null;
@@ -539,9 +499,7 @@ describe('which account a turn runs on', () => {
     ]).toEqual([w.pinA, w.project]);
   });
 
-  // Bug caught: no fallback when the default flag is missing; no clear error for a user with no
-  // account, or one whose account has no token (a turn started with an empty credential instead).
-  test('falls back to the oldest, and refuses no account and an account with no token', async () => {
+  test('High: falls back to the oldest, and refuses no account and an account with no token (bug: no fallback when the default flag is missing; no clear error for a user with no account, or one whose account has no token (a turn started with an empty credential instead))', async () => {
     const user = await h.newUser();
     const oldest = await h.newAccount(user);
     await h.newAccount(user);
@@ -565,10 +523,7 @@ describe('which account a turn runs on', () => {
 });
 
 describe('pinning a session to an account', () => {
-  // High tier (authz), one negative per resource type. Bug caught: a user pinning another user's
-  // session, or their own session to another user's account (the turn would then run on, and
-  // bill, someone else's token); a malformed body taken as "no pin".
-  test("refuses another user's session and another user's account", async () => {
+  test("High: refuses another user's session and another user's account (bug: a user pinning another user's session, or their own session to another user's account (the turn would then run on, and bill, someone else's token); a malformed body taken as \"no pin\")", async () => {
     const owner = await h.newUser();
     const stranger = await h.newUser();
     const ownerAccount = await h.newAccount(owner);
@@ -587,11 +542,7 @@ describe('pinning a session to an account', () => {
     expect((await Session.findByPk(session))?.pinnedAccountId).toBeNull();
   });
 
-  // Medium tier (the endpoint, and the pushes of every change that moves a session's account).
-  // Bug caught: the pin's answer or a child's pushed row not showing the account the next turn
-  // runs on; a project's account change, a new default or an unpin not pushed to the sessions it
-  // moved, so an open page shows an account the next turn will not use.
-  test('answers the view, and every change that moves a session pushes its row', async () => {
+  test("Medium: answers the view, and every change that moves a session pushes its row (bug: the pin's answer or a child's pushed row not showing the account the next turn runs on; a project's account change, a new default or an unpin not pushed to the sessions it moved, so an open page shows an account the next turn will not use)", async () => {
     const user = await h.newUser();
     const first = await h.newAccount(user);
     const second = await h.newAccount(user);
@@ -637,12 +588,7 @@ describe('pinning a session to an account', () => {
 describe("an account's token Test", () => {
   const success = { type: 'result', subtype: 'success', is_error: false, result: 'ok' };
 
-  // Medium tier (the endpoint). Bug caught: the result not stored on the token or its time not
-  // set, no 'tested' line, the account's view not answered or carrying the token, the turn started
-  // without the sandbox or with the token in its environment, another user's account tested, an
-  // account with no token sent an empty credential, or a second Test started while one runs (each a
-  // sandboxed CLI of up to a minute), or the guard never released once the first ends.
-  test('records the result on the token, and refuses what it cannot test', async () => {
+  test("Medium: records the result on the token, and refuses what it cannot test (bug: the result not stored on the token or its time not set, no 'tested' line, the account's view not answered or carrying the token, the turn started without the sandbox or with the token in its environment, another user's account tested, an account with no token sent an empty credential, or a second Test started while one runs (each a sandboxed CLI of up to a minute), or the guard never released once the first ends)", async () => {
     const user = await h.newUser();
     const account = await create(user, { name: 'Tested', token: 'sk-ant-oat01-tested' });
     testStream = [success];

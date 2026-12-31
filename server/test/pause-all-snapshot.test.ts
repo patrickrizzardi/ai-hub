@@ -105,9 +105,7 @@ const gateFirstQuery = (
 const gateFirstStandingRead = () => gateFirstQuery('"holdStopped" FROM "sessions"');
 
 describe('the Pause all state the bar shows', () => {
-  // High: a state that mixes before and after a Resume all (allPaused true with toStop 0 and no
-  // time), which the bar draws as a pause with nothing to stop.
-  test('a state read while Resume all happens is wholly before or wholly after it', async () => {
+  test('High: a state read while Resume all happens is wholly before or wholly after it (bug: a state that mixes before and after a Resume all (allPaused true with toStop 0 and no time), which the bar draws as a pause with nothing to stop)', async () => {
     await runningSession();
     await pauseAllModule.pauseAll(userId);
     const gate = gateFirstStandingRead();
@@ -130,9 +128,7 @@ describe('the Pause all state the bar shows', () => {
     }
   });
 
-  // High: the push of an earlier read landing after the Resume all's own push, so the bar shows the
-  // pause still on after the owner resumed, until the next push or a reload.
-  test('a push that began before Resume all never lands after the pushes Resume all made', async () => {
+  test("High: a push that began before Resume all never lands after the pushes Resume all made (bug: the push of an earlier read landing after the Resume all's own push, so the bar shows the pause still on after the owner resumed, until the next push or a reload)", async () => {
     const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
     const pushed: Array<PauseAllState> = [];
     setRowUpdatePublisher((pushUser, message) => {
@@ -159,9 +155,7 @@ describe('the Pause all state the bar shows', () => {
     }
   });
 
-  // High: a read while Pause all's write of the hold's start time is still under way showing the
-  // pause with no time (allPaused true and pausedAt null, which PauseAllState says never happens).
-  test('a state read while Pause all stores its start time has the start time', async () => {
+  test("High: a state read while Pause all stores its start time has the start time (bug: a read while Pause all's write of the hold's start time is still under way showing the pause with no time (allPaused true and pausedAt null, which PauseAllState says never happens))", async () => {
     await runningSession();
     const gate = gateFirstQuery('UPDATE "users" SET "allPausedAt"');
     let pausing: Promise<PauseAllState> | undefined;

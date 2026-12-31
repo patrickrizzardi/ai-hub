@@ -2,6 +2,9 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
 
 import { inBackground } from '@/lib/background';
+import { readAgainWhenOut } from '@/lib/readAgainWhenOut';
+import { newestBy } from '@/lib/sort';
+import { upsertRow } from '@/lib/upsertRow';
 
 /** Every key the Inbox caches under; one place, so a swap and a fetch never disagree. */
 export const inboxKeys = {
@@ -45,8 +48,7 @@ export const entryOf = (detail: LibraryChangeDetail): LibraryChangeEntry => {
 };
 
 /** The order the server lists in: last written to first, the later id first among equal times. */
-const newestFirst = (a: LibraryChangeEntry, b: LibraryChangeEntry): number =>
-  Date.parse(b.revisedAt) - Date.parse(a.revisedAt) || b.id - a.id;
+const newestFirst = newestBy((entry: LibraryChangeEntry) => entry.revisedAt);
 
 /**
  * Puts `entry` into a cached list in place of the entry with its id, or where it belongs in the
@@ -60,8 +62,7 @@ export const upsertEntry = (
   if (list === undefined) {
     return undefined;
   }
-  const rest = list.filter((held) => held.id !== entry.id);
-  return [...rest, entry].sort(newestFirst);
+  return upsertRow(list, entry).sort(newestFirst);
 };
 
 const putEntry = (client: QueryClient, entry: LibraryChangeEntry): void => {
@@ -98,9 +99,7 @@ export const applyPushedEntry = (client: QueryClient, entry: LibraryChangeEntry)
   // and one that moved to the Inbox from there comes in here when it is pushed again
   putEntry(client, entry);
   for (const queryKey of [inboxKeys.list, inboxKeys.pending]) {
-    if (client.isFetching({ queryKey }) > 0) {
-      inBackground(client.invalidateQueries({ queryKey }));
-    }
+    readAgainWhenOut(client, queryKey);
   }
   inBackground(client.invalidateQueries({ queryKey: inboxKeys.detail(entry.id) }));
 };

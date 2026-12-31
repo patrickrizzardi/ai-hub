@@ -13,9 +13,7 @@ const Schema = v.strictObject({
 
 const valid = { name: 'a', limit: 1, tags: [], level: 'low', note: 'n', size: 'abc' };
 
-// High tier (untrusted input). Bug caught: a refusal that says `Expected "traps" but received
-// undefined` for a key that was simply not sent, hiding which side was wrong.
-describe('issuesText', () => {
+describe('High: issuesText (bug: a refusal that says `Expected "traps" but received undefined` for a key that was simply not sent, hiding which side was wrong)', () => {
   test.each([
     ['a missing key', { ...valid, name: undefined }, 'name: missing (required)'],
     ['an absent key', { limit: 1 }, 'name: missing (required)'],

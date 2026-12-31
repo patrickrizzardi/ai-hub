@@ -62,10 +62,9 @@ const step: Step = {
     );
   },
 
-  // Bug caught: an existing request lost or changed; a toolchain request that is an update or a
-  // delete; a kind outside the list still accepted; an opt-out for another user's agent, or a second
-  // for one agent, or one that outlives its agent or user.
-  afterUp: async (db) => {
+  afterUp: async function highExistingRequestLostOrChangedOrBadToolchainRequestOrOptOutRulesBroken(
+    db,
+  ) {
     expect(
       await db.one(`SELECT "kind", "status" FROM "libraryChanges" WHERE "id" = $1`, [
         fixture.request,
@@ -116,9 +115,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a rollback that keeps a request of the new kind (the old constraint would refuse it)
-  // or touches a request of another kind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackKeepsNewKindRequestOrTouchesOtherKind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "libraryChanges" WHERE "id" = $1 AND "kind" = 'rule'`,

@@ -10,9 +10,6 @@ const body409 = {
   current: makeTask(3, { version: 4 }),
 };
 
-// Bug: a refused write's fresh card is not swapped into the cache (the card keeps showing the stale
-// row), or a malformed or non-409 body is read as one and puts a bogus row in. Tier: High (decides
-// whether a row enters the shared cache).
 test.each([
   ['a 409 with the board’s body', new ApiError(409, body409.error, [], body409), true],
   ['a 409 whose body has no current row', new ApiError(409, 'x', [], { error: 'x' }), false],
@@ -21,10 +18,13 @@ test.each([
   ['a 400 carrying the same body', new ApiError(400, body409.error, [], body409), false],
   ['a plain Error', new Error('x'), false],
   ['a thrown string', 'x', false],
-] as Array<[string, unknown, boolean]>)('conflictOf: %s', (_name, error, found) => {
-  expect(conflictOf(error) !== null).toBe(found);
-  expect(conflictCard(error)?.id ?? null).toBe(found ? 3 : null);
-});
+] as Array<[string, unknown, boolean]>)(
+  "High: conflictOf: %s (bug: a refused write's fresh card is not swapped into the cache (the card keeps showing the stale row), or a malformed or non-409 body is read as one and puts a bogus row in)",
+  (_name, error, found) => {
+    expect(conflictOf(error) !== null).toBe(found);
+    expect(conflictCard(error)?.id ?? null).toBe(found ? 3 : null);
+  },
+);
 
 test('conflictOf gives the message and the hub’s current row', () => {
   const conflict = conflictOf(new ApiError(409, body409.error, [], body409));
@@ -32,10 +32,6 @@ test('conflictOf gives the message and the hub’s current row', () => {
   expect(conflict?.current).toMatchObject({ id: 3, version: 4 });
 });
 
-// Bug: the browser's own wording ("Failed to fetch") or a bare status reaches the screen, or a
-// dropped connection is worded "nothing was sent" when the hub may have committed the write, which
-// invites a blind retry that duplicates a create. Tier: Medium (the failure copy the board, its
-// composer and the Inbox's approvals share).
 test.each([
   ['a dropped connection', new TypeError('Failed to fetch'), 'unreachable', /not confirmed/],
   [
@@ -52,7 +48,7 @@ test.each([
     /^A rejection needs a note$/,
   ],
 ] as Array<[string, unknown, FailureKind, RegExp]>)(
-  'describeFailure: %s',
+  'Medium: describeFailure: %s (bug: the browser\'s own wording ("Failed to fetch") or a bare status reaches the screen, or a dropped connection is worded "nothing was sent" when the hub may have committed the write, which invites a blind retry that duplicates a create)',
   (_name, error, kind, words) => {
     const failure = describeFailure(error);
     expect(failure.kind).toBe(kind);

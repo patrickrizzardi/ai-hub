@@ -28,8 +28,7 @@ const Harness = (): ReactElement => {
   );
 };
 
-// Bug: a keyboard user cannot move through a sidebar list or pick rows in a multi-select one, or a picked row reads as unpicked to a screen reader. Tier: Medium (every sidebar list goes through it).
-test('arrow keys move the highlight and Space picks rows in a multi-select list', async () => {
+test('Medium: arrow keys move the highlight and Space picks rows in a multi-select list (bug: a keyboard user cannot move through a sidebar list or pick rows in a multi-select one, or a picked row reads as unpicked to a screen reader)', async () => {
   const user = userEvent.setup({ delay: null });
   render(<Harness />);
   const list = screen.getByRole('listbox', { name: 'Agents' });

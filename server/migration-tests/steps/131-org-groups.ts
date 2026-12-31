@@ -55,42 +55,39 @@ const step: Step = {
     [fixture.theirs] = await newSeat(db, fixture.stranger, 'Theirs');
   },
 
-  // Bug caught: the migration touching an existing seat; a name accepted empty, padded, too long,
-  // or twice for one user ignoring case (or refused for another user); a seat accepted in another
-  // user's group; deleting a group deleting its seats, or nulling the seat's userId, instead of
-  // only its groupId.
-  afterUp: async (db) => {
-    expect(await seatCount(db)).toBe(3);
-    expect(
-      await db.count(`SELECT count(*)::int AS "n" FROM "orgSeats" WHERE "groupId" IS NOT NULL`),
-    ).toBe(0);
-    await db.probe(async (q) => {
-      const { owner, stranger, first, second, theirs } = fixture;
-      const software = await groupOf(q, owner, 'Software');
-      expect(await insertGroup(q, owner, 'software')).toBe('orgGroups_userId_lowerName');
-      expect(await insertGroup(q, stranger, 'software')).toBeNull();
-      expect(await insertGroup(q, owner, '')).toBe('orgGroups_name_check');
-      expect(await insertGroup(q, owner, ' padded')).toBe('orgGroups_name_check');
-      expect(await insertGroup(q, owner, 'x'.repeat(61))).toBe('orgGroups_name_check');
-      expect(await insertGroup(q, owner, 'x'.repeat(60))).toBeNull();
-
-      expect(await putSeatIn(q, first, owner, software)).toBeNull();
-      expect(await putSeatIn(q, second, owner, software)).toBeNull();
-      expect(await putSeatIn(q, theirs, stranger, software)).toBe('orgSeats_group_fkey');
-
-      await q.rows(`DELETE FROM "orgGroups" WHERE "id" = $1`, [software]);
-      expect(await seatCount(q)).toBe(3);
+  afterUp:
+    async function highMigrationTouchesSeatOrGroupNameRulesBrokenOrCrossUserSeatOrGroupDeleteTakesSeats(
+      db,
+    ) {
+      expect(await seatCount(db)).toBe(3);
       expect(
-        (await q.rows(`SELECT "userId", "groupId" FROM "orgSeats" WHERE "id" = $1`, [first])).map(
-          (row) => [Number(row['userId']), row['groupId']],
-        ),
-      ).toEqual([[owner, null]]);
-    });
-  },
+        await db.count(`SELECT count(*)::int AS "n" FROM "orgSeats" WHERE "groupId" IS NOT NULL`),
+      ).toBe(0);
+      await db.probe(async (q) => {
+        const { owner, stranger, first, second, theirs } = fixture;
+        const software = await groupOf(q, owner, 'Software');
+        expect(await insertGroup(q, owner, 'software')).toBe('orgGroups_userId_lowerName');
+        expect(await insertGroup(q, stranger, 'software')).toBeNull();
+        expect(await insertGroup(q, owner, '')).toBe('orgGroups_name_check');
+        expect(await insertGroup(q, owner, ' padded')).toBe('orgGroups_name_check');
+        expect(await insertGroup(q, owner, 'x'.repeat(61))).toBe('orgGroups_name_check');
+        expect(await insertGroup(q, owner, 'x'.repeat(60))).toBeNull();
 
-  // Bug caught: the chart's read missing the groups or a seat's groupId, or a user's delete leaving
-  // their groups behind.
-  atLatest: async (db) => {
+        expect(await putSeatIn(q, first, owner, software)).toBeNull();
+        expect(await putSeatIn(q, second, owner, software)).toBeNull();
+        expect(await putSeatIn(q, theirs, stranger, software)).toBe('orgSeats_group_fkey');
+
+        await q.rows(`DELETE FROM "orgGroups" WHERE "id" = $1`, [software]);
+        expect(await seatCount(q)).toBe(3);
+        expect(
+          (await q.rows(`SELECT "userId", "groupId" FROM "orgSeats" WHERE "id" = $1`, [first])).map(
+            (row) => [Number(row['userId']), row['groupId']],
+          ),
+        ).toEqual([[owner, null]]);
+      });
+    },
+
+  atLatest: async function highChartReadMissesGroupsOrSeatGroupIdOrUserDeleteLeavesGroups(db) {
     const org = await import('../../modules/org/org');
     const chart = await org.findChart(fixture.owner);
     expect(chart.groups).toEqual([]);
@@ -106,9 +103,9 @@ const step: Step = {
     await db.rows(`DELETE FROM "orgGroups" WHERE "id" = $1`, [group]);
   },
 
-  // Bug caught: a rollback that drops more than the column and the table, or leaves either, or an
-  // up after it that does not start with every seat ungrouped.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackDropsMoreThanColumnAndTableOrLeavesEitherOrUpStartsGrouped(
+    db,
+  ) {
     expect(await tableExists(db)).toBe(false);
     expect(await columnExists(db)).toBe(false);
     expect(await seatCount(db)).toBe(3);

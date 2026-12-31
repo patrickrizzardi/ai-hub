@@ -62,15 +62,11 @@ const step: Step = {
     await insertMessage(db, '<hub-message>\nAn agent you dispatched has finished.\n</hub-message>');
   },
 
-  // Bug caught: a column that is not nullable or gets a default, so old rows or every entry that is
-  // not a session's message claim a sender.
-  afterUp: async (db) => {
+  afterUp: async function highSenderColumnNotNullableOrDefaulted(db) {
     expect(await senderColumn(db)).toEqual([{ is_nullable: 'YES' }]);
   },
 
-  // Bug caught: old rows not read as before (the owner's as the owner's, a hub-wrapped one as the
-  // hub's), or a sender written and not read back.
-  atLatest: async (db) => {
+  atLatest: async function highOldRowsReadWithWrongSenderOrSenderNotReadBack(db) {
     const transcript = await import('../../modules/sessions/transcript');
     await insertMessage(db, 'please review', fixture.sender);
     const senders = (
@@ -83,9 +79,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a rollback that leaves the column or loses the transcript, or an up after it that
-  // brings a sender back.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesTranscriptOrUpBringsSenderBack(db) {
     expect(await senderColumn(db)).toEqual([]);
     expect(await countMessages(db)).toBe(3);
     await db.probe(async (q) => {

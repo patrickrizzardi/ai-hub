@@ -114,11 +114,6 @@
       "count": 10
     }
   },
-  "client/src/components/ui/Checkbox.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/Checkbox.tsx": {
     "local/no-prose-comments": {
       "count": 5
@@ -139,19 +134,9 @@
       "count": 17
     }
   },
-  "client/src/components/ui/Combobox.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/Combobox.tsx": {
     "local/no-prose-comments": {
       "count": 18
-    }
-  },
-  "client/src/components/ui/Composer.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/components/ui/Composer.tsx": {
@@ -244,11 +229,6 @@
       "count": 6
     }
   },
-  "client/src/components/ui/ItemId.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/ItemId.tsx": {
     "local/no-prose-comments": {
       "count": 9
@@ -279,11 +259,6 @@
       "count": 4
     }
   },
-  "client/src/components/ui/ListItem.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/ListItem.tsx": {
     "local/no-prose-comments": {
       "count": 25
@@ -296,7 +271,7 @@
   },
   "client/src/components/ui/Markdown.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 3
     }
   },
   "client/src/components/ui/Markdown.tsx": {
@@ -374,11 +349,6 @@
       "count": 13
     }
   },
-  "client/src/components/ui/SortableTableHeader.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/SortableTableHeader.tsx": {
     "local/no-prose-comments": {
       "count": 8
@@ -387,11 +357,6 @@
   "client/src/components/ui/Spinner.tsx": {
     "local/no-prose-comments": {
       "count": 4
-    }
-  },
-  "client/src/components/ui/Splitter.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
     }
   },
   "client/src/components/ui/Splitter.tsx": {
@@ -412,11 +377,6 @@
   "client/src/components/ui/Tabs.tsx": {
     "local/no-prose-comments": {
       "count": 7
-    }
-  },
-  "client/src/components/ui/TextArea.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/components/ui/TextArea.tsx": {
@@ -556,7 +516,7 @@
   },
   "client/src/features/artifacts/ArtifactViewer.test.tsx": {
     "local/no-prose-comments": {
-      "count": 13
+      "count": 9
     }
   },
   "client/src/features/artifacts/ArtifactViewer.tsx": {
@@ -581,7 +541,7 @@
   },
   "client/src/features/artifacts/ProofFrames.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 1
     }
   },
   "client/src/features/artifacts/api/cache.ts": {
@@ -766,7 +726,7 @@
   },
   "client/src/features/auth/Account.test.tsx": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 2
     }
   },
   "client/src/features/auth/AccountPage.tsx": {
@@ -781,7 +741,7 @@
   },
   "client/src/features/auth/SignIn.test.tsx": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 2
     }
   },
   "client/src/features/auth/SignInPage.tsx": {
@@ -836,7 +796,7 @@
   },
   "client/src/features/backup/BackupPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 2
     }
   },
   "client/src/features/backup/BackupPage.tsx": {
@@ -861,7 +821,7 @@
   },
   "client/src/features/backup/banner/BackupBanner.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 9
     }
   },
   "client/src/features/backup/banner/BackupBanner.tsx": {
@@ -871,7 +831,7 @@
   },
   "client/src/features/backup/banner/dismissedFailure.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/backup/banner/useBackupBanner.ts": {
@@ -911,7 +871,7 @@
   },
   "client/src/features/board/BoardPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 66
+      "count": 23
     }
   },
   "client/src/features/board/BoardPage.tsx": {
@@ -921,7 +881,7 @@
   },
   "client/src/features/board/ProjectBoard.test.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 4
     }
   },
   "client/src/features/board/ProjectBoard.tsx": {
@@ -1101,7 +1061,7 @@
   },
   "client/src/features/board/useCardDrafts.test.tsx": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "client/src/features/board/useCardDrafts.ts": {
@@ -1136,12 +1096,12 @@
   },
   "client/src/features/editor/MixingDesk.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 5
     }
   },
   "client/src/features/editor/ProjectEditor.test.tsx": {
     "local/no-prose-comments": {
-      "count": 28
+      "count": 10
     }
   },
   "client/src/features/editor/ProjectEditor.tsx": {
@@ -1151,7 +1111,7 @@
   },
   "client/src/features/editor/PublishFlow.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 1
     }
   },
   "client/src/features/editor/api/cache.ts": {
@@ -1286,7 +1246,7 @@
   },
   "client/src/features/editor/logic/clock.ts": {
     "local/no-prose-comments": {
-      "count": 2
+      "count": 1
     }
   },
   "client/src/features/editor/logic/createFailure.ts": {
@@ -1346,7 +1306,7 @@
   },
   "client/src/features/hostAccess/KeyConnect.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 1
     }
   },
   "client/src/features/hostAccess/api/cache.ts": {
@@ -1396,7 +1356,7 @@
   },
   "client/src/features/hostAccess/components/CommandOutput.test.tsx": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "client/src/features/hostAccess/components/CommandOutput.tsx": {
@@ -1486,7 +1446,7 @@
   },
   "client/src/features/hostAccess/components/SshGrantGroup.test.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "client/src/features/hostAccess/components/SshGrantGroup.tsx": {
@@ -1566,17 +1526,17 @@
   },
   "client/src/features/inbox/InboxAccessEdit.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 6
     }
   },
   "client/src/features/inbox/InboxApprovals.test.tsx": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 9
     }
   },
   "client/src/features/inbox/InboxPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 65
+      "count": 20
     }
   },
   "client/src/features/inbox/InboxPage.tsx": {
@@ -1586,12 +1546,12 @@
   },
   "client/src/features/inbox/InboxRuleCards.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 8
     }
   },
   "client/src/features/inbox/InboxRuleConflicts.test.tsx": {
     "local/no-prose-comments": {
-      "count": 13
+      "count": 4
     }
   },
   "client/src/features/inbox/api/cache.ts": {
@@ -1861,12 +1821,12 @@
   },
   "client/src/features/lessons/HubSuggestions.test.tsx": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 9
     }
   },
   "client/src/features/lessons/api/suggestionCache.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/features/lessons/api/suggestionQueries.ts": {
@@ -1914,19 +1874,14 @@
       "count": 6
     }
   },
-  "client/src/features/library/AgentGroupItems.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/features/library/BoardAdmin.test.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/library/LibraryPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 37
+      "count": 12
     }
   },
   "client/src/features/library/LibraryPage.tsx": {
@@ -1966,7 +1921,7 @@
   },
   "client/src/features/library/agent/McpTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 3
     }
   },
   "client/src/features/library/agent/McpTab.tsx": {
@@ -1981,7 +1936,7 @@
   },
   "client/src/features/library/agent/ProjectsTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 2
     }
   },
   "client/src/features/library/agent/ProjectsTab.tsx": {
@@ -2011,7 +1966,7 @@
   },
   "client/src/features/library/api/cache.ts": {
     "local/no-prose-comments": {
-      "count": 30
+      "count": 29
     }
   },
   "client/src/features/library/api/http.tsx": {
@@ -2036,7 +1991,7 @@
   },
   "client/src/features/library/api/useLibrarySocket.test.tsx": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 3
     }
   },
   "client/src/features/library/api/useReconnectingSocket.ts": {
@@ -2186,12 +2141,12 @@
   },
   "client/src/features/mcpServers/McpOauthConnect.test.tsx": {
     "local/no-prose-comments": {
-      "count": 54
+      "count": 15
     }
   },
   "client/src/features/mcpServers/McpServersPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 21
+      "count": 2
     }
   },
   "client/src/features/mcpServers/McpServersPage.tsx": {
@@ -2336,17 +2291,17 @@
   },
   "client/src/features/notes/BudgetTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 9
     }
   },
   "client/src/features/notes/NoteCleanup.test.tsx": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 6
     }
   },
   "client/src/features/notes/NotesPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 17
+      "count": 7
     }
   },
   "client/src/features/notes/NotesPage.tsx": {
@@ -2541,7 +2496,7 @@
   },
   "client/src/features/org/OrgPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "client/src/features/org/OrgPage.tsx": {
@@ -2581,7 +2536,7 @@
   },
   "client/src/features/org/design/DesignView.test.tsx": {
     "local/no-prose-comments": {
-      "count": 60
+      "count": 30
     }
   },
   "client/src/features/org/design/DesignView.tsx": {
@@ -2706,7 +2661,7 @@
   },
   "client/src/features/org/running/RunningView.test.tsx": {
     "local/no-prose-comments": {
-      "count": 18
+      "count": 8
     }
   },
   "client/src/features/org/running/RunningView.tsx": {
@@ -2776,7 +2731,7 @@
   },
   "client/src/features/org/verifiers/VerifiersView.test.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 2
     }
   },
   "client/src/features/org/verifiers/VerifiersView.tsx": {
@@ -2796,7 +2751,7 @@
   },
   "client/src/features/pauseAll/components/PauseAllBar.test.tsx": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 3
     }
   },
   "client/src/features/pauseAll/components/PauseAllBar.tsx": {
@@ -2826,7 +2781,7 @@
   },
   "client/src/features/plan/PlanTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 2
     }
   },
   "client/src/features/plan/PlanTab.tsx": {
@@ -2909,14 +2864,9 @@
       "count": 2
     }
   },
-  "client/src/features/projects/EditorRail.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/features/projects/NeedsYou.test.tsx": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 4
     }
   },
   "client/src/features/projects/NewProjectDialog.tsx": {
@@ -2926,7 +2876,7 @@
   },
   "client/src/features/projects/NewProjectGroups.test.tsx": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 3
     }
   },
   "client/src/features/projects/PlansRail.tsx": {
@@ -2934,14 +2884,9 @@
       "count": 3
     }
   },
-  "client/src/features/projects/ProjectArtifacts.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 5
-    }
-  },
   "client/src/features/projects/ProjectCredentials.test.tsx": {
     "local/no-prose-comments": {
-      "count": 13
+      "count": 5
     }
   },
   "client/src/features/projects/ProjectCredentials.tsx": {
@@ -2961,7 +2906,7 @@
   },
   "client/src/features/projects/ProjectLibrary.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 5
     }
   },
   "client/src/features/projects/ProjectLibrary.tsx": {
@@ -2971,7 +2916,7 @@
   },
   "client/src/features/projects/ProjectOverview.test.tsx": {
     "local/no-prose-comments": {
-      "count": 26
+      "count": 7
     }
   },
   "client/src/features/projects/ProjectOverview.tsx": {
@@ -2981,22 +2926,22 @@
   },
   "client/src/features/projects/ProjectRail.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 10
     }
   },
   "client/src/features/projects/ProjectsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 31
+      "count": 8
     }
   },
   "client/src/features/projects/ProjectsPage.tsx": {
     "local/no-prose-comments": {
-      "count": 33
+      "count": 32
     }
   },
   "client/src/features/projects/RailTab.test.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 2
     }
   },
   "client/src/features/projects/RailTab.tsx": {
@@ -3041,12 +2986,7 @@
   },
   "client/src/features/projects/railPlacement.ts": {
     "local/no-prose-comments": {
-      "count": 18
-    }
-  },
-  "client/src/features/projects/readiness/ReadinessLine.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
+      "count": 17
     }
   },
   "client/src/features/projects/sections.ts": {
@@ -3066,12 +3006,12 @@
   },
   "client/src/features/pulls/PrProofPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 2
     }
   },
   "client/src/features/pulls/PullVerdictPush.test.tsx": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 2
     }
   },
   "client/src/features/pulls/api/pullListQueries.ts": {
@@ -3096,12 +3036,12 @@
   },
   "client/src/features/scheduler/JobListSwitch.test.tsx": {
     "local/no-prose-comments": {
-      "count": 19
+      "count": 7
     }
   },
   "client/src/features/scheduler/SchedulerFlow.test.tsx": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 7
     }
   },
   "client/src/features/scheduler/SchedulerPage.tsx": {
@@ -3111,7 +3051,7 @@
   },
   "client/src/features/scheduler/api/cache.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 5
     }
   },
   "client/src/features/scheduler/api/keys.ts": {
@@ -3130,11 +3070,6 @@
     }
   },
   "client/src/features/scheduler/components/ContextShare.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
-  "client/src/features/scheduler/components/DeleteJobDialog.test.tsx": {
     "local/no-prose-comments": {
       "count": 1
     }
@@ -3261,17 +3196,17 @@
   },
   "client/src/features/secrets/AccountDialog.test.tsx": {
     "local/no-prose-comments": {
-      "count": 34
+      "count": 11
     }
   },
   "client/src/features/secrets/ImportDialog.test.tsx": {
     "local/no-prose-comments": {
-      "count": 17
+      "count": 4
     }
   },
   "client/src/features/secrets/SecretsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 60
+      "count": 21
     }
   },
   "client/src/features/secrets/SecretsPage.tsx": {
@@ -3281,7 +3216,7 @@
   },
   "client/src/features/secrets/ServiceVariables.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 3
     }
   },
   "client/src/features/secrets/api/cache.ts": {
@@ -3406,12 +3341,12 @@
   },
   "client/src/features/services/ProjectServices.test.tsx": {
     "local/no-prose-comments": {
-      "count": 65
+      "count": 26
     }
   },
   "client/src/features/services/ServicesPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 45
+      "count": 10
     }
   },
   "client/src/features/services/ServicesPage.tsx": {
@@ -3436,7 +3371,7 @@
   },
   "client/src/features/services/api/startLogs.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 1
     }
   },
   "client/src/features/services/api/startLogs.ts": {
@@ -3596,82 +3531,62 @@
   },
   "client/src/features/sessions/AgentPaneFilter.test.tsx": {
     "local/no-prose-comments": {
-      "count": 24
-    }
-  },
-  "client/src/features/sessions/AgentPaneObservers.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
+      "count": 18
     }
   },
   "client/src/features/sessions/HandOff.test.tsx": {
     "local/no-prose-comments": {
-      "count": 5
-    }
-  },
-  "client/src/features/sessions/PausingChip.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
-  "client/src/features/sessions/QueuedForceSend.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
+      "count": 4
     }
   },
   "client/src/features/sessions/SessionAccount.test.tsx": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 2
     }
   },
   "client/src/features/sessions/SessionArtifacts.test.tsx": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "client/src/features/sessions/SessionFiles.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 5
     }
   },
   "client/src/features/sessions/SessionImages.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
-    }
-  },
-  "client/src/features/sessions/SessionListDots.test.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/sessions/SessionListLive.test.tsx": {
     "local/no-prose-comments": {
-      "count": 2
+      "count": 1
     }
   },
   "client/src/features/sessions/SessionQuestion.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 5
     }
   },
   "client/src/features/sessions/SessionResort.test.tsx": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 3
     }
   },
   "client/src/features/sessions/SessionStream.test.tsx": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 13
     }
   },
   "client/src/features/sessions/SessionsListRoots.test.tsx": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "client/src/features/sessions/SessionsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 64
+      "count": 45
     }
   },
   "client/src/features/sessions/SessionsPage.tsx": {
@@ -3686,7 +3601,7 @@
   },
   "client/src/features/sessions/api/images.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 4
     }
   },
   "client/src/features/sessions/api/queries.ts": {
@@ -3716,7 +3631,7 @@
   },
   "client/src/features/sessions/api/useSessionSocket.test.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/sessions/api/useSessionSocket.ts": {
@@ -3841,7 +3756,7 @@
   },
   "client/src/features/sessions/contents/Contents.test.tsx": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 6
     }
   },
   "client/src/features/sessions/contents/ContentsMenu.tsx": {
@@ -3906,7 +3821,7 @@
   },
   "client/src/features/sessions/logic/filterTree.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 10
     }
   },
   "client/src/features/sessions/logic/imageLayout.ts": {
@@ -4066,7 +3981,7 @@
   },
   "client/src/features/settings/SettingsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 5
     }
   },
   "client/src/features/settings/SettingsPage.tsx": {
@@ -4126,17 +4041,17 @@
   },
   "client/src/features/toolchains/MissingToolchainStrip.test.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 3
     }
   },
   "client/src/features/toolchains/ProjectToolchains.test.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 7
     }
   },
   "client/src/features/toolchains/ToolchainsPage.test.tsx": {
     "local/no-prose-comments": {
-      "count": 20
+      "count": 9
     }
   },
   "client/src/features/toolchains/ToolchainsPage.tsx": {
@@ -4426,7 +4341,7 @@
   },
   "scripts/services-smoke.ts": {
     "local/no-prose-comments": {
-      "count": 18
+      "count": 17
     }
   },
   "server/database/admin.ts": {
@@ -5651,7 +5566,7 @@
   },
   "server/migration-tests/chain.migration.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 3
     }
   },
   "server/migration-tests/db.ts": {
@@ -5681,142 +5596,142 @@
   },
   "server/migration-tests/steps/10-usage.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/100-plan-limit-reports.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/101-tool-calls.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 1
     }
   },
   "server/migration-tests/steps/102-hub-suggestions.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 2
     }
   },
   "server/migration-tests/steps/103-host-commands.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 3
     }
   },
   "server/migration-tests/steps/104-servers.ts": {
     "local/no-prose-comments": {
-      "count": 14
+      "count": 5
     }
   },
   "server/migration-tests/steps/105-ssh-access.ts": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 8
     }
   },
   "server/migration-tests/steps/106-ssh-access-requests.ts": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 8
     }
   },
   "server/migration-tests/steps/107-host-command-jobs.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 2
     }
   },
   "server/migration-tests/steps/108-ssh-access-level.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/109-ssh-access-until.ts": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 6
     }
   },
   "server/migration-tests/steps/111-ssh-access-until-shown.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 4
     }
   },
   "server/migration-tests/steps/112-rules-sync.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 1
     }
   },
   "server/migration-tests/steps/113-agent-max-turns.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/116-session-sent-for-task.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "server/migration-tests/steps/117-session-replaced-by.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "server/migration-tests/steps/118-image-forwards.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 4
     }
   },
   "server/migration-tests/steps/119-session-paused-by.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/120-global-max-turns.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/121-artifacts.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 4
     }
   },
   "server/migration-tests/steps/122-artifact-boards.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 5
     }
   },
   "server/migration-tests/steps/123-artifact-frames.ts": {
     "local/no-prose-comments": {
-      "count": 14
+      "count": 6
     }
   },
   "server/migration-tests/steps/124-artifact-frame-layout.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/125-users-all-paused.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/126-session-holds.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/127-agent-board-admin.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/128-session-original-brief.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 2
     }
   },
   "server/migration-tests/steps/129-mcp-servers.ts": {
     "local/no-prose-comments": {
-      "count": 13
+      "count": 5
     }
   },
   "server/migration-tests/steps/13-project-tags.ts": {
@@ -5826,52 +5741,52 @@
   },
   "server/migration-tests/steps/130-retire-subagents-of-retired-leads.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/131-org-groups.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 1
     }
   },
   "server/migration-tests/steps/132-held-messages.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/133-auto-name-sessions.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/134-session-replaces.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "server/migration-tests/steps/135-toolchain-requests.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/136-adopt-env-settings.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/137-backup-settings.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 1
     }
   },
   "server/migration-tests/steps/138-backup-progress.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/139-audit-fields.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 1
     }
   },
   "server/migration-tests/steps/14-agent-projects.ts": {
@@ -5881,92 +5796,92 @@
   },
   "server/migration-tests/steps/140-resource-samples.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 2
     }
   },
   "server/migration-tests/steps/141-plan-status-from-cards.ts": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 3
     }
   },
   "server/migration-tests/steps/142-scheduled-jobs.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 5
     }
   },
   "server/migration-tests/steps/143-library-change-authors.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 2
     }
   },
   "server/migration-tests/steps/144-lesson-applied-by.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/145-library-change-author-entries.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 2
     }
   },
   "server/migration-tests/steps/146-mcp-oauth.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/147-git-approval-workflow-dispatch.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/148-mcp-oauth-connect.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "server/migration-tests/steps/149-org-group-projects.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/150-mcp-over-ssh.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 3
     }
   },
   "server/migration-tests/steps/151-session-files.ts": {
     "local/no-prose-comments": {
-      "count": 13
+      "count": 6
     }
   },
   "server/migration-tests/steps/152-session-file-sources.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 3
     }
   },
   "server/migration-tests/steps/153-proof-media.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 5
     }
   },
   "server/migration-tests/steps/154-repo-linked-frames.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 3
     }
   },
   "server/migration-tests/steps/156-pr-door-verdicts.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "server/migration-tests/steps/159-session-pulls.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "server/migration-tests/steps/160-git-approval-merge-gate.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/161-door-verdict-not-ready.ts": {
@@ -5979,64 +5894,59 @@
       "count": 3
     }
   },
-  "server/migration-tests/steps/164-project-required-checks.ts": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
   "server/migration-tests/steps/166-drop-session-owner-reply.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/168-retire-observers-of-retired-chats.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/17-session-owners.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 4
     }
   },
   "server/migration-tests/steps/18-rule-content-tokens.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 4
     }
   },
   "server/migration-tests/steps/19-session-rule-injections.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 1
     }
   },
   "server/migration-tests/steps/20-rule-embeddings.ts": {
     "local/no-prose-comments": {
-      "count": 2
+      "count": 1
     }
   },
   "server/migration-tests/steps/21-model-calls.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 4
     }
   },
   "server/migration-tests/steps/22-drop-rule-embeddings.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/23-session-parents.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 3
     }
   },
   "server/migration-tests/steps/24-hub-settings.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/25-roles.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 2
     }
   },
   "server/migration-tests/steps/26-agent-roles.ts": {
@@ -6056,7 +5966,7 @@
   },
   "server/migration-tests/steps/29-agent-rule-exclusions.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "server/migration-tests/steps/30-agent-runbook-exclusions.ts": {
@@ -6066,192 +5976,192 @@
   },
   "server/migration-tests/steps/31-project-status.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 1
     }
   },
   "server/migration-tests/steps/32-session-message-json.ts": {
     "local/no-prose-comments": {
-      "count": 14
+      "count": 7
     }
   },
   "server/migration-tests/steps/33-session-requests.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/34-runs.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 2
     }
   },
   "server/migration-tests/steps/35-org-chart.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 4
     }
   },
   "server/migration-tests/steps/38-session-granted-hub-tools.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 2
     }
   },
   "server/migration-tests/steps/39-session-brief-mode.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/40-agent-description.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 2
     }
   },
   "server/migration-tests/steps/41-library-edited-at.ts": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 6
     }
   },
   "server/migration-tests/steps/42-session-message-sender.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 4
     }
   },
   "server/migration-tests/steps/43-session-paused.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 2
     }
   },
   "server/migration-tests/steps/44-session-handed-over.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 2
     }
   },
   "server/migration-tests/steps/45-session-no-project.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 2
     }
   },
   "server/migration-tests/steps/46-org-line-closing-checklist.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 2
     }
   },
   "server/migration-tests/steps/47-account-plan-limits.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 2
     }
   },
   "server/migration-tests/steps/48-org-owner-lines.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 3
     }
   },
   "server/migration-tests/steps/49-org-several-leaders.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 4
     }
   },
   "server/migration-tests/steps/50-library-changes.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 2
     }
   },
   "server/migration-tests/steps/51-library-change-roles.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 2
     }
   },
   "server/migration-tests/steps/52-task-board.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 1
     }
   },
   "server/migration-tests/steps/53-library-change-deletes.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/54-task-date-file-triggers.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 3
     }
   },
   "server/migration-tests/steps/55-project-description.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/56-library-change-projects.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/57-library-change-org.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/58-session-delivered-library.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/59-drop-library-edited-at.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/6-agent-rules.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "server/migration-tests/steps/60-session-retired.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/61-session-context-nudged.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/62-planning-foundation.ts": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 3
     }
   },
   "server/migration-tests/steps/63-plan-sessions.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 1
     }
   },
   "server/migration-tests/steps/64-queue-when-ready.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/65-project-library.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/66-task-checks.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 1
     }
   },
   "server/migration-tests/steps/67-task-plan-session.ts": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 6
     }
   },
   "server/migration-tests/steps/68-task-backbrief.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 1
     }
   },
   "server/migration-tests/steps/69-secrets.ts": {
     "local/no-prose-comments": {
-      "count": 17
+      "count": 4
     }
   },
   "server/migration-tests/steps/7-agent-runbooks.ts": {
@@ -6261,152 +6171,152 @@
   },
   "server/migration-tests/steps/70-session-pinned-account.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/migration-tests/steps/71-worktrees.ts": {
     "local/no-prose-comments": {
-      "count": 16
+      "count": 6
     }
   },
   "server/migration-tests/steps/72-run-error-kind.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 2
     }
   },
   "server/migration-tests/steps/73-drop-execution-gates.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 3
     }
   },
   "server/migration-tests/steps/74-project-hub-checkout.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/75-services.ts": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 1
     }
   },
   "server/migration-tests/steps/76-service-attachments.ts": {
     "local/no-prose-comments": {
-      "count": 40
+      "count": 22
     }
   },
   "server/migration-tests/steps/77-run-error-service.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/78-plain-variables.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 6
     }
   },
   "server/migration-tests/steps/79-git-approvals.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 2
     }
   },
   "server/migration-tests/steps/80-toolchains.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 1
     }
   },
   "server/migration-tests/steps/81-task-execution.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/82-verifiers.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/83-plan-aar.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/84-plan-intent-reading.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/85-editor-settings.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/86-owner-worktrees.ts": {
     "local/no-prose-comments": {
-      "count": 12
+      "count": 4
     }
   },
   "server/migration-tests/steps/87-auth-sessions.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 2
     }
   },
   "server/migration-tests/steps/88-session-images.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 2
     }
   },
   "server/migration-tests/steps/89-service-database-users.ts": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 5
     }
   },
   "server/migration-tests/steps/90-lesson-dispatch.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/91-growth-plans.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/92-drop-org-spend-cap.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "server/migration-tests/steps/93-plans-need-project.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 1
     }
   },
   "server/migration-tests/steps/94-plan-approval.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 1
     }
   },
   "server/migration-tests/steps/95-session-questions.ts": {
     "local/no-prose-comments": {
-      "count": 7
+      "count": 1
     }
   },
   "server/migration-tests/steps/96-own-instances.ts": {
     "local/no-prose-comments": {
-      "count": 14
+      "count": 3
     }
   },
   "server/migration-tests/steps/97-notes.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 3
     }
   },
   "server/migration-tests/steps/98-model-call-notes.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 1
     }
   },
   "server/migration-tests/steps/99-note-cleanups.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 1
     }
   },
   "server/modules/artifacts/artifacts.ts": {
@@ -7168,7 +7078,7 @@
       "count": 1
     },
     "local/no-prose-comments": {
-      "count": 33
+      "count": 32
     }
   },
   "server/modules/claude/toolGroups/agentsBlock.ts": {
@@ -7492,7 +7402,7 @@
   },
   "server/modules/claude/tools/planning.ts": {
     "boundaries/module-boundaries": {
-      "count": 3
+      "count": 2
     },
     "local/no-prose-comments": {
       "count": 10
@@ -8039,7 +7949,7 @@
   },
   "server/modules/github/client.ts": {
     "local/no-prose-comments": {
-      "count": 26
+      "count": 25
     }
   },
   "server/modules/github/usageLog.ts": {
@@ -8454,7 +8364,7 @@
   },
   "server/modules/mcp/imageBlocks.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 8
     }
   },
   "server/modules/mcp/oauthConnect.ts": {
@@ -8881,7 +8791,7 @@
   },
   "server/modules/planning/steps.ts": {
     "local/no-prose-comments": {
-      "count": 2
+      "count": 1
     }
   },
   "server/modules/planning/strategicCommit.ts": {
@@ -9424,7 +9334,7 @@
       "count": 1
     },
     "local/no-prose-comments": {
-      "count": 31
+      "count": 23
     }
   },
   "server/modules/secrets/userRedactor.ts": {
@@ -9978,10 +9888,10 @@
   },
   "server/modules/sessions/hubMessage.ts": {
     "boundaries/module-boundaries": {
-      "count": 5
+      "count": 4
     },
     "local/no-prose-comments": {
-      "count": 55
+      "count": 41
     }
   },
   "server/modules/sessions/hubNoteCleanup.ts": {
@@ -10173,7 +10083,7 @@
       "count": 6
     },
     "local/no-prose-comments": {
-      "count": 14
+      "count": 12
     }
   },
   "server/modules/sessions/pause.ts": {
@@ -10333,7 +10243,7 @@
   },
   "server/modules/sessions/sessionOrder.ts": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "server/modules/sessions/sessionPlace.ts": {
@@ -10381,7 +10291,7 @@
       "count": 8
     },
     "local/no-prose-comments": {
-      "count": 11
+      "count": 8
     }
   },
   "server/modules/sessions/sshJobs.ts": {

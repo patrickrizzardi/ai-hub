@@ -6,9 +6,7 @@ import Account from '../../database/models/Account';
 import Project from '../../database/models/Project';
 import Secret from '../../database/models/Secret';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
-import { plainValues } from './plainValues';
 import { lockProjectEnv, serviceVariableHolding } from './projectEnvNames';
-import type { SecretAttributes } from '../../database/models/Secret';
 import {
   ENV_NAME_PATTERN,
   GIT_SECRET_NAME,
@@ -17,20 +15,27 @@ import {
   SecretListQuerySchema,
   SecretPatchSchema,
 } from '../../../shared/validation/Secret';
-import type {
-  ListedSecretKind,
-  SecretKind,
-  SecretTestResult,
-  SecretUser,
-  SecretView,
-} from '../../../shared/validation/Secret';
-import { publishRowUpdated } from '../library/rowUpdated';
+import type { SecretKind, SecretTestResult, SecretView } from '../../../shared/validation/Secret';
+import { publishRow } from '../library/rowUpdated';
 import { activeKeyring, open, seal, SecretOpenError } from './crypto';
 import { SecretsError, unreadableSecretMessage } from './errors';
 import { guarded } from './guarded';
 import { recordEvents } from './events';
 import type { EventInput } from './events';
 import { githubCheck } from './github';
+import {
+  githubProjects,
+  iso,
+  oneSecretView,
+  plainRow,
+  secretViews,
+  VIEW_ATTRIBUTES,
+} from './secretViews';
+import type { SecretRow } from './secretViews';
+import { findOwned } from '../findOwned';
+
+export { plainRow, secretViews, viewOf, VIEW_ATTRIBUTES } from './secretViews';
+export type { SecretRow } from './secretViews';
 
 /*
  * The secrets store: every way to write a secret, list what is stored, and read one value back.
@@ -57,117 +62,7 @@ import { githubCheck } from './github';
  * one an account runs on.
  */
 
-const DAY_MS = 86_400_000;
 const MAX_NAMED = 5;
-
-// Every column but the sealed value and its key version.
-export const VIEW_ATTRIBUTES: Array<keyof SecretAttributes> = [
-  'id',
-  'userId',
-  'kind',
-  'name',
-  'multiline',
-  'plain',
-  'projectId',
-  'envName',
-  'expiresAt',
-  'lastUsedAt',
-  'testedAt',
-  'testResult',
-  'createdAt',
-  'updatedAt',
-];
-
-export type SecretRow = Omit<SecretAttributes, 'ciphertext' | 'nonce' | 'keyVersion'>;
-
-const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
-
-// A service, server, mcp or webhook secret is never listed or shown (Secret.ts); a view of one is a
-// bug, refused here.
-const listedKind = (kind: SecretKind): ListedSecretKind => {
-  if (kind === 'service' || kind === 'server' || kind === 'mcp' || kind === 'webhook') {
-    throw new Error(`A ${kind} secret has no view`);
-  }
-  return kind;
-};
-
-// `shown` is the opened value of a plain variable (plainValues.ts); a secret's view never carries
-// one, whatever is passed.
-export const viewOf = (
-  secret: SecretRow,
-  usedBy: Array<SecretUser>,
-  shown: string | null,
-  now: Date = new Date(),
-): SecretView => {
-  const expiresIn = secret.expiresAt === null ? null : secret.expiresAt.getTime() - now.getTime();
-  return {
-    id: secret.id,
-    kind: listedKind(secret.kind),
-    name: secret.name,
-    projectId: secret.projectId,
-    envName: secret.envName,
-    multiline: secret.multiline,
-    plain: secret.plain,
-    value: secret.plain ? shown : null,
-    status: expiresIn !== null && expiresIn <= 0 ? 'expired' : 'saved',
-    expiresAt: iso(secret.expiresAt),
-    expiresInDays: expiresIn === null ? null : Math.ceil(expiresIn / DAY_MS),
-    lastUsedAt: iso(secret.lastUsedAt),
-    testedAt: iso(secret.testedAt),
-    testResult: secret.testResult,
-    usedBy,
-    createdAt: secret.createdAt.toISOString(),
-    updatedAt: secret.updatedAt.toISOString(),
-  };
-};
-
-// The projects a user's GitHub token serves (their clone and their git tools): every project with
-// a GitHub address.
-const githubProjects = async (
-  userId: number,
-  transaction?: Transaction,
-): Promise<Array<SecretUser>> =>
-  (
-    await Project.findAll({
-      where: { userId, githubUrl: { [Op.ne]: null } },
-      attributes: ['id', 'name'],
-      order: [['name', 'ASC']],
-      ...(transaction === undefined ? {} : { transaction }),
-    })
-  ).map(({ id, name }) => ({ type: 'project' as const, id, name }));
-
-/*
- * The views of a user's secrets, each with what uses it and a plain variable's value, in three
- * queries at most. Given the transaction that wrote the rows, it reads them as that transaction sees
- * them.
- */
-export const secretViews = async (
-  userId: number,
-  rows: ReadonlyArray<SecretRow>,
-  transaction?: Transaction,
-): Promise<Array<SecretView>> => {
-  const modelIds = rows.filter((row) => row.kind === 'model').map((row) => row.id);
-  const accounts =
-    modelIds.length === 0
-      ? []
-      : await Account.findAll({
-          where: { userId, secretId: modelIds },
-          attributes: ['id', 'name', 'secretId'],
-          ...(transaction === undefined ? {} : { transaction }),
-        });
-  const clones = rows.some((row) => row.kind === 'git')
-    ? await githubProjects(userId, transaction)
-    : [];
-  const values = await plainValues(userId, rows, transaction);
-  const now = new Date();
-  return rows.map((row) => {
-    if (row.kind === 'git') return viewOf(row, clones, null, now);
-    const account = accounts.find((candidate) => candidate.secretId === row.id);
-    const usedBy: Array<SecretUser> =
-      account === undefined ? [] : [{ type: 'account', id: account.id, name: account.name }];
-    return viewOf(row, usedBy, values.get(row.id) ?? null, now);
-  });
-};
 
 export const eventOf = (
   secret: SecretRow,
@@ -188,8 +83,11 @@ export const findOwnProject = async (
   projectId: number,
   transaction: Transaction,
 ): Promise<Project> => {
-  const project = await Project.findOne({ where: { id: projectId, userId }, transaction });
-  if (project === null) throw new SecretsError('No such project', 'notFound');
+  const project = await findOwned(
+    Project,
+    { id: projectId, userId, transaction },
+    () => new SecretsError('No such project', 'notFound'),
+  );
   return project;
 };
 
@@ -292,11 +190,6 @@ export const replaceValue = async (
     { transaction },
   );
 
-export const plainRow = (secret: Secret): SecretRow => {
-  const { ciphertext: _c, nonce: _n, keyVersion: _k, ...row } = secret.get({ plain: true });
-  return row;
-};
-
 export const listSecrets = async (userId: number, query: unknown): Promise<Array<SecretView>> => {
   const { kind, projectId } = v.parse(SecretListQuerySchema, query ?? {});
   const rows = await Secret.findAll({
@@ -316,12 +209,6 @@ export const listSecrets = async (userId: number, query: unknown): Promise<Array
     userId,
     rows.map((row) => row.get({ plain: true })),
   );
-};
-
-const oneView = async (userId: number, secret: Secret): Promise<SecretView> => {
-  const [view] = await secretViews(userId, [plainRow(secret)]);
-  if (view === undefined) throw new Error('A secret had no view');
-  return view;
 };
 
 const refuseModel = (input: unknown): void => {
@@ -367,7 +254,7 @@ export const createSecret = async (userId: number, input: unknown): Promise<Secr
       return created;
     }),
   );
-  return oneView(userId, secret);
+  return oneSecretView(userId, secret);
 };
 
 const renameRefusal = (kind: SecretKind): string | null => {
@@ -438,7 +325,7 @@ export const updateSecret = async (
       return row;
     }),
   );
-  return oneView(userId, secret);
+  return oneSecretView(userId, secret);
 };
 
 const namesOf = (users: ReadonlyArray<{ name: string }>): string => {
@@ -514,11 +401,7 @@ const whereOf = (userId: number, lookup: SecretLookup): Record<string, unknown> 
 
 const stampedPush = async (userId: number, secret: Secret): Promise<void> => {
   try {
-    publishRowUpdated(userId, {
-      type: 'rowUpdated',
-      kind: 'secret',
-      row: await oneView(userId, secret),
-    });
+    publishRow(userId, 'secret', await oneSecretView(userId, secret));
   } catch (error) {
     console.error(`Pushing secret ${secret.id} after a read failed`, error);
   }
@@ -655,7 +538,7 @@ export const projectEnvironment = async (
       used.map((row) => ({ ...plainRow(row), lastUsedAt: now })),
     );
     for (const view of views) {
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'secret', row: view });
+      publishRow(userId, 'secret', view);
     }
   } catch (error) {
     console.error(`Pushing the secrets of project ${projectId} after a read failed`, error);
@@ -692,8 +575,11 @@ export const oneTestAtATime = async <T>(
  * Test while one runs is a 'conflict'.
  */
 export const testSecret = async (userId: number, id: number): Promise<SecretView> => {
-  const secret = await Secret.findOne({ where: { id, userId } });
-  if (secret === null) throw new SecretsError('No such secret', 'notFound');
+  const secret = await findOwned(
+    Secret,
+    { id, userId },
+    () => new SecretsError('No such secret', 'notFound'),
+  );
   if (secret.kind !== 'git') {
     throw new SecretsError(
       'Only the GitHub token has a Test here; a Claude token is tested on its account (POST /api/v1/accounts/:id/test)',
@@ -746,5 +632,5 @@ const recordTest = async (
       return row;
     }),
   );
-  return oneView(userId, tested);
+  return oneSecretView(userId, tested);
 };

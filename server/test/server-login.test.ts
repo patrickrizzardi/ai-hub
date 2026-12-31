@@ -170,10 +170,7 @@ const failedWith = (connection: ServerConnection | null, kind: string): void => 
 };
 
 describe('Set key, with the host key confirmed,', () => {
-  // High tier (data the server stores about the login). Bug caught: a set key that seals and stops
-  // (loginUid never stored), a uid stored or answered as text, a connection through anything but the
-  // pinned key and the admin's address policy, or an answer that omits the saved row.
-  test('logs in once, stores the login uid and answers it with the full row', async () => {
+  test("High: logs in once, stores the login uid and answers it with the full row (bug: a set key that seals and stops (loginUid never stored), a uid stored or answered as text, a connection through anything but the pinned key and the admin's address policy, or an answer that omits the saved row)", async () => {
     const server = await addServer();
     const answer = await setKey(server);
     expect(answer.connection).toEqual({ ok: true, uid: adminUid(), root: adminUid() === 0 });
@@ -185,9 +182,7 @@ describe('Set key, with the host key confirmed,', () => {
     expect(await stored(server)).toEqual({ ...row, updatedAt: expect.any(String) });
   });
 
-  // High tier (advice, not a gate). Bug caught: a uid 0 login refused or left unstored as a
-  // failure, or `root` true for any other uid.
-  test('flags uid 0 as root advice and still connects and stores it', async () => {
+  test('High: flags uid 0 as root advice and still connects and stores it (bug: a uid 0 login refused or left unstored as a failure, or `root` true for any other uid)', async () => {
     const server = await addServer();
     const answered = await rootAnswer('0');
     try {
@@ -205,11 +200,7 @@ describe('Set key, with the host key confirmed,', () => {
 });
 
 describe('Set key, with no host key confirmed,', () => {
-  // High tier (the confirm is the only check against a man in the middle). Bug caught: a set key
-  // that connects (or pins) before the person has seen the fingerprint, an offer whose fingerprint is
-  // not the server's, a confirm that pins a key the person did not see, or one that pins and does
-  // not log in.
-  test('offers the fetched host key, then Confirm and connect pins it, logs in and stores the uid', async () => {
+  test("High: offers the fetched host key, then Confirm and connect pins it, logs in and stores the uid (bug: a set key that connects (or pins) before the person has seen the fingerprint, an offer whose fingerprint is not the server's, a confirm that pins a key the person did not see, or one that pins and does not log in)", async () => {
     const server = await addServer({ hostKey: false });
     const offered = await setKey(server);
     const [type, base64] = fixtures.hostKey.split(' ');
@@ -244,8 +235,6 @@ describe('Set key, with no host key confirmed,', () => {
     expect(await stored(server)).toMatchObject({ hostKey: fixtures.hostKey, loginUid: adminUid() });
   });
 
-  // High tier. Bug caught: a failed host-key fetch that undoes the key or answers an error that
-  // hides the saved key; a fetch that skips the address policy.
   const unfetchable: Array<[string, () => Setup, string, string]> = [
     [
       'nothing listens at the address',
@@ -261,7 +250,7 @@ describe('Set key, with no host key confirmed,', () => {
     ],
   ];
   for (const [name, setup, kind, words] of unfetchable) {
-    test(`names the failure and keeps the key when ${name}`, async () => {
+    test(`High: names the failure and keeps the key when ${name} (bug: a failed host-key fetch that undoes the key or answers an error that hides the saved key; a fetch that skips the address policy)`, async () => {
       const server = await addServer(setup());
       const answer = await setKey(server);
       failedWith(answer.connection, kind);
@@ -274,10 +263,7 @@ describe('Set key, with no host key confirmed,', () => {
 });
 
 describe('A login that fails', () => {
-  // High tier (a failed connection must not lose the person's key). Bug caught: a refusal that
-  // throws (no key kept, a 502 the dialog cannot read), that is not named, or that rolls the sealed
-  // key back; a stranger's key that logs in.
-  test('is named refused and keeps the saved key', async () => {
+  test("High: is named refused and keeps the saved key (bug: a refusal that throws (no key kept, a 502 the dialog cannot read), that is not named, or that rolls the sealed key back; a stranger's key that logs in)", async () => {
     const server = await addServer();
     const answer = await setKey(server, fixtures.keys.stranger);
     failedWith(answer.connection, 'refused');
@@ -290,18 +276,14 @@ describe('A login that fails', () => {
     expect((await setKey(server)).connection).toMatchObject({ ok: true });
   });
 
-  // High tier. Bug caught: a login that lands in a forced command (the observe key) and is taken
-  // for a uid, or a uid read from output that is not a number.
-  test('is named refused when the server does not run `id -u`, and stores no uid', async () => {
+  test('High: is named refused when the server does not run `id -u`, and stores no uid (bug: a login that lands in a forced command (the observe key) and is taken for a uid, or a uid read from output that is not a number)', async () => {
     const server = await addServer();
     const answer = await setKey(server, fixtures.keys.observe);
     failedWith(answer.connection, 'refused');
     expect(answer.loginUid).toBeNull();
   });
 
-  // High tier (the pin is what the person trusted). Bug caught: a login that goes on with a
-  // different host key from the pinned one, or one that leaves the pin confirmed after the change.
-  test('is named hostKeyChanged when the server presents another key, and withdraws the confirmation', async () => {
+  test('High: is named hostKeyChanged when the server presents another key, and withdraws the confirmation (bug: a login that goes on with a different host key from the pinned one, or one that leaves the pin confirmed after the change)', async () => {
     const server = await addServer({ hostKey: 'other' });
     const answer = await setKey(server);
     failedWith(answer.connection, 'hostKeyChanged');
@@ -312,10 +294,7 @@ describe('A login that fails', () => {
     expect(after.loginUid).toBeNull();
   });
 
-  // High tier (the address policy applies as for the tool). Bug caught: a login that skips the
-  // policy (the loopback address reached by an ordinary user), or an answer that shows the blocked
-  // address to a user who is not the admin.
-  test('is named blockedAddress for a user the policy keeps from the address, and keeps the key', async () => {
+  test('High: is named blockedAddress for a user the policy keeps from the address, and keeps the key (bug: a login that skips the policy (the loopback address reached by an ordinary user), or an answer that shows the blocked address to a user who is not the admin)', async () => {
     const server = await addServer({ user: ordinary });
     const answer = await setKey(server);
     failedWith(answer.connection, 'blockedAddress');
@@ -323,9 +302,7 @@ describe('A login that fails', () => {
     expect(answer.hasKey).toBe(true);
   });
 
-  // High tier. Bug caught: an unreachable server reported as a refusal (or thrown), a Confirm and
-  // connect that undoes the pin, or drops the key, when its login fails.
-  test('is named unreachable, and a failed Confirm and connect keeps the pin', async () => {
+  test('High: is named unreachable, and a failed Confirm and connect keeps the pin (bug: an unreachable server reported as a refusal (or thrown), a Confirm and connect that undoes the pin, or drops the key, when its login fails)', async () => {
     // the sshd answers the host key fetch and then stops accepting connections, so the login after
     // the pin finds nothing listening
     const fingerprint = fingerprintOf(Buffer.from(fixtures.hostKey.split(' ')[1] ?? '', 'base64'));
@@ -348,9 +325,7 @@ describe('A login that fails', () => {
     expect(await stored(server)).toMatchObject({ hostKey: fixtures.hostKey, loginUid: null });
   });
 
-  // High tier. Bug caught: a timeout of the login that is thrown or named another way; and a
-  // switched-off SSH that fails the whole key save (the key must stay, the reason be shown).
-  test('is named timeout, and a switched-off SSH is named notConfigured, each keeping the key', async () => {
+  test('High: is named timeout, and a switched-off SSH is named notConfigured, each keeping the key (bug: a timeout of the login that is thrown or named another way; and a switched-off SSH that fails the whole key save (the key must stay, the reason be shown))', async () => {
     // a server that accepts the connection and never speaks; the login's own 20 seconds run out at
     // once instead of being waited for
     const silent = Bun.listen({
@@ -383,9 +358,7 @@ describe('A login that fails', () => {
 });
 
 describe('Input and ownership', () => {
-  // High tier (untrusted input, authorization). Bug caught: an unreadable key that is sealed or
-  // connected with before it is refused, another user's server reached through either route.
-  test('an unreadable key is refused before anything is saved or connected, and another user is refused', async () => {
+  test("High: an unreadable key is refused before anything is saved or connected, and another user is refused (bug: an unreadable key that is sealed or connected with before it is refused, another user's server reached through either route)", async () => {
     const server = await addServer();
     const bad = await h.api(server.user, 'PUT', `${api}/servers/${server.id}/key`, {
       privateKey: 'not a key',

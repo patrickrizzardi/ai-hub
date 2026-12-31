@@ -121,14 +121,7 @@ const archiveAndRestore = async (user: User): Promise<void> => {
   await screen.findByRole('row', { name: mine });
 };
 
-// Medium tier (the Notes page's one user flow), the network mocked at the HTTP boundary. Catches:
-// the list not opening on the notes that need a look (oldest confirmation first, flagged at 90
-// days); a create that accepts a bare "Read when" or sends the line without its prefix; an edit
-// whose draft is overwritten by a refetch; a 409 that loses what the owner typed, defaults to the
-// other side, or saves from the old version; an archive that asks for confirmation or cannot be
-// undone; an archived note that cannot be restored.
-// Liveness timeout, 10x the 0.65 s run alone: a long four-phase flow, all rendering and typing, no waits.
-test('the owner reads the list, creates a note, edits through a conflict, and archives and restores one', async () => {
+test('Medium: the owner reads the list, creates a note, edits through a conflict, and archives and restores one (bug: the list not opening on the notes that need a look (oldest confirmation first, flagged at 90 days); a create that accepts a bare "Read when" or sends the line without its prefix; an edit whose draft is overwritten by a refetch; a 409 that loses what the owner typed, defaults to the other side, or saves from the old version; an archive that asks for confirmation or cannot be undone; an archived note that cannot be restored. Liveness timeout, 10x the 0.65 s run alone: a long four-phase flow, all rendering and typing, no waits)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeNotesServer(seed());
   const clients: Array<QueryClient> = [];
@@ -144,10 +137,7 @@ test('the owner reads the list, creates a note, edits through a conflict, and ar
   await archiveAndRestore(user);
 });
 
-// Medium tier. Catches: a failed background re-read of the list (the hub briefly down when the
-// window regains focus) closing the open edit form, so the owner loses what they typed, and
-// replacing the list they were using with "Couldn't load notes".
-test('a failed re-read keeps the list and the open edit draft, and says it could not refresh', async () => {
+test('Medium: a failed re-read keeps the list and the open edit draft, and says it could not refresh (bug: a failed background re-read of the list (the hub briefly down when the window regains focus) closing the open edit form, so the owner loses what they typed, and replacing the list they were using with "Couldn\'t load notes")', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeNotesServer(seed());
   const clients: Array<QueryClient> = [];

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { assertNever } from '@/lib/assertNever';
-import { plural } from '@/lib/plural';
+import { plural } from '@/lib/words';
 
 import type { BulkNotice } from '../logic/bulkRetire';
 import type { BulkPhase } from '../useBulkRetireFlow';

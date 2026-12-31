@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type {
   MachineLive,
   ProjectLive,
@@ -170,7 +171,7 @@ export const sessionBreakdown = (live: ResourceUsageLive): string => {
     return 'None running';
   }
   const places = withSessions.length;
-  return `in ${places} project${places === 1 ? '' : 's'} · ${processes} processes`;
+  return `in ${plural(places, 'project')} · ${processes} processes`;
 };
 
 export const nothingRunning = (live: ResourceUsageLive): boolean => live.projects.length === 0;

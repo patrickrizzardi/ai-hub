@@ -3,13 +3,6 @@ import type Worktree from '../../database/models/Worktree';
 import { startFakeGithub } from '../../test/fakeGithub';
 import * as realClient from '../github/client';
 
-/*
- * Which pull request GitHub finds for a branch is this worktree's (pull.ts). High tier: it guards
- * a branch name that is reused, and a wrong answer removes a live worktree as merged or tells an
- * agent its branch has no pull request. The real GitHub client reads a fake GitHub over HTTP, the
- * way the harness points it (test/harness.ts).
- */
-
 const github = startFakeGithub();
 await mock.module('../github/client', () => ({
   ...realClient,
@@ -58,13 +51,11 @@ const pullFixture = (overrides: Partial<PullFixture> = {}): PullFixture => ({
 let slug = '';
 let repositories = 0;
 
-// each test asks about a repository of its own, so no answer of an earlier test is read
 beforeEach(() => {
   repositories += 1;
   slug = `owner/repo-${repositories}`;
 });
 
-// GitHub answers the branch's pull request list, and a recorded one by number
 const githubHolds = (listed: Array<PullFixture>, byNumber: Array<PullFixture> = []): void => {
   const head = encodeURIComponent(`owner:${BRANCH}`);
   github.route('GET', `/repos/${slug}/pulls?state=all&per_page=100&head=${head}`, { body: listed });
@@ -77,20 +68,18 @@ const pullNumberOf = async (row: RowFields): Promise<number | null> =>
   (await pullOfWorktree('token', slug, row))?.number ?? null;
 
 describe('an open pull request not recorded on the worktree', () => {
-  // Bug caught, one row each: a worktree that picked up an existing GitHub branch starts at the pull
-  // request's head, and was told its branch had no pull request until it pushed a new commit; a row
-  // with no recorded starting commit (a create cut short) refusing an open pull request of its branch.
   test.each([
     ['the worktree started at its head', HEAD_OF_PULL],
     ['the row has no starting commit', null],
-  ])('is taken when %s', async (_what, startSha) => {
-    githubHolds([pullFixture()]);
-    expect(await pullNumberOf(rowOf({ startSha }))).toBe(30);
-  });
+  ])(
+    "High: is taken when %s (bug, one row each: a worktree that picked up an existing GitHub branch starts at the pull request's head, and was told its branch had no pull request until it pushed a new commit; a row with no recorded starting commit (a create cut short) refusing an open pull request of its branch)",
+    async (_what, startSha) => {
+      githubHolds([pullFixture()]);
+      expect(await pullNumberOf(rowOf({ startSha }))).toBe(30);
+    },
+  );
 
-  // Bug caught: a newer closed pull request of the same head branch (another base) hiding an older
-  // open one, so pr_update and pr_merge found none.
-  test('is taken over a newer closed one of the same head branch', async () => {
+  test('High: is taken over a newer closed one of the same head branch (bug: a newer closed pull request of the same head branch (another base) hiding an older open one, so pr_update and pr_merge found none)', async () => {
     githubHolds([
       pullFixture({
         number: 31,
@@ -105,7 +94,7 @@ describe('an open pull request not recorded on the worktree', () => {
 });
 
 describe('a pull request recorded on the worktree', () => {
-  test('is taken whatever its state or age', async () => {
+  test('High: is taken whatever its state or age', async () => {
     const mergedEarlier = pullFixture({ number: 12, state: 'closed', merged_at: BEFORE_WORKTREE });
     githubHolds([], [mergedEarlier]);
     expect(await pullNumberOf(rowOf({ prNumber: 12 }))).toBe(12);
@@ -113,27 +102,28 @@ describe('a pull request recorded on the worktree', () => {
 });
 
 describe('a closed or merged pull request not recorded on the worktree', () => {
-  // Bug caught: a reused branch name taking the merged pull request an earlier worktree of that
-  // name left, so the worktree is removed as merged.
   test.each<[string, Partial<PullFixture>]>([
     ['merged', { state: 'closed', merged_at: BEFORE_WORKTREE }],
     ['closed unmerged', { state: 'closed' }],
-  ])('%s before the worktree was made is not its own', async (_name, overrides) => {
-    githubHolds([pullFixture(overrides)]);
-    expect(await pullNumberOf(rowOf())).toBeNull();
-  });
+  ])(
+    'High: %s before the worktree was made is not its own (bug: a reused branch name taking the merged pull request an earlier worktree of that name left, so the worktree is removed as merged)',
+    async (_name, overrides) => {
+      githubHolds([pullFixture(overrides)]);
+      expect(await pullNumberOf(rowOf())).toBeNull();
+    },
+  );
 
   test.each<[string, Partial<PullFixture>]>([
     ['merged', { state: 'closed', merged_at: AFTER_WORKTREE }],
     ['closed unmerged', { state: 'closed' }],
-  ])('%s after the worktree was made is its own', async (_name, overrides) => {
+  ])('High: %s after the worktree was made is its own', async (_name, overrides) => {
     githubHolds([pullFixture({ ...overrides, created_at: AFTER_WORKTREE })]);
     expect(await pullNumberOf(rowOf())).toBe(30);
   });
 });
 
 describe('a branch with no pull request', () => {
-  test('has none', async () => {
+  test('High: has none', async () => {
     githubHolds([]);
     expect(await pullNumberOf(rowOf())).toBeNull();
   });

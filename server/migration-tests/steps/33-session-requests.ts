@@ -28,9 +28,7 @@ const step: Step = {
     sessionId = await newSession(db, { accountId: await newAccount(db, userId), userId });
   },
 
-  // Bug caught: a request recorded twice under one run and index, a verdict outside the known
-  // reasons, rows outliving their session, or a setting stored before the owner set one.
-  afterUp: async (db) => {
+  afterUp: async function highRequestRecordedTwiceOrUnknownVerdictOrRowsOutliveSession(db) {
     expect(await db.rows(`SELECT "cacheMissTokens" FROM "hubSettings"`)).toEqual([
       { cacheMissTokens: null },
     ]);
@@ -57,8 +55,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the table or the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableOrColumn(db) {
     expect(await db.rows(`SELECT to_regclass('"sessionRequests"') AS "t"`)).toEqual([{ t: null }]);
     expect(
       await db.rows(`SELECT "column_name" FROM "information_schema"."columns"

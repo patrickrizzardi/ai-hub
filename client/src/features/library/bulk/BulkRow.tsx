@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { BulkCount } from '@/components/ui/BulkBar';
@@ -30,7 +31,7 @@ const stagedNote = (change: ItemChange, have: number, total: number): string | n
     return null;
   }
   const count = change === 'add' ? total - have : have;
-  return `${change === 'add' ? '+' : '−'} ${count} agent${count === 1 ? '' : 's'}`;
+  return `${change === 'add' ? '+' : '−'} ${plural(count, 'agent')}`;
 };
 
 /**

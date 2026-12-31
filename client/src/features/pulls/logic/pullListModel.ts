@@ -1,7 +1,7 @@
 import type { PullRow } from '@shared/validation/PullList';
 
 import { clamp } from '@/lib/clamp';
-import { pad } from '@/lib/duration';
+import { formatClockTime } from '@/lib/duration';
 
 import { matchesSearch } from '../../library/logic/libraryLists';
 
@@ -67,8 +67,7 @@ export const matchesPullSearch = (listed: ListedPull, query: string): boolean =>
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export const clockOf = (moment: Date): string =>
-  `${pad(moment.getHours())}:${pad(moment.getMinutes())}`;
+export const clockOf = (moment: Date): string => formatClockTime(moment.getTime());
 
 const dayOf = (moment: Date): string => `${moment.getDate()} ${MONTHS[moment.getMonth()]}`;
 

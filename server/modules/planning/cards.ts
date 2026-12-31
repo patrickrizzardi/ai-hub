@@ -14,7 +14,8 @@ import { applyTodoChanges } from '../board/todos';
 import type { FinishContext } from './finish';
 import type { RanBeforeSpan } from './ranBefore';
 import { bulleted, lines } from './paragraphs';
-import { CARD_STEPS, clipped } from './steps';
+import { clipped } from '../clipText';
+import { CARD_STEPS } from './steps';
 
 /*
  * What each card a plan commits is made of, and its creation (rapid.ts finishRapid, the rapid

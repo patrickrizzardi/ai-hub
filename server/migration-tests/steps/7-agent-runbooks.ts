@@ -1,5 +1,5 @@
 import type { Step } from '../step';
-import { assertLinkKeysCarryUser, linkFixture } from './6-agent-rules';
+import { assertHighLinkKeysCarryUser, linkFixture } from './6-agent-rules';
 
 /*
  * Migration 7 (agentRunbooks), over the users and agents migration 6's step seeded and a runbook
@@ -22,7 +22,7 @@ const step: Step = {
 
   afterUp: async (db) => {
     const f = linkFixture;
-    await assertLinkKeysCarryUser(
+    await assertHighLinkKeysCarryUser(
       db,
       'agentRunbooks',
       { column: 'agentId', a: f.agentA, b: f.agentB, key: 'agentRunbooks_agent_fkey' },

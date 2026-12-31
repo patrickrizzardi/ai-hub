@@ -12,6 +12,7 @@ import { formatElapsed } from '@/lib/duration';
 import type { SessionView } from '../api/types';
 import type { HandOffRequest } from '../handOffState';
 import { useHandingOffSince } from '../handOffState';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 /** What a held Retire, Hand to… or message box says while a hand-off is on its way. */
 export const HAND_OFF_HOLD_TIP = 'Wait for the hand-off to finish.';
@@ -229,10 +230,7 @@ export const HandedOffNotice = ({
     <span>
       <b className="font-semibold">Handed off.</b> This is the new {agentName} session. It started
       from the note the earlier one wrote; the earlier session is retired.{' '}
-      <Link
-        to={`?id=${earlierId}`}
-        className="text-acc underline decoration-acc-dash underline-offset-[3px]"
-      >
+      <Link to={`?id=${earlierId}`} className={LINK_CLASS}>
         Open the earlier session
       </Link>
     </span>

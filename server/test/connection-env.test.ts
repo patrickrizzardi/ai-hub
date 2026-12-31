@@ -22,10 +22,7 @@ afterEach(() => {
   }
 });
 
-// Catches (High tier, connection settings): a sandbox's non-superuser POSTGRES_USER staying in
-// force, so scratch databases are made as one role and swept as another, and a missing variable
-// that falls back to a default instead of naming itself.
-test('the connection comes from the hub-given variables and a missing one is named', () => {
+test("High: the connection comes from the hub-given variables and a missing one is named (bug: a sandbox's non-superuser POSTGRES_USER staying in force, so scratch databases are made as one role and swept as another, and a missing variable that falls back to a default instead of naming itself)", () => {
   Bun.env['POSTGRES_USER'] = 'project_role';
   Bun.env['DB_ADMIN_USER'] = 'postgres';
   Bun.env['DB_ADMIN_PASSWORD'] = 'admin-secret';
@@ -44,9 +41,7 @@ test('the connection comes from the hub-given variables and a missing one is nam
   expect(() => applyConnectionEnv()).toThrow(/DB_ADMIN_PASSWORD.*REDIS_URL/);
 });
 
-// Catches (High tier): a run that has only the app's own DRAGONFLY_URL being refused, a
-// DRAGONFLY_URL being replaced by REDIS_URL, or neither one being set going unnoticed.
-test('the cache address comes from DRAGONFLY_URL when set, else REDIS_URL, else the run is refused', () => {
+test("High: the cache address comes from DRAGONFLY_URL when set, else REDIS_URL, else the run is refused (bug: a run that has only the app's own DRAGONFLY_URL being refused, a DRAGONFLY_URL being replaced by REDIS_URL, or neither one being set going unnoticed)", () => {
   Bun.env['DB_ADMIN_USER'] = 'postgres';
   Bun.env['DB_ADMIN_PASSWORD'] = 'admin-secret';
   Bun.env['REDIS_URL'] = 'redis://:pw@redis-side:6379';

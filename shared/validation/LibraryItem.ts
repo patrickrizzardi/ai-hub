@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { normalizeMarkdown } from '../utils/libraryText';
+import { POSITIVE_INTEGER_PATTERN } from '../utils/patterns';
 
 /*
  * The fields a rule and a runbook share when a user saves one. Validation and normalization run
@@ -62,7 +63,7 @@ export const ItemProjectQuerySchema = v.object({
       ),
       v.pipe(
         v.string(),
-        v.regex(/^[1-9]\d*$/, 'Must be a project id or "none"'),
+        v.regex(POSITIVE_INTEGER_PATTERN, 'Must be a project id or "none"'),
         v.transform(Number),
         v.safeInteger(),
       ),

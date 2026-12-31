@@ -17,6 +17,7 @@ import {
 import type { ItemKind } from './agentLibrary';
 import { findAllAgents } from './agents';
 import { LibraryError, nameTaken } from './errors';
+import { findOwned } from '../findOwned';
 
 export const findAllRoles = async (userId: number): Promise<Array<Role>> =>
   Role.findAll({
@@ -28,8 +29,11 @@ export const findAllRoles = async (userId: number): Promise<Array<Role>> =>
   });
 
 export const findRole = async (userId: number, id: number): Promise<Role> => {
-  const role = await Role.findOne({ where: { id, userId } });
-  if (role === null) throw new LibraryError('No such role', 'notFound');
+  const role = await findOwned(
+    Role,
+    { id, userId },
+    () => new LibraryError('No such role', 'notFound'),
+  );
   return role;
 };
 

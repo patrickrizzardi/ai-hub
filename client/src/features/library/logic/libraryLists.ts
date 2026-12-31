@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { SortCell, SortState } from '@/lib/sort';
 import { byName, sortByCell } from '@/lib/sort';
 
@@ -56,8 +57,6 @@ export const matchesSearch = (
     )
   );
 };
-
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 /**
  * Where a role is used, as the role picker shows it: "3 agents · 6 rules · 1 runbook", "no agents

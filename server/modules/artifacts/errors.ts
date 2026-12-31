@@ -1,5 +1,6 @@
 import { resultKit } from '../validation';
 import type { KitResult } from '../validation';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * How the artifacts module reports a refusal: as a value, never thrown across its boundary (every
@@ -49,7 +50,7 @@ export const noSuchFrame = (message = 'No such frame in this artifact'): Artifac
 
 export const noSuchMark = (): ArtifactError => new ArtifactError('No such mark', 'notFound');
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 // An id that is not a uuid names no artifact; refused here because the database would answer a
 // malformed uuid with an error of its own, which would read as a failure.

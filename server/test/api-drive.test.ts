@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { createConnection, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as v from 'valibot';
 import { ApiExchangesSchema } from '../../shared/validation/ApiExchanges';
@@ -10,6 +9,7 @@ import type { ApiExchanges } from '../../shared/validation/ApiExchanges';
 import type { HubOps } from '../modules/claude/tools/contract';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { tempDirs } from './tempDir';
 
 const TOOL = 'mcp__hub__api_drive';
 const SANDBOX_PORT = 4321;
@@ -30,6 +30,7 @@ interface Caller {
 }
 
 let harness: Harness;
+const temp = tempDirs();
 let proofRoot = '';
 let userId = 0;
 let projectId = 0;
@@ -195,7 +196,7 @@ const storedFile = async (
 
 beforeAll(async () => {
   harness = await startHarness();
-  proofRoot = await mkdtemp(join(tmpdir(), 'api-drive-proof-'));
+  proofRoot = await temp.make('api-drive-proof-');
   Bun.env['PROOF_DATA_ROOT'] = proofRoot;
   userId = await harness.newUser();
   accountId = await harness.newAccount(userId);
@@ -233,6 +234,7 @@ afterAll(async () => {
     });
   });
   await harness.stop();
+  await temp.removeAll();
 });
 
 describe('the api_drive tool of an agent that holds it', () => {

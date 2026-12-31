@@ -2,14 +2,11 @@ import type { RefObject } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { clamp } from '@/lib/clamp';
+import { prefersReducedMotion } from '@/lib/useMediaQuery';
 
 import type { CanvasItem } from './Minimap';
 import type { Size, View } from './view';
 import { boundsOf, clampZoom, fitView, zoomAt } from './view';
-
-const reducedMotion = (): boolean =>
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Whole-number ease-out for the fly-to: fast first, settling at the end. */
 const easeOut = (t: number): number => 1 - (1 - t) ** 3;
@@ -86,7 +83,7 @@ export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOpti
     (target: View, animate: boolean): void => {
       stopFly();
       const to = { ...target, k: clampZoom(target.k) };
-      if (!animate || reducedMotion()) {
+      if (!animate || prefersReducedMotion()) {
         show(to);
         return;
       }

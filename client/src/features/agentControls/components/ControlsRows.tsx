@@ -1,3 +1,4 @@
+import { capitalise } from '@/lib/words';
 import type { ReactElement } from 'react';
 
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -146,8 +147,6 @@ const idleLabelOf = (session: TrackedRow['session']): string => {
 /** A hub tool reads by its own name: "wait_for_agents", not the CLI's "mcp__hub__wait_for_agents". */
 const toolNameOf = (name: string): string => name.replace(/^mcp__hub__/, '');
 
-const capitalised = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-
 /** What the agent runs now: its tool call (a new one flashes), or why it has none. */
 const CallCell = ({
   row,
@@ -169,7 +168,7 @@ const CallCell = ({
     // blocked in wait_for_agents or on an answer: nothing is running, whatever call is open
     return (
       <span className="font-mono text-small leading-[1.4] text-dim">
-        {capitalised(waitingText(waitingOn))}
+        {capitalise(waitingText(waitingOn))}
       </span>
     );
   }

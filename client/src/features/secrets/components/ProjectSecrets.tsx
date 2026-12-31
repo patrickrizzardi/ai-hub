@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -19,7 +20,7 @@ import type { Project } from '../../library/api/types';
 import { sourceTag } from '../../services/logic/variables';
 import { projectAccount } from '../logic/accounts';
 import { expiryFlag, expiryText, needsReplacing } from '../logic/expiry';
-import { dayMonth, expiryDay, lastUsedLabel, plural } from '../logic/format';
+import { dayMonth, expiryDay, lastUsedLabel } from '../logic/format';
 import type { ListedRow } from '../logic/listedRows';
 import { rowKey, rowMatches } from '../logic/listedRows';
 import type { OpenDialog } from './SecretDialogs';

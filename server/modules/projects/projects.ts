@@ -22,7 +22,7 @@ import type { GitApprovals } from '../../../shared/validation/Project';
 import { findAgentSummaries } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { projectAgentIds } from './agentAccess';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { GitError } from '../git/errors';
 import { repoGit } from '../git/repoGit';
 import { SecretsError } from '../secrets/errors';
@@ -42,6 +42,7 @@ import { removeProjectCaches } from '../toolchains/launch';
 import { publishToolchains } from '../toolchains/settings';
 import { removeProjectEditorData } from '../editor/editors';
 import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
+import { findOwned } from '../findOwned';
 
 /*
  * A user's projects: every way to read and write them, shaped like library/rules.ts (see there
@@ -93,8 +94,11 @@ export const findAllProjects = async (userId: number): Promise<Array<Project>> =
   Project.findAll({ where: { userId }, order: [['name', 'ASC']] });
 
 export const findProject = async (userId: number, id: number): Promise<Project> => {
-  const project = await Project.findOne({ where: { id, userId } });
-  if (project === null) throw new LibraryError('No such project', 'notFound');
+  const project = await findOwned(
+    Project,
+    { id, userId },
+    () => new LibraryError('No such project', 'notFound'),
+  );
   return project;
 };
 
@@ -154,11 +158,7 @@ const finishClone = async (project: Project, error: unknown): Promise<void> => {
     if (!failed && workspacePath !== null) await removeWorkspace(workspacePath);
     return;
   }
-  publishRowUpdated(userId, {
-    type: 'rowUpdated',
-    kind: 'project',
-    row: updated.get({ plain: true }),
-  });
+  publishRow(userId, 'project', updated.get({ plain: true }));
 };
 
 const NO_GIT_TOKEN =

@@ -124,14 +124,6 @@ const withSubmodule = async (w: World): Promise<void> => {
 };
 
 describe('converting a workspace keeps every commit that is not safe', () => {
-  // Bug caught: a commit of the workspace lost when the folder is rebuilt, from any place git keeps
-  // one (a local branch GitHub lacks, one whose name a hub branch holds already, a detached HEAD, a
-  // stash, a linked worktree's HEAD whose folder is gone, a commit only a reflog reaches, a
-  // submodule's own branch, a local project's branches, or a local project with no commit at all
-  // whose files are its only copy); a submodule's changes or a file left off the list of what is not
-  // kept; a ref already on GitHub copied in for nothing; the shared folder not rebuilt as the hub's
-  // checkout; or a planted hook or fsmonitor program run by the conversion's git, which would kill
-  // that git here (and its marker outside the sandbox shows one run unconfined).
   test.each<
     [string, boolean, (w: World) => Promise<void>, (w: World, lines: string) => Promise<void>]
   >([
@@ -348,23 +340,22 @@ describe('converting a workspace keeps every commit that is not safe', () => {
         expect(await stat(join(h.outsideRoot, `ran-${w.id}`)).catch(() => null)).toBeNull();
       },
     ],
-  ])('%s', async (_name, onGithub, build, check) => {
-    const world = await oldProject(onGithub);
-    await build(world);
-    const report = await convert(world);
-    const { renderReports } = await import('../modules/projects/convert');
-    const printed = renderReports([report]);
-    expect([report.outcome, printed]).toEqual(['converted', expect.any(String)]);
-    expect(await flagOf(world)).toBe(true);
-    const { repoGit } = await import('../modules/git/repoGit');
-    expect(await repoGit.isCheckedOut(world.repo, world.workspace)).toBe(true);
-    await check(world, report.lines.map((line) => line.trim()).join('\n'));
-  });
+  ])(
+    "High: %s (bug: a commit of the workspace lost when the folder is rebuilt, from any place git keeps one (a local branch GitHub lacks, one whose name a hub branch holds already, a detached HEAD, a stash, a linked worktree's HEAD whose folder is gone, a commit only a reflog reaches, a submodule's own branch, a local project's branches, or a local project with no commit at all whose files are its only copy); a submodule's changes or a file left off the list of what is not kept; a ref already on GitHub copied in for nothing; the shared folder not rebuilt as the hub's checkout; or a planted hook or fsmonitor program run by the conversion's git, which would kill that git here (and its marker outside the sandbox shows one run unconfined))",
+    async (_name, onGithub, build, check) => {
+      const world = await oldProject(onGithub);
+      await build(world);
+      const report = await convert(world);
+      const { renderReports } = await import('../modules/projects/convert');
+      const printed = renderReports([report]);
+      expect([report.outcome, printed]).toEqual(['converted', expect.any(String)]);
+      expect(await flagOf(world)).toBe(true);
+      const { repoGit } = await import('../modules/git/repoGit');
+      expect(await repoGit.isCheckedOut(world.repo, world.workspace)).toBe(true);
+      await check(world, report.lines.map((line) => line.trim()).join('\n'));
+    },
+  );
 
-  // Bug caught: a workspace whose commits live somewhere the conversion does not read (a gitdir:
-  // pointer, borrowed objects through alternates, a repository of its own nested in the work tree)
-  // converted anyway, its folder removed and those commits lost, instead of refused with the folder
-  // and the row left as they were.
   test.each<[string, (w: World) => Promise<void>, string]>([
     [
       'a .git that is a gitdir: pointer',
@@ -410,24 +401,25 @@ describe('converting a workspace keeps every commit that is not safe', () => {
       },
       'repositories of their own',
     ],
-  ])('%s is refused, removing nothing', async (_name, plant, refusal) => {
-    const world = await oldProject(false);
-    await commit(world.workspace, 'a.txt', 'a\n');
-    await plant(world);
-    const before = await snapshot(world.workspace);
-    const report = await convert(world);
-    expect([report.outcome, report.lines.join('\n')]).toEqual([
-      'failed',
-      expect.stringContaining(refusal),
-    ]);
-    expect(report.lines.join('\n')).toContain('nothing was removed');
-    expect(await snapshot(world.workspace)).toEqual(before);
-    expect(await flagOf(world)).toBe(false);
-  });
+  ])(
+    'High: %s is refused, removing nothing (bug: a workspace whose commits live somewhere the conversion does not read (a gitdir: pointer, borrowed objects through alternates, a repository of its own nested in the work tree) converted anyway, its folder removed and those commits lost, instead of refused with the folder and the row left as they were)',
+    async (_name, plant, refusal) => {
+      const world = await oldProject(false);
+      await commit(world.workspace, 'a.txt', 'a\n');
+      await plant(world);
+      const before = await snapshot(world.workspace);
+      const report = await convert(world);
+      expect([report.outcome, report.lines.join('\n')]).toEqual([
+        'failed',
+        expect.stringContaining(refusal),
+      ]);
+      expect(report.lines.join('\n')).toContain('nothing was removed');
+      expect(await snapshot(world.workspace)).toEqual(before);
+      expect(await flagOf(world)).toBe(false);
+    },
+  );
 
-  // Bug caught: a dry run that writes anything (the hub repository made or fetched into, the
-  // folder touched, the row marked), so reading the plan already changes what it plans for.
-  test('a dry run changes nothing and says what it would import', async () => {
+  test('High: a dry run changes nothing and says what it would import (bug: a dry run that writes anything (the hub repository made or fetched into, the folder touched, the row marked), so reading the plan already changes what it plans for)', async () => {
     const world = await oldProject(true);
     await git(world.workspace, ['checkout', '--quiet', '-b', 'wip']);
     const wip = await commit(world.workspace, 'wip.txt', 'wip\n');
@@ -444,9 +436,6 @@ describe('converting a workspace keeps every commit that is not safe', () => {
 });
 
 describe('the snapshot a no-change test compares', () => {
-  // Bug caught: git's own background maintenance (objects/maintenance.lock written between two
-  // snapshots) failing a no-change test on code that wrote nothing, or the snapshot ignoring so
-  // much that a real write by the code under test passes.
   test.each<[string, (workspace: string) => Promise<void>, boolean]>([
     [
       'git writing maintenance.lock between the snapshots is not a change',
@@ -463,13 +452,16 @@ describe('the snapshot a no-change test compares', () => {
       async (workspace) => writeFile(join(workspace, 'written.txt'), 'x'),
       true,
     ],
-  ])('%s', async (_name, write, changed) => {
-    const world = await oldProject(false);
-    await commit(world.workspace, 'a.txt', 'a\n');
-    const before = await snapshot(world.workspace);
-    await write(world.workspace);
-    expect((await snapshot(world.workspace)).join('\n') !== before.join('\n')).toBe(changed);
-  });
+  ])(
+    "High: %s (bug: git's own background maintenance (objects/maintenance.lock written between two snapshots) failing a no-change test on code that wrote nothing, or the snapshot ignoring so much that a real write by the code under test passes)",
+    async (_name, write, changed) => {
+      const world = await oldProject(false);
+      await commit(world.workspace, 'a.txt', 'a\n');
+      const before = await snapshot(world.workspace);
+      await write(world.workspace);
+      expect((await snapshot(world.workspace)).join('\n') !== before.join('\n')).toBe(changed);
+    },
+  );
 });
 
 describe('a conversion that stops part way', () => {
@@ -512,11 +504,6 @@ describe('a conversion that stops part way', () => {
     expect((await convert(world)).outcome).toBe('failed');
   };
 
-  // Bug caught: a failure before the folder goes that touches the folder or marks the row, or
-  // drops what was found from the report; a failure after it reported as "nothing removed" (the
-  // owner then trusts the folder that is gone); a rerun that refuses its own half-done work (its
-  // imports, under their own or their fallback name, taken for someone else's; the hub's checkout
-  // taken for an agent's .git) or imports again, instead of finishing.
   test.each<[string, (w: World) => Promise<void>, boolean]>([
     ['imports landed, then a failure', async (w) => cutWith(w, 'importRefs', true), false],
     [
@@ -534,50 +521,52 @@ describe('a conversion that stops part way', () => {
       },
       true,
     ],
-  ])('%s: the next run finishes it', async (_name, cut, removed) => {
-    const world = await oldProject(true);
-    const { repoGit } = await import('../modules/git/repoGit');
-    await repoGit.ensureRepo(world.repo);
-    await git(world.repo, [
-      'fetch',
-      '--quiet',
-      join(h.fixtureRoot, 'acme', `${world.name}.git`),
-      'main:refs/heads/fix',
-    ]);
-    await git(world.workspace, ['checkout', '--quiet', '-b', 'fix']);
-    const fix = await commit(world.workspace, 'fix.txt', 'fix\n');
-    const before = await snapshot(world.workspace);
-    await cut(world);
-    // a cut before the folder went left it exactly as it was; one after did not
-    const untouched =
-      (await snapshot(world.workspace).catch(() => [])).join('\n') === before.join('\n');
-    expect(untouched).toBe(!removed);
-    const again = await convert(world);
-    expect([again.outcome, await flagOf(world)]).toEqual(['converted', true]);
-    expect(await tip(world, 'refs/heads/workspace-import/fix')).toBe(fix);
-    expect(await repoGit.isCheckedOut(world.repo, world.workspace)).toBe(true);
-  });
+  ])(
+    "High: %s: the next run finishes it (bug: a failure before the folder goes that touches the folder or marks the row, or drops what was found from the report; a failure after it reported as \"nothing removed\" (the owner then trusts the folder that is gone); a rerun that refuses its own half-done work (its imports, under their own or their fallback name, taken for someone else's; the hub's checkout taken for an agent's .git) or imports again, instead of finishing)",
+    async (_name, cut, removed) => {
+      const world = await oldProject(true);
+      const { repoGit } = await import('../modules/git/repoGit');
+      await repoGit.ensureRepo(world.repo);
+      await git(world.repo, [
+        'fetch',
+        '--quiet',
+        join(h.fixtureRoot, 'acme', `${world.name}.git`),
+        'main:refs/heads/fix',
+      ]);
+      await git(world.workspace, ['checkout', '--quiet', '-b', 'fix']);
+      const fix = await commit(world.workspace, 'fix.txt', 'fix\n');
+      const before = await snapshot(world.workspace);
+      await cut(world);
+      // a cut before the folder went left it exactly as it was; one after did not
+      const untouched =
+        (await snapshot(world.workspace).catch(() => [])).join('\n') === before.join('\n');
+      expect(untouched).toBe(!removed);
+      const again = await convert(world);
+      expect([again.outcome, await flagOf(world)]).toEqual(['converted', true]);
+      expect(await tip(world, 'refs/heads/workspace-import/fix')).toBe(fix);
+      expect(await repoGit.isCheckedOut(world.repo, world.workspace)).toBe(true);
+    },
+  );
 
-  // Bug caught: a failed run whose report drops what it found or claims nothing was removed after
-  // the folder went.
   test.each<[string, 'importRefs' | 'addDetached', string]>([
     ['before the folder goes', 'importRefs', 'nothing was removed'],
     ['after the folder went', 'addDetached', 'removal had started'],
-  ])('a failure %s is reported as such, with what was found', async (_name, method, state) => {
-    const world = await oldProject(true);
-    await git(world.workspace, ['checkout', '--quiet', '-b', 'wip']);
-    await commit(world.workspace, 'wip.txt', 'wip\n');
-    await failOnce(method, false);
-    const report = await convert(world);
-    const text = report.lines.join('\n');
-    expect([report.outcome, text]).toEqual(['failed', expect.stringContaining(state)]);
-    expect(text).toContain('imported as branch wip');
-    expect(await flagOf(world)).toBe(false);
-  });
+  ])(
+    'High: a failure %s is reported as such, with what was found (bug: a failed run whose report drops what it found or claims nothing was removed after the folder went)',
+    async (_name, method, state) => {
+      const world = await oldProject(true);
+      await git(world.workspace, ['checkout', '--quiet', '-b', 'wip']);
+      await commit(world.workspace, 'wip.txt', 'wip\n');
+      await failOnce(method, false);
+      const report = await convert(world);
+      const text = report.lines.join('\n');
+      expect([report.outcome, text]).toEqual(['failed', expect.stringContaining(state)]);
+      expect(text).toContain('imported as branch wip');
+      expect(await flagOf(world)).toBe(false);
+    },
+  );
 
-  // Bug caught: a folder deleted after its move although a commit appeared in it after the folder
-  // was read (a session still running on a hub that was not stopped), which nothing imported.
-  test('a commit that appears after the read puts the folder back and fails the run', async () => {
+  test('High: a commit that appears after the read puts the folder back and fails the run (bug: a folder deleted after its move although a commit appeared in it after the folder was read (a session still running on a hub that was not stopped), which nothing imported)', async () => {
     const world = await oldProject(true);
     await git(world.workspace, ['checkout', '--quiet', '-b', 'wip']);
     await commit(world.workspace, 'wip.txt', 'wip\n');
@@ -606,9 +595,7 @@ describe('a conversion that stops part way', () => {
 });
 
 describe('a converted project', () => {
-  // Bug caught: a rerun after a clean conversion rebuilding or re-importing instead of only
-  // refreshing, or moving the shared folder off the default branch.
-  test('a rerun only refreshes, the tip unchanged', async () => {
+  test('High: a rerun only refreshes, the tip unchanged (bug: a rerun after a clean conversion rebuilding or re-importing instead of only refreshing, or moving the shared folder off the default branch)', async () => {
     const world = await oldProject(true);
     expect((await convert(world)).outcome).toBe('converted');
     const { repoGit } = await import('../modules/git/repoGit');
@@ -632,9 +619,6 @@ describe("the hub's own checks of what the conversion reads and commits", () => 
     return dir;
   };
 
-  // Bug caught: the scratch repository a sandboxed git wrote read by the hub's own git while it
-  // holds what a repository the hub made never does (a link to follow, a commondir or hooks at its
-  // top, a fifo to block on, alternates borrowing objects from elsewhere).
   test.each<[string, (dir: string) => Promise<void>]>([
     // 'link' is not a two-hex-digit name, so it never collides with a loose-object folder git made
     ['a link', async (dir) => symlink(h.outsideRoot, join(dir, 'objects', 'link'))],
@@ -651,7 +635,7 @@ describe("the hub's own checks of what the conversion reads and commits", () => 
       async (dir) => writeFile(join(dir, 'objects', 'info', 'alternates'), `${h.outsideRoot}\n`),
     ],
   ])(
-    '%s in the scratch repository is refused before the hub fetches from it',
+    "High: %s in the scratch repository is refused before the hub fetches from it (bug: the scratch repository a sandboxed git wrote read by the hub's own git while it holds what a repository the hub made never does (a link to follow, a commondir or hooks at its top, a fifo to block on, alternates borrowing objects from elsewhere))",
     async (_name, plant) => {
       const { repoGit } = await import('../modules/git/repoGit');
       const source = await scratchRepo();
@@ -665,9 +649,7 @@ describe("the hub's own checks of what the conversion reads and commits", () => 
     },
   );
 
-  // Bug caught: an import moving a branch that already exists (fast-forwarding a live worktree's
-  // branch onto the workspace's commit), or leaving its scratch refs behind.
-  test('an import onto an existing branch is refused, the branch kept, nothing left behind', async () => {
+  test("High: an import onto an existing branch is refused, the branch kept, nothing left behind (bug: an import moving a branch that already exists (fast-forwarding a live worktree's branch onto the workspace's commit), or leaving its scratch refs behind)", async () => {
     const { repoGit } = await import('../modules/git/repoGit');
     const source = await scratchRepo();
     const target = await scratchRepo();
@@ -679,9 +661,7 @@ describe("the hub's own checks of what the conversion reads and commits", () => 
     expect([...(await repoGit.refsUnder(target, 'refs/hub-import/')).keys()]).toEqual([]);
   });
 
-  // Bug caught: a folder's first commit made over a nested `.git` (a gitfile pointing anywhere),
-  // which the hub's unconfined git add would follow and record as a submodule.
-  test('a first commit refuses a folder holding a nested .git file', async () => {
+  test("High: a first commit refuses a folder holding a nested .git file (bug: a folder's first commit made over a nested `.git` (a gitfile pointing anywhere), which the hub's unconfined git add would follow and record as a submodule)", async () => {
     const { repoGit } = await import('../modules/git/repoGit');
     const { HUB_IDENTITY } = await import('../modules/worktrees/lifecycle');
     const repo = join(h.outsideRoot, `first-${crypto.randomUUID().slice(0, 8)}`);

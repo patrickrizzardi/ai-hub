@@ -7,17 +7,14 @@ import { Switch } from '@/components/ui/Switch';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
+import { formatClockTime } from '@/lib/duration';
 
 import { usePendingChanges } from '../../inbox/api/queries';
 import { useRestoreRequest, useSetSshRequestSetting, useSshRequestSetting } from '../api/requests';
-
-const linkLook = 'text-acc underline decoration-acc-dash underline-offset-2';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 /** Chief's words for the greyed-out switch, whatever the cause; the line under it names the fix. */
 const unavailableTip = 'Agent needs SSH access checked on';
-
-const clock = (iso: string): string =>
-  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 /**
  * "Can ask for SSH access" (4d): one switch per agent at the top of the Server access group, on by
@@ -55,7 +52,7 @@ export const CanAskSwitch = ({
     sshSwitchOff: (
       <>
         Not available while your SSH switch is off.{' '}
-        <Link to="/settings/toolchains#ssh" className={linkLook}>
+        <Link to="/settings/toolchains#ssh" className={LINK_CLASS_TIGHT}>
           Turn on SSH in Settings › Toolchains
         </Link>
       </>
@@ -63,7 +60,7 @@ export const CanAskSwitch = ({
     noServers: (
       <>
         Not available until you add a server.{' '}
-        <Link to="/settings/toolchains#ssh" className={linkLook}>
+        <Link to="/settings/toolchains#ssh" className={LINK_CLASS_TIGHT}>
           Add a server in Settings › Toolchains › SSH
         </Link>
       </>
@@ -79,12 +76,12 @@ export const CanAskSwitch = ({
   };
   const figure = (): ReactElement | string | null => {
     if (!canAsk) {
-      return optedOutAt === null ? 'off' : `off since ${clock(optedOutAt)}`;
+      return optedOutAt === null ? 'off' : `off since ${formatClockTime(Date.parse(optedOutAt))}`;
     }
     return waiting === 0 ? null : (
       <>
         {waiting} waiting ·{' '}
-        <Link to="/inbox" className={linkLook}>
+        <Link to="/inbox" className={LINK_CLASS_TIGHT}>
           Open
         </Link>
       </>

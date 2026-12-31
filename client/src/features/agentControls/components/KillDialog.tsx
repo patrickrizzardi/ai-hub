@@ -1,23 +1,18 @@
+import { plural } from '@/lib/words';
 import type { ReactElement } from 'react';
 import { useRef } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { SMALL_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import type { ControlsScope } from '@shared/validation/AgentControls';
 
 import { useAgentControl, useAllControl } from '../api/agentControls';
 import { useControlNames } from '../api/useControlNames';
 import { killDropsText, killTotals, letFinishIds } from '../logic/dialogModel';
 import type { KillTotals } from '../logic/dialogModel';
-import {
-  killDescription,
-  killSummary,
-  killTitle,
-  plural,
-  targetLabelOf,
-} from '../logic/dialogText';
+import { killDescription, killSummary, killTitle, targetLabelOf } from '../logic/dialogText';
 import { killedText, showKillNotice } from '../logic/killNotice';
 import { useControlsDialog } from '../logic/useControlsDialog';
 import { KillGlyph, WarnGlyph } from '../../pauseAll/components/glyphs';
@@ -68,7 +63,7 @@ const DropsNotice = ({
  */
 export const KillDialog = ({ scope, open, onOpenChange }: KillDialogProps): ReactElement => {
   const data = useControlsDialog(scope, 'kill');
-  const phone = useMediaQuery('(max-width: 639px)');
+  const phone = useMediaQuery(SMALL_QUERY);
   const cancel = useRef<HTMLButtonElement>(null);
   const killAll = useAllControl('kill');
   const killOne = useAgentControl('kill');

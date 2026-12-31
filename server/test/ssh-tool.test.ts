@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
@@ -18,6 +17,7 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { loadSshdFixtures } from './sshdFixtures';
 import type { SshdFixtures } from './sshdFixtures';
+import { tempDirs } from './tempDir';
 
 /*
  * The ssh tool (claude/tools/ssh.ts, sessions/hubSsh.ts, hostAccess/) called through the handler a run
@@ -256,11 +256,6 @@ const masters = async (user: number, serverId: number): Promise<number> => {
 };
 
 describe('one command', () => {
-  // High tier (the refusals decide whether anything runs). Bug caught, one row each: a call that
-  // runs although the agent has no access, its access was revoked or ran out, the user's switch is
-  // off, its key is missing, its host key is not confirmed
-  // (or was withdrawn after a change), or its address is blocked; an unknown name that does not say
-  // which names exist; a refusal that logs a row or shows a non-admin the resolved internal address.
   const refusals: Array<[string, Setup, RegExp, ((w: World) => Promise<void>) | null]> = [
     ['no access was ever granted', { access: 'none' }, /no live SSH access/, null],
     [
@@ -299,7 +294,7 @@ describe('one command', () => {
   ];
 
   test.each(refusals)(
-    'is refused, running nothing, when %s',
+    "High: is refused, running nothing, when %s (bug: a call that runs although the agent has no access, its access was revoked or ran out, the user's switch is off, its key is missing, its host key is not confirmed (or was withdrawn after a change), or its address is blocked; an unknown name that does not say which names exist; a refusal that logs a row or shows a non-admin the resolved internal address)",
     async (_name, setup, reason, change) => {
       const w = await world(setup);
       if (change !== null) await change(w);
@@ -327,10 +322,7 @@ describe('one command', () => {
 });
 
 describe('the observe level and its probes', () => {
-  // High tier (authorization, untrusted input). Bug caught: the free ssh tool running at observe
-  // (the sentinel would exist); a refusal that writes a log row; a refusal that does not say what
-  // level the agent has.
-  test('ssh is refused at observe, running nothing and logging nothing', async () => {
+  test('High: ssh is refused at observe, running nothing and logging nothing (bug: the free ssh tool running at observe (the sentinel would exist); a refusal that writes a log row; a refusal that does not say what level the agent has)', async () => {
     const w = await world({ level: 'observe' });
     const touched = sentinel();
     const refused = await w.call({ server: w.server.name, command: `touch ${touched}` });
@@ -341,9 +333,6 @@ describe('the observe level and its probes', () => {
     expect(await logged(w.agent)).toEqual([]);
   });
 
-  // High tier (authorization). Bug caught: detached true starting a free command at observe (the
-  // sentinel would exist, a detachedPending row would be written and a job collected later), or
-  // after the access was revoked: the detached start answers to the same per-call check.
   test.each([
     ['at observe', { level: 'observe' as const }, /observe level/, null],
     [
@@ -354,7 +343,7 @@ describe('the observe level and its probes', () => {
         void (await h.api(w.user, 'DELETE', `${api}/agents/${w.agent}/ssh-access`)),
     ],
   ])(
-    'ssh with detached true is refused %s, running and logging nothing',
+    'High: ssh with detached true is refused %s, running and logging nothing (bug: detached true starting a free command at observe (the sentinel would exist, a detachedPending row would be written and a job collected later), or after the access was revoked: the detached start answers to the same per-call check)',
     async (_name, setup, reason, edit) => {
       const w = await world(setup);
       if (edit !== null) await edit(w);
@@ -372,10 +361,6 @@ describe('the observe level and its probes', () => {
     },
   );
 
-  // High tier. Bug caught, one row each: a probe that does not run on the server, a log row at the
-  // wrong level or without the probe's name and the exact line run, or an answer without the exit
-  // code and streams; an admin agent without the probes; a probe's line count or unit reaching the
-  // server unquoted (the log row holds the line that ran).
   test.each([
     {
       who: 'an observe agent',
@@ -395,7 +380,7 @@ describe('the observe level and its probes', () => {
       },
     },
   ])(
-    'a probe by $who runs and is logged at level observe',
+    "High: a probe by $who runs and is logged at level observe (bug: a probe that does not run on the server, a log row at the wrong level or without the probe's name and the exact line run, or an answer without the exit code and streams; an admin agent without the probes; a probe's line count or unit reaching the server unquoted (the log row holds the line that ran))",
     async ({ level, call, output, row }) => {
       const w = level === null ? await world() : await world({ level });
       const answer = await w.probe({ server: w.server.name, ...call });
@@ -407,9 +392,6 @@ describe('the observe level and its probes', () => {
     },
   );
 
-  // High tier (untrusted input). Bug caught, one row each: a probe call that runs something other
-  // than a registry probe or with an argument that is not valid: it must run nothing and log nothing,
-  // and the refusal names the probe or the argument.
   const probeRefusals: Array<[string, Record<string, unknown>, RegExp]> = [
     ['an unknown probe', { probe: 'shell', args: { command: 'id' } }, /no probe named "shell"/],
     ['a probe given as a command line', { probe: 'df -h; id' }, /no probe named/],
@@ -434,7 +416,7 @@ describe('the observe level and its probes', () => {
   ];
 
   test.each(probeRefusals)(
-    'refuses %s, running and logging nothing',
+    'High: refuses %s, running and logging nothing (bug: a probe call that runs something other than a registry probe or with an argument that is not valid: it must run nothing and log nothing, and the refusal names the probe or the argument)',
     async (_name, input, reason) => {
       const w = await world({ level: 'observe' });
       const touched = sentinel();
@@ -450,9 +432,7 @@ describe('the observe level and its probes', () => {
     },
   );
 
-  // High tier (authorization). Bug caught: a probe served to an agent whose access ended or that
-  // never had any, or one that skips the address and host-key checks the ssh tool makes.
-  test('a probe is refused without access, and with an unconfirmed host key', async () => {
+  test('High: a probe is refused without access, and with an unconfirmed host key (bug: a probe served to an agent whose access ended or that never had any, or one that skips the address and host-key checks the ssh tool makes)', async () => {
     const none = await world({ access: 'none' });
     const noAccess = await none.probe({ server: none.server.name, probe: 'disk' });
     expect(noAccess.error).toBe(true);
@@ -466,10 +446,7 @@ describe('the observe level and its probes', () => {
 });
 
 describe('what a log row and an answer hold', () => {
-  // High tier (secrets). Bug caught: a private key printed one line at a time (a pager, a wrapped
-  // log, an agent that prints it in pieces) matches no whole-value scrub, so each line reaches the
-  // answer and the log row, in the command's output and in the command text itself.
-  test('a key printed line by line is scrubbed on every line, in the answer and in the log row', async () => {
+  test("High: a key printed line by line is scrubbed on every line, in the answer and in the log row (bug: a private key printed one line at a time (a pager, a wrapped log, an agent that prints it in pieces) matches no whole-value scrub, so each line reaches the answer and the log row, in the command's output and in the command text itself)", async () => {
     const w = await world();
     const { default: Server } = await import('../database/models/Server');
     const { readServerKey } = await import('../modules/secrets/store');
@@ -492,9 +469,7 @@ describe('what a log row and an answer hold', () => {
     }
   });
 
-  // High tier. Bug caught: output past the cap held whole (memory and a context flood), a cut that
-  // is not reported (truncated false), or a cut command that claims an exit code of its own.
-  test('output past 64 KiB is cut, reported as truncated, and has no exit code', async () => {
+  test('High: output past 64 KiB is cut, reported as truncated, and has no exit code (bug: output past the cap held whole (memory and a context flood), a cut that is not reported (truncated false), or a cut command that claims an exit code of its own)', async () => {
     const w = await world();
     const cut = await w.call({
       server: w.server.name,
@@ -510,10 +485,7 @@ describe('what a log row and an answer hold', () => {
 });
 
 describe('the connection and the host key', () => {
-  // High tier. Bug caught: a call stopped mid-run (the owner's Stop, the CLI's timeout) whose row
-  // stays running; the timeout's own end is the connector's (directSsh.test.ts); a connection to a server whose key changed that is used anyway, or one that keeps
-  // using the old pin as if it were confirmed, or that cannot be confirmed again.
-  test('a stopped call fails its row; a changed host key is refused, withdrawn, and confirmed again', async () => {
+  test("High: a stopped call fails its row; a changed host key is refused, withdrawn, and confirmed again (bug: a call stopped mid-run (the owner's Stop, the CLI's timeout) whose row stays running; the timeout's own end is the connector's (directSsh.test.ts); a connection to a server whose key changed that is used anyway, or one that keeps using the old pin as if it were confirmed, or that cannot be confirmed again)", async () => {
     const w = await world();
     const slow = await w.call(
       { server: w.server.name, command: 'sleep 30' },
@@ -559,10 +531,7 @@ describe('the connection and the host key', () => {
     );
   });
 
-  // High tier (a pin is what the person trusted). Bug caught: a fetch that pins, a confirm that pins
-  // a key whose fingerprint the person did not see, or either route answering another user's server
-  // or a blocked address.
-  test('fetch answers the fingerprint and pins nothing; confirm pins only the fingerprint it was given', async () => {
+  test("High: fetch answers the fingerprint and pins nothing; confirm pins only the fingerprint it was given (bug: a fetch that pins, a confirm that pins a key whose fingerprint the person did not see, or either route answering another user's server or a blocked address)", async () => {
     const w = await world({ hostKey: false });
     const base = `${api}/servers/${w.server.id}/host-key`;
     const fetched = await h.api(w.user, 'POST', `${base}/fetch`);
@@ -613,9 +582,6 @@ describe('the connection and the host key', () => {
     expect(JSON.stringify(refused.json)).not.toContain('127.0.0.1');
   });
 
-  // High tier (a stale connection keeps running commands against the old host or with the old key).
-  // Bug caught, one row each: a connection that survives an edit of its server's target or key, or its
-  // delete; one that is closed by an edit that changes nothing it was made with (a rename).
   const edits: Array<[string, (w: World) => Promise<unknown>, boolean]> = [
     [
       'a rename',
@@ -659,7 +625,7 @@ describe('the connection and the host key', () => {
   ];
 
   test.each(edits)(
-    "after %s the server's connection is kept only if nothing it was made with changed",
+    "High: after %s the server's connection is kept only if nothing it was made with changed (bug: a connection that survives an edit of its server's target or key, or its delete; one that is closed by an edit that changes nothing it was made with (a rename))",
     async (_name, edit, kept) => {
       const w = await world();
       expect((await w.call({ server: w.server.name, command: 'true' })).error).toBe(false);
@@ -735,9 +701,7 @@ describe('a detached command', () => {
       await onServer(`rm -f ${gate}`);
     });
 
-    // High tier (data integrity, state machine). Bug caught: an answer that waits for the command,
-    // or a row that does not show it pending.
-    test('is answered at once with its job, and its row is pending', async () => {
+    test('High: is answered at once with its job, and its row is pending (bug: an answer that waits for the command, or a row that does not show it pending)', async () => {
       gate = sentinel();
       const answer = await w.call({
         server: w.server.name,
@@ -752,9 +716,7 @@ describe('a detached command', () => {
       ]);
     });
 
-    // High tier (state machine). Bug caught: a detached command that dies with the connection or
-    // the hub, or a row that a restart marks interrupted.
-    test('is still running, and its row pending, after the hub restarts', async () => {
+    test('High: is still running, and its row pending, after the hub restarts (bug: a detached command that dies with the connection or the hub, or a row that a restart marks interrupted)', async () => {
       await restartHub();
       expect((await detachedRows(w.agent))[0]?.status).toBe('detachedPending');
       const { collectDetachedJobs } = await import('../modules/sessions/sshJobs');
@@ -763,9 +725,7 @@ describe('a detached command', () => {
       expect(messages).toEqual([]);
     });
 
-    // High tier (data integrity). Bug caught: a result that is not collected after a restart, or is
-    // collected with the wrong exit code, streams or log row; a job folder left on the server.
-    test('has its result delivered and logged once it ends, and its folder removed', async () => {
+    test('High: has its result delivered and logged once it ends, and its folder removed (bug: a result that is not collected after a restart, or is collected with the wrong exit code, streams or log row; a job folder left on the server)', async () => {
       expect((await onServer(`touch ${gate}`)).error).toBe(false);
       await collectUntil(messages);
       expect(messages).toHaveLength(1);
@@ -784,9 +744,7 @@ describe('a detached command', () => {
     });
   });
 
-  // High tier (authorization). Bug caught: a result that is dropped, or a collection that is
-  // refused, because the agent's access ended after the command was started.
-  test('is collected after the agent access has ended', async () => {
+  test("High: is collected after the agent access has ended (bug: a result that is dropped, or a collection that is refused, because the agent's access ended after the command was started)", async () => {
     const w = await world();
     const messages = await inboxOf(w.sessionId);
     const started = await w.call({ server: w.server.name, command: 'echo late', detached: true });
@@ -801,10 +759,7 @@ describe('a detached command', () => {
     expect((await detachedRows(w.agent))[0]?.status).toBe('done');
   });
 
-  // High tier (untrusted input, caps). Bug caught: a detached command that fills the server's disk
-  // or the log with output past the cap an attached run keeps, or reports an exit code for a
-  // command the cap ended.
-  test('keeps each stream to the cap and reports no exit code when it was cut', async () => {
+  test("High: keeps each stream to the cap and reports no exit code when it was cut (bug: a detached command that fills the server's disk or the log with output past the cap an attached run keeps, or reports an exit code for a command the cap ended)", async () => {
     const w = await world();
     const messages = await inboxOf(w.sessionId);
     await w.call({
@@ -820,9 +775,7 @@ describe('a detached command', () => {
     expect(row?.output?.length).toBeLessThanOrEqual(64 * 1024);
   });
 
-  // High tier (state machine). Bug caught: a pending row whose job never started (the hub died
-  // while starting it) that stays pending for ever, or one closed without telling the session.
-  test('a job that left no folder on the server is closed as failed and the session told', async () => {
+  test('High: a job that left no folder on the server is closed as failed and the session told (bug: a pending row whose job never started (the hub died while starting it) that stays pending for ever, or one closed without telling the session)', async () => {
     const w = await world();
     const messages = await inboxOf(w.sessionId);
     const { beginCommand } = await import('../modules/hostAccess/audit');
@@ -848,13 +801,19 @@ describe('a detached command', () => {
 });
 
 describe('ssh_fetch', () => {
+  const temp = tempDirs();
+
+  afterAll(async () => {
+    await temp.removeAll();
+  });
+
   // A 1 x 1 PNG, the smallest file share_image decodes
   const PNG_BASE64 =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
   // the sandbox /tmp this run's agent would have, noted for the world's session
   const sandboxOf = async (w: World): Promise<RunScratch> => {
-    const root = await mkdtemp(join(tmpdir(), 'ssh-fetch-test-'));
+    const root = await temp.make('ssh-fetch-test-');
     const scratch = {
       tmp: join(root, 'tmp'),
       home: { inside: '/home/agent', outside: join(root, 'home') },
@@ -868,10 +827,7 @@ describe('ssh_fetch', () => {
   const fetchedFolders = async (scratch: RunScratch): Promise<Array<string>> =>
     readdir(join(scratch.tmp, 'ssh-fetch')).catch(() => []);
 
-  // High tier (authorization, untrusted input). Bug caught: a copy that corrupts the bytes or lands
-  // where the agent cannot Read it or share_image it (the point of the tool), or one that is not in
-  // the server command log.
-  test('copies the file byte for byte into the sandbox /tmp, where share_image takes it, and logs it', async () => {
+  test('High: copies the file byte for byte into the sandbox /tmp, where share_image takes it, and logs it (bug: a copy that corrupts the bytes or lands where the agent cannot Read it or share_image it (the point of the tool), or one that is not in the server command log)', async () => {
     const w = await world();
     const scratch = await sandboxOf(w);
     const remote = `${sentinel()}-shot.png`;
@@ -902,10 +858,6 @@ describe('ssh_fetch', () => {
     forgetRunScratch(w.sessionId, scratch);
   });
 
-  // High tier (authorization, untrusted input). Bug caught, one row each: a copy that runs for an
-  // agent with no or observe access, for an unknown server, a wildcard or without a sandbox; a
-  // missing file, a directory or a file over the 10 MB cap that is answered without its reason
-  // or leaves a file behind; a call that runs and is not logged, or one refused before it ran that is.
   const refusals: Array<{
     name: string;
     setup?: Setup;
@@ -977,32 +929,35 @@ describe('ssh_fetch', () => {
     },
   ];
 
-  test.each(refusals)('is refused, keeping nothing, when $name', async (row) => {
-    const w = await world(row.setup);
-    const scratch = row.sandbox === false ? null : await sandboxOf(w);
-    const folder = sentinel();
-    await onServer(
-      `mkdir -p ${folder}${row.prepare === undefined ? '' : ` && ${row.prepare.replaceAll('F', folder)}`}`,
-    );
-    const outside = scratch === null ? null : join(scratch.tmp, '..', 'outside');
-    if (scratch !== null && outside !== null && row.symlinkedFolder === true) {
-      await mkdir(outside);
-      await symlink(outside, join(scratch.tmp, 'ssh-fetch'));
-    }
-    const refused = await w.fetch({
-      server: row.serverName ?? w.server.name,
-      path: row.path(folder),
-    });
-    expect(refused.error).toBe(true);
-    expect(refused.text).toMatch(row.reason);
-    if (scratch !== null && outside !== null) {
-      expect(await fetchedFolders(scratch)).toEqual([]);
-      // nothing went through the symlink either
-      expect(await readdir(outside).catch(() => [])).toEqual([]);
-      forgetRunScratch(w.sessionId, scratch);
-    }
-    const rows = await logged(w.agent);
-    if (row.logs === 'none') expect(rows).toEqual([]);
-    else expect(rows.map(({ status }) => status)).toEqual(['failed']);
-  });
+  test.each(refusals)(
+    'High: is refused, keeping nothing, when $name (bug: a copy that runs for an agent with no or observe access, for an unknown server, a wildcard or without a sandbox; a missing file, a directory or a file over the 10 MB cap that is answered without its reason or leaves a file behind; a call that runs and is not logged, or one refused before it ran that is)',
+    async (row) => {
+      const w = await world(row.setup);
+      const scratch = row.sandbox === false ? null : await sandboxOf(w);
+      const folder = sentinel();
+      await onServer(
+        `mkdir -p ${folder}${row.prepare === undefined ? '' : ` && ${row.prepare.replaceAll('F', folder)}`}`,
+      );
+      const outside = scratch === null ? null : join(scratch.tmp, '..', 'outside');
+      if (scratch !== null && outside !== null && row.symlinkedFolder === true) {
+        await mkdir(outside);
+        await symlink(outside, join(scratch.tmp, 'ssh-fetch'));
+      }
+      const refused = await w.fetch({
+        server: row.serverName ?? w.server.name,
+        path: row.path(folder),
+      });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toMatch(row.reason);
+      if (scratch !== null && outside !== null) {
+        expect(await fetchedFolders(scratch)).toEqual([]);
+        // nothing went through the symlink either
+        expect(await readdir(outside).catch(() => [])).toEqual([]);
+        forgetRunScratch(w.sessionId, scratch);
+      }
+      const rows = await logged(w.agent);
+      if (row.logs === 'none') expect(rows).toEqual([]);
+      else expect(rows.map(({ status }) => status)).toEqual(['failed']);
+    },
+  );
 });

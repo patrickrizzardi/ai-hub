@@ -209,9 +209,7 @@ const scene = async (): Promise<Scene> => {
 const reason = 'Stale since the move.';
 
 describe('starting a cleanup', () => {
-  // Medium tier. Bug caught: a start that makes a second session for one agent and project, hands
-  // the agent a task that lets it change notes, or serves the proposal tool to ordinary sessions.
-  test('starts the cleanup session with the hub task and returns the running one on a second start', async () => {
+  test('Medium: starts the cleanup session with the hub task and returns the running one on a second start (bug: a start that makes a second session for one agent and project, hands the agent a task that lets it change notes, or serves the proposal tool to ordinary sessions)', async () => {
     const agentId = await newCleanupAgent();
     const first = await startCleanup(agentId);
     expect(first.status).toBe(200);
@@ -241,12 +239,7 @@ describe('starting a cleanup', () => {
     expect(foreign.status).toBe(404);
   });
 
-  // Medium tier. Bug caught (shipped, b3036e2): a second start that waited on a first start's
-  // launch which then failed answered alreadyRunning with a session that never existed; it must
-  // fail with the launch, and the abandoned cleanup must leave no row. The launch is held at the
-  // user's Claude account read (a lock on that table) until the second start is waiting; the user
-  // has no account, so the launch then fails.
-  test('a second start that waited on a launch that fails fails with it and answers no session', async () => {
+  test("Medium: a second start that waited on a launch that fails fails with it and answers no session (bug: a second start that waited on a first start's launch which then failed answered alreadyRunning with a session that never existed; it must fail with the launch, and the abandoned cleanup must leave no row. The launch is held at the user's Claude account read (a lock on that table) until the second start is waiting; the user has no account, so the launch then fails (shipped, b3036e2))", async () => {
     const { sequelize } = await import('../database/models');
     const { default: NoteCleanup } = await import('../database/models/NoteCleanup');
     const lonely = await h.newUser();
@@ -278,9 +271,7 @@ describe('starting a cleanup', () => {
 });
 
 describe('propose_notes_cleanup', () => {
-  // Medium tier. Bug caught: a proposal that changes a note before the owner approves (exit test
-  // 5), or that is not stored as the owner's one Inbox item with the versions it was made on.
-  test('writes the proposal and changes no note', async () => {
+  test("Medium: writes the proposal and changes no note (bug: a proposal that changes a note before the owner approves (exit test 5), or that is not stored as the owner's one Inbox item with the versions it was made on)", async () => {
     const { agentId, sessionId, own, shared } = await scene();
     const before = await Promise.all([...own, shared].map(noteRow));
     const result = await proposeIn(sessionId, {
@@ -319,10 +310,7 @@ describe('propose_notes_cleanup', () => {
     expect(item.staleNoteIds).toEqual([]);
   });
 
-  // High tier (authorization). Bug caught: a proposal listing a note the agent cannot see (another
-  // agent's private note, another project's, another user's, a missing one), or one agent-supplied
-  // identity (agentId, userId, projectId in the input) steering whose notes are read.
-  test('refuses notes outside the audience and takes its identity from the session', async () => {
+  test("High: refuses notes outside the audience and takes its identity from the session (bug: a proposal listing a note the agent cannot see (another agent's private note, another project's, another user's, a missing one), or one agent-supplied identity (agentId, userId, projectId in the input) steering whose notes are read)", async () => {
     const { agentId, sessionId, own, shared } = await scene();
     const peersPrivate = await seedNote({ agentId: peer });
     const otherProjectNote = await seedNote({ agentId, projectId: otherProject });
@@ -390,10 +378,7 @@ describe('propose_notes_cleanup', () => {
     expect(stored?.projectId).toBe(project);
   });
 
-  // High tier (authorization). Bug caught: the proposal tool answering in a session that is not a
-  // cleanup session, and an agent in a cleanup session creating, changing or deleting notes with
-  // create_note, update_note or delete_note before the owner approves its proposal.
-  test('is refused outside a cleanup session, and the note write tools are refused inside one', async () => {
+  test('High: is refused outside a cleanup session, and the note write tools are refused inside one (bug: the proposal tool answering in a session that is not a cleanup session, and an agent in a cleanup session creating, changing or deleting notes with create_note, update_note or delete_note before the owner approves its proposal)', async () => {
     const { sessionId, own, agentId } = await scene();
     const { opsMadeElsewhere } = await import('../modules/sessions/hubOpsElsewhere');
     const { default: Session } = await import('../database/models/Session');
@@ -453,11 +438,7 @@ describe('propose_notes_cleanup', () => {
     expect(await noteRow(own[0] ?? 0)).toEqual(before);
   });
 
-  // Medium tier. Bug caught (shipped, 539730b): a session whose proposal was decided proposes
-  // again while the owner has started another cleanup for the same agent and project; the unique
-  // index's failure reached the agent as a generic error. It must be the named conflict, with
-  // nothing stored.
-  test('a re-proposal from a decided session while another cleanup runs is a conflict and stores nothing', async () => {
+  test("Medium: a re-proposal from a decided session while another cleanup runs is a conflict and stores nothing (bug: a session whose proposal was decided proposes again while the owner has started another cleanup for the same agent and project; the unique index's failure reached the agent as a generic error. It must be the named conflict, with nothing stored (shipped, 539730b))", async () => {
     const { default: NoteCleanup } = await import('../database/models/NoteCleanup');
     const made = await scene();
     const changes = [{ kind: 'archive', noteId: made.shared, reason }];
@@ -499,9 +480,7 @@ describe('approving a cleanup', () => {
     ],
   });
 
-  // Medium tier. Bug caught: an approval that applies only some changes, writes the merged note
-  // under the wrong agent, loses its measured counts, or leaves the proposal open.
-  test('applies every change in one transaction', async () => {
+  test('Medium: applies every change in one transaction (bug: an approval that applies only some changes, writes the merged note under the wrong agent, loses its measured counts, or leaves the proposal open)', async () => {
     const made = await scene();
     expect((await proposeIn(made.sessionId, proposal(made))).error).toBe(false);
     const [item] = (await h.api(user, 'GET', '/api/v1/note-cleanups')).json.filter(
@@ -536,10 +515,7 @@ describe('approving a cleanup', () => {
     expect(again.status).toBe(409);
   });
 
-  // High tier (authorization). Bug caught: the agent swaps its open proposal in place after the
-  // owner read it, and the owner's approval of the id applies changes they were never shown, also
-  // when the swap lands in the same millisecond, which left `proposedAt` unchanged.
-  test('refuses an approval of a proposal the agent replaced since the owner read it', async () => {
+  test("High: refuses an approval of a proposal the agent replaced since the owner read it (bug: the agent swaps its open proposal in place after the owner read it, and the owner's approval of the id applies changes they were never shown, also when the swap lands in the same millisecond, which left `proposedAt` unchanged)", async () => {
     const made = await scene();
     // the clock stands still across the replacement: only a proposedAt that moves anyway refuses
     setSystemTime(new Date('2026-11-12T04:00:00.000Z'));
@@ -578,9 +554,7 @@ describe('approving a cleanup', () => {
     );
   });
 
-  // High tier (data integrity). Bug caught: an approval that applies the changes whose notes are
-  // unchanged and skips the rest, or applies over a note the owner or another agent edited since.
-  test('after one touched note changed answers 409 naming it and changes nothing', async () => {
+  test('High: after one touched note changed answers 409 naming it and changes nothing (bug: an approval that applies the changes whose notes are unchanged and skips the rest, or applies over a note the owner or another agent edited since)', async () => {
     const made = await scene();
     expect((await proposeIn(made.sessionId, proposal(made))).error).toBe(false);
     const [item] = (await h.api(user, 'GET', '/api/v1/note-cleanups')).json.filter(
@@ -620,9 +594,7 @@ describe('approving a cleanup', () => {
 });
 
 describe('rejecting a cleanup', () => {
-  // Medium tier. Bug caught: a reject that changes notes, or that does not tell the client which
-  // session to open.
-  test('marks the proposal rejected and returns the cleanup session id', async () => {
+  test('High: marks the proposal rejected and returns the cleanup session id (bug: a reject that changes notes, or that does not tell the client which session to open; another user seeing, deciding or listing the cleanup)', async () => {
     const made = await scene();
     expect(
       (
@@ -635,7 +607,6 @@ describe('rejecting a cleanup', () => {
       (entry: Json) => entry.agentId === made.agentId,
     );
 
-    // High tier (authorization): another user sees, decides and lists nothing of it
     for (const [method, path] of [
       ['GET', `/api/v1/note-cleanups/${item.id}`],
       ['POST', `/api/v1/note-cleanups/${item.id}/approve`],

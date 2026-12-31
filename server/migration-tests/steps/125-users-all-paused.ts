@@ -17,9 +17,7 @@ const step: Step = {
     fixture.user = await newUser(db, 'all-paused');
   },
 
-  // Bug caught: an existing user starting out paused (every session of theirs would be held); a time
-  // that is not stored as written.
-  afterUp: async (db) => {
+  afterUp: async function highExistingUserStartsPausedOrTimeNotStoredAsWritten(db) {
     expect(await db.one(timeOf, [fixture.user])).toEqual({ allPausedAt: null });
     await db.probe(async (queries) => {
       await queries.rows(`UPDATE "users" SET "allPausedAt" = now() WHERE "id" = $1`, [
@@ -29,8 +27,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: the down removing the user along with the column.
-  afterDown: async (db) => {
+  afterDown: async function highDownRemovesUserWithColumn(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

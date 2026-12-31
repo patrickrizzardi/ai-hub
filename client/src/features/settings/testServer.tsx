@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -24,6 +24,7 @@ import {
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { SettingsPage } from './SettingsPage';
+import { json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Settings page's flow test. The network is mocked at the HTTP
@@ -37,12 +38,6 @@ export interface Recorded {
   readonly path: string;
   readonly body: unknown;
 }
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
 
 const fresh = (): HubSettingsView => {
   const numeric = Object.fromEntries(
@@ -153,12 +148,7 @@ export const fakeSettingsServer = (): SettingsServer => {
 
 /** The Settings page wired to `transport`, with retries off so a failure shows at once. */
 export const SettingsHarness = ({ transport }: { readonly transport: Transport }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TransportProvider transport={transport}>

@@ -10,7 +10,7 @@ import type { EditorRoot } from '@shared/validation/Editor';
 
 import type { Project } from '../library/api/types';
 import { CentreNote } from '../projects/CentreNote';
-import { shortPlace } from '../projects/ProjectRail';
+import { shortPlace } from '../projects/ProjectRow';
 import {
   useCreateOwnerWorktree,
   useEditorView,

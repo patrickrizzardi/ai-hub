@@ -6,6 +6,7 @@ import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 
 import { longAge, shortAge } from '../logic/present';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 /**
  * How long ago something happened, as "4m" (`short`, for a list row) or "4m ago". It reads the
@@ -131,5 +132,4 @@ export const DetailHeader = ({
 );
 
 /** A link or a button that goes to something else in the hub: cyan with a dotted underline. */
-export const linkClass =
-  'text-acc underline decoration-acc-dash underline-offset-[3px] hover:decoration-acc';
+export const linkClass = `${LINK_CLASS} hover:decoration-acc`;

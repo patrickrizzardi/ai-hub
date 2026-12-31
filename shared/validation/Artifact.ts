@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { TriggerPathSchema } from './Board';
 import { IdSchema } from './IdList';
 import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
+import { POSITIVE_INTEGER_PATTERN } from '../utils/patterns';
 
 /*
  * Artifacts (migrations 121, 123 and 153; server/modules/artifacts/): one artifact is a set of
@@ -334,7 +335,7 @@ export type ArtifactDetailView = v.InferOutput<typeof ArtifactDetailSchema>;
 
 const QueryNumberSchema = v.pipe(
   v.string(),
-  v.regex(/^[1-9]\d*$/, 'Must be a positive whole number'),
+  v.regex(POSITIVE_INTEGER_PATTERN, 'Must be a positive whole number'),
   v.transform(Number),
   v.safeInteger('Must be a positive whole number'),
 );

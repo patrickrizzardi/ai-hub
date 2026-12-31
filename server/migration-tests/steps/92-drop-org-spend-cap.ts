@@ -39,8 +39,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a cap column or check left behind, or the org row lost with them.
-  afterUp: async (db) => {
+  afterUp: async function highCapColumnOrCheckLeftBehindOrOrgRowLost(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns
@@ -56,9 +55,7 @@ const step: Step = {
     ).toEqual([{ ids: [7] }]);
   },
 
-  // Bug caught: a rollback that brings the columns back with a default that reads as a cap the
-  // owner never set, or without the check that a cap above 0 names its currency.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackRestoresCapDefaultThatReadsAsSetOrDropsCurrencyCheck(db) {
     expect(
       await db.rows(
         `SELECT "spendCapCents"::int AS "cents", "spendCapCurrency", "spendCapPeriod"

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
+import { newAgents } from './seeds';
 import type { Harness } from './harness';
 
 /*
@@ -17,21 +18,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await h.stop();
 });
-
-const newAgents = async (user: number, names: Array<string>): Promise<Array<number>> => {
-  const { default: Agent } = await import('../database/models/Agent');
-  const made = await Agent.bulkCreate(
-    names.map((name) => ({
-      userId: user,
-      name,
-      description: null,
-      definition: `You are ${name}.`,
-      defaultModel: 'haiku' as const,
-      defaultEffort: 'low' as const,
-    })),
-  );
-  return made.map((agent) => Number(agent.id));
-};
 
 interface Chart {
   user: number;
@@ -59,11 +45,7 @@ const groupIdsOf = async (user: number): Promise<Array<number | null>> =>
   );
 
 describe('org chart groups over REST', () => {
-  // Medium tier. Bug caught: a create or rename that answers anything but the full row (the client
-  // swaps it in with no refetch), a name not trimmed, a duplicate let in ignoring case, an empty or
-  // 61-character name let in or refused without naming why, a delete that leaves seats pointing
-  // at the group or deletes them, a group missing from GET /org.
-  test('creates, renames and deletes a group, refusing a duplicate name, and a delete ungroups', async () => {
+  test('Medium: creates, renames and deletes a group, refusing a duplicate name, and a delete ungroups (bug: a create or rename that answers anything but the full row (the client swaps it in with no refetch), a name not trimmed, a duplicate let in ignoring case, an empty or 61-character name let in or refused without naming why, a delete that leaves seats pointing at the group or deletes them, a group missing from GET /org)', async () => {
     const { user, seats } = await chartOf();
     const created = await h.api(user, 'POST', '/api/v1/org/groups', { name: '  Software  ' });
     expect(created.status).toBe(201);
@@ -102,10 +84,7 @@ describe('org chart groups over REST', () => {
     expect((await h.api(user, 'DELETE', `/api/v1/org/groups/${groupId}`)).status).toBe(404);
   });
 
-  // Medium tier. Bug caught: a bulk assign that answers anything but the updated seat rows, applies
-  // part of the seats when one is bad, leaves a seat in two groups (a move must replace), or cannot
-  // take seats out of every group with null.
-  test('assigns many seats at once, moves them, and assigns to none', async () => {
+  test('Medium: assigns many seats at once, moves them, and assigns to none (bug: a bulk assign that answers anything but the updated seat rows, applies part of the seats when one is bad, leaves a seat in two groups (a move must replace), or cannot take seats out of every group with null)', async () => {
     const { user, seats } = await chartOf();
     const [first, second, third] = seats;
     const software = (await h.api(user, 'POST', '/api/v1/org/groups', { name: 'Software' })).json
@@ -152,10 +131,7 @@ describe('org chart groups over REST', () => {
     expect(await groupIdsOf(user)).toEqual([null, gaming, null]);
   });
 
-  // High tier (one user's data out of another's reach). Bug caught: another user's group or seat
-  // read, renamed, deleted or assigned (the request answering differently from one for a row that
-  // does not exist, or half applied), or a name taken for one user blocking another's.
-  test("keeps one user's groups and seats out of another's reach", async () => {
+  test("High: keeps one user's groups and seats out of another's reach (bug: another user's group or seat read, renamed, deleted or assigned (the request answering differently from one for a row that does not exist, or half applied), or a name taken for one user blocking another's)", async () => {
     const mine = await chartOf();
     const theirs = await chartOf();
     const group = (await h.api(mine.user, 'POST', '/api/v1/org/groups', { name: 'Software' })).json
@@ -194,10 +170,7 @@ describe('org chart groups over REST', () => {
 });
 
 describe('a group is cosmetic', () => {
-  // High tier (what an agent is told and may do). Bug caught: a group leaking into the hub-added
-  // line context an agent's session starts with, into the hub tools its lines grant, or into whom
-  // it may dispatch or consult, so a purely visual box would change an agent's behaviour.
-  test('putting seats in a group changes no line context, hub tool or reach', async () => {
+  test("High: putting seats in a group changes no line context, hub tool or reach (bug: a group leaking into the hub-added line context an agent's session starts with, into the hub tools its lines grant, or into whom it may dispatch or consult, so a purely visual box would change an agent's behaviour)", async () => {
     const { user, agents, seats } = await chartOf();
     const [chief = 0, lead = 0, worker = 0] = seats;
     for (const [from, to, kind] of [

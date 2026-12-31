@@ -8,11 +8,13 @@ import TaskVerification from '../../database/models/TaskVerification';
 import { HandoverBodySchema } from '../../../shared/validation/Session';
 import type { HandoverReceivers, SessionView } from '../../../shared/validation/Session';
 import type { AgentReport } from '../claude/tools/contract';
+import { noTokens } from '../claude';
 import { LibraryError } from '../library/errors';
 import { publishFlow } from '../library/rowUpdated';
 import { delegatorReach } from '../org/reach';
+import { keyedQueue } from './keyedQueue';
 import { handoverMessage, wakeUpMessage } from './hubMessage';
-import { sendHubMessage } from './dispatch';
+import { sendHubMessage, tellInBackground } from './dispatch';
 import { reportToWaits } from './inbox';
 import { questionsFor, withdrawQuestion } from './questions';
 import { reportTo, setParentDispatcher } from './reports';
@@ -81,17 +83,10 @@ export const TAKEN_BACK_REPLY = 'taken back by its owner; it is no longer yours'
 // The sessions handed over now, each with the session it is handed to.
 const handed = new Map<string, string>();
 
-const order = new Map<number, Promise<void>>();
+const handoverQueue = keyedQueue<number>();
 
-const inHandoverOrder = async <T>(userId: number, work: () => Promise<T>): Promise<T> => {
-  const result = (order.get(userId) ?? Promise.resolve()).then(work);
-  const settled = (): void => undefined;
-  const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (order.get(userId) === tail) order.delete(userId);
-  });
-  order.set(userId, tail);
-  return result;
-};
+const inHandoverOrder = async <T>(userId: number, work: () => Promise<T>): Promise<T> =>
+  handoverQueue.run(userId, work);
 
 // A message to the user's receiving session; never throws, as a wake-up's never does.
 const toReceiver = (
@@ -100,9 +95,12 @@ const toReceiver = (
   text: string,
   fromSessionId: string | null,
 ): void => {
-  sendHubMessage(userId, receiverId, text, fromSessionId).catch((error: unknown) => {
-    console.error(`Sending a hub message to session ${receiverId} failed`, error);
-  });
+  tellInBackground(
+    userId,
+    receiverId,
+    { text, fromSessionId },
+    `Sending a hub message to session ${receiverId} failed`,
+  );
 };
 
 export const receiverDispatcher = (userId: number, receiverId: string): Dispatcher => ({
@@ -336,7 +334,7 @@ export const takeBackSession = async (userId: number, sessionId: string): Promis
       error: null,
       errorKind: null,
       runMs: 0,
-      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      tokens: noTokens,
       backBrief: false,
       context: null,
     };

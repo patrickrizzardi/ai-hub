@@ -7,6 +7,7 @@ import OrgSeat from '../../database/models/OrgSeat';
 import { OrgGroupAssignSchema, OrgGroupInputSchema } from '../../../shared/validation/Org';
 import type { OrgGroupView, OrgSeatView } from '../../../shared/validation/Org';
 import { LibraryError } from '../library/errors';
+import { oneView } from '../oneView';
 import { withChartLock } from './chartLock';
 import { agentIdsInGroups, groupViewsOf, trackProjectChanges } from './groupProjects';
 import { groupView, seatView } from './orgViews';
@@ -63,9 +64,11 @@ export const renameGroup = async (
         { where: { id, userId }, returning: true, transaction },
       );
       if (renamed === undefined) throw groupNotFound(id);
-      const [view] = await groupViewsOf(userId, [renamed], transaction);
-      if (view === undefined) throw groupNotFound(id);
-      return view;
+      return oneView(
+        async (groups) => groupViewsOf(userId, groups, transaction),
+        renamed,
+        () => groupNotFound(id),
+      );
     },
     outer,
   ).catch((error: unknown) => {

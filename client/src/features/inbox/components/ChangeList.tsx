@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { TaskView } from '@shared/validation/Board';
 import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
 import type { ScheduledRunDetail } from '@shared/validation/Scheduler';
@@ -475,9 +476,7 @@ export const ChangeList = ({
             >
               Decided{' '}
               <em className="font-mono text-micro not-italic">
-                {searching
-                  ? `${decided.length} ${decided.length === 1 ? 'match' : 'matches'}`
-                  : decided.length}
+                {searching ? plural(decided.length, 'match', 'matches') : decided.length}
               </em>
               <Icon
                 name="chevron"

@@ -1,7 +1,7 @@
 import type { SshUntil } from '@shared/validation/SshAccess';
 
 import { clamp } from '@/lib/clamp';
-import { pad } from '@/lib/duration';
+import { formatClockTime } from '@/lib/duration';
 
 import type { SshAccess } from '../api/types';
 import type { WaitsUntil } from './until';
@@ -113,7 +113,7 @@ export const timeLeftLabel = (msLeft: number): string => {
 /** "17:40" for a moment today, "17:40 on 3 Dec" for another day, in the browser's time zone. */
 export const endsLabel = (at: number, now: number): string => {
   const date = new Date(at);
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const clock = formatClockTime(at);
   if (date.toDateString() === new Date(now).toDateString()) {
     return clock;
   }

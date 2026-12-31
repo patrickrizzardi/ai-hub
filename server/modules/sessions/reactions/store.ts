@@ -5,7 +5,7 @@ import type {
   ReactionTargetKind,
   ReactionView,
 } from '../../../../shared/validation/Reaction';
-import { publishRowUpdated } from '../../library';
+import { publishRow } from '../../library';
 
 export interface ReactionRow {
   id: string;
@@ -51,11 +51,7 @@ export const reactionViewOf = (row: ReactionRow): ReactionView => ({
 });
 
 export const publishReaction = (row: ReactionRow): void => {
-  publishRowUpdated(Number(row.userId), {
-    type: 'rowUpdated',
-    kind: 'reaction',
-    row: reactionViewOf(row),
-  });
+  publishRow(Number(row.userId), 'reaction', reactionViewOf(row));
 };
 
 export const publishAll = (rows: ReadonlyArray<ReactionRow>): void => {

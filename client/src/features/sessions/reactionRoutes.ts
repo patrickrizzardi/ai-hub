@@ -1,5 +1,7 @@
 import type { ReactionAddBody, ReactionView } from '@shared/validation/Reaction';
 
+import { json } from '@/test/kit';
+
 export interface ReactionHub {
   readonly held: Array<ReactionView>;
   refusal: { readonly status: number; readonly code: string; readonly message: string } | null;
@@ -9,9 +11,6 @@ export const reactionHub = (held: Array<ReactionView> = []): ReactionHub => ({
   held,
   refusal: null,
 });
-
-const json = (answer: unknown, status = 200): Response =>
-  new Response(JSON.stringify(answer), { status });
 
 const replace = (hub: ReactionHub, id: string, change: Partial<ReactionView>): Response => {
   const at = hub.held.findIndex((reaction) => reaction.id === id);

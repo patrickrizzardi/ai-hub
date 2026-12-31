@@ -6,9 +6,7 @@ import { CHART_ZOOM, clampZoom, fitView, zoomAt } from './view';
 const view: View = { x: 120, y: 60, k: 0.5 };
 const wideLimits: ZoomLimits = { min: 0.02, max: 4 };
 
-// Bug: zooming drifts the content under the pointer instead of keeping it still. Tier: Medium
-// (the camera both canvases stand on).
-describe('zoomAt', () => {
+describe('Medium: zoomAt (bug: zooming drifts the content under the pointer instead of keeping it still)', () => {
   it('keeps the world point under the pointer still', () => {
     const next = zoomAt(view, { x: 300, y: 200 }, 2);
     expect((300 - view.x) / view.k).toBeCloseTo((300 - next.x) / next.k, 6);

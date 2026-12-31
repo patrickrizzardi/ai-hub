@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { returnPath } from './AuthGate';
 
-// Bug: a sign-in sends the browser off the hub (an open redirect through the `from` the gate stores), or drops a real in-app path's search and hash. Tier: High (untrusted input: the location state a link can carry).
 test.each([
   ['a path with search and hash', { from: '/library?tab=rules#r1' }, '/library?tab=rules#r1'],
   ['a protocol-relative host', { from: '//evil.example' }, '/'],
@@ -16,6 +15,9 @@ test.each([
   ['an empty path', { from: '' }, '/'],
   ['no state', null, '/'],
   ['a from that is not a string', { from: 42 }, '/'],
-] as const)('%s', (_case, state, path) => {
-  expect(returnPath(state)).toBe(path);
-});
+] as const)(
+  "High: %s (bug: a sign-in sends the browser off the hub (an open redirect through the `from` the gate stores), or drops a real in-app path's search and hash)",
+  (_case, state, path) => {
+    expect(returnPath(state)).toBe(path);
+  },
+);

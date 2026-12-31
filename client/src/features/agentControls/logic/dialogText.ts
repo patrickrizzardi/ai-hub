@@ -1,3 +1,4 @@
+import { lowerFirst, plural } from '@/lib/words';
 import type { ControlsScope, ControlsSession } from '@shared/validation/AgentControls';
 
 import type { TrackedRow } from './dialogModel';
@@ -8,9 +9,6 @@ import type { AgentLabel } from './holds';
  * The words of the Stop and Kill dialogs that depend on the target and the live counts. Pure
  * functions: the dialogs only draw them.
  */
-
-export const plural = (count: number, one: string): string =>
-  `${count} ${one}${count === 1 ? '' : 's'}`;
 
 /** "Planner #31", or "this agent" when the preview does not hold the target (yet). */
 export const targetLabelOf = (
@@ -46,8 +44,6 @@ export const stopSummary = (allFinished: boolean, now: number, after: number): s
   if (allFinished) return 'Nothing left to interrupt';
   return `Interrupts ${now} now${after > 0 ? ` · lets ${after} finish first` : ''}`;
 };
-
-const lowerFirst = (text: string): string => `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 
 /** "waiting on 3 agents", or "waiting" when it waits on an answer. */
 export const waitingText = (waitingOn: number): string =>

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
@@ -117,7 +118,7 @@ const trailingOf = (
 /** A neutral chip with the suggestions observers sent this agent; it never uses the watch diamond. */
 const SuggestionChip = ({ count }: { readonly count: number }): ReactElement => (
   <span className="rounded-chip border border-line-strong bg-surface-3 px-1.5 py-px text-micro whitespace-nowrap text-[color:var(--color-prose)]">
-    {count} {count === 1 ? 'suggestion' : 'suggestions'}
+    {plural(count, 'suggestion')}
   </span>
 );
 

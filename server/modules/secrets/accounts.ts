@@ -12,7 +12,7 @@ import {
 } from '../../../shared/validation/Account';
 import type { AccountView } from '../../../shared/validation/Account';
 import type { ProjectAttributes } from '../../../shared/validation/Project';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import {
   movedByDefault,
   movedByProjects,
@@ -36,6 +36,8 @@ import {
   viewOf,
 } from './store';
 import { loadRedactor } from './userRedactor';
+import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 /*
  * A user's Claude accounts and their tokens (shared/validation/Account.ts). Every function takes
@@ -127,17 +129,18 @@ const viewsOf = async (
   });
 };
 
-const oneView = async (userId: number, account: Account): Promise<AccountView> => {
-  const [view] = await viewsOf(userId, [account]);
-  if (view === undefined) throw new Error('An account had no view');
-  return view;
-};
+const viewOfAccount = async (userId: number, account: Account): Promise<AccountView> =>
+  oneView(
+    async (rows) => viewsOf(userId, rows),
+    account,
+    () => new Error('An account had no view'),
+  );
 
 // Pushes an account's whole view to its owner's open clients (a "row updated" account), after any
 // write to it but a delete, so a second tab or the top bar never keeps the old name, default, token
 // or projects. `publishRowUpdated` never throws.
 const pushAccount = (userId: number, view: AccountView): AccountView => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'account', row: view });
+  publishRow(userId, 'account', view);
   return view;
 };
 
@@ -221,7 +224,7 @@ export const createAccount = async (userId: number, input: unknown): Promise<Acc
     }),
   );
   if (account.isDefault) await pushResolving(userId, movedByDefault);
-  return pushAccount(userId, await oneView(userId, account));
+  return pushAccount(userId, await viewOfAccount(userId, account));
 };
 
 const rename = async (
@@ -322,11 +325,7 @@ const pushProjects = async (userId: number, projectIds: ReadonlyArray<number>): 
   try {
     const projects = await Project.findAll({ where: { userId, id: [...projectIds] } });
     for (const project of projects) {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'project',
-        row: project.get({ plain: true }),
-      });
+      publishRow(userId, 'project', project.get({ plain: true }));
     }
   } catch (error) {
     console.error('Pushing the projects an account change moved failed', error);
@@ -377,7 +376,7 @@ export const updateAccount = async (
   if (pickers.length > 0) {
     await pushResolving(userId, (session) => pickers.some((picks) => picks(session)));
   }
-  return pushAccount(userId, await oneView(userId, account));
+  return pushAccount(userId, await viewOfAccount(userId, account));
 };
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -514,7 +513,7 @@ export const removeToken = async (userId: number, id: number): Promise<AccountVi
     }),
   );
   await pushResolving(userId, onAccount(account.id));
-  return pushAccount(userId, await oneView(userId, account));
+  return pushAccount(userId, await viewOfAccount(userId, account));
 };
 
 /*
@@ -524,8 +523,11 @@ export const removeToken = async (userId: number, id: number): Promise<AccountVi
  * a 'conflict'. The turn's stderr, logged when it fails, is scrubbed of the user's secret values.
  */
 export const testAccount = async (userId: number, id: number): Promise<AccountView> => {
-  const account = await Account.findOne({ where: { id, userId } });
-  if (account === null) throw new SecretsError('No such account', 'notFound');
+  const account = await findOwned(
+    Account,
+    { id, userId },
+    () => new SecretsError('No such account', 'notFound'),
+  );
   const { secretId } = account;
   if (secretId === null) {
     throw new SecretsError(
@@ -541,7 +543,7 @@ export const testAccount = async (userId: number, id: number): Promise<AccountVi
       await testModelToken(userId, secretId, async (token) => modelCheck(token, redactor));
     },
   );
-  return pushAccount(userId, await oneView(userId, account));
+  return pushAccount(userId, await viewOfAccount(userId, account));
 };
 
 // The account one project runs on (ProjectAccountSchema): one of the user's, or null for the default.

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -12,6 +12,7 @@ import type { HubToolName } from '@shared/validation/Claude';
 import { LibraryPage } from './LibraryPage';
 import { breakdownItems, promptOf, toolCatalog } from './testFixtures';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
+import { json, later, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Library's flow tests: the network is mocked at the HTTP boundary
@@ -134,6 +135,7 @@ export const makeLibrary = (): {
       gitApprovals: { ...DEFAULT_GIT_APPROVALS },
       status: 'ready',
       failure: null,
+      pinPosition: null,
       createdAt: stamp,
       updatedAt: stamp,
     },
@@ -246,14 +248,6 @@ const previewOf = (library: Library, ids: Array<number>, changes: Changes): unkn
       delta: totals,
     })),
 });
-
-const json = (body: unknown, status = 200): Response =>
-  status === 204
-    ? new Response(null, { status })
-    : new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
-      });
 
 type Handler = (
   library: Library,
@@ -378,8 +372,6 @@ const itemWriteRoutes = (kind: 'rules' | 'runbooks'): Array<[string, RegExp, Han
     ],
   ];
 };
-
-const later = (at: string): string => new Date(Date.parse(at) + 1_000).toISOString();
 
 const id = (match: RegExpMatchArray): number => Number(match[1]);
 
@@ -720,12 +712,7 @@ export const LibraryHarness = ({
   /** Rendered beside the page inside the router, for a test that navigates by address. */
   readonly children?: ReactNode;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

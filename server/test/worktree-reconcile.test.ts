@@ -18,26 +18,14 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { until as untilTrue } from './polling';
 import { storeConversationMarker } from './storingTranscript';
 import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
-
-/*
- * What decides that a worktree's folder may be deleted (modules/worktrees/paths.ts and
- * reconcile.ts): the path guards every removal and mount asks, the triggers that make the reconcile
- * pass remove a worktree, and the sweep of folders and repositories no live row names. Run against
- * real repositories, a real git smart HTTP server and a fake GitHub REST API (fakeGithub.ts), with
- * a real database. The one thing replaced is the agent's turn, a stub that stays running until it
- * is released, for the session that is mid-turn.
- *
- * High tier throughout (destructive cleanup): a guard or trigger that is wrong deletes a session's
- * work or a folder outside the worktrees root.
- */
 
 const OWNER = 'octo';
 const SLUG = `${OWNER}/shop`;
 const DAY_MS = 86_400_000;
 
-// A turn stays running until released (or cancelled), as a run calling a tool does.
 const releases = new Map<string, () => void>();
 
 const runner: typeof startTurn = (_prompt, session) => {
@@ -90,10 +78,6 @@ afterAll(async () => {
   await api.stop();
 });
 
-// The worktrees a test left live are marked removed once it ends, folders kept: reconcileAll judges
-// every live row in the database, so without this a later test's pass also reconciles every
-// earlier test's worktrees (about 190 gits by the sweep test). Except the rows a describe keeps on
-// purpose (keptLive), so the sweep test can show a live row it did not make survives its pass.
 const keptLive = new Set<number>();
 afterEach(async () => {
   const { default: Worktree } = await import('../database/models/Worktree');
@@ -109,10 +93,8 @@ afterEach(async () => {
   );
 });
 
-// keeps the console quiet where the sweep logs what it removes
 spyOn(console, 'warn').mockImplementation(() => undefined);
 
-// The world the tests share, made by the first test that needs it rather than in beforeAll.
 let seeded: Promise<void> | null = null;
 
 const seed = async (): Promise<void> => {
@@ -139,7 +121,6 @@ const seed = async (): Promise<void> => {
   world.agent = await h.newAgent(world.user, { name: 'Coder', projectIds: [world.project] });
 };
 
-// A new session of the world's agent, with a worktree on `branch` made by the hub's own create.
 const worktreeOn = async (
   branch: string,
   projectId?: number,
@@ -168,8 +149,6 @@ const worktreeOn = async (
   return { sessionId, row };
 };
 
-// A project of the world's user with a repository of its own on the git host, for a test whose
-// subject is per-project state (the fetch throttle, the busy set).
 const ownProject = async (name: string): Promise<{ id: number; slug: string; bare: string }> => {
   seeded ??= seed();
   await seeded;
@@ -208,8 +187,6 @@ const old = new Date(Date.now() - 20 * 60_000);
 describe('the path guards', () => {
   const uuid = (): string => crypto.randomUUID();
 
-  // Bug caught: a removal or a mount let through for the root itself, the repositories' folder, a
-  // path that resolves outside the root, a nested or non-uuid folder, or the root's parent.
   test.each([
     ['the root itself', (root: string): string => root, false],
     ['the root with a trailing slash', (root: string): string => `${root}/`, false],
@@ -232,13 +209,14 @@ describe('the path guards', () => {
     ['a nested uuid', (root: string): string => join(root, uuid(), uuid()), false],
     ['an uppercase uuid', (root: string): string => join(root, uuid().toUpperCase()), false],
     ['a relative uuid', (): string => uuid(), false],
-  ])('isWorktreePath: %s', async (_name, pathOf, admitted) => {
-    const { isWorktreePath } = await import('../modules/worktrees/paths');
-    expect(isWorktreePath(pathOf(h.worktreeRoot))).toBe(admitted);
-  });
+  ])(
+    "High: isWorktreePath: %s (bug: a removal or a mount let through for the root itself, the repositories' folder, a path that resolves outside the root, a nested or non-uuid folder, or the root's parent)",
+    async (_name, pathOf, admitted) => {
+      const { isWorktreePath } = await import('../modules/worktrees/paths');
+      expect(isWorktreePath(pathOf(h.worktreeRoot))).toBe(admitted);
+    },
+  );
 
-  // Bug caught: a repository mount or removal let through for a path that is not one project's
-  // bare repository directly under WORKTREES_ROOT/.repos.
   test.each([
     ['a project repository', (root: string): string => join(root, '.repos', '7.git'), true],
     ['with a trailing slash', (root: string): string => `${join(root, '.repos', '7.git')}/`, true],
@@ -259,14 +237,14 @@ describe('the path guards', () => {
       (root: string): string => join(root, '.repos', '7.git', 'hooks'),
       false,
     ],
-  ])('isRepoPath: %s', async (_name, pathOf, admitted) => {
-    const { isRepoPath } = await import('../modules/worktrees/paths');
-    expect(isRepoPath(pathOf(h.worktreeRoot))).toBe(admitted);
-  });
+  ])(
+    "High: isRepoPath: %s (bug: a repository mount or removal let through for a path that is not one project's bare repository directly under WORKTREES_ROOT/.repos)",
+    async (_name, pathOf, admitted) => {
+      const { isRepoPath } = await import('../modules/worktrees/paths');
+      expect(isRepoPath(pathOf(h.worktreeRoot))).toBe(admitted);
+    },
+  );
 
-  // Bug caught: WORKTREES_ROOT accepted at the filesystem root, or overlapping HOME (whose .claude
-  // a sandbox reads) or PROJECTS_ROOT (which agents write), in either direction; or a trailing
-  // slash or a .. making the same root compare as a different one.
   test.each([
     ['the filesystem root', (): string => '/', 'filesystem root'],
     ['HOME', (): string => homedir(), 'under HOME'],
@@ -277,30 +255,30 @@ describe('the path guards', () => {
     ['above PROJECTS_ROOT', (): string => dirname(h.workspaceRoot), 'under PROJECTS_ROOT'],
     ['a trailing slash', (): string => `${h.worktreeRoot}/`, null],
     ['a .. back to it', (): string => `${h.worktreeRoot}/x/..`, null],
-  ])('worktreesRoot: %s', async (_name, rootOf, refusal) => {
-    const { worktreesRoot } = await import('../modules/worktrees/paths');
-    const before = Bun.env['WORKTREES_ROOT'];
-    Bun.env['WORKTREES_ROOT'] = rootOf();
-    try {
-      if (refusal === null) expect(worktreesRoot()).toBe(h.worktreeRoot);
-      else expect(() => worktreesRoot()).toThrow(refusal);
-    } finally {
-      Bun.env['WORKTREES_ROOT'] = before;
-    }
-  });
+  ])(
+    'High: worktreesRoot: %s (bug: WORKTREES_ROOT accepted at the filesystem root, or overlapping HOME (whose .claude a sandbox reads) or PROJECTS_ROOT (which agents write), in either direction; or a trailing slash or a .. making the same root compare as a different one)',
+    async (_name, rootOf, refusal) => {
+      const { worktreesRoot } = await import('../modules/worktrees/paths');
+      const before = Bun.env['WORKTREES_ROOT'];
+      Bun.env['WORKTREES_ROOT'] = rootOf();
+      try {
+        if (refusal === null) expect(worktreesRoot()).toBe(h.worktreeRoot);
+        else expect(() => worktreesRoot()).toThrow(refusal);
+      } finally {
+        Bun.env['WORKTREES_ROOT'] = before;
+      }
+    },
+  );
 });
 
 describe('what makes the reconcile pass remove a worktree', () => {
   interface Case {
-    // the branch exists on GitHub before the create, so the hub counts it as pushed
     onGithub: boolean;
     deletedOnGithub: boolean;
-    // the session retired and idle this many days (less lessMs milliseconds), or live
     retiredDays: number | null;
     lessMs?: number;
     idleDays: number | undefined;
     midTurn: boolean;
-    // an uncommitted file in the worktree
     unsaved: boolean;
   }
   const live = {
@@ -311,14 +289,6 @@ describe('what makes the reconcile pass remove a worktree', () => {
     unsaved: false,
   };
 
-  // Bug caught: a worktree whose branch was deleted on GitHub kept forever, or one never pushed
-  // read as deleted; a retired session's worktree removed before worktreeIdleDays or never; 0 not
-  // turning idle removal off; a worktree removed, or marked for the owner, under a session that is
-  // mid-turn in it; the idle limit off by one at its exact boundary (idle exactly 7 days is past it).
-  // The clock is held still from the ageing on, so "exactly" means to the millisecond. The cases that
-  // stay active hold an unsaved file: every session here is idle over an hour, so a clean worktree
-  // would go by the finished-session rule (next describe), and with unsaved work this rule firing
-  // wrongly would show as needsAttention.
   test.each<[string, Case, string]>([
     [
       'its branch deleted on GitHub',
@@ -363,57 +333,59 @@ describe('what makes the reconcile pass remove a worktree', () => {
       { ...live, retiredDays: 30, idleDays: undefined, midTurn: true, unsaved: true },
       'active',
     ],
-  ])('%s', async (_name, scenario, status) => {
-    const branch = `trigger/${crypto.randomUUID().slice(0, 8)}`;
-    seeded ??= seed();
-    await seeded;
-    if (scenario.onGithub) {
-      await git(world.bare, ['update-ref', `refs/heads/${branch}`, 'refs/heads/main']);
-    }
-    const { sessionId, row } = await worktreeOn(branch);
-    if (scenario.onGithub) expect(row.pushedSha).not.toBeNull();
-    if (scenario.deletedOnGithub)
-      await git(world.bare, ['update-ref', '-d', `refs/heads/${branch}`]);
-    if (scenario.unsaved) await writeFile(join(row.path, 'draft.md'), 'not saved\n');
-    if (scenario.midTurn) {
-      const { dispatch } = await import('../modules/sessions/dispatch');
-      await dispatch({
-        userId: world.user,
-        sessionId,
-        text: 'work',
-        skipRelevance: true,
-        attach: () => () => undefined,
-      });
-    }
-    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
-    const { runningTurn } = await import('../modules/sessions/turns');
-    const { updateHubSettings } = await import('../modules/settings/hubSettings');
-    await updateHubSettings({ worktreeIdleDays: scenario.idleDays ?? null });
-    setSystemTime(new Date());
-    try {
-      if (scenario.retiredDays !== null) {
-        await ageSession(sessionId, scenario.retiredDays * DAY_MS - (scenario.lessMs ?? 0));
+  ])(
+    'High: %s (bug: a worktree whose branch was deleted on GitHub kept forever, or one never pushed read as deleted; a retired session\'s worktree removed before worktreeIdleDays or never; 0 not turning idle removal off; a worktree removed, or marked for the owner, under a session that is mid-turn in it; the idle limit off by one at its exact boundary (idle exactly 7 days is past it). The clock is held still from the ageing on, so "exactly" means to the millisecond. The cases that stay active hold an unsaved file: every session here is idle over an hour, so a clean worktree would go by the finished-session rule (next describe), and with unsaved work this rule firing wrongly would show as needsAttention)',
+    async (_name, scenario, status) => {
+      const branch = `trigger/${crypto.randomUUID().slice(0, 8)}`;
+      seeded ??= seed();
+      await seeded;
+      if (scenario.onGithub) {
+        await git(world.bare, ['update-ref', `refs/heads/${branch}`, 'refs/heads/main']);
       }
-      await reconcileWorktrees([row]);
-    } finally {
-      setSystemTime();
-      await updateHubSettings({ worktreeIdleDays: null });
-      const turn = runningTurn(sessionId);
-      releases.get(sessionId)?.();
-      await turn?.done.catch(() => undefined);
-    }
-    await row.reload();
-    expect([row.status, row.attention, existsSync(row.path)]).toEqual([
-      status,
-      null,
-      status === 'active',
-    ]);
-  });
+      const { sessionId, row } = await worktreeOn(branch);
+      if (scenario.onGithub) expect(row.pushedSha).not.toBeNull();
+      if (scenario.deletedOnGithub)
+        await git(world.bare, ['update-ref', '-d', `refs/heads/${branch}`]);
+      if (scenario.unsaved) await writeFile(join(row.path, 'draft.md'), 'not saved\n');
+      if (scenario.midTurn) {
+        const { dispatch } = await import('../modules/sessions/dispatch');
+        await dispatch({
+          userId: world.user,
+          sessionId,
+          text: 'work',
+          skipRelevance: true,
+          attach: () => () => undefined,
+        });
+      }
+      const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+      const { runningTurn } = await import('../modules/sessions/turns');
+      const { updateHubSettings } = await import('../modules/settings/hubSettings');
+      await updateHubSettings({ worktreeIdleDays: scenario.idleDays ?? null });
+      setSystemTime(new Date());
+      try {
+        if (scenario.retiredDays !== null) {
+          await ageSession(sessionId, scenario.retiredDays * DAY_MS - (scenario.lessMs ?? 0));
+        }
+        await reconcileWorktrees([row]);
+      } finally {
+        setSystemTime();
+        await updateHubSettings({ worktreeIdleDays: null });
+        const turn = runningTurn(sessionId);
+        releases.get(sessionId)?.();
+        await turn?.done.catch(() => undefined);
+      }
+      await row.reload();
+      expect([row.status, row.attention, existsSync(row.path)]).toEqual([
+        status,
+        null,
+        status === 'active',
+      ]);
+    },
+  );
 });
 
 describe('a finished session: its worktree goes after an hour when nothing in it would be lost', () => {
   interface Finished {
-    // minutes since the session's last finished turn; the session is never retired
     idleMin: number;
     unpushedCommit: boolean;
     unsaved: boolean;
@@ -421,74 +393,69 @@ describe('a finished session: its worktree goes after an hour when nothing in it
   }
   const base = { idleMin: 61, unpushedCommit: false, unsaved: false, midTurn: false };
 
-  // Tier: High (it deletes a folder and a branch). Bug caught, per case: (a) the finished worktrees of
-  // live, never-retired sessions piling up, or their removal taking the session or its conversation
-  // with it; (b) a worktree taken from a session that finished less than an hour ago; (c) a commit not
-  // on GitHub deleted, or left flagged needsAttention (the pass would flag every worktree holding
-  // work); (d) an uncommitted change deleted or flagged the same way; (e) a worktree removed under a
-  // session with a run going.
   test.each<[string, Finished, string]>([
     ['idle over an hour, everything on GitHub', base, 'abandoned'],
     ['idle under an hour', { ...base, idleMin: 59 }, 'active'],
     ['idle over an hour, a commit not on GitHub', { ...base, unpushedCommit: true }, 'active'],
     ['idle over an hour, an uncommitted change', { ...base, unsaved: true }, 'active'],
     ['a run going', { ...base, midTurn: true }, 'active'],
-  ])('%s', async (_name, scenario, status) => {
-    const { default: Session } = await import('../database/models/Session');
-    const { default: SessionMessage } = await import('../database/models/SessionMessage');
-    const { sequelize } = await import('../database/models');
-    const { repoGit } = await import('../modules/git/repoGit');
-    const { repoPath } = await import('../modules/worktrees/paths');
-    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
-    const { runningTurn } = await import('../modules/sessions/turns');
-    const { sessionId, row } = await worktreeOn(`finished/${crypto.randomUUID().slice(0, 8)}`);
-    await SessionMessage.create({ sessionId, subpath: '', type: 'user', payload: {} });
-    if (scenario.unsaved) await writeFile(join(row.path, 'draft.md'), 'not saved\n');
-    if (scenario.unpushedCommit) {
-      await writeFile(join(row.path, 'work.ts'), 'export const w = 1;\n');
-      await repoGit.commit(repoPath(world.project), row.path, {
-        message: 'work',
-        paths: ['work.ts'],
-        trailers: [],
-        by: { name: 'Coder', email: 'agent-1@noreply.ai-hub.invalid' },
+  ])(
+    'High: %s (bug, per case: (a) the finished worktrees of live, never-retired sessions piling up, or their removal taking the session or its conversation with it; (b) a worktree taken from a session that finished less than an hour ago; (c) a commit not on GitHub deleted, or left flagged needsAttention (the pass would flag every worktree holding work); (d) an uncommitted change deleted or flagged the same way; (e) a worktree removed under a session with a run going)',
+    async (_name, scenario, status) => {
+      const { default: Session } = await import('../database/models/Session');
+      const { default: SessionMessage } = await import('../database/models/SessionMessage');
+      const { sequelize } = await import('../database/models');
+      const { repoGit } = await import('../modules/git/repoGit');
+      const { repoPath } = await import('../modules/worktrees/paths');
+      const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+      const { runningTurn } = await import('../modules/sessions/turns');
+      const { sessionId, row } = await worktreeOn(`finished/${crypto.randomUUID().slice(0, 8)}`);
+      await SessionMessage.create({ sessionId, subpath: '', type: 'user', payload: {} });
+      if (scenario.unsaved) await writeFile(join(row.path, 'draft.md'), 'not saved\n');
+      if (scenario.unpushedCommit) {
+        await writeFile(join(row.path, 'work.ts'), 'export const w = 1;\n');
+        await repoGit.commit(repoPath(world.project), row.path, {
+          message: 'work',
+          paths: ['work.ts'],
+          trailers: [],
+          by: { name: 'Coder', email: 'agent-1@noreply.ai-hub.invalid' },
+        });
+      }
+      if (scenario.midTurn) {
+        const { dispatch } = await import('../modules/sessions/dispatch');
+        await dispatch({
+          userId: world.user,
+          sessionId,
+          text: 'work',
+          skipRelevance: true,
+          attach: () => () => undefined,
+        });
+      }
+      await sequelize.query(`UPDATE "sessions" SET "updatedAt" = $1 WHERE "id" = $2`, {
+        bind: [new Date(Date.now() - scenario.idleMin * 60_000), sessionId],
       });
-    }
-    if (scenario.midTurn) {
-      const { dispatch } = await import('../modules/sessions/dispatch');
-      await dispatch({
-        userId: world.user,
-        sessionId,
-        text: 'work',
-        skipRelevance: true,
-        attach: () => () => undefined,
-      });
-    }
-    await sequelize.query(`UPDATE "sessions" SET "updatedAt" = $1 WHERE "id" = $2`, {
-      bind: [new Date(Date.now() - scenario.idleMin * 60_000), sessionId],
-    });
-    try {
-      await reconcileWorktrees([row]);
-    } finally {
-      const turn = runningTurn(sessionId);
-      releases.get(sessionId)?.();
-      await turn?.done.catch(() => undefined);
-    }
-    await row.reload();
-    const sessions = await Session.count({ where: { id: sessionId } });
-    const messages = await SessionMessage.count({ where: { sessionId } });
-    expect([row.status, row.attention, existsSync(row.path), sessions, messages > 0]).toEqual([
-      status,
-      null,
-      status === 'active',
-      1,
-      true,
-    ]);
-  });
+      try {
+        await reconcileWorktrees([row]);
+      } finally {
+        const turn = runningTurn(sessionId);
+        releases.get(sessionId)?.();
+        await turn?.done.catch(() => undefined);
+      }
+      await row.reload();
+      const sessions = await Session.count({ where: { id: sessionId } });
+      const messages = await SessionMessage.count({ where: { sessionId } });
+      expect([row.status, row.attention, existsSync(row.path), sessions, messages > 0]).toEqual([
+        status,
+        null,
+        status === 'active',
+        1,
+        true,
+      ]);
+    },
+  );
 });
 
 describe('the sweep', () => {
-  // A live worktree made outside the sweep test, kept past afterEach on purpose: the pass must
-  // leave a live row it did not make alone, as it must a row another test leaked.
   let keptRow: import('../database/models/Worktree').default;
   beforeAll(async () => {
     keptRow = (await worktreeOn(`kept/${crypto.randomUUID().slice(0, 8)}`)).row;
@@ -499,13 +466,7 @@ describe('the sweep', () => {
     await keptRow.update({ status: 'removed', removedAt: new Date(), attention: null });
   });
 
-  // Bug caught: the sweep deleting a live worktree's folder, a folder younger than its grace period
-  // (a create in flight), a folder the root guard does not admit, a live project's repository, or
-  // a deleted project's repository younger than the grace period; or leaving behind a stray folder,
-  // a removed worktree's folder or a deleted project's repository once they are old; or taking a
-  // needsAttention worktree (held for the owner, still live) for an orphan, or deleting the folder
-  // of a live row another test made (keptRow, aged like an orphan).
-  test('reconcileAll removes exactly the orphans older than the grace period', async () => {
+  test("High: reconcileAll removes exactly the orphans older than the grace period (bug: the sweep deleting a live worktree's folder, a folder younger than its grace period (a create in flight), a folder the root guard does not admit, a live project's repository, or a deleted project's repository younger than the grace period; or leaving behind a stray folder, a removed worktree's folder or a deleted project's repository once they are old; or taking a needsAttention worktree (held for the owner, still live) for an orphan, or deleting the folder of a live row another test made (keptRow, aged like an orphan))", async () => {
     const { default: Project } = await import('../database/models/Project');
     const { default: Worktree } = await import('../database/models/Worktree');
     const { reconcileAll } = await import('../modules/worktrees/reconcile');
@@ -514,7 +475,6 @@ describe('the sweep', () => {
     const { dispatch } = await import('../modules/sessions/dispatch');
     const { runningTurn } = await import('../modules/sessions/turns');
     const { row: liveRow } = await worktreeOn(`sweep/${crypto.randomUUID().slice(0, 8)}`);
-    // held for the owner, its session mid-turn so the pass leaves it needsAttention for the sweep
     const held = await worktreeOn(`sweep/${crypto.randomUUID().slice(0, 8)}`);
     await markAttention(held.row, 'Held for the owner.');
     await dispatch({
@@ -626,21 +586,13 @@ describe('the sweep', () => {
     });
   });
 
-  // Bug caught: the sweep judging an old folder's row and deleting the folder while git work of
-  // its project is still in flight under the project's lock, so a folder that work leaves named by
-  // a live row is deleted under it. Tier: High.
-  //
-  // A create cannot race the sweep this way: its folder is a new uuid, younger than the grace
-  // period (the strayYoung case above). What the lock guards is work on a folder a row already
-  // names; the test's own held work stands in for it, turning the row live before it lets go.
-  test("git work in flight that leaves the folder's row live keeps the folder", async () => {
+  test("High: git work in flight that leaves the folder's row live keeps the folder (bug: the sweep judging an old folder's row and deleting the folder while git work of its project is still in flight under the project's lock, so a folder that work leaves named by a live row is deleted under it.   A create cannot race the sweep this way: its folder is a new uuid, younger than the grace period (the strayYoung case above). What the lock guards is work on a folder a row already names; the test's own held work stands in for it, turning the row live before it lets go)", async () => {
     const { default: Worktree } = await import('../database/models/Worktree');
     const { sequelize } = await import('../database/models');
     const { reconcileAll } = await import('../modules/worktrees/reconcile');
     const { withProjectLock } = await import('../modules/worktrees/lock');
     seeded ??= seed();
     await seeded;
-    // a project of its own with no live rows, so nothing else in the pass waits on its lock
     const projectId = await h.newProject(world.user, `Locked ${crypto.randomUUID()}`);
     const path = join(h.worktreeRoot, crypto.randomUUID());
     await mkdir(path);
@@ -653,8 +605,6 @@ describe('the sweep', () => {
       baseBranch: 'main',
       path,
     }).then(async (made) => made.update({ status: 'removed', removedAt: new Date() }));
-    // only to know when the sweep has looked the folder up (the first query naming its path); what
-    // is asserted is the folder
     const reached = Promise.withResolvers<void>();
     const realQuery = sequelize.query.bind(sequelize) as (...args: Array<unknown>) => unknown;
     const watch = spyOn(sequelize, 'query').mockImplementation(((...args: Array<unknown>) => {
@@ -667,7 +617,6 @@ describe('the sweep', () => {
       await withProjectLock(projectId, async () => {
         pass = reconcileAll();
         await reached.promise;
-        // one database round trip: a re-check and removal made without the lock are under way
         await realQuery('SELECT 1');
         keptWhileHeld = existsSync(path);
         await row.update({ status: 'active', removedAt: null });
@@ -682,10 +631,7 @@ describe('the sweep', () => {
 });
 
 describe('round two: a removal that cannot ask GitHub', () => {
-  // Bug caught: a removal going ahead on a stale picture of GitHub when the fetch fails, deleting
-  // commits GitHub may never have had; or a worktree with nothing of its own (nothing beyond its
-  // base) trapped by the same rule. Tier: High.
-  test('refuses work beyond the base, and removes a worktree with none', async () => {
+  test('High: refuses work beyond the base, and removes a worktree with none (bug: a removal going ahead on a stale picture of GitHub when the fetch fails, deleting commits GitHub may never have had; or a worktree with nothing of its own (nothing beyond its base) trapped by the same rule)', async () => {
     const { repoGit } = await import('../modules/git/repoGit');
     const { repoPath } = await import('../modules/worktrees/paths');
     const { removeWorktree } = await import('../modules/worktrees/lifecycle');
@@ -706,7 +652,6 @@ describe('round two: a removal that cannot ask GitHub', () => {
       sha,
       branch: pushed.row.branch,
     });
-    // GitHub cannot be asked: the user's token is gone
     await Secret.destroy({ where: { userId: world.user, kind: 'git' } });
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -725,10 +670,7 @@ describe('round two: a removal that cannot ask GitHub', () => {
 });
 
 describe('round two: what one pass costs, and what waits', () => {
-  // Bug caught: every run's end fetching the whole project from GitHub (the throttle gone), or a
-  // fetch older than a minute counted as fresh, so a branch deleted on GitHub is judged on an old
-  // picture. Tier: High (what removals are judged on).
-  test('a project is fetched at most once a minute, and again once a minute has passed', async () => {
+  test("High: a project is fetched at most once a minute, and again once a minute has passed (bug: every run's end fetching the whole project from GitHub (the throttle gone), or a fetch older than a minute counted as fresh, so a branch deleted on GitHub is judged on an old picture)", async () => {
     const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
     const project = await ownProject('throttle');
     const { row } = await worktreeOn(`throttle/${crypto.randomUUID().slice(0, 8)}`, project.id);
@@ -790,10 +732,7 @@ describe('round two: what one pass costs, and what waits', () => {
     expect(row.status).toBe('active');
   });
 
-  // Bug caught: rows of a project another reconcile is working on dropped instead of judged once it
-  // is free, so a session's own reconcile at its run's end never happens while the timed pass is
-  // on its project. Tier: High.
-  test('rows of a busy project are judged right after the reconcile that holds it', async () => {
+  test("High: rows of a busy project are judged right after the reconcile that holds it (bug: rows of a project another reconcile is working on dropped instead of judged once it is free, so a session's own reconcile at its run's end never happens while the timed pass is on its project)", async () => {
     const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
     const { withProjectLock } = await import('../modules/worktrees/lock');
     const project = await ownProject('busy');
@@ -810,8 +749,6 @@ describe('round two: what one pass costs, and what waits', () => {
     if (one === undefined || two === undefined) throw new Error('no rows');
     let first: Promise<void> = Promise.resolve();
     let second: Promise<void> = Promise.resolve();
-    // the project's lock held, so whichever pass took the project is still on it when the other,
-    // whose rows wait, has returned
     await withProjectLock(project.id, async () => {
       first = reconcileWorktrees([one]);
       second = reconcileWorktrees([two]);
@@ -886,9 +823,6 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     return { project, branch, row };
   };
 
-  // The project stays verified for the whole test: a signed `closed` delivery makes the hub reconcile
-  // the project by itself two seconds later, and that pass, not a call made here, is what judges the
-  // row, so the flag must still be set whenever it runs.
   const whileVerified = async (projectId: number, work: () => Promise<void>): Promise<void> => {
     const { setWebhookVerified } = await import('../modules/githubEvents');
     setWebhookVerified(projectId, true);
@@ -899,15 +833,14 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     }
   };
 
-  const untilRow = async (row: Row, done: () => boolean): Promise<void> => {
-    const deadline = Date.now() + 15_000;
-    for (;;) {
-      await row.reload();
-      if (done()) return;
-      if (Date.now() > deadline) throw new Error('the pass did not judge the worktree in time');
-      await Bun.sleep(100);
-    }
-  };
+  const untilRow = async (row: Row, done: () => boolean): Promise<void> =>
+    untilTrue(
+      async () => {
+        await row.reload();
+        return done();
+      },
+      { timeoutMs: 15_000, intervalMs: 100, what: 'the pass judging the worktree' },
+    );
 
   test('High: a worktree whose merged pull request was delivered not being removed by the hub, or the pass asking GitHub for a pull request', async () => {
     const { project, branch, row } = await verifiedWorktree('stored-merged');
@@ -947,10 +880,7 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     });
   });
 
-  // Bug caught: the owner's "open a pull request" asking GitHub for the branch's pull request
-  // although the stored table holds it, or opening a second one when GitHub's list lags. Tier:
-  // High (a second pull request from one branch, written to GitHub with the owner's token).
-  test('High: the owner opening a pull request of a verified project reading GitHub for the branch, or opening a second one', async () => {
+  test("High: the owner opening a pull request of a verified project reading GitHub for the branch, or opening a second one (bug: the owner's \"open a pull request\" asking GitHub for the branch's pull request although the stored table holds it, or opening a second one when GitHub's list lags)", async () => {
     const project = await ownProject('stored-publish');
     const made = await h.api(world.user, 'POST', `/api/v1/projects/${project.id}/worktrees`, {});
     expect(made.status).toBe(201);
@@ -970,10 +900,7 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     });
   });
 
-  // Bug caught: a merge request naming a base with no open pull request, because the merge already
-  // landed, finding no pull request (and answering "no pull request to merge") when only GitHub's
-  // read of the merged one was missing, for a project whose table holds it. Tier: High.
-  test('High: a merge request whose pull request already merged reading GitHub, not the stored table, for a verified project', async () => {
+  test('High: a merge request whose pull request already merged reading GitHub, not the stored table, for a verified project (bug: a merge request naming a base with no open pull request, because the merge already landed, finding no pull request (and answering "no pull request to merge") when only GitHub\'s read of the merged one was missing, for a project whose table holds it)', async () => {
     const { project, branch, row } = await verifiedWorktree('stored-landed');
     const { pullToMerge } = await import('../modules/worktrees/pullToMerge');
     const { gitProjectOf } = await import('../modules/worktrees/project');
@@ -1013,9 +940,6 @@ describe('a verified project: the reconcile pass judges pull requests from the s
   const before = '2026-05-01T00:00:00Z';
   const after = '2026-07-01T00:00:00Z';
 
-  // Bug caught: a merged pull request of an earlier use of the branch name removing the new
-  // worktree on that name, or a pull request that ended while this worktree lived not counting as
-  // its own (the table holds no creation time, so ownership reads the end time).
   test.each<
     [string, { prNumber: number | null; ended: string | null; merged: boolean }, boolean | null]
   >([
@@ -1029,7 +953,7 @@ describe('a verified project: the reconcile pass judges pull requests from the s
     ],
     ['still open', { prNumber: null, ended: null, merged: false }, false],
   ])(
-    'High: a pull request %s judged the wrong worktree owner, or merged when it is not',
+    'High: a pull request %s judged the wrong worktree owner, or merged when it is not (bug: a merged pull request of an earlier use of the branch name removing the new worktree on that name, or a pull request that ended while this worktree lived not counting as its own (the table holds no creation time, so ownership reads the end time))',
     async (_name, given, merged) => {
       const project = await ownProject('stored-owner');
       const branch = `owner/${crypto.randomUUID().slice(0, 8)}`;

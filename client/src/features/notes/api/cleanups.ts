@@ -2,6 +2,7 @@ import type { QueryClient, UseMutationResult, UseQueryResult } from '@tanstack/r
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { inBackground } from '@/lib/background';
+import { newestBy } from '@/lib/sort';
 
 import { ApiError, useRequest } from '../../library/api/http';
 import { notesKeys } from './cache';
@@ -93,8 +94,7 @@ const withoutCleanup = (
   id: number,
 ): Array<NoteCleanup> | undefined => list?.filter((held) => held.id !== id);
 
-const newestFirst = (a: NoteCleanup, b: NoteCleanup): number =>
-  Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.id - a.id;
+const newestFirst = newestBy((cleanup: NoteCleanup) => cleanup.updatedAt);
 
 const heldCleanup = (client: QueryClient, id: number): NoteCleanup | undefined =>
   [cleanupKeys.open, cleanupKeys.decided]

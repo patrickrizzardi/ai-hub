@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -12,6 +12,7 @@ import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import type { Project } from '../../library/api/types';
 import { ReadinessLine } from './ReadinessLine';
+import { testQueryClient } from '@/test/kit';
 
 const project = {
   id: 3,
@@ -83,7 +84,7 @@ const hubAnswering = (answers: Array<AutoMergeReadiness | 'down'>): Transport =>
 };
 
 const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => (
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  <QueryClientProvider client={testQueryClient()}>
     <TransportProvider transport={transport}>
       <MemoryRouter>
         <ReadinessLine project={project} />
@@ -94,10 +95,7 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
 
 afterEach(cleanup);
 
-// Medium tier (the Git tab line). Catches: a project that is not ready shown as ready, a missing
-// item left out of the line, Read more that does not list every kind with its status, and a failed
-// read shown as not set up instead of "can't tell" with a way to retry.
-test('the line says ready, then names what a not-ready project is missing and expands every kind, and a failed read can be retried', async () => {
+test('Medium: the line says ready, then names what a not-ready project is missing and expands every kind, and a failed read can be retried (bug: a project that is not ready shown as ready, a missing item left out of the line, Read more that does not list every kind with its status, and a failed read shown as not set up instead of "can\'t tell" with a way to retry)', async () => {
   const user = userEvent.setup({ delay: null });
   const ready = render(<Harness transport={hubAnswering([readyView])} />);
   const status = await screen.findByRole('status');

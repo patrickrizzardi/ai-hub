@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type {
   BoardPlanView,
   TaskEventView,
@@ -16,15 +16,16 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { AppShell } from '@/app/AppShell';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
-import type { SocketLike, Transport } from '../library/api/http';
+import type { Transport } from '../library/api/http';
 import { SignedInAs } from '../auth/AuthGate';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { BoardPage } from './BoardPage';
 import { makeTask } from './fixtures';
+import { fakeSocket, json, owner, settle, testQueryClient } from '@/test/kit';
+import type { BareSocket } from '@/test/kit';
 
 // the signed-in user the shell's avatar names
-const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 /*
  * A small in-memory hub for the board's flow tests. The network is mocked at the HTTP boundary:
@@ -56,27 +57,7 @@ export interface BoardServer {
   readonly push: (frame: unknown) => Promise<void>;
 }
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-interface FakeSocket extends SocketLike {
-  readyState: number;
-}
-
-const fakeSocket = (): FakeSocket => ({
-  onopen: null,
-  onmessage: null,
-  onclose: null,
-  readyState: 1,
-  send: () => undefined,
-  close: () => undefined,
-});
-
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 interface MoveBody {
   version: number;
@@ -97,7 +78,7 @@ export const fakeBoardServer = (initial: {
   const todos = new Map((initial.todos ?? []).map((todo) => [todo.id, todo]));
   const plans = [...(initial.plans ?? [])];
   const history = new Map<number, Array<TaskEventView>>();
-  const sockets: Array<FakeSocket> = [];
+  const sockets: Array<BareSocket> = [];
   const broken: Array<string> = [];
   let nextId = Math.max(0, ...tasks.keys()) + 1;
   let nextEvent = 1;
@@ -351,12 +332,7 @@ export const BoardHarness = ({
   readonly path?: string;
   readonly element?: ReactElement;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

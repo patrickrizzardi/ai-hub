@@ -10,7 +10,7 @@ import type { SaveStatus } from '@/components/ui/SaveState';
 import { SaveState } from '@/components/ui/SaveState';
 import type { Segment } from '@/components/ui/SegmentedControl';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { TextInput } from '@/components/ui/TextInput';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { useNow } from '@/lib/clock';
@@ -35,7 +35,7 @@ import { defaultAccount, tokenProblem } from '../secrets/logic/accounts';
 import { expiryFlag, expiryText } from '../secrets/logic/expiry';
 import { lastUsedLabel, listNames } from '../secrets/logic/format';
 import { listedRows } from '../secrets/logic/listedRows';
-import { shortPlace } from './ProjectRail';
+import { shortPlace } from './ProjectRow';
 
 /*
  * A project's Credentials section: what it runs on and what its sessions are given. The Claude
@@ -324,7 +324,7 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
     );
   }
   if (secrets.data === undefined || accounts.data === undefined) {
-    return <Spinner className="m-auto" label="Loading the credentials" />;
+    return <PageLoading label="Loading the credentials" />;
   }
   const allProjects = projects.data ?? [project];
   const own = secrets.data.filter(

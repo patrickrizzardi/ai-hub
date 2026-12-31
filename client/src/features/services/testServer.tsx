@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -19,6 +19,7 @@ import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { useServicesSocket } from './api/useServicesSocket';
 import { ServicesPage } from './ServicesPage';
+import { heldGate, json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for Settings › Services' flow test. The network is mocked at the HTTP
@@ -36,9 +37,6 @@ export interface Recorded {
 
 // the image tag rule of server/modules/services/registry.ts, which the hub applies to a check
 const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const stamp = '2026-11-01T12:00:00.000Z';
 
@@ -282,23 +280,16 @@ export const fakeServicesServer = ({
   return {
     requests,
     holdAttachments: () => {
-      let release = (): void => undefined;
-      attachmentsHeld = new Promise((resolve) => {
-        release = resolve;
-      });
+      const { promise: attachmentsGate, release } = heldGate();
+      attachmentsHeld = attachmentsGate;
       return () => {
         attachmentsHeld = undefined;
         release();
       };
     },
     holdCheck: (version) => {
-      let release = (): void => undefined;
-      holds.set(
-        version,
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-      );
+      const { promise: hold, release } = heldGate();
+      holds.set(version, hold);
       return () => release();
     },
     push: (frame) => {
@@ -354,12 +345,7 @@ export const ServicesHarness = ({
   /** The typing pauses' length: 0 sends at once; null keeps each caller's own, for fake timers. */
   readonly debounce?: number | null;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

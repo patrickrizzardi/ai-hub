@@ -6,7 +6,7 @@ import { shortSha as short } from '../git/git';
 import { repoGit } from '../git/repoGit';
 import { hasRepo } from '../git/repoGitRun';
 import { LibraryError } from '../library/errors';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { shownText, WorktreeError } from '../worktrees/errors';
 import { withProjectLock } from '../worktrees/lock';
 import { repoPath } from '../worktrees/paths';
@@ -15,6 +15,7 @@ import type { RepoProject } from '../worktrees/project';
 import { relateToGithub } from '../worktrees/relation';
 import type { Sides } from '../worktrees/relation';
 import { refreshShared, syncShared } from '../worktrees/shared';
+import { findOwned } from '../findOwned';
 
 /*
  * Giving a project with no GitHub repository one after it was made: the owner from the project's
@@ -148,19 +149,18 @@ export const attachGithub = async (
 ): Promise<Attached> => {
   const githubUrl = v.parse(GithubUrlSchema, url);
   const attached = await withProjectLock(projectId, async () => {
-    const project = await Project.findOne({ where: { id: projectId, userId } });
-    if (project === null) throw new LibraryError('No such project', 'notFound');
+    const project = await findOwned(
+      Project,
+      { id: projectId, userId },
+      () => new LibraryError('No such project', 'notFound'),
+    );
     if (project.githubUrl === githubUrl) {
       return { project, text: `${project.name} is on ${githubUrl} already; nothing changed.` };
     }
     refuseUnfit(project, githubUrl);
     return attachHeld(project, githubUrl);
   });
-  publishRowUpdated(userId, {
-    type: 'rowUpdated',
-    kind: 'project',
-    row: attached.project.get({ plain: true }),
-  });
+  publishRow(userId, 'project', attached.project.get({ plain: true }));
   return attached;
 };
 

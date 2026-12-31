@@ -8,7 +8,7 @@ import {
 } from '../../../shared/validation/Backup';
 import type { BackupView } from '../../../shared/validation/Backup';
 import { hubAdminUserId, isHubAdmin } from '../hostAccess/hubAdmin';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { activeKeyring, openBound, sealBound } from '../secrets/crypto';
 import type { Sealed } from '../secrets/crypto';
 import { attempt, BackupError, fail, invalidInput, notAllowed, succeed } from './errors';
@@ -112,7 +112,7 @@ const viewOf = (row: Row): BackupView => ({
 const pushToAdmin = (view: BackupView): void => {
   const adminId = hubAdminUserId();
   if (adminId !== null) {
-    publishRowUpdated(adminId, { type: 'rowUpdated', kind: 'backup', row: view });
+    publishRow(adminId, 'backup', view);
   }
 };
 

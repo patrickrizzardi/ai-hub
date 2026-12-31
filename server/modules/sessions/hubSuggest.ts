@@ -6,7 +6,7 @@ import { observerRowOfSession, recordSuggestion } from '../observers/store';
 import { treeSessionsOf } from '../observers/tree';
 import { observedReach } from '../org/reach';
 import { liveEndStored } from './handedOff';
-import { suggestionMessage } from './hubMessage';
+import { suggestionMessage } from './hubMessageObserver';
 import { publishObserversChanged, publishSessionUpdated } from './sessions';
 
 const WATCHED_MODES: ReadonlyArray<string> = ['work', 'brief'];

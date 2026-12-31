@@ -79,10 +79,7 @@ describe('a project with no GitHub repository: files in the repository', () => {
   let before: string | null = null;
   let refresh: () => Promise<void> = async () => undefined;
 
-  // Bug caught: files with no frontmatter (this repo's own running-checks.md, copied to fixtures/)
-  // imported as rules with the wrong trigger, or a file with frontmatter whose `---` block stays in
-  // the text agents read.
-  test('imports files with and without frontmatter and strips the frontmatter from the content', async () => {
+  test("High: imports files with and without frontmatter and strips the frontmatter from the content (bug: files with no frontmatter (this repo's own running-checks.md, copied to fixtures/) imported as rules with the wrong trigger, or a file with frontmatter whose `---` block stays in the text agents read)", async () => {
     const m = await modules();
     project = await h.newHubProject(user, 'Import');
     await setMergeSwitch(project.id, false);
@@ -113,8 +110,7 @@ describe('a project with no GitHub repository: files in the repository', () => {
     expect(rules[2]?.content).toBe('The body.');
   });
 
-  // Bug caught: imported files read as changed and sent back as a commit (a rewrite of every file).
-  test('a second pass over the imported files makes no commit', async () => {
+  test('High: a second pass over the imported files makes no commit (bug: imported files read as changed and sent back as a commit (a rewrite of every file))', async () => {
     const m = await modules();
     await refresh();
     expect(await m.repoGit.tipOf(repo, 'refs/heads/main')).toBe(before);
@@ -133,10 +129,7 @@ describe('a project with no GitHub repository: saving a rule in the hub', () => 
     return m.readRuleFiles(repo, tip);
   };
 
-  // Bug caught: a hub save that never reaches the repository, a glob rule written without its
-  // `paths:` header, a merge with the switch off that waits for the owner anyway or leaves the sync
-  // branch behind, or one that does not record the content as synced.
-  test('a rule save is merged at once with its glob frontmatter, asking nobody', async () => {
+  test('High: a rule save is merged at once with its glob frontmatter, asking nobody (bug: a hub save that never reaches the repository, a glob rule written without its `paths:` header, a merge with the switch off that waits for the owner anyway or leaves the sync branch behind, or one that does not record the content as synced)', async () => {
     const m = await modules();
     const project = await h.newHubProject(user, 'Export');
     await setMergeSwitch(project.id, false);
@@ -162,9 +155,7 @@ describe('a project with no GitHub repository: saving a rule in the hub', () => 
     expect(record?.syncedText).toBe(text);
   });
 
-  // Bug caught: a second save read as a conflict because the sync's memory did not move with its
-  // own commit, or a rename that moves the file.
-  test('an edit and a rename rewrite the same file and ask nobody', async () => {
+  test("High: an edit and a rename rewrite the same file and ask nobody (bug: a second save read as a conflict because the sync's memory did not move with its own commit, or a rename that moves the file)", async () => {
     const m = await modules();
     const edited = await h.api(user, 'PUT', `/api/v1/rules/${ruleId}`, {
       name: 'Be Very Kind',
@@ -188,15 +179,12 @@ describe('a project with no GitHub repository: saving a rule in the hub', () => 
     expect(await m.Task.count({ where: { userId: user, projectId } })).toBe(0);
   });
 
-  // Bug caught: a delete that leaves the file in the repository.
-  test('a delete removes the file', async () => {
+  test('High: a delete removes the file (bug: a delete that leaves the file in the repository)', async () => {
     expect((await h.api(user, 'DELETE', `/api/v1/rules/${ruleId}`)).status).toBe(204);
     expect((await settle()).size).toBe(0);
   });
 
-  // Bug caught: a RELEVANCE rule saved in the hub written without its `trigger: relevance` header
-  // (so it reads back as ALWAYS and reaches every session), or with a `paths:` it must not have.
-  test('a RELEVANCE rule is written with the trigger header and its description', async () => {
+  test('High: a RELEVANCE rule is written with the trigger header and its description (bug: a RELEVANCE rule saved in the hub written without its `trigger: relevance` header (so it reads back as ALWAYS and reaches every session), or with a `paths:` it must not have)', async () => {
     const m = await modules();
     const project = await h.newHubProject(user, 'Relevance');
     await setMergeSwitch(project.id, false);
@@ -250,8 +238,7 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     await refresh();
   };
 
-  // Bug caught: a file added in the repository that never becomes a rule in the hub.
-  test('files added in the repository are imported as rules', async () => {
+  test('High: files added in the repository are imported as rules (bug: a file added in the repository that never becomes a rule in the hub)', async () => {
     const m = await modules();
     const project = await h.newHubProject(user, 'Conflicts');
     await setMergeSwitch(project.id, false);
@@ -268,9 +255,7 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     }
   });
 
-  // Bug caught: an edit made in the repository that is overwritten by the next hub export, or one
-  // that asks the owner when only one side changed.
-  test('a repository edit is imported without asking the owner', async () => {
+  test('High: a repository edit is imported without asking the owner (bug: an edit made in the repository that is overwritten by the next hub export, or one that asks the owner when only one side changed)', async () => {
     const m = await modules();
     await writeInRepository('two', approved, rejected);
     await refresh();
@@ -280,11 +265,6 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     expect(await m.Task.count({ where: { userId: user, projectId } })).toBe(0);
   });
 
-  // Both sides change the rule, one rule at a time: a pass that runs between the two rules would
-  // import the other rule's repository edit before the owner's save lands, and it would never
-  // conflict.
-  // Bug caught: a both-sides change resolved silently instead of asking the owner, or filed where
-  // the Inbox cannot see it.
   const conflictOn = async (name: string): Promise<void> => {
     const m = await modules();
     await writeInRepository('from the repository', name);
@@ -312,7 +292,7 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     expect((await m.Rule.findByPk(ruleIds.get(name) ?? 0))?.content).toBe('from the hub');
   };
 
-  test('a change on both sides files a card the owner sees and decides nothing', async () => {
+  test('High: a change on both sides files a card the owner sees and decides nothing (bug: a both-sides change resolved silently instead of asking the owner, or filed where the Inbox cannot see it)', async () => {
     await conflictOn(approved);
   });
 
@@ -323,9 +303,7 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     expect(await m.Task.count({ where: { userId: user, projectId } })).toBe(2);
   });
 
-  // Bug caught: the owner's approval not being honored (the repository's version taken, or the
-  // card left open).
-  test('the owner approving a conflict sends the hub version to the repository', async () => {
+  test("High: the owner approving a conflict sends the hub version to the repository (bug: the owner's approval not being honored (the repository's version taken, or the card left open))", async () => {
     const m = await modules();
     await answer(approved, { decision: 'approved' });
     const tip = (await m.repoGit.tipOf(repo, 'refs/heads/main')) ?? '';
@@ -336,9 +314,7 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     expect((await cardOf(approved))?.status).toBe('done');
   });
 
-  // Bug caught: Reject treated like Approve (the hub's version sent over the repository's), or the
-  // repository's version taken but a commit made anyway, or the card left open after the answer.
-  test('the owner rejecting a conflict takes the repository version into the hub', async () => {
+  test("High: the owner rejecting a conflict takes the repository version into the hub (bug: Reject treated like Approve (the hub's version sent over the repository's), or the repository's version taken but a commit made anyway, or the card left open after the answer)", async () => {
     const m = await modules();
     const tipBefore = await m.repoGit.tipOf(repo, 'refs/heads/main');
     await answer(rejected, { decision: 'rejected', reason: 'the repository is right' });
@@ -351,9 +327,7 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     expect(await m.Task.count({ where: { userId: user, projectId } })).toBe(2);
   });
 
-  // Bug caught: a repository deletion that leaves the hub rule, or a sync record kept for a file that
-  // is gone.
-  test('files the repository deletes take their rules and records with them', async () => {
+  test('High: files the repository deletes take their rules and records with them (bug: a repository deletion that leaves the hub rule, or a sync record kept for a file that is gone)', async () => {
     const m = await modules();
     const parent = (await m.repoGit.tipOf(repo, 'refs/heads/main')) ?? '';
     const removal = await m.repoGit.commitChanges(repo, {
@@ -417,10 +391,7 @@ describe('a project with no GitHub repository: the merge switch on', () => {
       ?.syncedText;
   };
 
-  // Bug caught: a sync that lands on the default branch without the owner, files no request, or
-  // moves the synced text before the default branch has the content (the next import would then
-  // take the old file back into the hub).
-  test('a save files one merge request and leaves the default branch and synced text alone', async () => {
+  test('High: a save files one merge request and leaves the default branch and synced text alone (bug: a sync that lands on the default branch without the owner, files no request, or moves the synced text before the default branch has the content (the next import would then take the old file back into the hub))', async () => {
     const m = await modules();
     const project = await h.newHubProject(user, 'Asked');
     projectId = project.id;
@@ -449,9 +420,7 @@ describe('a project with no GitHub repository: the merge switch on', () => {
     expect(await syncedOf('Asked One')).toBeNull();
   });
 
-  // Bug caught: one request filed per save (the owner asked about every keystroke of a rule), or a
-  // second branch for the second save.
-  test('a second save adds to the same branch and replaces the one request', async () => {
+  test('High: a second save adds to the same branch and replaces the one request (bug: one request filed per save (the owner asked about every keystroke of a rule), or a second branch for the second save)', async () => {
     const m = await modules();
     const mainBefore = await m.repoGit.tipOf(repo, 'refs/heads/main');
     await saveRule('Asked Two');
@@ -476,9 +445,7 @@ describe('a project with no GitHub repository: the merge switch on', () => {
     expect(await syncedOf('Asked Two')).toBeNull();
   });
 
-  // Bug caught: an approval that does not land the content, leaves the sync branch behind, or that
-  // the next pass answers by sending the content again.
-  test('approving lands both rules on the default branch and the next pass records them synced', async () => {
+  test('High: approving lands both rules on the default branch and the next pass records them synced (bug: an approval that does not land the content, leaves the sync branch behind, or that the next pass answers by sending the content again)', async () => {
     const m = await modules();
     const [pending] = await requests('pending');
     const approved = await h.api(user, 'POST', `/api/v1/library-changes/${pending?.id}/approve`);
@@ -496,9 +463,7 @@ describe('a project with no GitHub repository: the merge switch on', () => {
     expect(await m.RuleSyncProject.count({ where: { projectId } })).toBe(0);
   });
 
-  // Bug caught: a rejected request that keeps collecting later saves on a branch nobody will merge,
-  // so the rule never reaches the repository.
-  test('after a rejection the next save starts a new branch and asks again', async () => {
+  test('High: after a rejection the next save starts a new branch and asks again (bug: a rejected request that keeps collecting later saves on a branch nobody will merge, so the rule never reaches the repository)', async () => {
     const m = await modules();
     await saveRule('Asked Three');
     const [asked] = await requests('pending');
@@ -525,10 +490,7 @@ describe('a project with no GitHub repository: the merge switch on', () => {
 // One project with the merge switch on, whose sync request the owner merges outside the hub (as a
 // pull request is merged on GitHub), so the hub has not yet recorded the file as agreed.
 describe('a project with no GitHub repository: a rule deleted before its merge was seen', () => {
-  // Bug caught (card #592): a rule deleted in the hub after its file reached the default branch but
-  // before a pass recorded it as agreed was imported back as a new rule (Yinz rule 3524 became
-  // 3550), and its file stayed in the repository.
-  test('the file is removed through the sync request and the rule is not imported back', async () => {
+  test('High: the file is removed through the sync request and the rule is not imported back (bug: a rule deleted in the hub after its file reached the default branch but before a pass recorded it as agreed was imported back as a new rule (Yinz rule 3524 became 3550), and its file stayed in the repository (card #592))', async () => {
     const m = await modules();
     const project = await h.newHubProject(user, 'Deleted');
     const repo = m.repoPath(project.id);

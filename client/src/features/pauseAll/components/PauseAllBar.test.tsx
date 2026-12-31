@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -10,6 +10,7 @@ import type { PauseAllState } from '@shared/validation/PauseAll';
 import type { SocketLike, Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import { PauseAllBar } from './PauseAllBar';
+import { json, testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -73,11 +74,6 @@ const sessionIds = (count: number): Array<string> =>
 const renderBar = (shown: PauseAllState = restState, limit = 20): Rig => {
   const posts: Rig['posts'] = [];
   const watchFrames: Rig['watchFrames'] = [];
-  const json = (body: unknown): Response =>
-    new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
   const transport: Transport = {
     fetch: async (input, init) => {
       await Promise.resolve();
@@ -129,7 +125,7 @@ const renderBar = (shown: PauseAllState = restState, limit = 20): Rig => {
     },
   };
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: 0 } } })}>
+    <QueryClientProvider client={testQueryClient()}>
       <TransportProvider transport={transport}>
         <TooltipProvider>
           <PauseAllBar />
@@ -140,10 +136,7 @@ const renderBar = (shown: PauseAllState = restState, limit = 20): Rig => {
   return { user: userEvent.setup({ delay: null }), posts, watchFrames };
 };
 
-// Medium tier (card #699, user flow): the network mocked at the HTTP boundary. Catches: Stop all that
-// ignores "Let this finish" or sends it for the wrong agent, a dialog that never subscribes to the
-// live list, and Kill that opens on its confirm button instead of Cancel.
-test('Stop all sends the ticked agent as letFinish, and Kill opens with focus on Cancel', async () => {
+test('Medium: Stop all sends the ticked agent as letFinish, and Kill opens with focus on Cancel (bug: the network mocked at the HTTP boundary. Catches: Stop all that ignores "Let this finish" or sends it for the wrong agent, a dialog that never subscribes to the live list, and Kill that opens on its confirm button instead of Cancel)', async () => {
   const { user, posts, watchFrames } = renderBar();
 
   // Stop all stays disabled until the bar has read that agents are running

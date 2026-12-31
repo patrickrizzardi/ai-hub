@@ -1,3 +1,4 @@
+import { plural } from '@/lib/words';
 import type { UsageSummary } from '@shared/validation/UsageStats';
 import type { ReactElement } from 'react';
 
@@ -48,7 +49,7 @@ export const UsageTiles = ({
         {
           name: 'Findings',
           value: tiles.findings.value,
-          unit: `from ${tiles.reviews.value} review${tiles.reviews.value === 1 ? '' : 's'}`,
+          unit: `from ${plural(tiles.reviews.value, 'review')}`,
           tip: 'Problems the reviewers reported, every round counted',
           change: change(tiles.findings),
         },

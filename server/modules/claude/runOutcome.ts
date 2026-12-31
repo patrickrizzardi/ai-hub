@@ -1,5 +1,5 @@
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
-import { isCancelledResult, isErrorResult } from './usage';
+import { addTokens, isCancelledResult, isErrorResult, noTokens } from './usage';
 import type { RecordedUsage, TurnTokens } from './usage';
 
 /*
@@ -37,7 +37,7 @@ export const addResult = (
     cancelled: false,
     turnMicros: 0,
     totalMicros: 0,
-    tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    tokens: noTokens,
     durationMs: 0,
   };
   return {
@@ -47,12 +47,7 @@ export const addResult = (
     cancelled: before.cancelled || isCancelledResult(m),
     turnMicros: before.turnMicros + spent.turnMicros,
     totalMicros: spent.totalMicros,
-    tokens: {
-      input: before.tokens.input + spent.turnTokens.input,
-      output: before.tokens.output + spent.turnTokens.output,
-      cacheRead: before.tokens.cacheRead + spent.turnTokens.cacheRead,
-      cacheWrite: before.tokens.cacheWrite + spent.turnTokens.cacheWrite,
-    },
+    tokens: addTokens(before.tokens, spent.turnTokens),
     durationMs: before.durationMs + m.duration_ms,
   };
 };

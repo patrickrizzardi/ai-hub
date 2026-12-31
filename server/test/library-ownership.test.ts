@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { agentBody } from './seeds';
 
 /*
  * One cross-user negative per library resource type, the minimum the Backend SOP asks for: the
@@ -50,10 +51,8 @@ const resources: Array<
 ];
 
 describe('another user’s library items', () => {
-  // High tier (authorization). Bug caught: an endpoint that forgets to scope by user lets user B
-  // read, overwrite or delete user A's row (an IDOR), invisible until someone exploits it.
   test.each(resources)(
-    '%s: user B cannot read, change or delete user A’s',
+    "High: %s: user B cannot read, change or delete user A’s (bug: an endpoint that forgets to scope by user lets user B read, overwrite or delete user A's row (an IDOR), invisible until someone exploits it)",
     async (_type, path, body, reads) => {
       const userA = await h.newUser();
       const userB = await h.newUser();
@@ -78,46 +77,57 @@ describe('another user’s library items', () => {
 });
 
 describe('an agent that links another user’s rule or runbook', () => {
-  // High tier (authorization). Bug caught: an agent save that links user A's rule or runbook
-  // answers 500 (the database's composite foreign key firing) instead of the 404 the ownership
-  // check gives, or, if that check and the key both went, links across users silently.
   test.each([
     ['rule', '/api/v1/rules', 'ruleIds'],
     ['runbook', '/api/v1/runbooks', 'runbookIds'],
   ] as const)(
-    'a save or update linking user A’s %s answers 404 and links nothing',
+    "High: a save or update linking user A’s %s answers 404 and links nothing (bug: an agent save that links user A's rule or runbook answers 500 (the database's composite foreign key firing) instead of the 404 the ownership check gives, or, if that check and the key both went, links across users silently)",
     async (_type, path, linkField) => {
       const userA = await h.newUser();
       const userB = await h.newUser();
       const item = resources.find(([, itemPath]) => itemPath === path)?.[2] ?? {};
       const theirs = await h.api(userA, 'POST', path, item);
       expect(theirs.status).toBe(201);
-      const agentBody = (links: Array<number>) => ({
-        name: 'A',
-        definition: '',
-        defaultModel: 'sonnet',
-        defaultEffort: 'low',
-        tools: [],
-        ruleIds: [],
-        runbookIds: [],
-        projectIds: [],
-        roleIds: [],
-        excludedRuleIds: [],
-        excludedRunbookIds: [],
-        [linkField]: links,
-      });
 
-      const refused = await h.api(userB, 'POST', '/api/v1/agents', agentBody([theirs.json.id]));
+      const refused = await h.api(
+        userB,
+        'POST',
+        '/api/v1/agents',
+        agentBody({
+          name: 'A',
+          definition: '',
+          defaultModel: 'sonnet',
+          tools: [],
+          [linkField]: [theirs.json.id],
+        }),
+      );
       expect(refused.status).toBe(404);
       expect((await h.api(userB, 'GET', '/api/v1/agents')).json).toEqual([]);
 
-      const mine = await h.api(userB, 'POST', '/api/v1/agents', agentBody([]));
+      const mine = await h.api(
+        userB,
+        'POST',
+        '/api/v1/agents',
+        agentBody({
+          name: 'A',
+          definition: '',
+          defaultModel: 'sonnet',
+          tools: [],
+          [linkField]: [],
+        }),
+      );
       expect(mine.status).toBe(201);
       const updated = await h.api(
         userB,
         'PUT',
         `/api/v1/agents/${mine.json.id}`,
-        agentBody([theirs.json.id]),
+        agentBody({
+          name: 'A',
+          definition: '',
+          defaultModel: 'sonnet',
+          tools: [],
+          [linkField]: [theirs.json.id],
+        }),
       );
       expect(updated.status).toBe(404);
       expect((await h.api(userB, 'GET', `/api/v1/agents/${mine.json.id}`)).json[linkField]).toEqual(
@@ -128,14 +138,11 @@ describe('an agent that links another user’s rule or runbook', () => {
 });
 
 describe('a duplicate name', () => {
-  // Medium tier (an endpoint's error state a caller handles differently). Bug caught: a second
-  // rule or runbook with a name the user already uses answering 500 instead of 409, on create and
-  // on a rename; and the unique index applying across users instead of per user.
   test.each([
     ['rule', '/api/v1/rules'],
     ['runbook', '/api/v1/runbooks'],
   ] as const)(
-    'a %s named like one the user has answers 409, for another user it is fine',
+    'Medium: a %s named like one the user has answers 409, for another user it is fine (bug: a second rule or runbook with a name the user already uses answering 500 instead of 409, on create and on a rename; and the unique index applying across users instead of per user)',
     async (_type, path) => {
       const userA = await h.newUser();
       const userB = await h.newUser();

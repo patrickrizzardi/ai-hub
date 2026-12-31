@@ -52,10 +52,7 @@ const step: Step = {
     expect(await vectorColumns(db)).toEqual(VECTOR_COLUMNS);
   },
 
-  // Bug caught: the drop losing a rule with its vector columns, leaving the trigger or its function
-  // behind (every rule edit would then fail on columns that are gone), or failing on a database
-  // where it already ran.
-  afterUp: async (db) => {
+  afterUp: async function highDropLosesRulesOrLeavesTriggerOrFailsOnRerun(db) {
     expect(await vectorColumns(db)).toEqual([]);
     expect(await triggerCount(db)).toBe(0);
     expect(await db.rows(`SELECT "name" FROM "rules" WHERE "id" = $1`, [rule])).toEqual([
@@ -67,9 +64,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that does not restore what migration 20's own down drops, so rolling back
-  // past 20 fails, or restores a trigger that no longer clears a stale vector.
-  afterDown: async (db) => {
+  afterDown: async function highDownDoesNotRestoreWhatDown20Drops(db) {
     expect(await vectorColumns(db)).toEqual(VECTOR_COLUMNS);
     expect(await triggerCount(db)).toBe(2);
     await db.probe(async (q) => {

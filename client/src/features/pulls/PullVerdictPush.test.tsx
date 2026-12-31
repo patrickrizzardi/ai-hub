@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
 import type { ReactElement } from 'react';
@@ -11,6 +11,7 @@ import { TransportProvider } from '../library/api/http';
 import type { Project } from '../library/api/types';
 import { usePullVerdictSocket } from './api/usePullVerdictSocket';
 import { ProjectPullList } from './list/ProjectPullList';
+import { fakeHub, fakeSocket, json, testQueryClient } from '@/test/kit';
 
 /*
  * The pull list kept live by the hub's pullVerdict pushes, through the real list and the real
@@ -83,9 +84,17 @@ interface Hub {
 }
 
 // the list answers are served in order, the last one for every read after
-const fakeHub = (answers: Array<ProjectPulls>): Hub => {
+const pullsHub = (answers: Array<ProjectPulls>): Hub => {
   let reads = 0;
   const sockets: Array<SocketLike> = [];
+  const { transport } = fakeHub(({ path }) => {
+    if (path !== '/projects/7/pulls') {
+      return null;
+    }
+    const answer = answers[Math.min(reads, answers.length - 1)];
+    reads += 1;
+    return json(answer);
+  });
   return {
     listReads: () => reads,
     push: (frame) => {
@@ -94,30 +103,9 @@ const fakeHub = (answers: Array<ProjectPulls>): Hub => {
       });
     },
     transport: {
-      fetch: async (input) => {
-        await Promise.resolve();
-        if (input !== '/api/v1/projects/7/pulls') {
-          return new Response(JSON.stringify({ error: `No fake route for ${input}` }), {
-            status: 404,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        const answer = answers[Math.min(reads, answers.length - 1)];
-        reads += 1;
-        return new Response(JSON.stringify(answer), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      },
+      ...transport,
       openSocket: () => {
-        const socket: SocketLike = {
-          onopen: null,
-          onmessage: null,
-          onclose: null,
-          readyState: 1,
-          send: () => undefined,
-          close: () => undefined,
-        };
+        const socket = fakeSocket();
         sockets.push(socket);
         return socket;
       },
@@ -132,10 +120,8 @@ const LiveList = (): ReactElement => {
 
 afterEach(cleanup);
 
-// Bug: a verdict the hub computed while nobody had the list open never reaches the open list, or a
-// push for a head the list does not hold is painted onto the row of another head.
-test('Medium: a pushed verdict appears on the open list, and one for a new head reads the list again instead of marking the old head', async () => {
-  const hub = fakeHub([
+test('Medium: a pushed verdict appears on the open list, and one for a new head reads the list again instead of marking the old head (bug: a verdict the hub computed while nobody had the list open never reaches the open list, or a push for a head the list does not hold is painted onto the row of another head)', async () => {
+  const hub = pullsHub([
     listOf(pullRow({})),
     listOf(
       pullRow({
@@ -150,9 +136,7 @@ test('Medium: a pushed verdict appears on the open list, and one for a new head 
     ),
   ]);
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={testQueryClient()}>
       <TransportProvider transport={hub.transport}>
         <MemoryRouter>
           <LiveList />
@@ -202,11 +186,9 @@ test('Medium: a pushed pull update swapping the row loses its verdict, or paints
     },
     driveCount: 2,
   });
-  const hub = fakeHub([listOf(known)]);
+  const hub = pullsHub([listOf(known)]);
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={testQueryClient()}>
       <TransportProvider transport={hub.transport}>
         <MemoryRouter>
           <LiveList />

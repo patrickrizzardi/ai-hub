@@ -18,6 +18,7 @@ import { registerDoorVerdictRoutes } from './doorVerdicts';
 import { registerPullListRoutes } from './pullList';
 import { registerAutoMergeReadinessRoutes } from './autoMergeReadiness';
 import { registerLiveWorkRoutes } from './liveWork';
+import { registerProjectPinRoutes } from './projectPins';
 
 /*
  * /projects: the same shape as /rules (see rules.ts for how a handler is built). A POST without a
@@ -43,6 +44,7 @@ export const registerProjectRoutes = (api: RouteGroup): void => {
   registerPullListRoutes(api);
   registerAutoMergeReadinessRoutes(api);
   registerBrowserHostRoutes(api);
+  registerProjectPinRoutes(api);
 
   api.get('/projects', async (ctx: AuthedContext) =>
     (await findAllProjects(ctx.state.userId)).map((project) => project.get({ plain: true })),

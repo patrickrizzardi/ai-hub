@@ -93,163 +93,156 @@ const step: Step = {
     fixture.stranger = await newWorld(db, 'stranger');
   },
 
-  // Bug caught: a plan from before the migration reading with no rigor or a null measures list (a
-  // NOT NULL column with no default, which the create path that names neither would also trip);
-  // a plan naming another user's plan as its parent or the plan it supersedes; a lesson naming
-  // another user's card, session or agent, or linked to another user's plan; a second `from` plan
-  // on one lesson; an archived lesson with no reason; a pending lesson carrying a reviewer or an
-  // approved one without; a value outside its list let in.
-  afterUp: async (db) => {
-    expect(
-      await db.rows(
-        `SELECT "rigor", "measures", "level", "paragraphs", "body" FROM "boardPlans" WHERE "id" = $1`,
-        [fixture.owner.plan],
-      ),
-    ).toEqual([
-      { rigor: 'standard', measures: [], level: null, paragraphs: null, body: 'by hand' },
-    ]);
-    await db.probe(async (q) => {
-      const { owner, stranger } = fixture;
-      const child = await insertId(q, 'boardPlans', {
-        userId: owner.user,
-        title: 'Child',
-        parentPlanId: owner.plan,
-        supersedesPlanId: owner.plan,
-        level: 'operational',
-        style: 'rapid',
-        rigor: 'precision',
-        paragraphs: JSON.stringify({ situation: 's' }),
-        measures: JSON.stringify([{ kind: 'effectiveness', text: 'm' }]),
-        budgetMinutes: 30,
-        budgetCostUsd: '1.25',
-      });
-      const message = await q.id(
-        `INSERT INTO "sessionMessages" ("sessionId", "type", "payload", "createdAt")
-         VALUES ($1, 'user', '{}', now())`,
-        [owner.session],
-      );
-      const mine = await insertId(q, 'lessons', lesson());
-      expect([
-        await planUpdate(q, `"intentSource" = 'quoted', "intentMessageId" = $2`, [message]),
-        await insert(q, 'lessonPlans', {
-          lessonId: mine,
-          planId: child,
-          userId: owner.user,
-          kind: 'from',
-        }),
-        await insert(q, 'lessonPlans', {
-          lessonId: mine,
-          planId: owner.plan,
-          userId: owner.user,
-          kind: 'applied',
-        }),
-        await insert(
-          q,
-          'lessons',
-          lesson({
-            instanceTaskId: owner.task,
-            instanceSessionId: owner.session,
-            writtenByAgentId: owner.agent,
-            status: 'approved',
-            reviewedByKind: 'agent',
-            reviewedByAgentId: owner.agent,
-          }),
+  afterUp:
+    async function highPlanWithoutRigorOrMeasuresOrCrossUserPlanLessonLinkOrBadValuesAccepted(db) {
+      expect(
+        await db.rows(
+          `SELECT "rigor", "measures", "level", "paragraphs", "body" FROM "boardPlans" WHERE "id" = $1`,
+          [fixture.owner.plan],
         ),
-        await insert(q, 'lessons', lesson({ status: 'parked', statusReason: 'fourth' })),
-      ]).toEqual([null, null, null, null, null]);
-      const refused = [
-        await planUpdate(q, `"parentPlanId" = $2`, [stranger.plan]),
-        await planUpdate(q, `"supersedesPlanId" = $2`, [stranger.plan]),
-        await planUpdate(q, `"parentPlanId" = "id"`),
-        await planUpdate(q, `"supersedesPlanId" = "id"`),
-        await planUpdate(q, `"level" = 'grand'`),
-        await planUpdate(q, `"rigor" = 'loose'`),
-        await planUpdate(q, `"intentSource" = 'guessed'`),
-        await planUpdate(q, `"budgetMinutes" = -1`),
-        await planUpdate(q, `"budgetCostUsd" = -0.01`),
-        await planUpdate(q, `"measures" = '{}'`),
-        await planUpdate(q, `"paragraphs" = '[]'`),
-        await planUpdate(q, `"styleFields" = '"x"'`),
-        await planUpdate(q, `"intentMessageId" = $2`, [message + 1000]),
-        await insert(q, 'lessons', lesson({ instanceTaskId: stranger.task })),
-        await insert(q, 'lessons', lesson({ instanceSessionId: stranger.session })),
-        await insert(q, 'lessons', lesson({ writtenByAgentId: stranger.agent })),
-        await insert(
-          q,
-          'lessons',
-          lesson({
-            status: 'approved',
-            reviewedByKind: 'agent',
-            reviewedByAgentId: stranger.agent,
-          }),
-        ),
-        await insert(q, 'lessons', lesson({ changeTargetKind: 'vibe' })),
-        await insert(q, 'lessons', lesson({ status: 'forgotten', reviewedByKind: 'owner' })),
-        await insert(q, 'lessons', lesson({ status: 'archived', reviewedByKind: 'owner' })),
-        await insert(
-          q,
-          'lessons',
-          lesson({ status: 'approved', reviewedByKind: 'owner', reviewedByAgentId: owner.agent }),
-        ),
-        await insert(q, 'lessons', lesson({ reviewedByKind: 'owner' })),
-        await insert(q, 'lessons', lesson({ status: 'approved' })),
-        await insert(q, 'lessons', lesson({ status: 'approved', reviewedByKind: 'robot' })),
-        await insert(q, 'lessonPlans', {
-          lessonId: mine,
-          planId: stranger.plan,
-          userId: owner.user,
-          kind: 'applied',
-        }),
-        await insert(q, 'lessonPlans', {
-          lessonId: mine,
-          planId: owner.plan,
-          userId: owner.user,
-          kind: 'from',
-        }),
-        await insert(q, 'lessonPlans', {
-          lessonId: mine,
-          planId: owner.plan,
-          userId: owner.user,
-          kind: 'seen',
-        }),
-      ];
-      expect(refused).toEqual([
-        'boardPlans_parent_fkey',
-        'boardPlans_supersedes_fkey',
-        'boardPlans_parent_differs',
-        'boardPlans_supersedes_differs',
-        'boardPlans_level_check',
-        'boardPlans_rigor_check',
-        'boardPlans_intentSource_check',
-        'boardPlans_budget_check',
-        'boardPlans_budget_check',
-        'boardPlans_measures_array',
-        'boardPlans_paragraphs_object',
-        'boardPlans_styleFields_object',
-        'boardPlans_intentMessage_fkey',
-        'lessons_task_fkey',
-        'lessons_session_fkey',
-        'lessons_writer_fkey',
-        'lessons_reviewer_fkey',
-        'lessons_changeTargetKind_check',
-        'lessons_status_check',
-        'lessons_archived_reason',
-        'lessons_reviewer_agent',
-        'lessons_reviewed',
-        'lessons_reviewed',
-        'lessons_reviewedByKind_check',
-        'lessonPlans_plan_fkey',
-        'lessonPlans_one_from',
-        'lessonPlans_kind_check',
+      ).toEqual([
+        { rigor: 'standard', measures: [], level: null, paragraphs: null, body: 'by hand' },
       ]);
-    });
-  },
+      await db.probe(async (q) => {
+        const { owner, stranger } = fixture;
+        const child = await insertId(q, 'boardPlans', {
+          userId: owner.user,
+          title: 'Child',
+          parentPlanId: owner.plan,
+          supersedesPlanId: owner.plan,
+          level: 'operational',
+          style: 'rapid',
+          rigor: 'precision',
+          paragraphs: JSON.stringify({ situation: 's' }),
+          measures: JSON.stringify([{ kind: 'effectiveness', text: 'm' }]),
+          budgetMinutes: 30,
+          budgetCostUsd: '1.25',
+        });
+        const message = await q.id(
+          `INSERT INTO "sessionMessages" ("sessionId", "type", "payload", "createdAt")
+         VALUES ($1, 'user', '{}', now())`,
+          [owner.session],
+        );
+        const mine = await insertId(q, 'lessons', lesson());
+        expect([
+          await planUpdate(q, `"intentSource" = 'quoted', "intentMessageId" = $2`, [message]),
+          await insert(q, 'lessonPlans', {
+            lessonId: mine,
+            planId: child,
+            userId: owner.user,
+            kind: 'from',
+          }),
+          await insert(q, 'lessonPlans', {
+            lessonId: mine,
+            planId: owner.plan,
+            userId: owner.user,
+            kind: 'applied',
+          }),
+          await insert(
+            q,
+            'lessons',
+            lesson({
+              instanceTaskId: owner.task,
+              instanceSessionId: owner.session,
+              writtenByAgentId: owner.agent,
+              status: 'approved',
+              reviewedByKind: 'agent',
+              reviewedByAgentId: owner.agent,
+            }),
+          ),
+          await insert(q, 'lessons', lesson({ status: 'parked', statusReason: 'fourth' })),
+        ]).toEqual([null, null, null, null, null]);
+        const refused = [
+          await planUpdate(q, `"parentPlanId" = $2`, [stranger.plan]),
+          await planUpdate(q, `"supersedesPlanId" = $2`, [stranger.plan]),
+          await planUpdate(q, `"parentPlanId" = "id"`),
+          await planUpdate(q, `"supersedesPlanId" = "id"`),
+          await planUpdate(q, `"level" = 'grand'`),
+          await planUpdate(q, `"rigor" = 'loose'`),
+          await planUpdate(q, `"intentSource" = 'guessed'`),
+          await planUpdate(q, `"budgetMinutes" = -1`),
+          await planUpdate(q, `"budgetCostUsd" = -0.01`),
+          await planUpdate(q, `"measures" = '{}'`),
+          await planUpdate(q, `"paragraphs" = '[]'`),
+          await planUpdate(q, `"styleFields" = '"x"'`),
+          await planUpdate(q, `"intentMessageId" = $2`, [message + 1000]),
+          await insert(q, 'lessons', lesson({ instanceTaskId: stranger.task })),
+          await insert(q, 'lessons', lesson({ instanceSessionId: stranger.session })),
+          await insert(q, 'lessons', lesson({ writtenByAgentId: stranger.agent })),
+          await insert(
+            q,
+            'lessons',
+            lesson({
+              status: 'approved',
+              reviewedByKind: 'agent',
+              reviewedByAgentId: stranger.agent,
+            }),
+          ),
+          await insert(q, 'lessons', lesson({ changeTargetKind: 'vibe' })),
+          await insert(q, 'lessons', lesson({ status: 'forgotten', reviewedByKind: 'owner' })),
+          await insert(q, 'lessons', lesson({ status: 'archived', reviewedByKind: 'owner' })),
+          await insert(
+            q,
+            'lessons',
+            lesson({ status: 'approved', reviewedByKind: 'owner', reviewedByAgentId: owner.agent }),
+          ),
+          await insert(q, 'lessons', lesson({ reviewedByKind: 'owner' })),
+          await insert(q, 'lessons', lesson({ status: 'approved' })),
+          await insert(q, 'lessons', lesson({ status: 'approved', reviewedByKind: 'robot' })),
+          await insert(q, 'lessonPlans', {
+            lessonId: mine,
+            planId: stranger.plan,
+            userId: owner.user,
+            kind: 'applied',
+          }),
+          await insert(q, 'lessonPlans', {
+            lessonId: mine,
+            planId: owner.plan,
+            userId: owner.user,
+            kind: 'from',
+          }),
+          await insert(q, 'lessonPlans', {
+            lessonId: mine,
+            planId: owner.plan,
+            userId: owner.user,
+            kind: 'seen',
+          }),
+        ];
+        expect(refused).toEqual([
+          'boardPlans_parent_fkey',
+          'boardPlans_supersedes_fkey',
+          'boardPlans_parent_differs',
+          'boardPlans_supersedes_differs',
+          'boardPlans_level_check',
+          'boardPlans_rigor_check',
+          'boardPlans_intentSource_check',
+          'boardPlans_budget_check',
+          'boardPlans_budget_check',
+          'boardPlans_measures_array',
+          'boardPlans_paragraphs_object',
+          'boardPlans_styleFields_object',
+          'boardPlans_intentMessage_fkey',
+          'lessons_task_fkey',
+          'lessons_session_fkey',
+          'lessons_writer_fkey',
+          'lessons_reviewer_fkey',
+          'lessons_changeTargetKind_check',
+          'lessons_status_check',
+          'lessons_archived_reason',
+          'lessons_reviewer_agent',
+          'lessons_reviewed',
+          'lessons_reviewed',
+          'lessons_reviewedByKind_check',
+          'lessonPlans_plan_fkey',
+          'lessonPlans_one_from',
+          'lessonPlans_kind_check',
+        ]);
+      });
+    },
 
-  // Bug caught: deleting the card, session, agent or transcript entry a lesson or plan names
-  // deleting the lesson or plan (instead of nulling its own column); deleting a parent plan
-  // deleting its child; a plan a lesson came from being deletable, so the lesson loses where it
-  // came from; deleting the user leaving lessons or links behind.
-  atLatest: async (db) => {
+  atLatest: async function highDeleteTakesLessonOrPlanOrParentDeleteTakesChildOrLessonLosesSource(
+    db,
+  ) {
     await db.probe(async (q) => {
       const { owner } = fixture;
       const projectId = await newProject(q, owner.user);
@@ -344,9 +337,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a table or column behind, or loses the plans written
-  // before the migration.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableOrColumnOrLosesPlans(db) {
     expect(await exists(db, 'lessons')).toBe(false);
     expect(await exists(db, 'lessonPlans')).toBe(false);
     expect(

@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import type { BrowserAllowedHostView } from '@shared/validation/BrowserAllowedHost';
 
 import { Button } from '@/components/ui/Button';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { TextInput } from '@/components/ui/TextInput';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 
@@ -235,7 +235,7 @@ export const BrowserHosts = ({
         a port after a colon (<span className={mono}>dev.example.com:8443</span>) if it is not 443;
         only https is opened.
       </p>
-      {hosts.isPending ? <Spinner className="m-auto" label="Loading the outside hosts" /> : null}
+      {hosts.isPending ? <PageLoading label="Loading the outside hosts" /> : null}
       {hosts.isError ? (
         <p role="alert" className="m-0 text-ui text-crit">
           The outside hosts could not be loaded: {hosts.error.message}

@@ -48,11 +48,7 @@ afterAll(async () => {
 spyOn(console, 'error').mockImplementation(() => undefined);
 
 describe('a start the owner stopped', () => {
-  // High tier (a looping agent held back by its own owner's Stop). Bug caught: the stopped start
-  // thrown as a failed one, so the tool put the instance on its retry cooldown and the agent's next
-  // services_start was refused for 15 s with "the last try failed", and the first answer told the
-  // agent the start had failed when it had been stopped.
-  test('a Stop during a start answers stopped with no cooldown, and the next call starts it', async () => {
+  test('High: a Stop during a start answers stopped with no cooldown, and the next call starts it (bug: the stopped start thrown as a failed one, so the tool put the instance on its retry cooldown and the agent\'s next services_start was refused for 15 s with "the last try failed", and the first answer told the agent the start had failed when it had been stopped)', async () => {
     const project = await h.newProject(owner, 'Stopped start');
     const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
       service: 'postgres',

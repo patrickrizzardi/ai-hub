@@ -1,3 +1,4 @@
+import { capitalise, plural } from '@/lib/words';
 import type { ChangeTargetKind, LessonView } from '@shared/validation/Lesson';
 
 interface Named {
@@ -8,10 +9,7 @@ interface Named {
 const targetWord = (kind: ChangeTargetKind): string =>
   kind === 'planQuestion' ? 'planning question' : kind;
 
-export const targetLabel = (kind: ChangeTargetKind): string => {
-  const word = targetWord(kind);
-  return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
-};
+export const targetLabel = (kind: ChangeTargetKind): string => capitalise(targetWord(kind));
 
 export const lessonWriter = (
   lesson: LessonView,
@@ -21,11 +19,11 @@ export const lessonWriter = (
     ? 'a deleted agent'
     : (agents?.find((agent) => agent.id === lesson.writtenByAgentId)?.name ?? 'a deleted agent');
 
-export const lessonsWord = (count: number): string => `${count} lesson${count === 1 ? '' : 's'}`;
+export const lessonsWord = (count: number): string => plural(count, 'lesson');
 
-export const cardsWord = (count: number): string => `${count} card${count === 1 ? '' : 's'}`;
+export const cardsWord = (count: number): string => plural(count, 'card');
 
-export const daysWord = (days: number): string => `${days} day${days === 1 ? '' : 's'}`;
+export const daysWord = (days: number): string => plural(days, 'day');
 
 export const archivedReason = (reason: string): string => `Archived: ${reason}`;
 

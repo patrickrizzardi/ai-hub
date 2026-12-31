@@ -43,6 +43,8 @@ import { countOwned, pushMcpServers } from '../mcp/servers';
 import { LibraryError } from './errors';
 import { assertNotProjectItems } from './projectItems';
 import { within } from './transaction';
+import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 type MustBeTrue<T extends true> = T;
 export type EveryHubToolExistsInSdk = MustBeTrue<
@@ -240,11 +242,12 @@ export const findAllAgents = async (userId: number): Promise<Array<AgentView>> =
   viewsOf(await Agent.findAll({ where: { userId }, order: [['name', 'ASC']] }));
 
 export const findAgent = async (userId: number, id: number): Promise<AgentView> => {
-  const agent = await Agent.findOne({ where: { id, userId } });
-  if (agent === null) throw new LibraryError('No such agent', 'notFound');
-  const [view] = await viewsOf([agent]);
-  if (view === undefined) throw new LibraryError('No such agent', 'notFound');
-  return view;
+  const agent = await findOwned(
+    Agent,
+    { id, userId },
+    () => new LibraryError('No such agent', 'notFound'),
+  );
+  return oneView(viewsOf, agent, () => new LibraryError('No such agent', 'notFound'));
 };
 
 export const saveAgent = async (

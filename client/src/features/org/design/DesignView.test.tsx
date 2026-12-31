@@ -62,10 +62,7 @@ beforeAll(async () => {
 const lineWrites = (requests: Array<Recorded>): Array<unknown> =>
   requests.filter((r) => r.method === 'POST' && r.path === '/org/lines').map((r) => r.body);
 
-// Bug: drawing a delegate line does not save it, or a drop the chart refuses (a line pointing back up,
-// or one the server refuses after the client let it through) shows no reason. Tier: Medium (user flow
-// writing to the chart).
-test('drawing a delegate line saves it, and a refused drop says why', async () => {
+test('Medium: drawing a delegate line saves it, and a refused drop says why (bug: drawing a delegate line does not save it, or a drop the chart refuses (a line pointing back up, or one the server refuses after the client let it through) shows no reason)', async () => {
   const hub = fakeHub('The planner already consults the executor.');
   render(<Harness transport={hub.transport} />);
 
@@ -93,10 +90,7 @@ test('drawing a delegate line saves it, and a refused drop says why', async () =
   );
 });
 
-// Bug: a line from You is not saved or does not attach the seat, a second one onto the same seat is
-// sent to the server instead of refused where it was dropped, or removing it leaves the seat looking
-// attached. Tier: Medium (user flow writing to the chart).
-test('a line from You attaches a seat, a second is refused, and removing it leaves the seat unattached', async () => {
+test('Medium: a line from You attaches a seat, a second is refused, and removing it leaves the seat unattached (bug: a line from You is not saved or does not attach the seat, a second one onto the same seat is sent to the server instead of refused where it was dropped, or removing it leaves the seat looking attached)', async () => {
   const hub = fakeHub('unused');
   render(<Harness transport={hub.transport} />);
   const planner = await screen.findByRole('button', { name: 'planner seat' });
@@ -134,10 +128,7 @@ test('a line from You attaches a seat, a second is refused, and removing it leav
   );
 });
 
-// Bug: the right button does nothing on the canvas (no way to pan with a mouse now that a plain drag
-// selects), or it pans and then opens the browser's menu, or it draws a selection rectangle, or a
-// right click that never moves clears the selection. Tier: Medium (user flow).
-test('a right-button drag pans the canvas and keeps the selection, and the browser menu stays shut', async () => {
+test("Medium: a right-button drag pans the canvas and keeps the selection, and the browser menu stays shut (bug: the right button does nothing on the canvas (no way to pan with a mouse now that a plain drag selects), or it pans and then opens the browser's menu, or it draws a selection rectangle, or a right click that never moves clears the selection)", async () => {
   const hub = fakeHub('unused');
   render(<Harness transport={hub.transport} />);
   const planner = await screen.findByRole('button', { name: 'planner seat' });
@@ -159,12 +150,7 @@ test('a right-button drag pans the canvas and keeps the selection, and the brows
   expect(fireEvent.contextMenu(canvas)).toBe(false);
 });
 
-// Bug: a rectangle on empty canvas pans instead of selecting, the group panel never appears, or a
-// group drag moves only the seat under the pointer, or saves positions that are not the same offset
-// for every seat. And a seat another tab deleted stays in the group (the panel counts it, the removal
-// dialog can never finish because its delete answers 404). Tier: Medium (user flow writing to the
-// chart).
-test('a rectangle selects a group, dragging one moves and saves all, and a seat deleted elsewhere leaves the group and the removal', async () => {
+test('Medium: a rectangle selects a group, dragging one moves and saves all, and a seat deleted elsewhere leaves the group and the removal (bug: a rectangle on empty canvas pans instead of selecting, the group panel never appears, or a group drag moves only the seat under the pointer, or saves positions that are not the same offset for every seat. And a seat another tab deleted stays in the group (the panel counts it, the removal dialog can never finish because its delete answers 404))', async () => {
   const hub = fakeHub('unused', { seats: [seatRow(3, 2, 400, 200)] });
   render(<Harness transport={hub.transport} />);
   const planner = await screen.findByRole('button', { name: 'planner seat' });
@@ -217,11 +203,7 @@ test('a rectangle selects a group, dragging one moves and saves all, and a seat 
   expect(screen.queryByRole('button', { name: 'planner seat' })).toBeNull();
 });
 
-// Bug: drawing a delegate line onto a seat that already has a leader drops the old line from the
-// screen (as the old replace-on-draw did) or reloads the whole chart, or removing one of the two lines
-// takes the seat's other leader with it or leaves the seat looking unattached. Tier: Medium (user flow
-// writing to the chart).
-test('a delegate line onto a seat with a leader adds a second leader, and removing one keeps the other', async () => {
+test("Medium: a delegate line onto a seat with a leader adds a second leader, and removing one keeps the other (bug: drawing a delegate line onto a seat that already has a leader drops the old line from the screen (as the old replace-on-draw did) or reloads the whole chart, or removing one of the two lines takes the seat's other leader with it or leaves the seat looking unattached)", async () => {
   const hub = fakeHub('unused', {
     seats: [seatRow(3, 2, 400, 200)],
     lines: [
@@ -275,11 +257,7 @@ test('a delegate line onto a seat with a leader adds a second leader, and removi
   expect(hub.requests.filter((r) => r.method === 'GET' && r.path === '/org')).toHaveLength(1);
 });
 
-// Bug: a line deleted with one click and no way back: the line's Delete, or the Delete key on a
-// selected line, removes it at once, where a seat asks first; or the confirm does not say which
-// seats the line joins and who is left unattached, or Cancel still deletes. Tier: Medium (user flow
-// writing to the chart).
-test('deleting a line asks first: Cancel keeps it, and the Delete key asks too before it goes', async () => {
+test("Medium: deleting a line asks first: Cancel keeps it, and the Delete key asks too before it goes (bug: a line deleted with one click and no way back: the line's Delete, or the Delete key on a selected line, removes it at once, where a seat asks first; or the confirm does not say which seats the line joins and who is left unattached, or Cancel still deletes)", async () => {
   const hub = fakeHub('unused', {
     lines: [
       {
@@ -328,11 +306,7 @@ test('deleting a line asks first: Cancel keeps it, and the Delete key asks too b
   expect(within(executor).getByText('unattached')).toBeDefined();
 });
 
-// Bug: seats selected with a rectangle cannot be put in a new group in one request, the box does not
-// appear round them under the group's name, a refused name (duplicate) shows no reason, a rename or a
-// delete does not reach the box and the seats, or deleting a group moves or removes its seats.
-// Tier: Medium (user flow writing to the chart).
-test('a rectangle of seats goes into a new group, which is renamed and deleted, leaving the seats ungrouped', async () => {
+test("Medium: a rectangle of seats goes into a new group, which is renamed and deleted, leaving the seats ungrouped (bug: seats selected with a rectangle cannot be put in a new group in one request, the box does not appear round them under the group's name, a refused name (duplicate) shows no reason, a rename or a delete does not reach the box and the seats, or deleting a group moves or removes its seats)", async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeHub('unused');
   render(<Harness transport={hub.transport} />);
@@ -402,11 +376,7 @@ test('a rectangle of seats goes into a new group, which is renamed and deleted, 
   expect((await screen.findByRole('combobox', { name: 'Group' })).textContent).toContain('None');
 });
 
-// Bug: linking a project to a group through the picker sends no write or does not show the project,
-// an unlink does not say who lost it and who kept it by a direct link, or a refused link shows no
-// reason (a swallowed failure the user believes went through).
-// Tier: Medium (user flow writing group links).
-test('a project is linked to a group through the picker, unlinked with who lost it, and a refused link says why', async () => {
+test('Medium: a project is linked to a group through the picker, unlinked with who lost it, and a refused link says why (bug: linking a project to a group through the picker sends no write or does not show the project, an unlink does not say who lost it and who kept it by a direct link, or a refused link shows no reason (a swallowed failure the user believes went through))', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeHub('unused', {
     groups: [{ id: 1, name: 'Research', projectIds: [], createdAt: stamp, updatedAt: stamp }],

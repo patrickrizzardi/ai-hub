@@ -11,7 +11,8 @@ import type {
 } from '@shared/validation/HostCommand';
 import type { SshSettingsView } from '@shared/validation/Server';
 
-import { removeRow, upsertLatestRow, upsertRow } from '../../library/api/cache';
+import { upsertRow } from '@/lib/upsertRow';
+import { removeRow, upsertLatestRow } from '../../library/api/cache';
 import type { AccessRequest } from '../logic/accessRequest';
 import type { ServerRow, SshAccess, SshAccessLive } from './types';
 

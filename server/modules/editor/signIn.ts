@@ -3,6 +3,7 @@ import type { SignInSession } from '../auth/sessions';
 import { liveSessionById } from '../../transport/hooks/auth';
 import { realClock } from '../services/keeper';
 import type { Clock } from '../services/keeper';
+import { SESSION_TOKEN_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * How a browser signs in to an editor (docs/editor.md, "Signing in to an editor"). Each editor is
@@ -56,7 +57,7 @@ export const MAX_SESSIONS_PER_USER = 64;
 export const MAX_SESSIONS = 1024;
 export const ENDED_KEEP_MS = 60_000;
 
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const TOKEN_PATTERN = SESSION_TOKEN_PATTERN;
 
 export interface EditorBinding {
   userId: number;

@@ -23,8 +23,7 @@ const step: Step = {
     fixture.before = await newSession(db, { accountId: account, userId: fixture.user });
   },
 
-  // Bug caught: an existing session given a brief it never had; a brief not stored as written.
-  afterUp: async (db) => {
+  afterUp: async function highExistingSessionGivenBriefOrBriefNotStoredAsWritten(db) {
     expect(await db.one(briefOf, [fixture.before])).toEqual({ originalBrief: null });
     await db.probe(async (queries) => {
       await queries.rows(`UPDATE "sessions" SET "originalBrief" = $2 WHERE "id" = $1`, [
@@ -35,8 +34,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: the down changing the row along with dropping the column.
-  afterDown: async (db) => {
+  afterDown: async function highDownChangesRowWithDroppingColumn(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

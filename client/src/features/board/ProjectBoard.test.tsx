@@ -8,11 +8,7 @@ import { BoardHarness, fakeBoardServer } from './testServer';
 
 afterEach(cleanup);
 
-// Bug: the project page's board shows another project's cards (read with no project, or taking a
-// pushed card of another project), its banner counts another project's waits, a card opens nowhere,
-// or New card adds the card to no project or the wrong one. Tier: Medium (the embedded board's one
-// flow, through the real component tree with the network mocked at the HTTP boundary).
-test("a project's board holds that project's cards only, live, and New card adds to it", async () => {
+test("Medium: a project's board holds that project's cards only, live, and New card adds to it (bug: the project page's board shows another project's cards (read with no project, or taking a pushed card of another project), its banner counts another project's waits, a card opens nowhere, or New card adds the card to no project or the wrong one)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeBoardServer({
     tasks: [

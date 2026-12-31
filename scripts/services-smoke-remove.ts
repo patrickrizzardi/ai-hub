@@ -4,6 +4,7 @@ import type { Instances } from '../server/modules/services/instances';
 import { registry } from '../server/modules/services/registry';
 import type { RuntimeEnvs } from '../server/modules/services/runtimeEnv';
 import type { Attached } from './services-smoke';
+import { expectCode, refusalOf } from './services-smoke-kit';
 
 /*
  * Removing one database from an attachment (PATCH removeDatabases, attachmentEdit.ts) in
@@ -32,16 +33,6 @@ interface Where {
   at: Attached;
   mysqlInstanceId: number;
 }
-
-const refusalOf = async (work: Promise<unknown>): Promise<string> =>
-  work.then(
-    () => 'accepted',
-    (error: unknown) => (error as { code?: string }).code ?? String(error),
-  );
-
-const expectCode = (what: string, got: string, want: string): void => {
-  if (got !== want) throw new Error(`${what}: expected ${want}, got ${got}`);
-};
 
 const mysqlRemove = async (
   { instances, attachments, log }: Deps,
