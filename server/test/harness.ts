@@ -21,6 +21,7 @@ import { listenWithEvidence } from './listenWithEvidence';
 import { routeGithubOrigins } from './routeGithubOrigins';
 import { standInForSignIn } from './signInStandIn';
 import { settleHubWork } from './settleHubWork';
+import { stopScratchDatabase } from './scratchDatabaseStop';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -499,10 +500,7 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   assertScratch(sequelize);
   return {
     sequelize,
-    stop: async () => {
-      await sequelize.close();
-      await dropScratchOnThrowawayServer();
-    },
+    stop: async () => stopScratchDatabase(sequelize),
   };
 };
 
