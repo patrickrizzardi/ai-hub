@@ -44,11 +44,6 @@
       "count": 45
     }
   },
-  "client/src/components/canvas/sceneFaults.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/canvas/useCanvasCamera.ts": {
     "local/no-prose-comments": {
       "count": 12
