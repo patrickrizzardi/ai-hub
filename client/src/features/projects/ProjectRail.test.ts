@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
 import type { Project } from '../library/api/types';
-import { initialRail, railRows, stateText } from './ProjectRail';
+import { initialRail, railRows } from './ProjectRail';
+import { stateText } from './ProjectRow';
 import type { ProjectActivity } from './projectActivity';
 import { quietProject } from './projectActivity';
 

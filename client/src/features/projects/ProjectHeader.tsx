@@ -17,7 +17,7 @@ import { cx } from '@/lib/cx';
 import { projectPlace } from '../library/agent/ProjectsTab';
 import type { Project } from '../library/api/types';
 import type { ProjectActivity } from './projectActivity';
-import { shortPlace } from './ProjectRail';
+import { shortPlace } from './ProjectRow';
 
 /** How the pill reads: its tone, the state its mark shows (null for the clone's spinner) and its words. */
 const pillOf = (
