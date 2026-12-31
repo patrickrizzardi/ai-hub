@@ -17,6 +17,7 @@ import { describeInside, listeningPorts } from './browserInside';
 import type { LaunchBrowser } from './browserLaunch';
 import { BROWSER_CDP_PORT, BROWSER_PROXY_PORT } from './limits';
 import { environmentOfKit } from './kit';
+import { until } from '../../test/polling';
 
 const argv = confinedBrowserArgv({
   kit: {
@@ -156,11 +157,15 @@ describe('the relay of the browser launch', () => {
       relayExit = `code ${String(code)}, signal ${String(signal)}`;
     });
     try {
-      while (!existsSync(relayReady)) {
-        if (relayExit !== null)
-          throw new Error(`the relay exited before it was ready: ${relayExit}`);
-        await Bun.sleep(20);
-      }
+      await until(
+        () => {
+          if (existsSync(relayReady)) return true;
+          if (relayExit !== null)
+            throw new Error(`the relay exited before it was ready: ${relayExit}`);
+          return false;
+        },
+        { unlimited: true, intervalMs: 20 },
+      );
       const socket = await dialReach(reach, app.port ?? 0);
       socket.destroy();
     } finally {

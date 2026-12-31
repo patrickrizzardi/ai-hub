@@ -14,6 +14,7 @@ import type { FakeProc } from './fakeProc';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { sql } from './usageWorld';
+import { until } from './polling';
 
 /*
  * The Machine tab's endpoints (transport/http/resourceUsage.ts) through the real HTTP layer and a
@@ -478,9 +479,11 @@ describe('the live answer on the websocket', () => {
     unwatcher.send({ type: 'ping' });
     await unwatcher.next((message) => message.type === 'pong');
     await closer.close();
-    for (let tries = 0; tries < 100 && resourceWatchersOf(owner) > 1; tries += 1) {
-      await Bun.sleep(20);
-    }
+    await until(() => resourceWatchersOf(owner) <= 1, {
+      tries: 100,
+      intervalMs: 20,
+      onTimeout: 'false',
+    });
     expect(resourceWatchersOf(owner)).toBe(1);
 
     tick(60);

@@ -5,7 +5,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
-import { untilFound } from './polling';
+import { until, untilFound } from './polling';
 import { textOf as messageText } from '../modules/claude/turnInput';
 
 /*
@@ -139,15 +139,9 @@ beforeAll(async () => {
     const socket = h.connect(user);
     await socket.opened;
     socket.send({ type: 'send', agentId, projectId: project, text });
-    for (let waited = 0; waited < 5000; waited += 5) {
-      const run = runs.find((candidate) => candidate.prompt === text);
-      if (run !== undefined) {
-        await socket.close();
-        return toolsOf(run.options);
-      }
-      await Bun.sleep(5);
-    }
-    throw new Error('the run did not start');
+    const run = await untilRun((candidate) => candidate.prompt === text);
+    await socket.close();
+    return toolsOf(run.options);
   };
   const [lead, worker] = await Promise.all([
     start(leadId, 'lead run'),
@@ -822,11 +816,13 @@ describe('the retired create_plan tool', () => {
     const socket = h.connect(w.user);
     await socket.opened;
     socket.send({ type: 'send', agentId, projectId: w.project, text: 'old agent run' });
-    let run: (typeof runs)[number] | undefined;
-    for (let waited = 0; run === undefined && waited < 5000; waited += 5) {
-      run = runs.find((candidate) => candidate.prompt === 'old agent run');
-      if (run === undefined) await Bun.sleep(5);
-    }
+    const oldAgentRun = () => runs.find((candidate) => candidate.prompt === 'old agent run');
+    await until(() => oldAgentRun() !== undefined, {
+      tries: 1000,
+      intervalMs: 5,
+      onTimeout: 'false',
+    });
+    const run = oldAgentRun();
     await socket.close();
     expect(run?.options.tools).toContain('Read');
     expect(run?.options.tools).not.toContain(RETIRED);

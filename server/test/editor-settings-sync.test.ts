@@ -5,6 +5,7 @@ import { machineDir } from '../modules/editor/settings';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { tempDirs } from './tempDir';
+import { until } from './polling';
 
 /*
  * What a sandbox's write to the machine settings file does to the owner's stored row (settings.ts
@@ -74,10 +75,12 @@ test('Medium: a write to the settings file is saved while the editor runs, with 
     join(machineDir(scratch), 'settings.json'),
     JSON.stringify({ ...STORED, 'editor.tabSize': 8 }),
   );
-  for (;;) {
-    const row = await EditorSettings.findByPk(userId);
-    if (row?.settings['editor.tabSize'] === 8) break;
-    await Bun.sleep(10);
-  }
+  await until(
+    async () => (await EditorSettings.findByPk(userId))?.settings['editor.tabSize'] === 8,
+    {
+      unlimited: true,
+      intervalMs: 10,
+    },
+  );
   await sync.finish();
 });

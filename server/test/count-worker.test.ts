@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * The count worker (modules/library/countWorker.ts) against a real database and the harness's token
@@ -33,9 +34,11 @@ test("Medium: a saved rule is measured by the worker on the write, with no poll 
     roleIds: [],
   });
   expect(saved.status).toBe(201);
-  for (;;) {
-    const row = await Rule.findByPk(saved.json.id);
-    if (row?.headerTokens !== null && row?.contentTokens !== null) break;
-    await Bun.sleep(5);
-  }
+  await until(
+    async () => {
+      const row = await Rule.findByPk(saved.json.id);
+      return row?.headerTokens !== null && row?.contentTokens !== null;
+    },
+    { unlimited: true, intervalMs: 5 },
+  );
 });

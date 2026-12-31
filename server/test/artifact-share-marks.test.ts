@@ -28,6 +28,7 @@ import {
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { tempDirs } from './tempDir';
+import { until } from './polling';
 
 const ORIGIN = 'https://share.example.test';
 const api = '/api/v1';
@@ -322,11 +323,11 @@ describe('High: an outside mark reaches the hub, and an agent reads it only as E
     try {
       const sent = await viewerPost(share.url, 'ann@example.co', 'Taken in by the watch');
       expect(sent.status).toBe(201);
-      for (;;) {
-        if ((await ArtifactMark.count({ where: { artifactId: id, source: 'external' } })) === 1)
-          break;
-        await Bun.sleep(10);
-      }
+      await until(
+        async () =>
+          (await ArtifactMark.count({ where: { artifactId: id, source: 'external' } })) === 1,
+        { unlimited: true, intervalMs: 10 },
+      );
     } finally {
       stopIntake();
     }

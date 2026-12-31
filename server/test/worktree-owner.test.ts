@@ -7,6 +7,7 @@ import { git } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
 import type { ApiResponse, Harness } from './harness';
 import type { GitChangeFields } from '../../shared/validation/LibraryChange';
+import { untilFound } from './polling';
 
 let h: Harness;
 let userId = 0;
@@ -132,11 +133,13 @@ test("High: removing a worktree of the owner’s asks before losing its work (bu
   const made = (await create()).json;
   const route = `/api/v1/projects/${projectId}/editor`;
   expect((await h.api(userId, 'POST', route)).status).toBe(202);
-  let editor = await h.api(userId, 'GET', route);
-  while (editor.json.state === 'starting') {
-    await Bun.sleep(10);
-    editor = await h.api(userId, 'GET', route);
-  }
+  const editor = await untilFound(
+    async () => {
+      const read = await h.api(userId, 'GET', route);
+      return read.json.state === 'starting' ? undefined : read;
+    },
+    { unlimited: true, intervalMs: 10 },
+  );
   expect(editor.json.state).toBe('ready');
   await writeFile(join(made.path, 'draft.md'), 'not committed\n');
 

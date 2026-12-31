@@ -2851,14 +2851,15 @@ describe('a plan an agent edits or cancels', () => {
 describe('the owner asked in chat first, on a card when away', () => {
   // The planner's question for the owner in its own chat, once it is stored and open.
   const openQuestion = async (): Promise<{ id: string; text: string; options: Array<string> }> => {
-    for (;;) {
-      const listed = await h.api(user, 'GET', `/api/v1/sessions/${plannerSession}/questions`);
-      const open = (listed.json.questions ?? []).find(
-        (question: { state: string }) => question.state === 'open',
-      );
-      if (open !== undefined) return open;
-      await Bun.sleep(2);
-    }
+    return untilFound(
+      async () => {
+        const listed = await h.api(user, 'GET', `/api/v1/sessions/${plannerSession}/questions`);
+        return (listed.json.questions ?? []).find(
+          (question: { state: string }) => question.state === 'open',
+        );
+      },
+      { unlimited: true, intervalMs: 2 },
+    );
   };
   const questionsNow = async (): Promise<Array<{ id: string; state: string; answer: unknown }>> =>
     (await h.api(user, 'GET', `/api/v1/sessions/${plannerSession}/questions`)).json.questions ?? [];
@@ -2896,13 +2897,10 @@ describe('the owner asked in chat first, on a card when away', () => {
       // planner's opinion
       await session.answer('B1', { challenge: CHALLENGE('who plans when the engine is down') });
       const second = session.answer('B2', { ask: true });
-      const next = await (async () => {
-        for (;;) {
-          const open = (await questionsNow()).find((entry) => entry.state === 'open');
-          if (open !== undefined) return open;
-          await Bun.sleep(2);
-        }
-      })();
+      const next = await untilFound(
+        async () => (await questionsNow()).find((entry) => entry.state === 'open'),
+        { unlimited: true, intervalMs: 2 },
+      );
       await answerInChat(next.id, { picked: [0], text: null });
       expect(await second).toContain('The owner asked for your opinion on B2');
     } finally {

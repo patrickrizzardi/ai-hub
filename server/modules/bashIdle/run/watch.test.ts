@@ -17,6 +17,7 @@ import { shellQuote } from '../../hostAccess/shellQuote';
 import { GUARD_LINE } from '../hook';
 import { installIdleScripts } from '../launch';
 import { readAllProcesses, treeOf } from './tree';
+import { until } from '../../../test/polling';
 
 /*
  * The idle watch against real processes, with its five minutes shrunk to 0.3 s through the
@@ -216,9 +217,10 @@ setInterval(() => {}, 1000);`,
     // hub-wait rewrites the state file with a count of 0 once it has seen the process busy
     await within(
       'hub-wait to see the process busy',
-      (async () => {
-        while (JSON.parse(readFileSync(stateFile, 'utf8')).idleReports !== 0) await sleep(10);
-      })(),
+      until(() => JSON.parse(readFileSync(stateFile, 'utf8')).idleReports === 0, {
+        unlimited: true,
+        intervalMs: 10,
+      }),
     );
     writeFileSync(releaseFile, '');
 
@@ -231,9 +233,7 @@ setInterval(() => {}, 1000);`,
     const started = startCall('sleep 60 & setsid sleep 61 & sleep 62 & wait', false);
     await within(
       'the tree to be up',
-      (async () => {
-        while (liveProcessesOf(started.pid) < 4) await sleep(10);
-      })(),
+      until(() => liveProcessesOf(started.pid) >= 4, { unlimited: true, intervalMs: 10 }),
     );
 
     const stopped = await runHub('hub-run', ['--stop', String(started.pid)]);

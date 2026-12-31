@@ -14,6 +14,7 @@ import {
 } from './harness';
 import type { Harness } from './harness';
 import { exec, sql } from './sql';
+import { until } from './polling';
 
 /*
  * Signing up, in and out (transport/http/auth.ts, modules/auth) with the real sign-in hook, the real
@@ -876,7 +877,7 @@ describe('changing a password', () => {
         (error: unknown) => error,
       );
       // the sign-in has read the old hash (the change is not committed) and now waits on the row
-      while ((await waitingOnALock()) === 0) await Bun.sleep(2);
+      await until(async () => (await waitingOnALock()) !== 0, { unlimited: true, intervalMs: 2 });
     });
     const { toErrorResponse } = await import('../transport/errors');
     expect(toErrorResponse(await signIn)).toEqual({

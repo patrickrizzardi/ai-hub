@@ -9,6 +9,7 @@ import type { IndexedNote, IndexedRule, PickAnswer, RulePicker } from '../module
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { agentBody } from './seeds';
+import { untilFound } from './polling';
 
 /*
  * Relevance notes through the one picker call (card #236), through the real app and a real
@@ -191,13 +192,13 @@ const usageRows = async (sessionId: string): Promise<Array<any>> => {
 
 // The usage row is written after the message is handed over, which the client sees no event for.
 const usageRowsAfter = async (sessionId: string, count: number) => {
-  const deadline = Date.now() + 5000;
-  for (;;) {
-    const rows = await usageRows(sessionId);
-    if (rows.length >= count) return rows;
-    if (Date.now() > deadline) throw new Error('the usage row was never written');
-    await Bun.sleep(10);
-  }
+  return untilFound(
+    async () => {
+      const rows = await usageRows(sessionId);
+      return rows.length >= count ? rows : undefined;
+    },
+    { timeoutMs: 5000, intervalMs: 10, what: 'the usage row being written' },
+  );
 };
 
 const picking =

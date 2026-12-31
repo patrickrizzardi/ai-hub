@@ -17,6 +17,7 @@ import { listPids } from '../modules/procPids';
 import { loadSshdFixtures } from './sshdFixtures';
 import type { SshdFixtures } from './sshdFixtures';
 import { tempDirs } from './tempDir';
+import { until } from './polling';
 
 /*
  * A work turn with an MCP server that runs on the owner's SSH server (modules/mcp/tunnel.ts,
@@ -277,7 +278,10 @@ describe('a work turn with an MCP server on an SSH server', () => {
       await client.callTool({ name: 'place_actor', arguments: { name: 'before' } });
       for (const pid of await sshMasters()) process.kill(pid, 'SIGKILL');
       // the hub notices a dead master by its exit, which arrives a moment after the kill
-      while ((await sshMasters()).length > 0) await Bun.sleep(5);
+      await until(async () => (await sshMasters()).length === 0, {
+        unlimited: true,
+        intervalMs: 5,
+      });
       await Bun.sleep(50);
       service.restart();
       after = await client.callTool({ name: 'place_actor', arguments: { name: 'after' } });

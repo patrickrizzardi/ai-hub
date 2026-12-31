@@ -47,7 +47,7 @@ import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
-import { until } from './polling';
+import { until, untilFound } from './polling';
 
 /*
  * Sessions over the websocket (/api/v1/ws) and REST (/api/v1/sessions), through the real app and a
@@ -932,14 +932,13 @@ describe("an agent's live status", () => {
       projectId: u.projectId,
       text: `${HOLD} live`,
     });
-    let turn: HeldTurn | undefined = undefined;
-    const deadline = Date.now() + 5000;
-    while (turn === undefined && Date.now() < deadline) {
-      const started = calls.slice(before).find((c) => held.has(c.session.id));
-      turn = started === undefined ? undefined : held.get(started.session.id);
-      await Bun.sleep(10);
-    }
-    if (turn === undefined) throw new Error('the turn never started');
+    const turn: HeldTurn = await untilFound(
+      () => {
+        const started = calls.slice(before).find((c) => held.has(c.session.id));
+        return started === undefined ? undefined : held.get(started.session.id);
+      },
+      { timeoutMs: 5000, intervalMs: 10, what: 'the turn starting' },
+    );
 
     const went = await socket.next(isAgentPush(true));
     expect(went.row.promptTokens).toBeGreaterThan(0);
