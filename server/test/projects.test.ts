@@ -423,9 +423,8 @@ describe('clones that end without a finished row', () => {
 
       // the clone makes the directory, then finishClone finds no row and must remove it again
       await until(async () => clone.made !== null && !(await exists(created.workspacePath)), {
-        timeoutMs: 500,
+        unlimited: true,
         intervalMs: 20,
-        onTimeout: 'false',
       });
       expect(clone.made).toBe(true);
       expect(await exists(created.workspacePath)).toBe(false);

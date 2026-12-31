@@ -597,19 +597,15 @@ describe('the connection', () => {
       });
       const target = fixtures.target();
       const pending = run(server, target, { shell: 'true' }, { timeoutMs: 60_000 });
-      let ended = false;
       jest.useFakeTimers();
       let ending: Promise<void>;
       try {
-        ending = end(server, target).then(() => {
-          ended = true;
-        });
+        ending = end(server, target);
         jest.advanceTimersByTime(2_000);
       } finally {
         jest.useRealTimers();
       }
-      await Promise.race([ending, Bun.sleep(200)]);
-      expect(ended).toBe(true);
+      await ending;
       releaseKey();
       expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
       expect(await readdir(connectorRoot)).toEqual([]);

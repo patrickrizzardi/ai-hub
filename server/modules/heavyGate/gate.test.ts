@@ -150,7 +150,14 @@ describe('heavy core slots (gate.sh)', () => {
         join(work, `${name}.release`),
       ]);
       queued.push({ name, proc });
-      await Bun.sleep(300);
+      let noticeText = '';
+      void (async () => {
+        for await (const chunk of proc.stderr) noticeText += new TextDecoder().decode(chunk);
+      })();
+      await until(
+        () => noticeText.includes('waiting in line'),
+        `run ${name} to say it waits in line`,
+      );
     }
     expect(existsSync(orderLog)).toBe(false);
     const startedNames = (): Array<string> =>
