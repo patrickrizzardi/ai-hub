@@ -22,6 +22,7 @@ import { BoardError } from './errors';
 import { fileOwnerCard } from './ownerCards';
 import { inBoardTransaction } from './write';
 import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 /*
  * Hub suggestions (shared/validation/HubSuggestion.ts has the shapes, the statuses and the routes).
@@ -267,7 +268,10 @@ export const findSuggestions = async (
 };
 
 export const findSuggestion = async (userId: number, id: number): Promise<HubSuggestionView> => {
-  const suggestion = await HubSuggestion.findOne({ where: { id, userId } });
-  if (suggestion === null) throw new BoardError('Hub suggestion not found', 'notFound');
+  const suggestion = await findOwned(
+    HubSuggestion,
+    { id, userId },
+    () => new BoardError('Hub suggestion not found', 'notFound'),
+  );
   return viewOf(userId, suggestion);
 };

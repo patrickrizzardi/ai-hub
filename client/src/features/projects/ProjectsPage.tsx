@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { useOrg } from '@/features/org/api/queries';
 import type { Running } from '@/features/org/running/useRunning';
@@ -145,7 +146,7 @@ const NoProject = ({
   if (projects === undefined) {
     return (
       <Panel aria-label="Project">
-        <Spinner className="m-auto" label="Loading the projects" />
+        <PageLoading label="Loading the projects" />
       </Panel>
     );
   }

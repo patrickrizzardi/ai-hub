@@ -52,6 +52,7 @@ import { readRepoLink } from './repoFrames';
 import type { RepoLink } from './repoFrames';
 import { republishAfterSave } from './share/shares';
 import type { ShareNote } from './share/shares';
+import { findOwned } from '../findOwned';
 
 /*
  * A user's artifacts (shared/validation/Artifact.ts): create, update (a new version), read and
@@ -698,8 +699,7 @@ export const getArtifact = async (
   if (!parsed.ok) return parsed;
   return attempt(async () => {
     checkArtifactId(id);
-    const artifact = await Artifact.findOne({ where: { id, userId } });
-    if (artifact === null) throw noSuchArtifact();
+    const artifact = await findOwned(Artifact, { id, userId }, noSuchArtifact);
     return detailOf(artifact, parsed.value.version, options);
   });
 };

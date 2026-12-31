@@ -3,6 +3,7 @@ import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation
 
 import { inBackground } from '@/lib/background';
 import { newestBy } from '@/lib/sort';
+import { upsertRow } from '@/lib/upsertRow';
 
 /** Every key the Inbox caches under; one place, so a swap and a fetch never disagree. */
 export const inboxKeys = {
@@ -60,8 +61,7 @@ export const upsertEntry = (
   if (list === undefined) {
     return undefined;
   }
-  const rest = list.filter((held) => held.id !== entry.id);
-  return [...rest, entry].sort(newestFirst);
+  return upsertRow(list, entry).sort(newestFirst);
 };
 
 const putEntry = (client: QueryClient, entry: LibraryChangeEntry): void => {

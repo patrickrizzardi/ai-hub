@@ -1,7 +1,7 @@
 import { taskStatuses } from '@shared/validation/Board';
 import type { ReactElement } from 'react';
 
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { cx } from '@/lib/cx';
 
 import { statusStyle } from '../board/components/Atoms';
@@ -93,7 +93,7 @@ export const PlansRail = ({
       Plans
     </h2>
     {entries === undefined ? (
-      <Spinner className="m-auto" label="Loading the plans" />
+      <PageLoading label="Loading the plans" />
     ) : (
       <ul className="m-0 flex list-none gap-1.5 overflow-x-auto p-0 @min-[1000px]/overview:flex-col @min-[1000px]/overview:overflow-x-visible @min-[1000px]/overview:overflow-y-auto">
         {entries.map((entry) => (

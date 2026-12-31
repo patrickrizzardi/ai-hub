@@ -8,7 +8,7 @@ import { Field } from '@/components/ui/Field';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import { useAgents, useProjects } from '../../library/api/queries';
@@ -74,7 +74,7 @@ export const StartPanel = ({
   if (!agents.isSuccess || !projects.isSuccess) {
     const failed = agents.error ?? projects.error;
     return failed === null ? (
-      <Spinner className="m-auto" label="Loading the agents" />
+      <PageLoading label="Loading the agents" />
     ) : (
       <EmptyState
         className="h-full"

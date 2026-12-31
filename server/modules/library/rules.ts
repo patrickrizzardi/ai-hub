@@ -13,6 +13,7 @@ import { assertRolesOwned } from './roles';
 import { tellProjectRuleWrite } from './ruleWrites';
 import { within } from './transaction';
 import { oneView } from '../oneView';
+import { findOwned } from '../findOwned';
 
 export const viewsOfRules = async (
   rows: Array<Rule>,
@@ -69,8 +70,11 @@ export const findRuleList = async (
   }));
 
 const findRuleRow = async (userId: number, id: number): Promise<Rule> => {
-  const row = await Rule.findOne({ where: { id, userId } });
-  if (row === null) throw new LibraryError('No such rule', 'notFound');
+  const row = await findOwned(
+    Rule,
+    { id, userId },
+    () => new LibraryError('No such rule', 'notFound'),
+  );
   return row;
 };
 

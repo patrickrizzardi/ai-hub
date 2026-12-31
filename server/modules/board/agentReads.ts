@@ -17,6 +17,7 @@ import { findHistory } from './reads';
 import { findTodos } from './todos';
 import { viewOfPlan, viewOfTask, viewsOfTasks } from './views';
 import { assertSees, sightOf } from './visibility';
+import { findOwned } from '../findOwned';
 
 /*
  * What an agent reads of the board (read_board, read_task): only the cards it sees
@@ -118,8 +119,11 @@ export const readTaskAs = async (
   sessionId?: string,
 ): Promise<AgentTaskDetail> => {
   const sight = await assertSees(userId, agentId, taskId, sessionId);
-  const row = await Task.findOne({ where: { id: taskId, userId } });
-  if (row === null) throw new BoardError('Card not found', 'notFound');
+  const row = await findOwned(
+    Task,
+    { id: taskId, userId },
+    () => new BoardError('Card not found', 'notFound'),
+  );
   const task = await viewOfTask(userId, row);
   const [needed, todos, history] = await Promise.all([
     task.dependsOn.length === 0

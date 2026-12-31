@@ -32,6 +32,7 @@ import { imageTools } from './imageTools';
 import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
 import { errorText } from '../../../shared/utils/errorText';
+import { findOwned } from '../findOwned';
 
 /*
  * Settings › Toolchains and a project's picks (docs/toolchains.md, "Settings, picks and install
@@ -513,8 +514,11 @@ export const removeToolchainFiles = async (
 
 // The project, when it is the user's; another user's answers as one that does not exist.
 const ownProject = async (userId: number, projectId: number): Promise<Project> => {
-  const project = await Project.findOne({ where: { id: projectId, userId } });
-  if (project === null) throw new ToolchainsError('No such project', 'notFound', 'projectNotFound');
+  const project = await findOwned(
+    Project,
+    { id: projectId, userId },
+    () => new ToolchainsError('No such project', 'notFound', 'projectNotFound'),
+  );
   return project;
 };
 

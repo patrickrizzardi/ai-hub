@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Panel, Regions } from '@/components/ui/Panel';
-import { Spinner } from '@/components/ui/Spinner';
+import { PageLoading } from '@/components/ui/PageLoading';
 
 import { projectLeads } from '../org/running/sessionTrees';
 import { useAgents, useProjects } from '../library/api/queries';
@@ -119,7 +119,7 @@ const NoSession = ({
     );
   }
   return failure === null ? (
-    <Spinner className="m-auto" label="Loading the session" />
+    <PageLoading label="Loading the session" />
   ) : (
     <EmptyState className="h-full" title="That session could not be opened" description={failure} />
   );

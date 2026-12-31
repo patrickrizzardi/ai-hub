@@ -6,6 +6,7 @@ import { applyBoardPush } from '../../board/api/cache';
 import { swapEditor, swapPublish } from '../../editor/api/cache';
 import { applyPushedEntry } from '../../inbox/api/cache';
 import { swapNote } from '../../notes/api/cache';
+import { upsertRow } from '@/lib/upsertRow';
 import type { Agent, AgentDetailView, Project, Role, RowUpdated, Rule, Runbook } from './types';
 
 /** Every key the Library caches under; one place, so a swap and a fetch never disagree. */
@@ -42,19 +43,6 @@ export const libraryKeys = {
   bulkPreview: (body: unknown) => ['library', 'bulkPreview', body] as const,
   bulkItemRolesPreview: (kind: 'rule' | 'runbook', body: unknown) =>
     ['library', 'bulkItemRolesPreview', kind, body] as const,
-};
-
-/** Puts `row` into a cached list in place of the row with its id, or at the end when it is new. */
-export const upsertRow = <Row extends { id: number }>(
-  list: ReadonlyArray<Row> | undefined,
-  row: Row,
-): Array<Row> | undefined => {
-  if (list === undefined) {
-    return undefined;
-  }
-  return list.some((item) => item.id === row.id)
-    ? list.map((item) => (item.id === row.id ? row : item))
-    : [...list, row];
 };
 
 /**

@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { DenseHeaderRow, DenseList, DenseRow } from '@/components/ui/DenseRow';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageFailed } from '@/components/ui/PageFailed';
 import { Spinner } from '@/components/ui/Spinner';
 import { ToolChip } from '@/components/ui/ToolChip';
 import { TokenSummary } from '@/components/ui/TokenSummary';
@@ -107,10 +108,9 @@ export const McpTab = ({
   }
   if (servers.isError && servers.data === undefined) {
     return (
-      <EmptyState
-        className="h-full"
-        title="The MCP servers could not be loaded"
-        description={servers.error.message}
+      <PageFailed
+        what="MCP servers"
+        message={servers.error.message}
         action={<Button onClick={() => inBackground(servers.refetch())}>Try again</Button>}
       />
     );
