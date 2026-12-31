@@ -25,7 +25,7 @@ import { DebounceDelay } from '@/lib/useDebounced';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { useToolchainsSocket } from './api/useToolchainsSocket';
-import { json, testQueryClient } from '@/test/kit';
+import { heldGate, json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Toolchains screens' flow tests. The network is mocked at the HTTP
@@ -147,13 +147,11 @@ const gateOf = (): {
   let closed: Promise<void> | null = null;
   return {
     hold: () => {
-      let open = (): void => undefined;
-      closed = new Promise<void>((resolve) => {
-        open = resolve;
-      });
+      const gate = heldGate();
+      closed = gate.promise;
       return () => {
         closed = null;
-        open();
+        gate.release();
       };
     },
     passed: async () => closed ?? undefined,

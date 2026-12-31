@@ -126,3 +126,33 @@ export const newAgents = async (user: number, names: Array<string>): Promise<Arr
   );
   return made.map((agent) => Number(agent.id));
 };
+
+interface AgentBody {
+  name: string;
+  definition: string;
+  defaultModel: string;
+  defaultEffort: string;
+  tools: Array<string>;
+  ruleIds: Array<number>;
+  runbookIds: Array<number>;
+  roleIds: Array<number>;
+  excludedRuleIds: Array<number>;
+  excludedRunbookIds: Array<number>;
+  projectIds: Array<number>;
+}
+
+export const agentBody = (
+  overrides: { name: string } & Partial<Omit<AgentBody, 'name'>>,
+): AgentBody => ({
+  definition: `You are ${overrides.name}.`,
+  defaultModel: 'haiku',
+  defaultEffort: 'low',
+  tools: ['Read'],
+  ruleIds: [],
+  runbookIds: [],
+  roleIds: [],
+  excludedRuleIds: [],
+  excludedRunbookIds: [],
+  projectIds: [],
+  ...overrides,
+});

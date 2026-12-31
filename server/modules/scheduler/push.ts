@@ -1,5 +1,5 @@
 import ScheduledJob from '../../database/models/ScheduledJob';
-import { hasListener, publishRowUpdated } from '../library/rowUpdated';
+import { hasListener, publishRow } from '../library/rowUpdated';
 import { viewsOfJobs } from './jobViews';
 import { findRunDetails } from './runViews';
 
@@ -18,7 +18,7 @@ export const pushJob = async (userId: number, jobId: number | null): Promise<voi
     if (job === null) return;
     const [row] = await viewsOfJobs(userId, [job]);
     if (row !== undefined) {
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'scheduledJob', row });
+      publishRow(userId, 'scheduledJob', row);
     }
   } catch (error) {
     console.error(`Pushing scheduled job ${jobId} failed`, error);
@@ -27,11 +27,7 @@ export const pushJob = async (userId: number, jobId: number | null): Promise<voi
 
 export const pushJobRemoved = (userId: number, jobId: number): void => {
   try {
-    publishRowUpdated(userId, {
-      type: 'rowUpdated',
-      kind: 'scheduledJobRemoved',
-      row: { id: jobId },
-    });
+    publishRow(userId, 'scheduledJobRemoved', { id: jobId });
   } catch (error) {
     console.error(`Pushing scheduled job ${jobId} removal failed`, error);
   }
@@ -42,7 +38,7 @@ export const pushRun = async (userId: number, runId: number): Promise<void> => {
     if (!hasListener(userId)) return;
     const [row] = await findRunDetails(userId, { ids: [runId] });
     if (row !== undefined) {
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'scheduledRun', row });
+      publishRow(userId, 'scheduledRun', row);
     }
   } catch (error) {
     console.error(`Pushing scheduled run ${runId} failed`, error);

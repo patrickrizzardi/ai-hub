@@ -11,7 +11,7 @@ import {
   ServerPatchSchema,
 } from '../../../shared/validation/Server';
 import type { ServerTarget, ServerView } from '../../../shared/validation/Server';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { recordEvents } from '../secrets/events';
 import { constraintOf, statementFreeError } from '../secrets/guarded';
 import { eventOf, findSecretRow, insertSecret, plainRow, replaceValue } from '../secrets/store';
@@ -58,7 +58,7 @@ export const viewOf = (server: Server): ServerView => ({
 
 // Tells the owner's open clients the server was added or changed (RowUpdated.ts kind server).
 export const publishServer = (userId: number, view: ServerView): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'server', row: view });
+  publishRow(userId, 'server', view);
 };
 
 // A write's database error replaced by one that holds nothing of the statement.

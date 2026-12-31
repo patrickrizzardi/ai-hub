@@ -4,7 +4,7 @@ import * as v from 'valibot';
 import Worktree from '../../database/models/Worktree';
 import { liveWorktreeStatuses, WorktreeQuerySchema } from '../../../shared/validation/Worktree';
 import type { WorktreeView } from '../../../shared/validation/Worktree';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { isRepoPath, isWorktreePath, repoPath } from './paths';
 import { defaultBranchOf } from './project';
 
@@ -57,11 +57,7 @@ export const publishWorktree = (row: Worktree): void => {
       console.error(`Reading the default branch of project ${row.projectId} failed`, error);
       return null;
     });
-    publishRowUpdated(row.userId, {
-      type: 'rowUpdated',
-      kind: 'worktree',
-      row: viewOf(row, defaultBranch),
-    });
+    publishRow(row.userId, 'worktree', viewOf(row, defaultBranch));
   });
 };
 

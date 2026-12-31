@@ -22,7 +22,7 @@ import type {
   NoteUpdate,
   NoteView,
 } from '../../../shared/validation/Note';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { attempt, fail, invalidField, NoteError, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
 import { oneView } from '../oneView';
@@ -95,7 +95,7 @@ const viewOfNote = async (row: Note, transaction?: Transaction): Promise<NoteVie
 // (library/rowUpdated.ts).
 export const publishNotes = (views: ReadonlyArray<NoteView>): void => {
   for (const view of views) {
-    publishRowUpdated(view.userId, { type: 'rowUpdated', kind: 'note', row: view });
+    publishRow(view.userId, 'note', view);
   }
 };
 

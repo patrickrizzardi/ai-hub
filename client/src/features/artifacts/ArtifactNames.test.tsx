@@ -8,7 +8,7 @@ import { TransportProvider } from '../library/api/http';
 import type { Transport } from '../library/api/http';
 import { ArtifactsPage } from './ArtifactsPage';
 import { artifactRow } from './testRows';
-import { json, testQueryClient } from '@/test/kit';
+import { heldGate, json, testQueryClient } from '@/test/kit';
 
 interface Lists {
   readonly agents: () => Promise<Response>;
@@ -32,14 +32,6 @@ const hubWith = ({ agents, projects }: Lists): Transport => ({
   },
 });
 
-const held = (): { readonly promise: Promise<void>; readonly release: () => void } => {
-  let release: () => void = () => undefined;
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
-};
-
 const Page = ({ transport }: { readonly transport: Transport }): ReactElement => (
   <QueryClientProvider client={testQueryClient()}>
     <TransportProvider transport={transport}>
@@ -53,8 +45,8 @@ const Page = ({ transport }: { readonly transport: Transport }): ReactElement =>
 afterEach(cleanup);
 
 test('Medium: the list read a name still loading as "Unknown agent" / "Unknown project"; it says the name is loading until the lists answer', async () => {
-  const agentsHeld = held();
-  const projectsHeld = held();
+  const agentsHeld = heldGate();
+  const projectsHeld = heldGate();
   render(
     <Page
       transport={hubWith({

@@ -17,7 +17,7 @@ import type {
   HubSuggestionView,
 } from '../../../shared/validation/HubSuggestion';
 import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { BoardError } from './errors';
 import { fileOwnerCard } from './ownerCards';
 import { inBoardTransaction } from './write';
@@ -54,7 +54,7 @@ export interface SuggestionWriter {
 }
 
 const publish = (userId: number, row: HubSuggestionView): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'hubSuggestion', row });
+  publishRow(userId, 'hubSuggestion', row);
 };
 
 // The suggestions as views, in the order given, with the project of each one's card read once.

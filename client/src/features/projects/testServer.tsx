@@ -38,7 +38,7 @@ import { ArtifactsPage } from '../artifacts/ArtifactsPage';
 import { fakeEditor, json } from './fakeEditor';
 import { pauseAllOf } from './fakePauseAll';
 import { ProjectsPage } from './ProjectsPage';
-import { later, settle, testQueryClient } from '@/test/kit';
+import { heldGate, later, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Projects page's flow tests. The network is mocked at the HTTP
@@ -495,14 +495,8 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       return done;
     },
     holdNext: (method, path) => {
-      let release = (): void => undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let answered = (_body: unknown): void => undefined;
-      const reached = new Promise<unknown>((resolve) => {
-        answered = resolve;
-      });
+      const { promise: gate, release } = heldGate();
+      const { promise: reached, release: answered } = heldGate<unknown>();
       holds.push({ method, path, answered, gate });
       return { answered: reached, release };
     },

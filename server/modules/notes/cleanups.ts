@@ -17,7 +17,7 @@ import type {
   NoteCleanupNarrow,
   NoteCleanupView,
 } from '../../../shared/validation/NoteCleanup';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { storeNoteCounts } from './counts';
 import { attempt, fail, NoteError, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
@@ -153,7 +153,7 @@ const viewOfCleanup = async (
 
 // Sent after a write committed, to the proposal's owner's open clients, for the Inbox.
 const publishCleanup = (view: NoteCleanupView, userId: number): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'noteCleanup', row: view });
+  publishRow(userId, 'noteCleanup', view);
 };
 
 const lockCleanup = async (

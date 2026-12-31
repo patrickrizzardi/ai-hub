@@ -16,7 +16,7 @@ import type {
   HostCommandSummary,
   HostCommandView,
 } from '../../../shared/validation/HostCommand';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { hoursOfUntil, SshUntilSchema } from '../../../shared/validation/SshUntil';
 import type { SshUntil } from '../../../shared/validation/SshUntil';
 import type { Redactor } from '../secrets/redact';
@@ -288,11 +288,7 @@ export const beginCommand = async (input: BeginCommandInput): Promise<HostAccess
       },
     );
     if (inserted === undefined) throw new Error('The insert of a host command returned no row');
-    publishRowUpdated(row.userId, {
-      type: 'rowUpdated',
-      kind: 'hostCommand',
-      row: viewOf(inserted),
-    });
+    publishRow(row.userId, 'hostCommand', viewOf(inserted));
     return Number(inserted.id);
   });
 };
@@ -356,11 +352,7 @@ export const recordAccessEvent = async (
       },
     );
     if (inserted === undefined) throw new Error('The insert of an access event returned no row');
-    publishRowUpdated(event.userId, {
-      type: 'rowUpdated',
-      kind: 'hostCommand',
-      row: viewOf(inserted),
-    });
+    publishRow(event.userId, 'hostCommand', viewOf(inserted));
     return Number(inserted.id);
   });
 };
@@ -403,11 +395,7 @@ const closeCommand = async (
     );
     if (closed === undefined) throw alreadyEnded();
     // the command, probe and reason were scrubbed at begin, with the values held then
-    publishRowUpdated(userId, {
-      type: 'rowUpdated',
-      kind: 'hostCommand',
-      row: shownView(redactor, viewOf(closed)),
-    });
+    publishRow(userId, 'hostCommand', shownView(redactor, viewOf(closed)));
     return { output: kept.text, truncated };
   });
 

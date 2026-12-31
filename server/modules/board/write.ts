@@ -12,7 +12,7 @@ import type {
   DependencyGate,
   TaskStatus,
 } from '../../../shared/validation/Board';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { escapePromptText } from '../notes/promptText';
 import { isReopen, queuePlanSync, settlePlans } from './planStatus';
 import { BoardError } from './errors';
@@ -193,7 +193,7 @@ export const publishTasks = async (userId: number, ids: ReadonlyArray<number>): 
     order: [['id', 'ASC']],
   });
   for (const row of await viewsOfTasks(userId, tasks)) {
-    publishRowUpdated(userId, { type: 'rowUpdated', kind: 'task', row });
+    publishRow(userId, 'task', row);
   }
 };
 

@@ -23,7 +23,7 @@ import type {
   ToolchainVersionView,
   ToolchainView,
 } from '../../../shared/validation/Toolchains';
-import { publishHubRowUpdated, publishRowUpdated } from '../library/rowUpdated';
+import { publishHubRowUpdated, publishRow } from '../library/rowUpdated';
 import { namesOf } from '../services/errors';
 import { assertVersionForm } from './definition';
 import type { ToolchainDefinition } from './definition';
@@ -651,7 +651,7 @@ const publishPickChange = async (
   { before, after }: PickChange,
   ctx: Toolchains,
 ): Promise<void> => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'projectToolchains', row: after });
+  publishRow(userId, 'projectToolchains', after);
   const key = ({ toolchain, version }: { toolchain: string; version: string }): string =>
     `${toolchain} ${version}`;
   const had = new Set(before.picks.map(key));
@@ -726,7 +726,7 @@ export const publishProjectPicks = async (
   ctx: Toolchains = toolchains(),
 ): Promise<void> => {
   const view = await picksView(projectId, ctx);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'projectToolchains', row: view });
+  publishRow(userId, 'projectToolchains', view);
   await publishToolchains(
     view.picks.map(({ toolchain }) => toolchain),
     ctx,

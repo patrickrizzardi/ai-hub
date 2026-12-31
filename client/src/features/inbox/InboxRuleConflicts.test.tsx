@@ -4,6 +4,7 @@ import { afterEach, expect, test } from 'bun:test';
 
 import { conflictTask, ruleSyncTask, waitingCard } from './testCards';
 import { fakeInboxServer, InboxHarness } from './testServer';
+import { heldGate } from '@/test/kit';
 
 afterEach(() => {
   cleanup();
@@ -136,9 +137,9 @@ test('a conflict card that arrives while the list is held shows a loading line u
     fileText: '# Naming\nUse kebab case.\n',
     hubText: '# Naming\nUse snake case.\n',
   });
-  conflictsHeld = new Promise<void>((resolve) => {
-    releaseConflicts = resolve;
-  });
+  const conflictsGate = heldGate();
+  conflictsHeld = conflictsGate.promise;
+  releaseConflicts = conflictsGate.release;
   await server.push({
     type: 'rowUpdated',
     kind: 'task',

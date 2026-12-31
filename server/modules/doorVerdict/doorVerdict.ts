@@ -1,5 +1,5 @@
 import type { DoorVerdictView } from '../../../shared/validation/DoorVerdict';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectOf } from '../worktrees/project';
 import { touchedEntries } from './touched';
@@ -112,18 +112,14 @@ export const computeDoorVerdict = async (
       drives,
     },
   });
-  publishRowUpdated(userId, {
-    type: 'rowUpdated',
-    kind: 'pullVerdict',
-    row: {
-      projectId: project.id,
-      prNumber,
-      verdict: {
-        kind: saved.verdict,
-        headSha: saved.headSha,
-        computedAt: saved.computedAt,
-        onOlderHead: false,
-      },
+  publishRow(userId, 'pullVerdict', {
+    projectId: project.id,
+    prNumber,
+    verdict: {
+      kind: saved.verdict,
+      headSha: saved.headSha,
+      computedAt: saved.computedAt,
+      onOlderHead: false,
     },
   });
   await notifyVerdictSaved({ userId, projectId: project.id, prNumber });

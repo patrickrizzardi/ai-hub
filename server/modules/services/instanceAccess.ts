@@ -1,7 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { ServicesError } from './errors';
 
 /*
@@ -75,7 +75,7 @@ export const publishInstance = (view: ServiceInstanceView): void => {
   enqueue(view.id, async () => {
     const owner = await ownerOf(view.id);
     if (owner === null) return;
-    publishRowUpdated(owner, { type: 'rowUpdated', kind: 'serviceInstance', row: view });
+    publishRow(owner, 'serviceInstance', view);
   });
 };
 
@@ -83,11 +83,7 @@ export const publishInstance = (view: ServiceInstanceView): void => {
 export const publishInstanceRemoved = (id: number, owner: number | null): void => {
   enqueue(id, async () => {
     if (owner !== null) {
-      publishRowUpdated(owner, {
-        type: 'rowUpdated',
-        kind: 'serviceInstanceRemoved',
-        row: { id },
-      });
+      publishRow(owner, 'serviceInstanceRemoved', { id });
     }
     return Promise.resolve();
   });
