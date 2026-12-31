@@ -152,7 +152,7 @@ export const ProjectSchema = v.object({
   // whether the workspace is the hub's read-only checkout of the project's hub repository
   // (migration 74; server/modules/worktrees/shared.ts); optional for the same reason
   hubCheckout: v.optional(v.boolean()),
-  pinPosition: v.optional(v.nullable(v.number())),
+  pinPosition: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(0))),
   createdAt: v.date(),
   updatedAt: v.date(),
 });

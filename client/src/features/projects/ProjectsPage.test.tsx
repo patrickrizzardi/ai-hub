@@ -183,6 +183,7 @@ test('removing a project says how many of its own rules and runbooks go with it,
         gitApprovals: { ...DEFAULT_GIT_APPROVALS },
         status: 'failed',
         failure: 'Could not clone that repository.',
+        pinPosition: null,
         createdAt: '2026-10-29T12:00:00.000Z',
         updatedAt: '2026-10-29T12:00:00.000Z',
       });

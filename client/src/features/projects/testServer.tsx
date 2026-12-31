@@ -361,6 +361,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         gitApprovals: { ...DEFAULT_GIT_APPROVALS },
         status: input.githubUrl === undefined ? 'ready' : 'cloning',
         failure: null,
+        pinPosition: null,
         createdAt: stamp,
         updatedAt: stamp,
       };
