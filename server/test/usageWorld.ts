@@ -1,6 +1,7 @@
 import type { Harness } from './harness';
 import type { TaskStatus } from '../../shared/validation/Board';
 import type { SequenceName } from '../../shared/planning/sequences';
+import { sql } from './sql';
 
 /*
  * Rows the Usage page's tests seed straight into the scratch database (usage-stats.test.ts,
@@ -14,14 +15,7 @@ export interface World {
   accountId: number;
 }
 
-export const sql = async (
-  query: string,
-  bind: Array<unknown>,
-): Promise<Array<Record<string, unknown>>> => {
-  const { sequelize } = await import('../database/models');
-  const [rows] = await sequelize.query(query, { bind });
-  return rows as Array<Record<string, unknown>>;
-};
+export { sql };
 
 export const newWorld = async (h: Harness): Promise<World> => {
   const userId = await h.newUser();
