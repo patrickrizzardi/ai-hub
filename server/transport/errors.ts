@@ -103,9 +103,7 @@ const authStatus: Record<AuthError['kind'], InternalHttpStatusCode> = {
 };
 
 const serversStatus: Record<ServersError['kind'], InternalHttpStatusCode> = {
-  notFound: httpStatusCode.notFound,
-  invalid: httpStatusCode.badRequest,
-  conflict: httpStatusCode.conflict,
+  ...BASE_STATUS,
   upstream: httpStatusCode.badGateway,
   timeout: httpStatusCode.gatewayTimeout,
 };
