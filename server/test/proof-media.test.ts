@@ -44,17 +44,11 @@ afterAll(async () => {
 });
 
 const newSession = async (userId = user): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId: userId === user ? accountId : await h.newAccount(userId),
-    userId,
+  return h.newSession(userId, userId === user ? accountId : await h.newAccount(userId), {
     agentId: null,
     projectId: null,
     noProject: true,
   });
-  return id;
 };
 
 const bytesOf = (size: number, fill = 7): Uint8Array => new Uint8Array(size).fill(fill);

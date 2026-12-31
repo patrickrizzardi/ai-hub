@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
 
 /*
  * The context window backfill (modules/claude/contextWindowBackfill.ts, run by
@@ -50,18 +51,12 @@ const newSession = async (
   parentSessionId: string | null = null,
   contextWindow = OLD_WINDOW,
 ): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId,
-    userId,
+  return seedSession(userId, accountId, {
     agentId: scoutId,
     parentSessionId,
     contextTokens,
     contextWindow,
   });
-  return id;
 };
 
 const addEntry = async (

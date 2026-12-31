@@ -4,6 +4,23 @@
  * imported inside the functions, after the harness has set the environment they read.
  */
 
+import type { SessionCreationAttributes } from '../../shared/validation/Session';
+
+export type SessionSeedFields = Partial<
+  Omit<SessionCreationAttributes, 'id' | 'userId' | 'accountId'>
+>;
+
+export const seedSession = async (
+  userId: number,
+  accountId: number,
+  fields: SessionSeedFields = {},
+): Promise<string> => {
+  const { default: Session } = await import('../database/models/Session');
+  const id = crypto.randomUUID();
+  await Session.create({ id, accountId, userId, ...fields });
+  return id;
+};
+
 export const seedRole = async (userId: number, name: string): Promise<number> => {
   const { default: Role } = await import('../database/models/Role');
   return (await Role.create({ userId, name })).id;

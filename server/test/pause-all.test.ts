@@ -3,6 +3,7 @@ import type { Turn, TurnResult } from '../modules/claude/execute';
 import type { StartTurn } from '../modules/sessions/turns';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
 
 let db: ScratchDatabase;
 let turns: typeof import('../modules/sessions/turns');
@@ -38,12 +39,6 @@ const becomes = (condition: () => boolean): Promise<true> =>
 afterAll(async () => {
   await db.stop();
 });
-
-const newSession = async (): Promise<string> => {
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId });
-  return id;
-};
 
 const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
   blocks: [],
@@ -116,7 +111,7 @@ const deliverTo = (sessionId: string, text: string, start: StartTurn, owner = us
 
 describe('Stop all and Pause all', () => {
   test('High: Stop all interrupts the running turn, holds everything in order, and Resume all starts one run (bug: a run left going after Stop all (the agent runs two more turns), a message that starts a run while paused, a resume that starts several runs or drops a message or its order)', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
     deliverTo(sessionId, 'first', run.start);
     const state = await pauseAllModule.stopAll(userId);
@@ -148,7 +143,7 @@ describe('Stop all and Pause all', () => {
   });
 
   test('High: a message sent while the run is being stopped is held after what the run left (bug: a message sent while the pause is still stopping the run (the turn is still open, so it is held) landing ahead of what the stopped run left, and of the note, so the agent reads the later message first)', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
     deliverTo(sessionId, 'first', run.start);
     const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
@@ -180,11 +175,7 @@ describe('Stop all and Pause all', () => {
     const ownAccountId = (
       await Account.create({ userId: ownUserId, name: 'Claude', weeklyReset: new Date() })
     ).id;
-    const ownSession = async (): Promise<string> => {
-      const id = crypto.randomUUID();
-      await Session.create({ id, accountId: ownAccountId, userId: ownUserId });
-      return id;
-    };
+    const ownSession = async (): Promise<string> => seedSession(ownUserId, ownAccountId);
     const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
     const pushed: Array<{
       toStop: number;
@@ -219,7 +210,7 @@ describe('Stop all and Pause all', () => {
   test('Medium: a session reached for the first time under a restored hold is held, and Resume all starts it (catches: a session made while the restored hold stands starting its first run; a held queue left behind by Resume all. A hold restored after a restart covers every session (Stop all and Pause all cover only the running ones, below))', async () => {
     await restoreHoldOfEverySession();
     expect(await pauseAllModule.findPauseAll(userId)).toMatchObject({ kind: 'stop' });
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const run = recorder();
     deliverTo(sessionId, 'hello', run.start);
     expect(run.prompts).toHaveLength(0);
@@ -247,8 +238,8 @@ describe('Stop all and Pause all', () => {
   }
 
   test("High: Resume all releases a session an agent holds, and resume_agent releases nothing under Pause all (bug: an agent's resume_agent during Pause all releasing a session the owner-wide hold still covers; and (Chief, 2026-12-24) Resume all leaving a session an agent holds frozen)", async () => {
-    const own = await newSession();
-    const other = await newSession();
+    const own = await seedSession(userId, accountId);
+    const other = await seedSession(userId, accountId);
     const run = recorder();
     await pauseModule.pauseSession(userId, own, { by: 'agent', agentId: 1 });
     await restoreHoldOfEverySession();
@@ -263,8 +254,8 @@ describe('Stop all and Pause all', () => {
   });
 
   test('High: Resume all releases a lead-held sub-agent, clears its hold, and delivers its held messages once, in order', async () => {
-    const lead = await newSession();
-    const worker = await newSession();
+    const lead = await seedSession(userId, accountId);
+    const worker = await seedSession(userId, accountId);
     const run = recorder();
     await pauseModule.pauseSession(userId, lead, { by: 'agent', agentId: 1 }, { stopped: true });
     await pauseModule.pauseSession(
@@ -298,7 +289,7 @@ describe('Stop all and Pause all', () => {
   });
 
   test("High: Resume all releases the owner's own per-agent hold too (bug: Resume all leaving the owner's own per-agent hold in place, so the agent stays held after the owner pressed Resume all; or releasing it while the owner-wide hold still stood)", async () => {
-    const own = await newSession();
+    const own = await seedSession(userId, accountId);
     const run = recorder();
     await pauseModule.pauseSession(userId, own, { by: 'owner' });
     deliverTo(own, 'for own', run.start);
@@ -313,8 +304,8 @@ describe('Stop all and Pause all', () => {
   });
 
   test('High: Pause all holds an idle session too; its message waits and runs on Resume all (bug, reported by Chief 2026-12-16 as "i pasued all and the hub told me all was paused but ... an engineer CLEARLY still working": Pause all covered only the sessions with a run open when it was pressed, so a message to an idle session started a run under the hold; an idle session is listed only once a message waits for it, never as "Held by Pause all" with nothing in it)', async () => {
-    const running = await newSession();
-    const idle = await newSession();
+    const running = await seedSession(userId, accountId);
+    const idle = await seedSession(userId, accountId);
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
     deliverTo(running, 'first', run.start);
     const toolCalls = await import('../modules/sessions/toolCalls');
@@ -357,8 +348,8 @@ describe('Stop all and Pause all', () => {
   });
 
   test('High: Stop all holds an idle session too; its message waits and runs on Resume all (bug, same report as the Pause all test above: Stop all left an idle session free to start a run)', async () => {
-    const running = await newSession();
-    const idle = await newSession();
+    const running = await seedSession(userId, accountId);
+    const idle = await seedSession(userId, accountId);
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
     deliverTo(running, 'first', run.start);
     const state = await pauseAllModule.stopAll(userId);
@@ -389,7 +380,7 @@ describe('Stop all and Pause all', () => {
   });
 
   test('High: Pause all lets the running tool call finish, then ends the run held, nothing cut (bug: Pause all cutting a running tool call short, or never holding the run it let finish)', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
     deliverTo(sessionId, 'first', run.start);
     const toolCalls = await import('../modules/sessions/toolCalls');
@@ -415,7 +406,7 @@ describe('Stop all and Pause all', () => {
   test('Medium: Pause all of a worker owes its dispatcher one report, when the worker finishes (bug #698 item 3, a bug that shipped: a Pause all that cuts a worker\'s run sent its lead an "interrupted before it finished" report, then a second report when the worker finished after Resume all; the lead gets one report, when the worker finishes, counting the cut)', async () => {
     const reports = await import('../modules/sessions/reports');
     const toolCalls = await import('../modules/sessions/toolCalls');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const reported: Array<{ ended: string; interruptions: number }> = [];
     const { promise: firstReport, resolve: reportArrived } = Promise.withResolvers<void>();
     reports.reportTo(sessionId, {
@@ -452,7 +443,7 @@ describe('Stop all and Pause all', () => {
   test('Medium: a kill of a worker held after a cut leaves its next report no interruption (bug: a worker cut by Pause all, then killed while held, left its cut run counted, so the report of the work it was given afterwards said it was interrupted once)', async () => {
     const reports = await import('../modules/sessions/reports');
     const toolCalls = await import('../modules/sessions/toolCalls');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const reported: Array<number> = [];
     const dispatcher = {
       wake: (report: { interruptions: number }) => {
@@ -490,7 +481,7 @@ describe('Stop all and Pause all', () => {
     "Medium: a run stopped $name reports $interruptions interruptions (bug: a run the owner stopped while it waited for its services, before its agent was spawned, counted in its dispatcher's report as an interruption though the agent never saw it; a run stopped after the spawn must still count)",
     async ({ unopened, interruptions }) => {
       const reports = await import('../modules/sessions/reports');
-      const sessionId = await newSession();
+      const sessionId = await seedSession(userId, accountId);
       const reported: Array<number> = [];
       const { promise: reportArrived, resolve: arrived } = Promise.withResolvers<void>();
       reports.reportTo(sessionId, {

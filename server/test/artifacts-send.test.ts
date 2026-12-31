@@ -23,10 +23,7 @@ const shape = { type: 'pin', points: [{ x: 5, y: 6 }] };
 
 // A real sessions row owned by the user: artifactMarks.sentSessionId has a composite foreign key to it
 const newSession = async (userId: number): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId: await h.newAccount(userId), userId });
-  return id;
+  return h.newSession(userId, await h.newAccount(userId));
 };
 
 const setup = async () => {

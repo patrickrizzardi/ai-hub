@@ -23,14 +23,9 @@ const world = { user: 0, project: 0, repoDir: '' };
 const received = new Map<string, Array<string>>();
 
 const newSession = async (name: string, replacedBy: string | null = null): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
   const { setInbox } = await import('../modules/sessions/inbox');
-  const id = crypto.randomUUID();
   const account = await h.newAccount(world.user);
-  await Session.create({
-    id,
-    accountId: account,
-    userId: world.user,
+  const id = await h.newSession(world.user, account, {
     agentId: await h.newAgent(world.user, { name }),
     projectId: world.project,
     replacedBySessionId: replacedBy,

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
 
 /*
  * The usage recompute tool (modules/claude/usageRecompute.ts, run by scripts/recompute-usage.ts)
@@ -39,13 +40,6 @@ afterAll(async () => {
 type Totals = [cost: number, cacheRead: number, output: number];
 
 const at = (time: string): Date => new Date(`2026-11-02T20:${time}Z`);
-
-const newSession = async (): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId, parentSessionId: null });
-  return id;
-};
 
 // input and cache-write tokens, which the incident's figures leave at zero
 interface Extra {
@@ -185,7 +179,7 @@ const whole: Array<[string, Totals, Totals]> = [
 ];
 
 const seedIncident = async (): Promise<string> => {
-  const id = await newSession();
+  const id = await seedSession(userId, accountId);
   for (const [time, totals] of states) await addState(id, time, totals);
   for (const [time, totals] of shares) await addRow(id, time, totals);
   for (const [time, totals] of whole) await addRow(id, time, totals);
@@ -207,7 +201,7 @@ describe('the usage recompute', () => {
     [
       'a session the recorder got right is left identical',
       async () => {
-        const id = await newSession();
+        const id = await seedSession(userId, accountId);
         for (const [time, totals] of states.slice(0, 3)) await addState(id, time, totals);
         for (const [time, totals] of shares) await addRow(id, time, totals);
         return id;
@@ -219,7 +213,7 @@ describe('the usage recompute', () => {
     [
       'a session with no cost-state is skipped and listed',
       async () => {
-        const id = await newSession();
+        const id = await seedSession(userId, accountId);
         await addRow(id, '48:58.700', [563_997, 833_414, 26_394]);
         return id;
       },
@@ -286,7 +280,7 @@ describe('the usage recompute', () => {
   // on a second run.
   test('prices a row from its deduplicated calls, subagent included, and leaves it alone after', async () => {
     const { planRecompute } = await import('../modules/claude/usageRecompute');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const call = (
       time: string,
       id: string,
@@ -337,7 +331,7 @@ describe('the usage recompute', () => {
   // the process's whole running total and whose transcript says the share is 5 input, 300 cache
   // write, 80000 cache read, 300 output, 12210 micros. `states` are the cost-states stored.
   const seedTurn = async (states: Array<[string, Totals, Extra]>): Promise<string> => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const first = { inputTokens: 10, cacheCreationTokens: 1000 };
     await addCall(sessionId, '00:07.000', 'msg_first', { i: 10, cc: 1000, cr: 100_000, o: 500 });
     await addRow(sessionId, '00:10.000', [19_020, 100_000, 500], 5000, first);
@@ -394,7 +388,7 @@ describe('the usage recompute', () => {
   // is judged first, so the same spend is subtracted twice from the two inflated rows.
   test('a call in two turns credits neither, and a call in none is listed', async () => {
     const { planRecompute } = await import('../modules/claude/usageRecompute');
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     await addCall(sessionId, '00:02.000', 'msg_a', { i: 2, cc: 0, cr: 1000, o: 10 });
     await addCall(sessionId, '00:08.000', 'msg_both', { i: 2, cc: 0, cr: 1000, o: 10 });
     await addCall(sessionId, '00:15.000', 'msg_b', { i: 2, cc: 0, cr: 1000, o: 10 });

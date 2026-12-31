@@ -40,16 +40,7 @@ describe('images and files across a hand-off chain', () => {
     const [owner, stranger] = await Promise.all([h.newUser(), h.newUser()]);
     const accountId = await h.newAccount(owner);
     const newSession = async (parentSessionId: string | null = null): Promise<string> => {
-      const id = crypto.randomUUID();
-      await Session.create({
-        id,
-        accountId,
-        userId: owner,
-        parentSessionId,
-        projectId: null,
-        noProject: true,
-      });
-      return id;
+      return h.newSession(owner, accountId, { parentSessionId, projectId: null, noProject: true });
     };
     const first = await newSession();
     const second = await newSession();
