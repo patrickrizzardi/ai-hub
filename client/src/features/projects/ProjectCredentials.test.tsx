@@ -41,7 +41,7 @@ const imported = (id: number, projectId: number, envName: string): SecretEventVi
 });
 
 const railRow = (name: string): HTMLElement =>
-  within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', {
+  within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', {
     name: new RegExp(name),
   });
 

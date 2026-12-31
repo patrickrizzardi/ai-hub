@@ -88,7 +88,7 @@ test("the Library section lists only the project's own items", async () => {
   // a project with none, picked in the rail: still its Library, no rows from the last project, and
   // a New of its own
   await user.click(
-    within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
+    within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
   );
   expect(tab('Library').getAttribute('aria-selected')).toBe('true');
   expect(await screen.findByRole('heading', { name: 'No rules in scratch yet' })).toBeDefined();
@@ -146,7 +146,7 @@ test('the project rules page says rules sync with the repo, and the runbooks lis
   expect(screen.queryByText(/\.claude\/rules/)).toBeNull();
 
   await user.click(
-    within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
+    within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
   );
   await user.click(await screen.findByRole('radio', { name: /Rules/ }));
   expect(await screen.findByRole('heading', { name: 'No rules in scratch yet' })).toBeDefined();

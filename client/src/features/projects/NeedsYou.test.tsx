@@ -38,7 +38,7 @@ const openProject = async (
   const transport = joinHubs(fakeProjectsServer(), fakeSessionsServer({}, { others }));
   render(<ProjectsHarness transport={transport} entry="/projects/1" />);
   await screen.findByRole('heading', { level: 1, name: 'ai-hub' });
-  const rail = within(screen.getByRole('list', { name: 'Projects' }));
+  const rail = within(screen.getByRole('region', { name: 'Projects' }));
   const row = await rail.findByRole('link', { name: /ai-hub/ });
   return { row, sessionsTab: screen.getByRole('tab', { name: /^Sessions/ }) };
 };

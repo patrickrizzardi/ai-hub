@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { ItemId } from '@/components/ui/ItemId';
@@ -45,7 +45,32 @@ export interface ProjectRowProps {
   readonly onRemove: () => void;
   readonly href: string;
   readonly ownAccount: string | null;
+  readonly editingPins?: boolean;
+  readonly lookWhileMoving?: 'picked' | 'lifted' | undefined;
+  readonly justPinned?: boolean;
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
 }
+
+const surfaceOf = (
+  selected: boolean,
+  failed: boolean,
+  lookWhileMoving: ProjectRowProps['lookWhileMoving'],
+): string => {
+  if (lookWhileMoving === 'lifted') {
+    return 'relative z-10 bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line-strong),var(--shadow-float)]';
+  }
+  if (lookWhileMoving === 'picked') {
+    return 'bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-acc)]';
+  }
+  if (failed) {
+    return 'rounded-l-none bg-warn-soft shadow-[inset_2px_0_0_var(--color-warn)]';
+  }
+  if (selected) {
+    return 'rounded-l-none bg-hover shadow-[inset_2px_0_0_var(--color-acc)]';
+  }
+  return 'hover:bg-surface-2';
+};
 
 export const stateText = (
   project: Project,
@@ -78,6 +103,71 @@ export const stateText = (
   return fresh ? { text: 'Ready', tone: 'text-ok' } : { text: 'idle', tone: 'text-dim' };
 };
 
+const StateLabel = ({
+  project,
+  state,
+  stacked,
+  hidden,
+}: {
+  readonly project: Project;
+  readonly state: ReturnType<typeof stateText>;
+  readonly stacked: boolean;
+  readonly hidden: boolean;
+}): ReactElement => {
+  const label = (
+    <span
+      role={project.status === 'ready' ? undefined : 'status'}
+      className={cx(
+        'font-mono text-meta leading-none whitespace-nowrap',
+        state.tone,
+        stacked && 'basis-full pl-[18px]',
+        hidden && 'sr-only',
+      )}
+    >
+      {state.text}
+    </span>
+  );
+  return state.tip === undefined || hidden ? label : <Tooltip content={state.tip}>{label}</Tooltip>;
+};
+
+const AccountLabel = ({
+  account,
+  hidden,
+}: {
+  readonly account: string;
+  readonly hidden: boolean;
+}): ReactElement => (
+  <span
+    title={`Runs on ${account}, its own account rather than the default`}
+    className={cx(
+      'ml-2 max-w-[45%] flex-none truncate font-sans text-meta text-dim',
+      hidden && 'sr-only',
+    )}
+  >
+    {account}
+    <span className="sr-only"> (its own account rather than the default)</span>
+  </span>
+);
+
+const FailedClone = ({
+  failure,
+  onRemove,
+}: {
+  readonly failure: string | null;
+  readonly onRemove: () => void;
+}): ReactElement => (
+  <div className="col-span-2 col-start-2 grid justify-items-start gap-1.5 pr-2.5 pb-[9px] pl-7 text-small leading-[1.45] text-dim">
+    <span>{failure ?? 'The hub could not copy the repository.'}</span>
+    <button
+      type="button"
+      onClick={onRemove}
+      className="cursor-pointer border-0 bg-transparent p-0 text-small leading-[1.2] font-medium text-acc hover:text-acc-2 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-acc"
+    >
+      Remove
+    </button>
+  </div>
+);
+
 export const ProjectRow = ({
   project,
   activity,
@@ -86,36 +176,32 @@ export const ProjectRow = ({
   onRemove,
   href,
   ownAccount,
+  editingPins = false,
+  lookWhileMoving,
+  justPinned = false,
+  leading,
+  trailing,
 }: ProjectRowProps): ReactElement => {
   const failed = project.status === 'failed';
-  const state = stateText(project, activity, fresh);
   const stacked =
     failed || (project.status === 'ready' && activity.state === 'need' && activity.working > 0);
-  const label = (
-    <span
-      role={project.status === 'ready' ? undefined : 'status'}
-      className={cx(
-        'font-mono text-meta leading-none whitespace-nowrap',
-        state.tone,
-        stacked && 'basis-full pl-[18px]',
-      )}
-    >
-      {state.text}
-    </span>
-  );
   return (
     <li
+      data-project-row={project.id}
       className={cx(
-        'mx-2 grid rounded-control',
-        selected && 'rounded-l-none bg-hover shadow-[inset_2px_0_0_var(--color-acc)]',
-        failed && 'rounded-l-none bg-warn-soft shadow-[inset_2px_0_0_var(--color-warn)]',
-        !selected && !failed && 'hover:bg-surface-2',
+        'grid grid-cols-[auto_minmax(0,1fr)_auto] rounded-control',
+        surfaceOf(selected, failed, lookWhileMoving),
+        justPinned && 'animate-pin-fresh',
       )}
     >
+      {leading}
       <Link
         to={href}
         aria-current={selected ? 'page' : undefined}
-        className="grid min-w-0 gap-1 rounded-control px-2.5 py-[9px] text-fg no-underline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-acc"
+        className={cx(
+          'col-start-2 grid min-w-0 gap-1 rounded-control py-[9px] pr-2.5 text-fg no-underline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-acc',
+          editingPins ? 'pl-1' : 'pl-2.5',
+        )}
       >
         <span className={cx('flex min-w-0 items-center gap-2', stacked && 'flex-wrap gap-y-1')}>
           <RowMark project={project} activity={activity} fresh={fresh} />
@@ -127,7 +213,12 @@ export const ProjectRow = ({
           >
             {project.name}
           </b>
-          {state.tip === undefined ? label : <Tooltip content={state.tip}>{label}</Tooltip>}
+          <StateLabel
+            project={project}
+            state={stateText(project, activity, fresh)}
+            stacked={stacked}
+            hidden={editingPins}
+          />
         </span>
         <span className="flex min-w-0 items-baseline justify-between pl-[18px] font-mono text-meta leading-[1.2] text-faint">
           <span className="flex min-w-0 items-baseline gap-1.5">
@@ -136,29 +227,11 @@ export const ProjectRow = ({
               {shortPlace(project)}
             </span>
           </span>
-          {ownAccount === null ? null : (
-            <span
-              title={`Runs on ${ownAccount}, its own account rather than the default`}
-              className="ml-2 max-w-[45%] flex-none truncate font-sans text-meta text-dim"
-            >
-              {ownAccount}
-              <span className="sr-only"> (its own account rather than the default)</span>
-            </span>
-          )}
+          {ownAccount === null ? null : <AccountLabel account={ownAccount} hidden={editingPins} />}
         </span>
       </Link>
-      {failed ? (
-        <div className="grid justify-items-start gap-1.5 pr-2.5 pb-[9px] pl-7 text-small leading-[1.45] text-dim">
-          <span>{project.failure ?? 'The hub could not copy the repository.'}</span>
-          <button
-            type="button"
-            onClick={onRemove}
-            className="cursor-pointer border-0 bg-transparent p-0 text-small leading-[1.2] font-medium text-acc hover:text-acc-2 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-acc"
-          >
-            Remove
-          </button>
-        </div>
-      ) : null}
+      {trailing}
+      {failed ? <FailedClone failure={project.failure} onRemove={onRemove} /> : null}
     </li>
   );
 };

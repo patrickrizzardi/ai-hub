@@ -12,7 +12,7 @@ afterEach(cleanup);
 
 /** The rail's row for a project: its link, which carries the name and the state line. */
 const row = (name: string): HTMLElement =>
-  within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', {
+  within(screen.getByRole('region', { name: 'Projects' })).getByRole('link', {
     name: new RegExp(name),
   });
 
