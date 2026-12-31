@@ -119,10 +119,7 @@ const liveProcessesOf = (groupId: number): number => treeOf(groupId, readAllProc
 const STUCK_SCRIPT = 'setInterval(() => {}, 1000);';
 
 describe('the idle watch on real processes', () => {
-  // High tier (kills processes). Bug caught: the live case, a script whose open handle keeps it
-  // alive at 0.5% CPU, freezing a Bash call for 30 minutes; a call returned but its process killed
-  // along with it; hub-wait's second idle report not killing it, or the first one doing so.
-  test('a script with an open handle returns the call with the nudge and stays alive; hub-wait kills it on the second idle report', async () => {
+  test("High: a script with an open handle returns the call with the nudge and stays alive; hub-wait kills it on the second idle report (bug: the live case, a script whose open handle keeps it alive at 0.5% CPU, freezing a Bash call for 30 minutes; a call returned but its process killed along with it; hub-wait's second idle report not killing it, or the first one doing so)", async () => {
     const script = join(rigDir, 'stuck.js');
     writeFileSync(script, STUCK_SCRIPT);
     const started = startCall(`bun ${shellQuote(script)} | tail -2`, true);
@@ -159,9 +156,6 @@ describe('the idle watch on real processes', () => {
     expect(liveProcessesOf(pid)).toBe(0);
   });
 
-  // High tier. Bug caught: a command that uses CPU but prints nothing (output piped into tail) being
-  // returned as idle, which would hand an agent a working build as stuck; also the same command
-  // under `timeout`, which moves it to a process group of its own while the call still waits on it.
   test.each([
     ['piped into tail', (script: string) => `bun ${shellQuote(script)} | tail -1; echo finished`],
     [
@@ -169,7 +163,7 @@ describe('the idle watch on real processes', () => {
       (script: string) => `timeout 10 bun ${shellQuote(script)}; echo finished`,
     ],
   ])(
-    'a command busy past the idle time with no output is not returned: %s',
+    'High: a command busy past the idle time with no output is not returned: %s (bug: a command that uses CPU but prints nothing (output piped into tail) being returned as idle, which would hand an agent a working build as stuck; also the same command under `timeout`, which moves it to a process group of its own while the call still waits on it)',
     async (_name, commandFor) => {
       const script = join(rigDir, 'busy.js');
       writeFileSync(script, 'const end = Date.now() + 900; while (Date.now() < end) {}');
@@ -181,10 +175,7 @@ describe('the idle watch on real processes', () => {
     },
   );
 
-  // High tier (kills processes). Bug caught: the live incident, a call stuck on a hung foreground
-  // command never returned because a server it started with setsid kept working and counted as the
-  // call's activity; the detached process must also survive the return.
-  test('a busy process the call detached with setsid does not keep a call stuck on a silent foreground command alive', async () => {
+  test("High: a busy process the call detached with setsid does not keep a call stuck on a silent foreground command alive (bug: the live incident, a call stuck on a hung foreground command never returned because a server it started with setsid kept working and counted as the call's activity; the detached process must also survive the return)", async () => {
     const pidFile = join(rigDir, 'detached.pid');
     const script = join(rigDir, 'detached-busy.js');
     writeFileSync(
@@ -205,10 +196,7 @@ while (true) {}`,
     expect(() => process.kill(detachedPid, 0)).not.toThrow();
   });
 
-  // High tier (kills processes). Bug caught: an old idle report outliving the process's activity, so
-  // a process that worked after being reported idle is killed by its next idle report instead of
-  // being reported as a first one again (forgetReports in wait.ts).
-  test('activity seen during a hub-wait starts the count of idle reports again', async () => {
+  test("High: activity seen during a hub-wait starts the count of idle reports again (bug: an old idle report outliving the process's activity, so a process that worked after being reported idle is killed by its next idle report instead of being reported as a first one again (forgetReports in wait.ts))", async () => {
     const releaseFile = join(rigDir, 'release');
     const script = join(rigDir, 'spin-then-idle.js');
     writeFileSync(
@@ -239,9 +227,7 @@ setInterval(() => {}, 1000);`,
     expect(liveProcessesOf(pid)).toBeGreaterThan(0);
   });
 
-  // High tier (kills processes). Bug caught: --stop leaving part of the tree running (a child that
-  // started its own session), or stopping the agent's own session.
-  test('hub-run --stop ends the whole tree, a descendant in a session of its own included, and refuses its own session', async () => {
+  test("High: hub-run --stop ends the whole tree, a descendant in a session of its own included, and refuses its own session (bug: --stop leaving part of the tree running (a child that started its own session), or stopping the agent's own session)", async () => {
     const started = startCall('sleep 60 & setsid sleep 61 & sleep 62 & wait', false);
     await within(
       'the tree to be up',
@@ -261,34 +247,32 @@ setInterval(() => {}, 1000);`,
     expect((await runHub('hub-run', ['--stop', '1'])).code).toBe(2);
   });
 
-  // Medium tier. Bug caught: the guard line changing what a command prints, its exit code or the
-  // directory the shell ends in (the CLI carries the directory into the next call from it).
   test.each([
     ['output and errors', 'echo out; echo err >&2'],
     ['a failing command', 'echo before; false'],
     ['an explicit exit code', 'echo x; exit 3'],
     ['cd', 'cd sub && pwd'],
-  ])('%s are as without the guard', async (_name, command) => {
-    const plain = startCall(command, false);
-    const guarded = startCall(command, true);
-    const [plainEnd, guardedEnd] = await Promise.all([
-      within('the plain call', plain.exited),
-      within('the guarded call', guarded.exited),
-    ]);
-    expect(guardedEnd).toEqual(plainEnd);
-    expect(guarded.output()).toBe(plain.output());
-    if (command.startsWith('cd')) {
-      expect(readFileSync(join(rigDir, `cwd-${call}`), 'utf8').trim()).toBe(join(rigDir, 'sub'));
-    }
-  });
+  ])(
+    'Medium: %s are as without the guard (bug: the guard line changing what a command prints, its exit code or the directory the shell ends in (the CLI carries the directory into the next call from it).)',
+    async (_name, command) => {
+      const plain = startCall(command, false);
+      const guarded = startCall(command, true);
+      const [plainEnd, guardedEnd] = await Promise.all([
+        within('the plain call', plain.exited),
+        within('the guarded call', guarded.exited),
+      ]);
+      expect(guardedEnd).toEqual(plainEnd);
+      expect(guarded.output()).toBe(plain.output());
+      if (command.startsWith('cd')) {
+        expect(readFileSync(join(rigDir, `cwd-${call}`), 'utf8').trim()).toBe(join(rigDir, 'sub'));
+      }
+    },
+  );
 });
 
 describe('hub-wait', () => {
   const logPath = (): string => join(rigDir, 'job.log');
 
-  // Medium tier. Bug caught: a wait that does not return on the markers it was given (fail before
-  // ok), on a check that passes, or on a mistake in its arguments, which would leave the agent
-  // waiting on nothing.
   test.each<[string, string | null, (path: string) => Array<string>, number, string]>([
     [
       'the ok pattern',
@@ -328,15 +312,17 @@ describe('hub-wait', () => {
       'not a valid regular expression',
     ],
     ['no arguments', null, () => [], 2, 'usage'],
-  ])('%s', async (_name, logContent, argumentsFor, expectedCode, expectedText) => {
-    if (logContent !== null) writeFileSync(logPath(), logContent);
-    const { code, text } = await within('hub-wait', runHub('hub-wait', argumentsFor(logPath())));
-    expect(code).toBe(expectedCode);
-    expect(text).toContain(expectedText);
-  });
+  ])(
+    'Medium: %s (bug: a wait that does not return on the markers it was given (fail before ok), on a check that passes, or on a mistake in its arguments, which would leave the agent waiting on nothing)',
+    async (_name, logContent, argumentsFor, expectedCode, expectedText) => {
+      if (logContent !== null) writeFileSync(logPath(), logContent);
+      const { code, text } = await within('hub-wait', runHub('hub-wait', argumentsFor(logPath())));
+      expect(code).toBe(expectedCode);
+      expect(text).toContain(expectedText);
+    },
+  );
 
-  // Bug caught: output shown again on every look (an agent re-reading a whole log each time).
-  test('shows only the output that is new since the last look', async () => {
+  test('Medium: shows only the output that is new since the last look (bug: output shown again on every look (an agent re-reading a whole log each time))', async () => {
     writeFileSync(logPath(), 'line one DONE\n');
     const first = await runHub('hub-wait', ['--log', logPath(), '--ok', 'DONE']);
     expect(first.text).toContain('line one');

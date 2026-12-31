@@ -62,7 +62,6 @@ afterEach(() => {
   restore('HUB_SELF_ADDRESSES', savedEnv.self);
 });
 
-// Bug caught: a range is off by one, or missing, so an internal address is reachable by a user.
 const blockedAddresses: Array<[range: string, address: string]> = [
   ['0.0.0.0/8', '0.0.0.0'],
   ['0.0.0.0/8', '0.255.255.255'],
@@ -107,7 +106,6 @@ const blockedAddresses: Array<[range: string, address: string]> = [
   ['64:ff9b:1::/48', '64:ff9b:1:ffff:ffff:ffff:ffff:ffff'],
 ];
 
-// Bug caught: a range is too wide, so a legitimate public server is refused.
 const allowedAddresses: Array<[why: string, address: string]> = [
   ['just below 10/8', '9.255.255.255'],
   ['just above 10/8', '11.0.0.0'],
@@ -137,16 +135,21 @@ const allowedAddresses: Array<[why: string, address: string]> = [
 ];
 
 describe('blocked ranges', () => {
-  test.each(blockedAddresses)('%s: %s is refused', async (_range, address) => {
-    expect(await outcomeOf(address, literal())).toBe(`blocked ${address}`);
-  });
+  test.each(blockedAddresses)(
+    'High: %s: %s is refused (bug: a range is off by one, or missing, so an internal address is reachable by a user)',
+    async (_range, address) => {
+      expect(await outcomeOf(address, literal())).toBe(`blocked ${address}`);
+    },
+  );
 
-  test.each(allowedAddresses)('%s: %s is allowed and returned', async (_why, address) => {
-    expect(await outcomeOf(address, literal())).toBe(`ok ${address}`);
-  });
+  test.each(allowedAddresses)(
+    'High: %s: %s is allowed and returned (bug: a range is too wide, so a legitimate public server is refused)',
+    async (_why, address) => {
+      expect(await outcomeOf(address, literal())).toBe(`ok ${address}`);
+    },
+  );
 });
 
-// Bug caught: an IPv4 address written as IPv6 (or a v6 form that carries one) walks past the v4 list.
 const carriedAddresses: Array<[form: string, address: string, blocked: boolean]> = [
   ['mapped loopback, dotted', '::ffff:127.0.0.1', true],
   ['mapped loopback, hex', '::ffff:7f00:1', true],
@@ -173,15 +176,17 @@ const carriedAddresses: Array<[form: string, address: string, blocked: boolean]>
 ];
 
 describe('IPv4 carried inside IPv6', () => {
-  test.each(carriedAddresses)('%s: %s', async (_form, address, blocked) => {
-    expect(await outcomeOf(address, literal())).toBe(
-      blocked ? `blocked ${address}` : `ok ${address}`,
-    );
-  });
+  test.each(carriedAddresses)(
+    'High: %s: %s (bug: an IPv4 address written as IPv6 (or a v6 form that carries one) walks past the v4 list)',
+    async (_form, address, blocked) => {
+      expect(await outcomeOf(address, literal())).toBe(
+        blocked ? `blocked ${address}` : `ok ${address}`,
+      );
+    },
+  );
 });
 
-// Bug caught: notation (case, zone id, zero padding) changes the answer for the same address.
-describe('IPv6 notation', () => {
+describe('High: IPv6 notation (bug: notation (case, zone id, zero padding) changes the answer for the same address)', () => {
   test.each([
     ['upper case', 'FD00::1'],
     ['fully expanded loopback', '0000:0000:0000:0000:0000:0000:0000:0001'],
@@ -192,8 +197,7 @@ describe('IPv6 notation', () => {
   });
 });
 
-// Bug caught: the parser reads a malformed address as a valid one, so it is vetted as something else.
-describe('parseIp', () => {
+describe('High: parseIp (bug: the parser reads a malformed address as a valid one, so it is vetted as something else)', () => {
   test.each([
     '',
     '1.2.3',
@@ -245,7 +249,6 @@ describe('parseIp', () => {
 });
 
 describe("the hub's own addresses", () => {
-  // Bug caught: the hub reachable at its own public address, which no range lists.
   test.each([
     [HUB_PUBLIC_ADDRESS, `blocked ${HUB_PUBLIC_ADDRESS}`],
     ['203.0.113.6', 'ok 203.0.113.6'],
@@ -254,13 +257,14 @@ describe("the hub's own addresses", () => {
     ['2001:db8::5', 'blocked 2001:db8::5'],
     ['2001:db8:0:0:0:0:0:5', 'blocked 2001:db8:0:0:0:0:0:5'],
     ['2001:db8::6', 'ok 2001:db8::6'],
-  ])('%s with the hub at %p and 2001:db8::5 is %p', async (address, expected) => {
-    expect(await outcomeOf(address, literal([HUB_PUBLIC_ADDRESS, '2001:db8::5']))).toBe(expected);
-  });
+  ])(
+    'High: %s with the hub at %p and 2001:db8::5 is %p (bug: the hub reachable at its own public address, which no range lists)',
+    async (address, expected) => {
+      expect(await outcomeOf(address, literal([HUB_PUBLIC_ADDRESS, '2001:db8::5']))).toBe(expected);
+    },
+  );
 
-  // Bug caught: the hub's own addresses are checked for a literal host only, so a name that
-  // resolves to one is connected to.
-  test("a name resolving to the hub's own address is refused", async () => {
+  test("High: a name resolving to the hub's own address is refused (bug: the hub's own addresses are checked for a literal host only, so a name that resolves to one is connected to)", async () => {
     const dependencies = resolving([HUB_PUBLIC_ADDRESS], [HUB_PUBLIC_ADDRESS]);
     expect(await outcomeOf('hub.example.com', dependencies)).toBe(`blocked ${HUB_PUBLIC_ADDRESS}`);
   });
@@ -280,9 +284,7 @@ describe("the hub's own addresses", () => {
       cidr: '192.0.2.0/24',
     };
 
-    // Bug caught: the interface addresses are never read, so the hub can be pointed at its own
-    // public interface address, which no range lists. (The subnet check alone would hide it.)
-    test('an address on a network interface is refused and its neighbour is allowed', async () => {
+    test('High: an address on a network interface is refused and its neighbour is allowed (bug: the interface addresses are never read, so the hub can be pointed at its own public interface address, which no range lists. (The subnet check alone would hide it.))', async () => {
       const listing = spyOn(os, 'networkInterfaces').mockReturnValue({ eth0: [interfaceEntry] });
       try {
         const own = await vetAddress(ORDINARY_USER, interfaceAddress);
@@ -297,9 +299,7 @@ describe("the hub's own addresses", () => {
       }
     });
 
-    // Bug caught: a failing interface listing throws out of vetAddress, or reads as "no interfaces",
-    // leaving the hub's own addresses open.
-    test("a failing interface listing makes an ordinary user's host unreachable, as a value", async () => {
+    test('High: a failing interface listing makes an ordinary user\'s host unreachable, as a value (bug: a failing interface listing throws out of vetAddress, or reads as "no interfaces", leaving the hub\'s own addresses open)', async () => {
       const listing = spyOn(os, 'networkInterfaces').mockImplementation(() => {
         throw new Error('uv_interface_addresses failed');
       });
@@ -317,23 +317,24 @@ describe("the hub's own addresses", () => {
     });
   });
 
-  // Bug caught: HUB_SELF_ADDRESSES is ignored by the real policy (default dependencies).
   test.each([
     [HUB_PUBLIC_ADDRESS, `blocked ${HUB_PUBLIC_ADDRESS}`],
     ['2001:db8::5', 'blocked 2001:db8::5'],
     ['203.0.113.6', 'ok 203.0.113.6'],
-  ])("HUB_SELF_ADDRESSES lists the hub's own address: %s is %p", async (address, expected) => {
-    process.env['HUB_SELF_ADDRESSES'] = ` ${HUB_PUBLIC_ADDRESS} , 2001:db8::5`;
-    const result = await vetAddress(ORDINARY_USER, address);
-    expect(
-      result.ok
-        ? `ok ${result.value.address}`
-        : `blocked ${(result.error as { address: string }).address}`,
-    ).toBe(expected);
-  });
+  ])(
+    "High: HUB_SELF_ADDRESSES lists the hub's own address: %s is %p (bug: HUB_SELF_ADDRESSES is ignored by the real policy (default dependencies))",
+    async (address, expected) => {
+      process.env['HUB_SELF_ADDRESSES'] = ` ${HUB_PUBLIC_ADDRESS} , 2001:db8::5`;
+      const result = await vetAddress(ORDINARY_USER, address);
+      expect(
+        result.ok
+          ? `ok ${result.value.address}`
+          : `blocked ${(result.error as { address: string }).address}`,
+      ).toBe(expected);
+    },
+  );
 
-  // Bug caught: a malformed list is dropped silently at connect time, leaving the address open.
-  test("a malformed HUB_SELF_ADDRESSES makes every ordinary user's host unreachable, naming the variable", async () => {
+  test("High: a malformed HUB_SELF_ADDRESSES makes every ordinary user's host unreachable, naming the variable (bug: a malformed list is dropped silently at connect time, leaving the address open)", async () => {
     process.env['HUB_SELF_ADDRESSES'] = 'https://hub.example.com';
     const result = await vetAddress(ORDINARY_USER, '8.8.8.8');
     expect(result.ok).toBe(false);
@@ -343,12 +344,7 @@ describe("the hub's own addresses", () => {
   });
 });
 
-/*
- * The hub's subnets: High tier (security). The operating system call (node:os) is replaced, as above.
- * Bug caught by the whole block: only the hub's exact interface addresses are blocked, so in a VPC or
- * on a public subnet a user reaches the hub's neighbours, which are firewalled from the internet only.
- */
-describe("the hub's own subnets", () => {
+describe("High: the hub's own subnets (bug: only the hub's exact interface addresses are blocked, so in a VPC or on a public subnet a user reaches the hub's neighbours, which are firewalled from the internet only)", () => {
   const interfaceEntry = (
     address: string,
     cidr: string | null,
@@ -391,18 +387,19 @@ describe("the hub's own subnets", () => {
   const ipv4Subnet = [interfaceEntry('198.51.100.9', '198.51.100.9/24', 'IPv4')];
   const ipv6Subnet = [interfaceEntry('2001:db8:1:2::9', '2001:db8:1:2::9/64', 'IPv6')];
 
-  // Bugs caught: an off-by-one at either end of the subnet, or the prefix length ignored.
   test.each([
     ['network address', '198.51.100.0', 'blocked 198.51.100.0'],
     ['a neighbour', '198.51.100.200', 'blocked 198.51.100.200'],
     ['last address', '198.51.100.255', 'blocked 198.51.100.255'],
     ['first address after', '198.51.101.0', 'ok 198.51.101.0'],
     ['last address before', '198.51.99.255', 'ok 198.51.99.255'],
-  ])('IPv4 /24: %s (%s) is %p', async (_what, address, expected) => {
-    expect(await vetWithInterfaces(ipv4Subnet, address)).toBe(expected);
-  });
+  ])(
+    'High: IPv4 /24: %s (%s) is %p (bug: an off-by-one at either end of the subnet, or the prefix length ignored)',
+    async (_what, address, expected) => {
+      expect(await vetWithInterfaces(ipv4Subnet, address)).toBe(expected);
+    },
+  );
 
-  // Bug caught: the IPv6 prefix is cut at the wrong bit, or IPv6 subnets are skipped.
   test.each([
     ['a neighbour', '2001:db8:1:2::77', 'blocked 2001:db8:1:2::77'],
     [
@@ -416,30 +413,35 @@ describe("the hub's own subnets", () => {
       '2001:db8:1:1:ffff:ffff:ffff:ffff',
       'ok 2001:db8:1:1:ffff:ffff:ffff:ffff',
     ],
-  ])('IPv6 /64: %s (%s) is %p', async (_what, address, expected) => {
-    expect(await vetWithInterfaces(ipv6Subnet, address)).toBe(expected);
-  });
+  ])(
+    'High: IPv6 /64: %s (%s) is %p (bug: the IPv6 prefix is cut at the wrong bit, or IPv6 subnets are skipped)',
+    async (_what, address, expected) => {
+      expect(await vetWithInterfaces(ipv6Subnet, address)).toBe(expected);
+    },
+  );
 
-  // Bug caught: a neighbour reached through a mapped, translated, NAT64 or 6to4 form of its IPv4.
   test.each([
     ['::ffff:198.51.100.200'],
     ['::ffff:0:198.51.100.200'],
     ['64:ff9b::198.51.100.200'],
     ['2002:c633:64c8::1'],
-  ])('%s carries a neighbour IPv4 and is refused', async (address) => {
-    expect(await vetWithInterfaces(ipv4Subnet, address)).toBe(`blocked ${address}`);
-  });
+  ])(
+    'High: %s carries a neighbour IPv4 and is refused (bug: a neighbour reached through a mapped, translated, NAT64 or 6to4 form of its IPv4)',
+    async (address) => {
+      expect(await vetWithInterfaces(ipv4Subnet, address)).toBe(`blocked ${address}`);
+    },
+  );
 
-  // Bug caught: the exemption is lost, or the admin is refused the hub's neighbours.
   test.each([
     ['IPv4', ipv4Subnet, '198.51.100.200'],
     ['IPv6', ipv6Subnet, '2001:db8:1:2::77'],
-  ])('the hub admin may use a neighbour on the %s subnet', async (_family, entries, address) => {
-    expect(await vetWithInterfaces(entries, address, HUB_ADMIN)).toBe(`ok ${address}`);
-  });
+  ])(
+    "High: the hub admin may use a neighbour on the %s subnet (bug: the exemption is lost, or the admin is refused the hub's neighbours)",
+    async (_family, entries, address) => {
+      expect(await vetWithInterfaces(entries, address, HUB_ADMIN)).toBe(`ok ${address}`);
+    },
+  );
 
-  // Bug caught: a cidr that does not parse is skipped, leaving the subnet open; or a loopback
-  // interface's subnet is treated as a hub subnet.
   test.each([
     ['text', 'not-a-cidr'],
     ['no prefix length', '198.51.100.9'],
@@ -448,13 +450,14 @@ describe("the hub's own subnets", () => {
     ['a signed prefix length', '198.51.100.9/-1'],
     ['an address that is not an IP', 'nope/24'],
     ['no cidr at all', null],
-  ])('a non-loopback interface cidr of %s makes the host unreachable', async (_what, cidr) => {
-    const entries = [interfaceEntry('198.51.100.9', cidr, 'IPv4')];
-    expect(await vetWithInterfaces(entries, '8.8.8.8')).toBe('unreachable');
-  });
+  ])(
+    "High: a non-loopback interface cidr of %s makes the host unreachable (bug: a cidr that does not parse is skipped, leaving the subnet open; or a loopback interface's subnet is treated as a hub subnet)",
+    async (_what, cidr) => {
+      const entries = [interfaceEntry('198.51.100.9', cidr, 'IPv4')];
+      expect(await vetWithInterfaces(entries, '8.8.8.8')).toBe('unreachable');
+    },
+  );
 
-  // Bugs caught: a /0 read as "no subnet" (the whole network stays open); a /0 of one family
-  // spilling over to the other; a /32 or /128 widened past the single address.
   test.each([
     ['IPv4 /0 covers every IPv4 address', '198.51.100.9/0', 'IPv4', '8.8.8.8', 'blocked 8.8.8.8'],
     [
@@ -493,39 +496,41 @@ describe("the hub's own subnets", () => {
       '2001:db8::a',
       'ok 2001:db8::a',
     ],
-  ] as const)('%s', async (_what, cidr, family, address, expected) => {
-    const [interfaceAddress = ''] = cidr.split('/');
-    const entries = [interfaceEntry(interfaceAddress, cidr, family)];
-    expect(await vetWithInterfaces(entries, address)).toBe(expected);
-  });
+  ] as const)(
+    'High: %s (bug: a /0 read as "no subnet" (the whole network stays open); a /0 of one family spilling over to the other; a /32 or /128 widened past the single address)',
+    async (_what, cidr, family, address, expected) => {
+      const [interfaceAddress = ''] = cidr.split('/');
+      const entries = [interfaceEntry(interfaceAddress, cidr, family)];
+      expect(await vetWithInterfaces(entries, address)).toBe(expected);
+    },
+  );
 
-  // Bugs caught: only the first interface (or the first entry of one) is read, or an interface the
-  // operating system lists without entries ends the scan, so the subnets after it stay open.
   test.each([
     ['a neighbour on the first interface', '198.51.100.200', 'blocked 198.51.100.200'],
     ['a neighbour on the IPv6 entry of the second', '2001:db8:1:2::77', 'blocked 2001:db8:1:2::77'],
     ['a neighbour on the IPv4 entry of the second', '203.0.113.12', 'blocked 203.0.113.12'],
     ['just outside the IPv4 entry of the second', '203.0.113.16', 'ok 203.0.113.16'],
     ['an address on none of them', '8.8.8.8', 'ok 8.8.8.8'],
-  ])('with several interfaces, %s (%s) is %p', async (_what, address, expected) => {
-    const interfaces = {
-      lo: [interfaceEntry('127.0.0.1', '127.0.0.1/8', 'IPv4', true)],
-      down0: undefined,
-      eth0: ipv4Subnet,
-      eth1: [...ipv6Subnet, interfaceEntry('203.0.113.5', '203.0.113.5/28', 'IPv4')],
-    };
-    expect(await vetWithListing(interfaces, address)).toBe(expected);
-  });
+  ])(
+    'High: with several interfaces, %s (%s) is %p (bug: only the first interface (or the first entry of one) is read, or an interface the operating system lists without entries ends the scan, so the subnets after it stay open)',
+    async (_what, address, expected) => {
+      const interfaces = {
+        lo: [interfaceEntry('127.0.0.1', '127.0.0.1/8', 'IPv4', true)],
+        down0: undefined,
+        eth0: ipv4Subnet,
+        eth1: [...ipv6Subnet, interfaceEntry('203.0.113.5', '203.0.113.5/28', 'IPv4')],
+      };
+      expect(await vetWithListing(interfaces, address)).toBe(expected);
+    },
+  );
 
-  // Bug caught: a loopback interface's unreadable cidr stops every user, or is read as a subnet.
-  test('a loopback interface is not a hub subnet and its cidr is not read', async () => {
+  test("High: a loopback interface is not a hub subnet and its cidr is not read (bug: a loopback interface's unreadable cidr stops every user, or is read as a subnet)", async () => {
     const entries = [interfaceEntry('127.0.0.1', 'garbage', 'IPv4', true)];
     expect(await vetWithInterfaces(entries, '8.8.8.8')).toBe('ok 8.8.8.8');
   });
 });
 
-// Bug caught: a name that resolves to an internal address, or to a mix, is connected to.
-describe('hostnames', () => {
+describe('High: hostnames (bug: a name that resolves to an internal address, or to a mix, is connected to)', () => {
   test.each([
     ['one private answer', ['10.0.0.5'], 'blocked 10.0.0.5'],
     ['metadata', ['169.254.169.254'], 'blocked 169.254.169.254'],
@@ -549,8 +554,7 @@ describe('hostnames', () => {
     expect(await outcomeOf('server.example.com', resolving(answers))).toBe(expected);
   });
 
-  // Bug caught: a legacy spelling of 127.0.0.1 slips through because it does not parse as a literal.
-  test('a host the resolver reads as 127.0.0.1 (such as "127.1") is refused by its answer', async () => {
+  test('High: a host the resolver reads as 127.0.0.1 (such as "127.1") is refused by its answer (bug: a legacy spelling of 127.0.0.1 slips through because it does not parse as a literal)', async () => {
     expect(await outcomeOf('127.1', resolving(['127.0.0.1']))).toBe('blocked 127.0.0.1');
   });
 
@@ -560,9 +564,7 @@ describe('hostnames', () => {
     selfSubnets: noSelfSubnets,
   });
 
-  // Bug caught: a failed lookup is read as "no answer to block", so the host is allowed, or its
-  // reason is lost.
-  test('a lookup that fails is unreachable, naming the host and why', async () => {
+  test('High: a lookup that fails is unreachable, naming the host and why (bug: a failed lookup is read as "no answer to block", so the host is allowed, or its reason is lost)', async () => {
     const result = await vetAddress(ORDINARY_USER, 'nope.example.com', failure());
     expect(result).toEqual({
       ok: false,
@@ -570,65 +572,62 @@ describe('hostnames', () => {
     });
   });
 
-  // Bug caught: an empty answer list blocks nothing and vets no address, so the host passes.
-  test('a lookup that answers nothing is unreachable', async () => {
+  test('High: a lookup that answers nothing is unreachable (bug: an empty answer list blocks nothing and vets no address, so the host passes)', async () => {
     expect(await outcomeOf('empty.example.com', resolving([]))).toBe('unreachable');
   });
 
-  // Bug caught: an empty host is looked up (a resolver may read it as the local host).
   test.each([
     ['empty', ''],
     ['blank', '   '],
     ['one character over the 253 limit', 'a'.repeat(254)],
-  ])('a host that is %s is unreachable without a lookup', async (_name, host) => {
-    expect(await outcomeOf(host, literal())).toBe('unreachable');
-  });
+  ])(
+    'High: a host that is %s is unreachable without a lookup (bug: an empty host is looked up (a resolver may read it as the local host))',
+    async (_name, host) => {
+      expect(await outcomeOf(host, literal())).toBe('unreachable');
+    },
+  );
 
-  // Bug caught: the length limit is off by one, so a legal 253-character name is refused.
-  test('a host of exactly 253 characters is looked up', async () => {
+  test('High: a host of exactly 253 characters is looked up (bug: the length limit is off by one, so a legal 253-character name is refused)', async () => {
     const longestName = 'a'.repeat(253);
     expect(await outcomeOf(longestName, resolving(['8.8.8.8']))).toBe('ok 8.8.8.8');
   });
 
-  // Bug caught: a literal is looked up (and may answer differently), or padding makes it a name.
-  test('a literal address is not looked up and is trimmed', async () => {
+  test('High: a literal address is not looked up and is trimmed (bug: a literal is looked up (and may answer differently), or padding makes it a name)', async () => {
     expect(await outcomeOf(' 8.8.8.8 ', literal())).toBe('ok 8.8.8.8');
   });
 
-  // Bug caught: a self address that is unreadable, or not an IP, is dropped and so left open.
   test.each([
     ['cannot be read', { ok: false, error: 'bad' }],
     [
       'holds an entry that is neither an IP nor a hostname',
       { ok: true, value: ['hub.example.com:22'] },
     ],
-  ] as const)("a host is unreachable when the hub's own address list %s", async (_what, own) => {
-    const dependencies: AddressPolicyDependencies = {
-      resolve: noDnsAllowed,
-      selfAddresses: (): PolicyResult<ReadonlyArray<string>, string> => own,
-      selfSubnets: noSelfSubnets,
-    };
-    expect(await outcomeOf('8.8.8.8', dependencies)).toBe('unreachable');
-  });
+  ] as const)(
+    "High: a host is unreachable when the hub's own address list %s (bug: a self address that is unreadable, or not an IP, is dropped and so left open)",
+    async (_what, own) => {
+      const dependencies: AddressPolicyDependencies = {
+        resolve: noDnsAllowed,
+        selfAddresses: (): PolicyResult<ReadonlyArray<string>, string> => own,
+        selfSubnets: noSelfSubnets,
+      };
+      expect(await outcomeOf('8.8.8.8', dependencies)).toBe('unreachable');
+    },
+  );
 
-  // Bug caught: a resolver answer that is not an IP is handed on as the "vetted" IP; the hub admin
-  // skips the blocklist, so only this check stops it.
   test.each([
     ['an ordinary user', ORDINARY_USER],
     ['the hub admin', HUB_ADMIN],
-  ])('an answer that is not an IP literal is unreachable for %s', async (_who, userId) => {
-    expect(await outcomeOf('server.example.com', resolving(['8.8.8.8', '$(id)']), userId)).toBe(
-      'unreachable',
-    );
-  });
+  ])(
+    'High: an answer that is not an IP literal is unreachable for %s (bug: a resolver answer that is not an IP is handed on as the "vetted" IP; the hub admin skips the blocklist, so only this check stops it)',
+    async (_who, userId) => {
+      expect(await outcomeOf('server.example.com', resolving(['8.8.8.8', '$(id)']), userId)).toBe(
+        'unreachable',
+      );
+    },
+  );
 });
 
-/*
- * The real resolver call (the default dependencies): High tier (security). The network is not ours,
- * so only `lookup` of node:dns/promises and the interface listing of node:os are replaced; the
- * hub's interfaces are replaced by none so the result does not depend on the machine running this.
- */
-describe('the default resolver', () => {
+describe('High: the default resolver', () => {
   const vetResolved = async (
     answers: ReadonlyArray<{ address: string; family: 4 | 6 }> | Error,
     userId = ORDINARY_USER,
@@ -648,9 +647,7 @@ describe('the default resolver', () => {
     }
   };
 
-  // Bug caught: only one answer (or one family) is requested, so an AAAA answer of ::1 behind a
-  // public A answer is never vetted; or the resolver's order is lost and the first answer changes.
-  test('asks for every A and AAAA answer in the resolver order and vets all of them', async () => {
+  test("High: asks for every A and AAAA answer in the resolver order and vets all of them (bug: only one answer (or one family) is requested, so an AAAA answer of ::1 behind a public A answer is never vetted; or the resolver's order is lost and the first answer changes)", async () => {
     const { outcome, lookups } = await vetResolved([
       { address: '8.8.8.8', family: 4 },
       { address: '::1', family: 6 },
@@ -667,15 +664,16 @@ describe('the default resolver', () => {
     expect(outcome).toBe('ok 2001:4860:4860::8888');
   });
 
-  // Bug caught: a rejected lookup is thrown out of vetAddress instead of returned as a value, for the
-  // hub admin too, who skips the blocklist but not the resolution.
   test.each([
     ['an ordinary user', ORDINARY_USER],
     ['the hub admin', HUB_ADMIN],
-  ])('a lookup that rejects is unreachable for %s', async (_who, userId) => {
-    const { outcome } = await vetResolved(new Error('getaddrinfo ENOTFOUND'), userId);
-    expect(outcome).toBe('unreachable');
-  });
+  ])(
+    'High: a lookup that rejects is unreachable for %s (bug: a rejected lookup is thrown out of vetAddress instead of returned as a value, for the hub admin too, who skips the blocklist but not the resolution)',
+    async (_who, userId) => {
+      const { outcome } = await vetResolved(new Error('getaddrinfo ENOTFOUND'), userId);
+      expect(outcome).toBe('unreachable');
+    },
+  );
 
   test('a lookup that rejects names the host and why', async () => {
     const interfaces = spyOn(os, 'networkInterfaces').mockReturnValue({});
@@ -695,9 +693,7 @@ describe('the default resolver', () => {
   });
 });
 
-// Bug caught: the exemption leaks to other users, or the admin is refused, or the admin is vetted
-// against a host that was never resolved.
-describe('the hub admin', () => {
+describe('High: the hub admin (bug: the exemption leaks to other users, or the admin is refused, or the admin is vetted against a host that was never resolved)', () => {
   test.each([
     ['loopback', '127.0.0.1'],
     ['metadata', '169.254.169.254'],
@@ -741,10 +737,7 @@ const LONGEST_HOSTNAME = [...'abcd']
   .join('.')
   .slice(0, 253);
 
-// Bug caught: a typo in HUB_SELF_ADDRESSES is dropped, leaving the hub's own address open, or a good
-// name is refused. Each table row is one malformed (or accepted) form of an entry; the parser holds
-// the only start-time check, so each form is its own way to be wrong.
-describe('parseSelfAddresses', () => {
+describe("High: parseSelfAddresses (bug: a typo in HUB_SELF_ADDRESSES is dropped, leaving the hub's own address open, or a good name is refused. Each table row is one malformed (or accepted) form of an entry; the parser holds the only start-time check, so each form is its own way to be wrong)", () => {
   test.each([
     ['unset', undefined, []],
     ['empty', '', []],
@@ -789,12 +782,7 @@ describe('parseSelfAddresses', () => {
   });
 });
 
-/*
- * Hostnames in HUB_SELF_ADDRESSES: High tier (security: the hub's own public address, which a home
- * connection changes). DNS is the injected `resolve`; the answers sit in a table the test changes
- * between checks.
- */
-describe('HUB_SELF_ADDRESSES hostnames', () => {
+describe('High: HUB_SELF_ADDRESSES hostnames', () => {
   type Answer = PolicyResult<ReadonlyArray<string>, string>;
   const answering = (table: Map<string, Answer>) => {
     const asked: Array<string> = [];
@@ -810,9 +798,7 @@ describe('HUB_SELF_ADDRESSES hostnames', () => {
   };
   const found = (...addresses: Array<string>): Answer => ({ ok: true, value: addresses });
 
-  // Bug caught: Chief's own line is refused at start, or a hostname is looked up at start (a DNS
-  // outage would then keep the hub from starting).
-  test("Chief's line parses and starts the hub with no lookup", () => {
+  test("High: Chief's line parses and starts the hub with no lookup (bug: Chief's own line is refused at start, or a hostname is looked up at start (a DNS outage would then keep the hub from starting))", () => {
     process.env['HUB_SELF_ADDRESSES'] = 'hub.redact.digital,editor.redact.digital';
     const lookup = spyOn(dns, 'lookup');
     try {
@@ -826,19 +812,18 @@ describe('HUB_SELF_ADDRESSES hostnames', () => {
     }
   });
 
-  // Bug caught: a listed name is not resolved at connect time, or its answers are not read as the
-  // hub's own, so a user reaches the hub through its public IP. The neighbour proves it is exact.
   test.each([
     ['the hub IP', HUB_PUBLIC_ADDRESS, `blocked ${HUB_PUBLIC_ADDRESS}`],
     ['its neighbour', '203.0.113.8', 'ok 203.0.113.8'],
-  ])('a name resolving to the hub blocks a user: target %s', async (_what, target, expected) => {
-    const { dependencies } = answering(new Map([['hub.example.com', found(HUB_PUBLIC_ADDRESS)]]));
-    expect(await outcomeOf(target, dependencies)).toBe(expected);
-  });
+  ])(
+    "High: a name resolving to the hub blocks a user: target %s (bug: a listed name is not resolved at connect time, or its answers are not read as the hub's own, so a user reaches the hub through its public IP. The neighbour proves it is exact)",
+    async (_what, target, expected) => {
+      const { dependencies } = answering(new Map([['hub.example.com', found(HUB_PUBLIC_ADDRESS)]]));
+      expect(await outcomeOf(target, dependencies)).toBe(expected);
+    },
+  );
 
-  // Bug caught: the lookup is cached or done once, so after the ISP changes the IP the old address
-  // stays blocked and the new one is open.
-  test('the block follows the name when its answer changes between two checks', async () => {
+  test('High: the block follows the name when its answer changes between two checks (bug: the lookup is cached or done once, so after the ISP changes the IP the old address stays blocked and the new one is open)', async () => {
     const table = new Map([['hub.example.com', found('203.0.113.7')]]);
     const { dependencies, asked } = answering(table);
     const before = [
@@ -855,45 +840,44 @@ describe('HUB_SELF_ADDRESSES hostnames', () => {
     expect(asked).toHaveLength(4);
   });
 
-  // Bug caught: a listed name that does not resolve is skipped, which leaves the hub's own address
-  // open exactly when DNS is down (fail open); or the message does not name the entry.
   test.each([
     ['cannot be resolved', { ok: false, error: 'ENOTFOUND' } as Answer],
     ['resolves to nothing', found()],
     ['answers with a non-IP', found('$(id)')],
-  ])('a listed name that %s refuses a user, naming it', async (_what, answer) => {
-    const { dependencies } = answering(new Map([['hub.example.com', answer]]));
-    const result = await vetAddress(ORDINARY_USER, '8.8.8.8', dependencies);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.kind).toBe('unreachable');
-    const detail = (result.error as { detail: string }).detail;
-    expect(detail).toContain('hub.example.com');
-    expect(detail).toContain("The hub's own address list could not be checked");
-  });
+  ])(
+    "High: a listed name that %s refuses a user, naming it (bug: a listed name that does not resolve is skipped, which leaves the hub's own address open exactly when DNS is down (fail open); or the message does not name the entry)",
+    async (_what, answer) => {
+      const { dependencies } = answering(new Map([['hub.example.com', answer]]));
+      const result = await vetAddress(ORDINARY_USER, '8.8.8.8', dependencies);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error.kind).toBe('unreachable');
+      const detail = (result.error as { detail: string }).detail;
+      expect(detail).toContain('hub.example.com');
+      expect(detail).toContain("The hub's own address list could not be checked");
+    },
+  );
 
-  // Bug caught: the hub admin is refused (or made to wait on DNS) because a listed name fails, so
-  // one DNS outage locks the owner out of their own server.
-  test('the hub admin passes when a listed name fails, with no lookup of it', async () => {
+  test('High: the hub admin passes when a listed name fails, with no lookup of it (bug: the hub admin is refused (or made to wait on DNS) because a listed name fails, so one DNS outage locks the owner out of their own server)', async () => {
     const { dependencies, asked } = answering(new Map());
     expect(await outcomeOf('127.0.0.1', dependencies, HUB_ADMIN)).toBe('ok 127.0.0.1');
     expect(asked).toEqual([]);
   });
 
-  // Bug caught: only IPv4 answers are read as the hub's own, so an IPv4-mapped IPv6 answer lets the
-  // IPv4 target through (the same rule as for an IP literal).
   test.each([
     ['an IPv4 target', '203.0.113.7'],
     ['the mapped form of it', '::ffff:203.0.113.7'],
-  ])('a mapped answer of a listed name blocks %s', async (_what, target) => {
-    const { dependencies } = answering(new Map([['hub.example.com', found('::ffff:203.0.113.7')]]));
-    expect(await outcomeOf(target, dependencies)).toBe(`blocked ${target}`);
-  });
+  ])(
+    "High: a mapped answer of a listed name blocks %s (bug: only IPv4 answers are read as the hub's own, so an IPv4-mapped IPv6 answer lets the IPv4 target through (the same rule as for an IP literal))",
+    async (_what, target) => {
+      const { dependencies } = answering(
+        new Map([['hub.example.com', found('::ffff:203.0.113.7')]]),
+      );
+      expect(await outcomeOf(target, dependencies)).toBe(`blocked ${target}`);
+    },
+  );
 
-  // Bug caught: the listed names are looked up one after the other, so each connect check waits for
-  // the sum of the lookups. The first name answers only once the second has been asked, which
-  // would stall (and time out) if the lookups were sequential.
-  test('the listed names are looked up in parallel', async () => {
+  test('High: the listed names are looked up in parallel (bug: the listed names are looked up one after the other, so each connect check waits for the sum of the lookups. The first name answers only once the second has been asked, which would stall (and time out) if the lookups were sequential)', async () => {
     const secondAsked = Promise.withResolvers<void>();
     const dependencies: AddressPolicyDependencies = {
       resolve: async (host) => {

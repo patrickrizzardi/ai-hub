@@ -22,10 +22,6 @@ const quiet = (polls: number, outputBytes: number | null = 0): Array<[number, nu
   Array.from({ length: polls }, () => [0, outputBytes]);
 
 describe('the idle tracker', () => {
-  // High tier (the rule that decides whether a call is returned). Bug caught: a call returned while
-  // its command is busy (CPU hidden behind `| tail`, so output alone looked idle), or never
-  // returned while it is stuck, or a boundary case (1% of a core, a quiet gap, output that grows
-  // by one byte) judged the wrong way.
   test.each<[string, Array<[number, number | null]>, boolean, number]>([
     // 60 polls of 5 s = 295 s after the first sample
     ['nothing used and nothing written', quiet(60), false, 295 * SECOND],
@@ -47,12 +43,14 @@ describe('the idle tracker', () => {
       260 * SECOND,
     ],
     ['a hub-wait in the tree watches for itself', quiet(60), true, 0],
-  ])('%s', (_name, steps, selfWatching, expectedIdleMs) => {
-    expect(idleAfter(steps, selfWatching)).toBe(expectedIdleMs);
-  });
+  ])(
+    'High: %s (bug: a call returned while its command is busy (CPU hidden behind `| tail`, so output alone looked idle), or never returned while it is stuck, or a boundary case (1% of a core, a quiet gap, output that grows by one byte) judged the wrong way)',
+    (_name, steps, selfWatching, expectedIdleMs) => {
+      expect(idleAfter(steps, selfWatching)).toBe(expectedIdleMs);
+    },
+  );
 
-  // Bug caught: output that is already in the file when the watch starts counted as activity.
-  test('the first look at the output sets the baseline and is not activity', () => {
+  test('High: the first look at the output sets the baseline and is not activity (bug: output that is already in the file when the watch starts counted as activity)', () => {
     expect(idleAfter([[0, 5000], ...quiet(5, 5000)])).toBe(25 * SECOND);
   });
 });

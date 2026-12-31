@@ -27,13 +27,7 @@ afterAll(() => {
 });
 
 describe("a launch's scratch folder", () => {
-  /*
-   * Bug caught: a scratch folder holding a folder its agent made read-only (Go's module cache, or
-   * `chmod 555` on purpose) left in the hub's /tmp, since a plain recursive rm cannot empty it; one
-   * made unreadable (`chmod 000`) left the same way; and the fix following a symlink the agent
-   * planted, so the hub makes a folder outside the scratch writable or deletes what is in it.
-   */
-  test('is removed whole, read-only folders included, and a symlink out of it is not followed', async () => {
+  test("High: is removed whole, read-only folders included, and a symlink out of it is not followed (bug: a scratch folder holding a folder its agent made read-only (Go's module cache, or `chmod 555` on purpose) left in the hub's /tmp, since a plain recursive rm cannot empty it; one made unreadable (`chmod 000`) left the same way; and the fix following a symlink the agent planted, so the hub makes a folder outside the scratch writable or deletes what is in it)", async () => {
     mkdirSync(join(outside, 'kept'));
     writeFileSync(join(outside, 'kept', 'file'), 'kept');
     chmodSync(join(outside, 'kept'), 0o555);

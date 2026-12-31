@@ -41,9 +41,6 @@ const routed = (size: unknown, hard: unknown, extra: AnswerStates = {}): AnswerS
 });
 
 describe('which question is current, and when routing may finish', () => {
-  // Bug caught: questions asked out of order; a deferred question asked again before the rest; a
-  // reopened earlier question not asked first; the route choice asked for a built route, or not
-  // asked for an unbuilt one; routing finishing with a question deferred.
   test.each([
     ['nothing answered asks R1', {}, 'R1', false],
     ['R1 and R2 answered asks R3', { R1: answered(KIND), R2: answered(ONE) }, 'R3', false],
@@ -73,17 +70,18 @@ describe('which question is current, and when routing may finish', () => {
       'R2',
       false,
     ],
-  ] as const)('%s', (_name, states, current, finished) => {
-    expect(currentQuestion('routing', states)?.key ?? null).toBe(current);
-    expect(isFinished('routing', states)).toBe(finished);
-  });
+  ] as const)(
+    'High: %s (bug: questions asked out of order; a deferred question asked again before the rest; a reopened earlier question not asked first; the route choice asked for a built route, or not asked for an unbuilt one; routing finishing with a question deferred)',
+    (_name, states, current, finished) => {
+      expect(currentQuestion('routing', states)?.key ?? null).toBe(current);
+      expect(isFinished('routing', states)).toBe(finished);
+    },
+  );
 });
 
 describe('what each move may do', () => {
   const midway: AnswerStates = { R1: answered(KIND), R2: deferred, R3: answered(QUOTE) };
 
-  // Bug caught: an answer saved to a question not yet reached, or over one that stands; a deferred
-  // question that can never be answered; a defer of anything but the current question.
   test.each([
     ['answer the current question', answerable('routing', midway, 'R4'), 'R4'],
     ['answer a deferred question by its key', answerable('routing', midway, 'R2'), 'R2'],
@@ -101,21 +99,25 @@ describe('what each move may do', () => {
       deferrable('routing', midway, 'R1'),
       'Only the current',
     ],
-  ] as const)('%s', (_name, result, expected) => {
-    if ('refused' in result) expect(result.refused).toContain(expected);
-    else expect(result.key).toBe(expected);
-  });
+  ] as const)(
+    'High: %s (bug: an answer saved to a question not yet reached, or over one that stands; a deferred question that can never be answered; a defer of anything but the current question)',
+    (_name, result, expected) => {
+      if ('refused' in result) expect(result.refused).toContain(expected);
+      else expect(result.key).toBe(expected);
+    },
+  );
 
-  // Bug caught: a revisit leaving an answer built on the revisited one standing (R7 on R4), or
-  // reopening answers not built on it; a revisit of a question never answered.
   test.each([
     ['revisiting R4 reopens the route choice built on it', 'R4', ['R4', 'R7']],
     ['revisiting R3 reopens only R3', 'R3', ['R3']],
     ['revisiting R7 reopens only R7', 'R7', ['R7']],
-  ] as const)('%s', (_name, key, reopened) => {
-    const states = routed(LARGE, DATA, { R7: answered({ proceed: 'rapid' }) });
-    expect(reopenedBy('routing', states, key)).toEqual([...reopened]);
-  });
+  ] as const)(
+    'High: %s (bug: a revisit leaving an answer built on the revisited one standing (R7 on R4), or reopening answers not built on it; a revisit of a question never answered)',
+    (_name, key, reopened) => {
+      const states = routed(LARGE, DATA, { R7: answered({ proceed: 'rapid' }) });
+      expect(reopenedBy('routing', states, key)).toEqual([...reopened]);
+    },
+  );
 
   test('a revisit of a question with no answer is refused, and a reopened one is open', () => {
     const result = reopenedBy('routing', { R1: answered(KIND) }, 'R2');
@@ -154,9 +156,6 @@ describe('the rapid operational sequence', () => {
     ...extra,
   });
 
-  // Bug caught: spikes skipped, so the owner never sees the unknowns and spikes check (with nothing
-  // unknown they may still add one); the plan committing with a needed question deferred, without
-  // the docs question, or before the owner's review of the whole draft.
   test.each([
     ['no unknown and every seam proven still asks O7', toO6(NONE, SEAMS(false)), 'O7', false],
     ['an R6 unknown asks O7', toO6(UNKNOWN, SEAMS(false)), 'O7', false],
@@ -220,15 +219,14 @@ describe('the rapid operational sequence', () => {
       null,
       true,
     ],
-  ] as const)('%s', (_name, states, current, finished) => {
-    expect(currentQuestion('rapid', states)?.key ?? null).toBe(current);
-    expect(isFinished('rapid', states)).toBe(finished);
-  });
+  ] as const)(
+    "High: %s (bug: spikes skipped, so the owner never sees the unknowns and spikes check (with nothing unknown they may still add one); the plan committing with a needed question deferred, without the docs question, or before the owner's review of the whole draft)",
+    (_name, states, current, finished) => {
+      expect(currentQuestion('rapid', states)?.key ?? null).toBe(current);
+      expect(isFinished('rapid', states)).toBe(finished);
+    },
+  );
 
-  // Bug caught: a question asked, or answerable by key, while a question it is built on is deferred,
-  // so O10's checks are written against cards O9 has not settled, or O9's against spikes O7 has not
-  // (a skipped O7 waits on the O6 that decides whether it is asked); an answer to a deferred
-  // question that leaves standing what an older session answered on top of it.
   test.each([
     [
       'a deferred O9 skips O10, built on it, for O11',
@@ -251,11 +249,14 @@ describe('the rapid operational sequence', () => {
       'O9',
       'built on O7',
     ],
-  ] as const)('%s', (_name, states, current, blocked, why) => {
-    expect(currentQuestion('rapid', states)?.key ?? null).toBe(current);
-    const refused = answerable('rapid', states, blocked);
-    expect('refused' in refused ? refused.refused : refused.key).toContain(why);
-  });
+  ] as const)(
+    "High: %s (bug: a question asked, or answerable by key, while a question it is built on is deferred, so O10's checks are written against cards O9 has not settled, or O9's against spikes O7 has not (a skipped O7 waits on the O6 that decides whether it is asked); an answer to a deferred question that leaves standing what an older session answered on top of it)",
+    (_name, states, current, blocked, why) => {
+      expect(currentQuestion('rapid', states)?.key ?? null).toBe(current);
+      const refused = answerable('rapid', states, blocked);
+      expect('refused' in refused ? refused.refused : refused.key).toContain(why);
+    },
+  );
 
   test('answering a deferred O7 by key reopens the O9 and O10 an older session answered on it', () => {
     const states = toO6(UNKNOWN, SEAMS(false), {
@@ -268,9 +269,7 @@ describe('the rapid operational sequence', () => {
     expect(reopenedByAnswer('rapid', states, 'O8')).toEqual([]);
   });
 
-  // Bug caught: a revisit that stops at an answer already reopened, leaving the answers built on
-  // that one standing (O6, then O7 reopened, then O9 answered by key after a defer, and O10 on O9).
-  test('revisiting O6 reopens what stands on it through an already reopened O7', () => {
+  test('High: revisiting O6 reopens what stands on it through an already reopened O7 (bug: a revisit that stops at an answer already reopened, leaving the answers built on that one standing (O6, then O7 reopened, then O9 answered by key after a defer, and O10 on O9))', () => {
     const states = toO6(UNKNOWN, SEAMS(true), {
       O7: { status: 'reopened', answer: {} },
       O9: answered({}),
@@ -286,10 +285,6 @@ describe('the brainstorm', () => {
       ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'].slice(0, count).map((key) => [key, answered({})]),
     );
 
-  // High tier (the engine's state machine). Bug caught: the probes asked out of order or the
-  // brainstorm finishing with one unanswered, so the session routes before the owner answered all
-  // six; a bank question made current or needed to finish, so the optional bank blocks routing; a
-  // bank question refused once the session moved on, or skipped and revisited like a probe.
   test.each([
     ['nothing answered asks B1', currentQuestion('brainstorm', {})?.key ?? null, 'B1'],
     ['five probes answered asks B6', currentQuestion('brainstorm', probes(5))?.key ?? null, 'B6'],
@@ -323,8 +318,11 @@ describe('the brainstorm', () => {
       ),
       'answer it again with plan_answer',
     ],
-  ] as const)('%s', (_name, got, expected) => {
-    if (typeof got === 'string') expect(got).toContain(String(expected));
-    else expect(got).toBe(expected === true);
-  });
+  ] as const)(
+    'High: %s (bug: the probes asked out of order or the brainstorm finishing with one unanswered, so the session routes before the owner answered all six; a bank question made current or needed to finish, so the optional bank blocks routing; a bank question refused once the session moved on, or skipped and revisited like a probe)',
+    (_name, got, expected) => {
+      if (typeof got === 'string') expect(got).toContain(String(expected));
+      else expect(got).toBe(expected === true);
+    },
+  );
 });

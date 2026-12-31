@@ -133,16 +133,13 @@ describe('which lines the org chart allows', () => {
     expect(lineRefusal(chart, line, replacing)?.reason ?? null).toBe(expected);
   });
 
-  // Bug caught: a refusal the editor shows that does not say which seats and why.
-  test('says which seats a refusal is about, the loop with its path', () => {
+  test('High: says which seats a refusal is about, the loop with its path (bug: a refusal the editor shows that does not say which seats and why)', () => {
     expect(lineRefusal(chart, delegate(SIXTH, LEAD))?.message).toBe(
       'Lead already delegates down to Sixth, through Worker. A line back would make a loop.',
     );
   });
 
-  // Bug caught: a loop written into the table by hand hanging every later line check, in the loop
-  // walk or the level count.
-  test('ends its walks on a loop already in the data', () => {
+  test('High: ends its walks on a loop already in the data (bug: a loop written into the table by hand hanging every later line check, in the loop walk or the level count)', () => {
     const looped: Chart = {
       seats: [...chart.seats],
       lines: [
@@ -204,10 +201,7 @@ const levelsOf = (lines: ReadonlyArray<ChartLine>): Map<number, number> => {
 };
 
 describe('which lines the org chart allows, for any sequence of lines drawn and changed', () => {
-  // Bug caught (High: a delegate line is what lets one agent dispatch another): a line accepted that
-  // closes a loop of delegate lines, a line accepted that names no seat, itself or a line already
-  // drawn, a loop refused as anything but a refusal, or an accepted line moving a seat down a level.
-  test('High: an accepted line that closes a loop, repeats a line, names no seat, or moves a seat down a level, and a refused line that was legal', () => {
+  test('High: an accepted line that closes a loop, repeats a line, names no seat, or moves a seat down a level, and a refused line that was legal (bug: a line accepted that closes a loop of delegate lines, a line accepted that names no seat, itself or a line already drawn, a loop refused as anything but a refusal, or an accepted line moving a seat down a level)', () => {
     assertProperty(
       fc.property(lineAttempts, (attempts) => {
         const seats = seatIds.map((id) => ({ id, name: `Seat ${id}` }));
@@ -342,9 +336,12 @@ const levelCases: Array<[string, LineCandidate, number | undefined, LineRefusalR
   ],
   ['a second leader refused on a level-2 seat from level 1', delegate(A1, B2), undefined, null],
   ['the exception applied to a source that has a leader', delegate(A2, B1), undefined, 'level'],
-  // Bug: a seat placed with no lines (level 1) cannot go under any lead above level 1, so a chart can
-  // only be built from the bottom up. Tier: High (state logic).
-  ['a level-3 seat let lead a new seat on its own', delegate(WK, ALONE), undefined, null],
+  [
+    'a level-3 seat let lead a new seat on its own (bug: a seat placed with no lines (level 1) cannot go under any lead above level 1, so a chart can only be built from the bottom up)',
+    delegate(WK, ALONE),
+    undefined,
+    null,
+  ],
   ['a level-2 seat let lead a new seat on its own', delegate(A2, ALONE), undefined, null],
   ['a seat on its own let lead a level-2 seat', delegate(ALONE, B2), undefined, null],
   [
@@ -377,13 +374,11 @@ const levelCases: Array<[string, LineCandidate, number | undefined, LineRefusalR
 ];
 
 describe('which delegate lines the levels allow', () => {
-  test.each(levelCases)('%s', (_name, line, changing, expected) => {
+  test.each(levelCases)('High: %s', (_name, line, changing, expected) => {
     expect(lineRefusal(levels, line, changing)?.reason ?? null).toBe(expected);
   });
 
-  // Bug caught: a loop message naming a longer chain than the shortest, the wrong seats between,
-  // or a list joined wrong; a level message reading a level off the shorter chain.
-  test('names one shortest chain, and the levels by the longest', () => {
+  test('High: names one shortest chain, and the levels by the longest (bug: a loop message naming a longer chain than the shortest, the wrong seats between, or a list joined wrong; a level message reading a level off the shorter chain)', () => {
     const message = (line: LineCandidate): string | undefined => lineRefusal(levels, line)?.message;
     expect(message(delegate(U, C1))).toBe(
       'C1 already delegates down to U, through T. A line back would make a loop.',

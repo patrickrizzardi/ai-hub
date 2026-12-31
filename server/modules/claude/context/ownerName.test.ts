@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { OWNER_NAME_MAX, promptSafeOwnerName } from './ownerName';
 
-// High tier (untrusted input: the one place a user's name enters an agent's system prompt). Bug
-// caught: a name that starts a line of its own in the prompt (a fake heading or instruction after a
-// newline), a name of any length written in whole, a name cut through a character, or a blank or
-// placeholder name written as if it named someone.
 const cases: Array<[string, string, string | null]> = [
   ['a plain name is kept', 'Patrick Rizzardi', 'Patrick Rizzardi'],
   [
@@ -36,7 +32,7 @@ const cases: Array<[string, string, string | null]> = [
   ["the seeded placeholder 'Owner' names nobody", ' Owner\n', null],
 ];
 
-describe('promptSafeOwnerName', () => {
+describe('High: promptSafeOwnerName (bug: a name that starts a line of its own in the prompt (a fake heading or instruction after a newline), a name of any length written in whole, a name cut through a character, or a blank or placeholder name written as if it named someone)', () => {
   test.each(cases)('%s', (_name, input, expected) => {
     expect(promptSafeOwnerName(input)).toBe(expected);
   });

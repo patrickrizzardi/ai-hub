@@ -70,23 +70,22 @@ const reading = (seconds: number): EditorPresenceFile['presence'][number] => ({
   kind: 'reading',
 });
 
-// High tier (expiry decides what the owner is told is happening now). Catches: a hold applied to the
-// wrong kind (reading kept for 15 s, editing dropped at 8 s), and an off-by-one at the boundary.
 test.each([
   [14.9, 'editing', true],
   [15, 'editing', false],
   [7.9, 'reading', true],
   [8, 'reading', false],
-])('an entry %p s old of kind %p shows: %p', (seconds, kind, shown) => {
-  const entry = kind === 'editing' ? editing(seconds) : reading(seconds);
-  expect(badgeFor(file([entry]), FE_PICKER, NOW) !== null).toBe(shown);
-  expect(markerFor(file([entry]), FE_PICKER, NOW) !== null).toBe(shown && kind === 'editing');
-  expect(statusFor(file([entry]), FE_PICKER, NOW).presence !== null).toBe(shown);
-});
+])(
+  'High: an entry %p s old of kind %p shows: %p (bug: a hold applied to the wrong kind (reading kept for 15 s, editing dropped at 8 s), and an off-by-one at the boundary)',
+  (seconds, kind, shown) => {
+    const entry = kind === 'editing' ? editing(seconds) : reading(seconds);
+    expect(badgeFor(file([entry]), FE_PICKER, NOW) !== null).toBe(shown);
+    expect(markerFor(file([entry]), FE_PICKER, NOW) !== null).toBe(shown && kind === 'editing');
+    expect(statusFor(file([entry]), FE_PICKER, NOW).presence !== null).toBe(shown);
+  },
+);
 
-// Medium tier. Catches: reading hiding editing on a file both are in, a badge without the agent and
-// the time in its tooltip, and an entry shown on another worktree's file of the same relative path.
-test('a file shows its strongest kind with a tooltip line per entry, and only in its own worktree', () => {
+test("Medium: a file shows its strongest kind with a tooltip line per entry, and only in its own worktree (bug: reading hiding editing on a file both are in, a badge without the agent and the time in its tooltip, and an entry shown on another worktree's file of the same relative path)", () => {
   const both = file([reading(3), editing(2)]);
   expect(badgeFor(both, FE_PICKER, NOW)).toEqual({
     kind: 'editing',
@@ -106,9 +105,7 @@ test('a file shows its strongest kind with a tooltip line per entry, and only in
   expect(badgeFor(both, '/w/fe/client/Other.tsx', NOW)).toBeNull();
 });
 
-// High tier (parsing untrusted file text). Catches: a path in /w/fe2 taken for /w/fe by a bare
-// prefix match, a nested root losing to its parent, and a path in no root getting a status.
-test('a path belongs to the root with the longest folder that holds it, matched by whole folders', () => {
+test('High: a path belongs to the root with the longest folder that holds it, matched by whole folders (bug: a path in /w/fe2 taken for /w/fe by a bare prefix match, a nested root losing to its parent, and a path in no root getting a status)', () => {
   const nested = file([]);
   nested.roots.push({
     ...nested.roots[1]!,
@@ -129,9 +126,7 @@ test('a path belongs to the root with the longest folder that holds it, matched 
   expect(statusFor(nested, '/elsewhere/a.ts', NOW)).toEqual({ lane: null, presence: null });
 });
 
-// Medium tier. Catches: the after-line marker on a write whose line is unknown, a stale count, and
-// the lane monogram missing from it.
-test('the marker names the lane and the seconds since the write, and needs a known line', () => {
+test('Medium: the marker names the lane and the seconds since the write, and needs a known line (bug: the after-line marker on a write whose line is unknown, a stale count, and the lane monogram missing from it)', () => {
   expect(markerFor(file([editing(2, 109)]), FE_PICKER, NOW)).toEqual({
     line: 109,
     text: '✎ FE editing · 2s',
@@ -139,9 +134,7 @@ test('the marker names the lane and the seconds since the write, and needs a kno
   expect(markerFor(file([editing(2, null)]), FE_PICKER, NOW)).toBeNull();
 });
 
-// Medium tier. Catches: a locked root saying "Saves to", an unlocked one saying it is read-only (the
-// owner would type into the wrong worktree), and the presence item naming the wrong lane or kind.
-test('the status bar says where saves land, whether the root is read-only, and who is in the file', () => {
+test('Medium: the status bar says where saves land, whether the root is read-only, and who is in the file (bug: a locked root saying "Saves to", an unlocked one saying it is read-only (the owner would type into the wrong worktree), and the presence item naming the wrong lane or kind)', () => {
   const entry = editing(2);
   expect(statusFor(file([entry]), FE_PICKER, NOW)).toMatchObject({
     lane: { text: 'Focused: FE · read-only', colour: '#5b8def' },
@@ -156,9 +149,7 @@ test('the status bar says where saves land, whether the root is read-only, and w
   });
 });
 
-// Medium tier. Catches: no dot on the folders above a file with presence, a dot kept after the entry
-// runs out, and a dot for a sibling folder whose name merely starts the same.
-test('folders above a live file get a dot, in the strongest colour, and touchedPaths names them', () => {
+test('Medium: folders above a live file get a dot, in the strongest colour, and touchedPaths names them (bug: no dot on the folders above a file with presence, a dot kept after the entry runs out, and a dot for a sibling folder whose name merely starts the same)', () => {
   const live = file([reading(1), editing(2)]);
   expect(dotFor(live, '/w/fe/client', NOW)).toMatchObject({ badge: '•', colour: '#3ecf8e' });
   expect(dotFor(live, '/w/fe', NOW)).not.toBeNull();
@@ -170,24 +161,24 @@ test('folders above a live file get a dot, in the strongest colour, and touchedP
   expect(touchedPaths(live, file([]))).toContain(FE_PICKER);
 });
 
-// Medium tier. Catches: the tick running on after the last entry has gone, or stopping before it.
-test('the next expiry is the soonest hold left, and none when nothing is live', () => {
+test('Medium: the next expiry is the soonest hold left, and none when nothing is live (bug: the tick running on after the last entry has gone, or stopping before it)', () => {
   expect(nextExpiryIn(file([editing(2), reading(1)]), NOW)).toBe(7000);
   expect(nextExpiryIn(file([editing(20)]), NOW)).toBeNull();
 });
 
-// High tier (untrusted file text). Catches: a half-written or foreign file crashing the extension
-// host or, worse, showing as an empty list of presence instead of "paused".
 test.each([
   ['', 'not valid JSON'],
   ['{', 'not valid JSON'],
   ['{"version":2,"roots":[],"presence":[]}', 'does not match its contract'],
   ['{"version":1,"roots":[{"folder":"relative"}],"presence":[]}', 'does not match its contract'],
-])('a bad presence file %p is reported as paused with its problem', (text, problem) => {
-  const snapshot = parsePresenceFile(text);
-  expect(snapshot.ok).toBe(false);
-  expect(snapshot.ok ? '' : snapshot.problem).toContain(problem);
-});
+])(
+  'High: a bad presence file %p is reported as paused with its problem (bug: a half-written or foreign file crashing the extension host or, worse, showing as an empty list of presence instead of "paused")',
+  (text, problem) => {
+    const snapshot = parsePresenceFile(text);
+    expect(snapshot.ok).toBe(false);
+    expect(snapshot.ok ? '' : snapshot.problem).toContain(problem);
+  },
+);
 
 test('a good presence file parses to itself', () => {
   const good = file([editing(2)]);

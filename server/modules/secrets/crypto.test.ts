@@ -20,9 +20,6 @@ const flipByte = (buffer: Buffer, index: number): Buffer => {
 };
 
 describe('reading SECRETS_ENCRYPTION_KEY', () => {
-  // Bug caught: a key of the wrong size or alphabet accepted (a short key, standard base64 with
-  // padding, a 33-byte key, a non-canonical last character that decodes to the same bytes as
-  // another string), or the key's text echoed into the message that goes to the log.
   const valid = rawKey();
   test.each([
     ['unset', undefined, 'is not set'],
@@ -34,28 +31,27 @@ describe('reading SECRETS_ENCRYPTION_KEY', () => {
     ['33 bytes', Buffer.alloc(33, 1).toString('base64url'), 'is malformed'],
     // 32 zero bytes are 42 A's and a final A; a final B sets a spare bit and decodes the same
     ['a non-canonical last character', `${'A'.repeat(42)}B`, 'is malformed'],
-  ])('%s is refused', (_name, raw, why) => {
-    let message = '';
-    try {
-      parseKey(raw);
-    } catch (error) {
-      message = error instanceof Error ? error.message : '';
-    }
-    expect(message).toContain(`SECRETS_ENCRYPTION_KEY ${why}`);
-    if (raw !== undefined && raw !== '') expect(message).not.toContain(raw);
-  });
+  ])(
+    "High: %s is refused (bug: a key of the wrong size or alphabet accepted (a short key, standard base64 with padding, a 33-byte key, a non-canonical last character that decodes to the same bytes as another string), or the key's text echoed into the message that goes to the log)",
+    (_name, raw, why) => {
+      let message = '';
+      try {
+        parseKey(raw);
+      } catch (error) {
+        message = error instanceof Error ? error.message : '';
+      }
+      expect(message).toContain(`SECRETS_ENCRYPTION_KEY ${why}`);
+      if (raw !== undefined && raw !== '') expect(message).not.toContain(raw);
+    },
+  );
 
-  // Bug caught: a key accepted but read as other bytes than it encodes (its text as UTF-8, or
-  // standard base64), so a rotation tool or a restore that decodes it properly opens nothing.
-  test('a well-formed key is read as its 32 bytes', () => {
+  test('High: a well-formed key is read as its 32 bytes (bug: a key accepted but read as other bytes than it encodes (its text as UTF-8, or standard base64), so a rotation tool or a restore that decodes it properly opens nothing)', () => {
     expect(parseKey(valid)).toEqual(Buffer.from(valid, 'base64url'));
     expect(parseKey(valid)).toHaveLength(32);
   });
 });
 
 describe('seal and open', () => {
-  // Bug caught: a value changed on the way through: line breaks of an SSH key or a PEM certificate
-  // normalized, a multi-byte character split, trailing spaces trimmed, a long value cut short.
   test.each([
     ['one line', 'sk_test_51Hq8example'],
     [
@@ -65,13 +61,14 @@ describe('seal and open', () => {
     ['unicode', 'pässwörd 🔑 秘密'],
     ['surrounding spaces', '  padded  '],
     ['the size cap', 'x'.repeat(32_768)],
-  ])('%s round-trips exactly', (_name, value) => {
-    expect(open(keyring, seal(keyring, value, binding), binding)).toBe(value);
-  });
+  ])(
+    'High: %s round-trips exactly (bug: a value changed on the way through: line breaks of an SSH key or a PEM certificate normalized, a multi-byte character split, trailing spaces trimmed, a long value cut short)',
+    (_name, value) => {
+      expect(open(keyring, seal(keyring, value, binding), binding)).toBe(value);
+    },
+  );
 
-  // Bug caught: a nonce reused between seals (two ciphertexts of one value would match, and GCM
-  // with a repeated nonce leaks the key stream), or a nonce of the wrong size.
-  test('every seal takes a fresh 12-byte nonce', () => {
+  test('High: every seal takes a fresh 12-byte nonce (bug: a nonce reused between seals (two ciphertexts of one value would match, and GCM with a repeated nonce leaks the key stream), or a nonce of the wrong size)', () => {
     const first = seal(keyring, 'same', binding);
     const second = seal(keyring, 'same', binding);
     expect(first.nonce).toHaveLength(12);
@@ -80,10 +77,6 @@ describe('seal and open', () => {
     expect(first.keyVersion).toBe(1);
   });
 
-  // Bug caught: anything but the right key, the untouched ciphertext and its own row opening a
-  // value: a wrong key; a changed byte of the ciphertext, the tag or the nonce; a ciphertext moved
-  // to another user's row, to another kind, or to another id; a key version the hub does not hold.
-  // Each must fail with SecretOpenError, which says nothing about the value.
   const sealed = seal(keyring, 'the value', binding);
   const tagStart = sealed.ciphertext.length - 16;
   const otherKeyring: Keyring = keyringFrom(rawKey());
@@ -112,20 +105,21 @@ describe('seal and open', () => {
     ['another kind', keyring, sealed, { ...binding, kind: 'git' }],
     ['another row', keyring, sealed, { ...binding, id: 43 }],
     ['an unknown key version', keyring, { ...sealed, keyVersion: 2 }, binding],
-  ])('%s does not open', (_name, ring, input, at) => {
-    let caught: unknown = null;
-    try {
-      open(ring, input, at);
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(SecretOpenError);
-    expect((caught as Error).message).not.toContain('the value');
-  });
+  ])(
+    "High: %s does not open (bug: anything but the right key, the untouched ciphertext and its own row opening a value: a wrong key; a changed byte of the ciphertext, the tag or the nonce; a ciphertext moved to another user's row, to another kind, or to another id; a key version the hub does not hold. Each must fail with SecretOpenError, which says nothing about the value)",
+    (_name, ring, input, at) => {
+      let caught: unknown = null;
+      try {
+        open(ring, input, at);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(SecretOpenError);
+      expect((caught as Error).message).not.toContain('the value');
+    },
+  );
 
-  // Bug caught: a rotation that cannot read rows sealed with the old key, or that keeps sealing with
-  // it: the keyring opens each row with the version it records and seals with the current one.
-  test('a keyring with two versions opens both and seals with the current one', () => {
+  test('High: a keyring with two versions opens both and seals with the current one (bug: a rotation that cannot read rows sealed with the old key, or that keeps sealing with it: the keyring opens each row with the version it records and seals with the current one)', () => {
     const oldRow = seal(keyring, 'old', binding);
     const newKey = keyringFrom(rawKey()).keys.get(1) ?? Buffer.alloc(0);
     const rotated: Keyring = {

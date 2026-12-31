@@ -7,11 +7,7 @@ import {
   LOOPBACK_HOST,
 } from './portForward';
 
-/*
- * The forward's address parts (portForward.ts). High tier (untrusted input: the host becomes part
- * of an `ssh -L` operand, so a character that ends it early would send the forward elsewhere).
- */
-describe('a forward to a host behind the server', () => {
+describe('High: a forward to a host behind the server (bug: a character in the host that ends the `ssh -L` operand early, so the forward goes elsewhere)', () => {
   test.each(['db.internal', 'db-1.eu-west-1.rds.amazonaws.com', '10.0.3.7', 'a'])(
     'takes %s as a host',
     (host) => {

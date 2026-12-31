@@ -6,9 +6,6 @@ const at = new Date('2026-11-01T07:00:00.000Z');
 const resets = 1_793_534_400;
 const resetsIso = new Date(resets * 1000).toISOString();
 
-// Bug: the CLI's fraction shown as a percent (0.34 read as 0%), its Unix seconds read as
-// milliseconds, a window the report leaves out shown as 0% instead of no limit, or a malformed
-// report stored. Tier: High (a parser of what the CLI sends).
 test.each([
   [
     'both windows, as a live run sent them',
@@ -39,9 +36,12 @@ test.each([
     { unifiedWindows: { five_hour: { utilization: 'high' }, seven_day: { utilization: 0.1 } } },
     { fiveHour: null, sevenDay: { percent: 10, resetsAt: null } },
   ],
-])('planLimitsOf: %s', (_, info, windows) => {
-  expect(planLimitsOf(info, at)).toEqual({ ...windows, measuredAt: at.toISOString() });
-});
+])(
+  "High: planLimitsOf: %s (bug: the CLI's fraction shown as a percent (0.34 read as 0%), its Unix seconds read as milliseconds, a window the report leaves out shown as 0% instead of no limit, or a malformed report stored)",
+  (_, info, windows) => {
+    expect(planLimitsOf(info, at)).toEqual({ ...windows, measuredAt: at.toISOString() });
+  },
+);
 
 test.each([
   ['no unifiedWindows (an older CLI)', { status: 'allowed', rateLimitType: 'five_hour' }],
@@ -51,9 +51,7 @@ test.each([
   expect(planLimitsOf(info, at)).toBeNull();
 });
 
-// Bug: a report with the same figures counted as new (a write and a push on every API request),
-// or a changed window counted as the same (the meter never moves). Tier: High (the change check).
-test('sameWindows compares the figures, not the time they were read', () => {
+test('High: sameWindows compares the figures, not the time they were read (bug: a report with the same figures counted as new (a write and a push on every API request), or a changed window counted as the same (the meter never moves))', () => {
   const first = planLimitsOf({ unifiedWindows: { seven_day: { utilization: 0.34 } } }, at);
   const later = planLimitsOf(
     { unifiedWindows: { seven_day: { utilization: 0.34 } } },

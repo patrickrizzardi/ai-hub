@@ -34,10 +34,7 @@ const sampling = (input: number, cacheRead: number, output: number) => ({
   output_tokens: output,
 });
 
-// Bug caught: "Largest context" over 100% in the Inbox. A request with a server-side tool loop
-// (web search) reports its top-level usage as the sum over its iterations, so the stored context
-// ran past the model's window. Tier: High (data integrity of sessions.contextTokens).
-describe('context tracker', () => {
+describe('High: context tracker (bug: "Largest context" over 100% in the Inbox. A request with a server-side tool loop (web search) reports its top-level usage as the sum over its iterations, so the stored context ran past the model\'s window)', () => {
   test('a multi-call turn stores the last call alone, never the sum of the calls', () => {
     const emitted: Array<unknown> = [];
     const tracker = createContextTracker((event) => emitted.push(event), WINDOW);
@@ -93,10 +90,7 @@ describe('context tracker', () => {
   });
 });
 
-// Bug caught: "Largest context 154%" on a Haiku 5.5 Scout. The window was decided by the alias's
-// family (haiku = 200k), but the alias moved to Haiku 5.5, which has 1M, so a 308k context read as
-// 154%. Tier: High (the window is stored beside every context).
-describe('context window of a model', () => {
+describe('High: context window of a model (bug: "Largest context 154%" on a Haiku 5.5 Scout. The window was decided by the alias\'s family (haiku = 200k), but the alias moved to Haiku 5.5, which has 1M, so a 308k context read as 154%)', () => {
   test.each([
     ['claude-haiku-5-5', 1_000_000],
     ['claude-haiku-4-5', 200_000],

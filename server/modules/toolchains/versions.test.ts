@@ -56,17 +56,6 @@ const asset = (python: string, platform: string): object => ({
 });
 
 describe("each vendor's list", () => {
-  /*
-   * Bug caught, one per row (Medium): a vendor's list misread, so a version it has is refused or
-   * one it lacks for linux x86_64 is let through (Go's entries for other platforms, Node's `files`,
-   * Rust's per-version manifest, a Python release's assets for other platforms or versions); a
-   * missing Python release tag answered as anything but not found; one GitHub call per Python
-   * version instead of one per release tag; an ffmpeg release's GPL, shared, arm64 or master
-   * builds offered as versions (each listed before the real build), a GPL-only series offered as
-   * installable, or a two-part tag (n10.0) or a tag's own build (n11.0) not offered; or a version Blender's pinned rows do not carry answered `found`
-   * because a mirror has the file (the install would then refuse a version the owner was told
-   * exists), or asked about at all.
-   */
   test.each<
     [
       string,
@@ -222,33 +211,29 @@ describe("each vendor's list", () => {
         '/blender/Blender4.5/blender-4.5.1-linux-x64.tar.xz': 0,
       },
     ],
-  ])('%s', async (_name, definitionOf, routes, found, notFound, calls) => {
-    for (const [path, route] of Object.entries(routes)) vendor.routes.set(path, route);
-    const checker = createVersionChecker();
-    const definition = definitionOf();
-    const answers: Record<string, VersionState> = {};
-    for (const version of [...found, ...notFound]) {
-      answers[version] = await checker.check(definition, version);
-    }
+  ])(
+    "Medium: %s (bug: a vendor's list misread, so a version it has is refused or one it lacks for linux x86_64 is let through (Go's entries for other platforms, Node's `files`, Rust's per-version manifest, a Python release's assets for other platforms or versions); a missing Python release tag answered as anything but not found; one GitHub call per Python version instead of one per release tag; an ffmpeg release's GPL, shared, arm64 or master builds offered as versions (each listed before the real build), a GPL-only series offered as installable, or a two-part tag (n10.0) or a tag's own build (n11.0) not offered; or a version Blender's pinned rows do not carry answered `found` because a mirror has the file (the install would then refuse a version the owner was told exists), or asked about at all)",
+    async (_name, definitionOf, routes, found, notFound, calls) => {
+      for (const [path, route] of Object.entries(routes)) vendor.routes.set(path, route);
+      const checker = createVersionChecker();
+      const definition = definitionOf();
+      const answers: Record<string, VersionState> = {};
+      for (const version of [...found, ...notFound]) {
+        answers[version] = await checker.check(definition, version);
+      }
 
-    expect(answers).toEqual(
-      Object.fromEntries([
-        ...found.map((version) => [version, 'found']),
-        ...notFound.map((version) => [version, 'notFound']),
-      ]),
-    );
-    for (const [path, count] of Object.entries(calls)) expect(vendor.hits(path)).toBe(count);
-  });
+      expect(answers).toEqual(
+        Object.fromEntries([
+          ...found.map((version) => [version, 'found']),
+          ...notFound.map((version) => [version, 'notFound']),
+        ]),
+      );
+      for (const [path, count] of Object.entries(calls)) expect(vendor.hits(path)).toBe(count);
+    },
+  );
 });
 
 describe('an answer that cannot be read', () => {
-  /*
-   * Bug caught, one per row (Medium): GitHub's rate limit (403 with no calls left), a 429 or a 5xx
-   * answered as not found, so a good version is refused while the vendor is busy; a vendor that
-   * never answers hanging the settings update; a redirect to a host the definition does not list
-   * followed; a body that is not JSON taken as an empty list; or any of these kept, so the next
-   * check does not ask again.
-   */
   test.each<[string, Route]>([
     [
       "GitHub's rate limit",
@@ -267,24 +252,24 @@ describe('an answer that cannot be read', () => {
         new Response(null, { status: 302, headers: { location: `${stranger.origin}${RELEASE}` } }),
     ],
     ['a body that is not JSON', () => new Response('<html>')],
-  ])('%s is unverified and not kept', async (_name, route) => {
-    vendor.routes.set(RELEASE, route);
-    stranger.routes.set(RELEASE, () =>
-      Response.json({ assets: [asset('3.13.9', 'x86_64-unknown-linux-gnu')] }),
-    );
-    const checker = createVersionChecker({ timeoutMs: 50 });
+  ])(
+    "Medium: %s is unverified and not kept (bug: GitHub's rate limit (403 with no calls left), a 429 or a 5xx answered as not found, so a good version is refused while the vendor is busy; a vendor that never answers hanging the settings update; a redirect to a host the definition does not list followed; a body that is not JSON taken as an empty list; or any of these kept, so the next check does not ask again)",
+    async (_name, route) => {
+      vendor.routes.set(RELEASE, route);
+      stranger.routes.set(RELEASE, () =>
+        Response.json({ assets: [asset('3.13.9', 'x86_64-unknown-linux-gnu')] }),
+      );
+      const checker = createVersionChecker({ timeoutMs: 50 });
 
-    expect(await checker.check(pythonOf(), '3.13.9+20260101')).toBe('unverified');
-    expect(await checker.check(pythonOf(), '3.13.9+20260101')).toBe('unverified');
-    expect(vendor.hits(RELEASE)).toBe(2);
-    expect(stranger.seen).toEqual([]);
-  });
+      expect(await checker.check(pythonOf(), '3.13.9+20260101')).toBe('unverified');
+      expect(await checker.check(pythonOf(), '3.13.9+20260101')).toBe('unverified');
+      expect(vendor.hits(RELEASE)).toBe(2);
+      expect(stranger.seen).toEqual([]);
+    },
+  );
 });
 
-// Bug caught (Medium): a not-found answer kept past a minute, so a version released just now is
-// refused for ten; or found answers and lists not kept at all, so every keystroke in the dialog is
-// a call to the vendor.
-test('a found version is kept 10 minutes, and an answer that lacks one 1 minute', async () => {
+test('Medium: a found version is kept 10 minutes, and an answer that lacks one 1 minute (bug: a not-found answer kept past a minute, so a version released just now is refused for ten; or found answers and lists not kept at all, so every keystroke in the dialog is a call to the vendor)', async () => {
   let at = 0;
   let listed = ['v26.13.0'];
   vendor.routes.set('/dist/index.json', () =>

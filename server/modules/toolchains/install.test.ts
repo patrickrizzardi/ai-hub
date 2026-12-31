@@ -265,14 +265,6 @@ const withStalledTool = async (
 };
 
 describe('a good install', () => {
-  /*
-   * Bug caught, one per row (High): a vendor's checksum format or archive layout misread (the
-   * wrong line of a sums file, Go's JSON entry for another platform, a Python asset's encoded `+`),
-   * a redirect the definition lists not followed, Rust's components not merged into one prefix or
-   * their install.sh, components file and manifest.in left in it, a tree left writable, or a pin
-   * that does not record what was verified or how much disk the install takes (the settings page
-   * sums the pins, and an empty size reads as a free install).
-   */
   test.each<[string, () => ToolchainDefinition, string, () => void, Array<string>, Array<string>]>([
     [
       'Node from SHASUMS256.txt',
@@ -326,36 +318,33 @@ describe('a good install', () => {
       ['bin/python3.13', 'bin/python3', 'lib/python3.13/os.py'],
       [],
     ],
-  ])('%s', async (_name, definitionOf, version, serve, present, absent) => {
-    serve();
-    const definition = definitionOf();
-    const installed = await createInstaller({ root }).install(definition, version);
+  ])(
+    "High: %s (bug: a vendor's checksum format or archive layout misread (the wrong line of a sums file, Go's JSON entry for another platform, a Python asset's encoded `+`), a redirect the definition lists not followed, Rust's components not merged into one prefix or their install.sh, components file and manifest.in left in it, a tree left writable, or a pin that does not record what was verified or how much disk the install takes (the settings page sums the pins, and an empty size reads as a free install))",
+    async (_name, definitionOf, version, serve, present, absent) => {
+      serve();
+      const definition = definitionOf();
+      const installed = await createInstaller({ root }).install(definition, version);
 
-    expect(installed.path).toBe(installPath(root, definition.name, version));
-    for (const path of present) expect(existsSync(join(installed.path, path))).toBe(true);
-    for (const path of absent) expect(existsSync(join(installed.path, path))).toBe(false);
-    expect(lstatSync(installed.path).mode & 0o777).toBe(0o555);
-    expect(lstatSync(join(installed.path, present[0] ?? '')).mode & 0o222).toBe(0);
-    const again = createInstaller({ root }).installed(definition, version);
-    expect(again?.pin).toEqual(installed.pin);
-    expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 6 : 1);
-    for (const archive of installed.pin.archives) {
-      expect(archive.algorithm).toBe('sha256');
-      expect(archive.digest).toMatch(/^[0-9a-f]{64}$/);
-    }
-    // at least one block per file the row lists
-    expect(installed.pin.diskBytes).toBeGreaterThanOrEqual(present.length * 512);
-    expect(stagingEntries()).toEqual([]);
-  });
+      expect(installed.path).toBe(installPath(root, definition.name, version));
+      for (const path of present) expect(existsSync(join(installed.path, path))).toBe(true);
+      for (const path of absent) expect(existsSync(join(installed.path, path))).toBe(false);
+      expect(lstatSync(installed.path).mode & 0o777).toBe(0o555);
+      expect(lstatSync(join(installed.path, present[0] ?? '')).mode & 0o222).toBe(0);
+      const again = createInstaller({ root }).installed(definition, version);
+      expect(again?.pin).toEqual(installed.pin);
+      expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 6 : 1);
+      for (const archive of installed.pin.archives) {
+        expect(archive.algorithm).toBe('sha256');
+        expect(archive.digest).toMatch(/^[0-9a-f]{64}$/);
+      }
+      // at least one block per file the row lists
+      expect(installed.pin.diskBytes).toBeGreaterThanOrEqual(present.length * 512);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 });
 
 describe('an install made before its definition carried another archive', () => {
-  // Bug caught (High, data integrity of the cache): a Rust install made before sccache, or before
-  // clippy and rustfmt, were carried stays without them for good, since an install in the cache is
-  // answered as it is, so an existing project never gets them until the owner removes the files.
-  // Each row is an install as an earlier hub shipped it: the archive indexes it held (the release
-  // lists rustc, cargo, rust-std, clippy, rustfmt, sccache), and the archive whose route then serves
-  // bytes its .sha256 does not name.
   test.each<[string, number[], string]>([
     [
       'before sccache: rustc, cargo and rust-std only',
@@ -368,7 +357,7 @@ describe('an install made before its definition carried another archive', () => 
       '/dist/rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.gz',
     ],
   ])(
-    'gains the missing archives in place, verified, pinned and read-only, and a bad digest leaves it as it was, %s',
+    'High: gains the missing archives in place, verified, pinned and read-only, and a bad digest leaves it as it was, %s (bug: a Rust install made before sccache, or before clippy and rustfmt, were carried stays without them for good, since an install in the cache is answered as it is, so an existing project never gets them until the owner removes the files. Each row is an install as an earlier hub shipped it: the archive indexes it held (the release lists rustc, cargo, rust-std, clippy, rustfmt, sccache), and the archive whose route then serves bytes its .sha256 does not name)',
     async (_name, held, tamperedRoute) => {
       serveRust('1.99.1');
       const completing = rustOf();
@@ -416,10 +405,7 @@ describe('an install made before its definition carried another archive', () => 
   );
 });
 
-// Bug caught (High, data integrity of the cache): archives that collide when merged left the first
-// one's files in the install with no pin entry, so every later launch refused them as already there
-// and the install could never gain clippy or rustfmt.
-test('a merge that fails midway takes back what it merged, so the next launch can complete', async () => {
+test("High: a merge that fails midway takes back what it merged, so the next launch can complete (bug: archives that collide when merged left the first one's files in the install with no pin entry, so every later launch refused them as already there and the install could never gain clippy or rustfmt)", async () => {
   serveRust('1.99.1');
   const completing = rustOf();
   const { requires: _requires, ...withoutRequires } = completing;
@@ -448,13 +434,6 @@ test('a merge that fails midway takes back what it merged, so the next launch ca
 });
 
 describe('an unverifiable download', () => {
-  /*
-   * Bug caught, one per row (High): an archive installed although its hash differs from the
-   * vendor's (a tampered or corrupt download runs in every sandbox), installed or even downloaded
-   * when the vendor publishes no checksum for it, or installed at a length other than the vendor
-   * lists; and any of them leaving a folder at the install's path or in staging, or failing under
-   * a code that does not say which (the settings page names a checksum mismatch apart).
-   */
   test.each<[string, () => ToolchainDefinition, string, () => void, string, ToolchainsErrorCode]>([
     [
       'a checksum that does not match',
@@ -491,24 +470,25 @@ describe('an unverifiable download', () => {
       'go.dev lists',
       'unverifiable',
     ],
-  ])('%s refuses and leaves nothing', async (_name, definitionOf, version, serve, says, code) => {
-    serve();
-    const definition = definitionOf();
-    const error = await refusal(createInstaller({ root }).install(definition, version));
+  ])(
+    "High: %s refuses and leaves nothing (bug: an archive installed although its hash differs from the vendor's (a tampered or corrupt download runs in every sandbox), installed or even downloaded when the vendor publishes no checksum for it, or installed at a length other than the vendor lists; and any of them leaving a folder at the install's path or in staging, or failing under a code that does not say which (the settings page names a checksum mismatch apart))",
+    async (_name, definitionOf, version, serve, says, code) => {
+      serve();
+      const definition = definitionOf();
+      const error = await refusal(createInstaller({ root }).install(definition, version));
 
-    expect(error.code).toBe(code);
-    expect(error.message).toContain(says);
-    expect(existsSync(installPath(root, definition.name, version))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
-    if (says === 'publishes no sha256') {
-      expect(vendor.hits('/dist/v1.2.3/node-v1.2.3-linux-x64.tar.gz')).toBe(0);
-    }
-  });
+      expect(error.code).toBe(code);
+      expect(error.message).toContain(says);
+      expect(existsSync(installPath(root, definition.name, version))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+      if (says === 'publishes no sha256') {
+        expect(vendor.hits('/dist/v1.2.3/node-v1.2.3-linux-x64.tar.gz')).toBe(0);
+      }
+    },
+  );
 });
 
-// Bug caught (High): a redirect to a host the definition does not list followed, so whoever
-// answers for a vendor's host can serve the archive from anywhere.
-test('a redirect to a host the definition does not list refuses', async () => {
+test("High: a redirect to a host the definition does not list refuses (bug: a redirect to a host the definition does not list followed, so whoever answers for a vendor's host can serve the archive from anywhere)", async () => {
   serveGo('1.27.3', tarball('go', { 'bin/go': '#!go' }), { to: stranger });
   const error = await refusal(createInstaller({ root }).install(goOf(), '1.27.3'));
 
@@ -520,17 +500,6 @@ test('a redirect to a host the definition does not list refuses', async () => {
 });
 
 describe('a hostile archive', () => {
-  /*
-   * Bug caught, one per row (High): a tree that holds something an agent's sandbox or the hub's
-   * container must never see from a download installed, or any of it left behind: a member that
-   * climbs out of the folder with `..`; a symlink that is absolute, that climbs out, or that climbs
-   * out only by following another symlink (`d -> .` then `e -> d/..`, whose own text stays inside,
-   * so a check of the link's text alone passes it); a fifo; a setuid, a setgid or a world-writable
-   * file (tar strips all three unless told to keep the archive's modes, so the archive would pass
-   * silently); an archive's own .install.json standing in for the hub's pin; a folder the hub
-   * cannot list, failing as a raw EACCES that names the staging folder instead of a refusal; a
-   * hard link, whose other name the freeze would chmod wherever it is.
-   */
   test.each<[string, Record<string, Entry>, Record<string, string>, string]>([
     [
       'a member that climbs out with ..',
@@ -588,43 +557,42 @@ describe('a hostile archive', () => {
       {},
       'lib/twin is a hard link (one file with 2 names)',
     ],
-  ])('%s refuses and leaves nothing', async (_name, entries, rename, says) => {
-    serveNode(
-      '1.2.3',
-      tarball('node-v1.2.3-linux-x64', { 'bin/node': '#!node', ...entries }, rename),
-    );
-    const error = await refusal(createInstaller({ root }).install(nodeOf(), '1.2.3'));
+  ])(
+    "High: %s refuses and leaves nothing (bug: a tree that holds something an agent's sandbox or the hub's container must never see from a download installed, or any of it left behind: a member that climbs out of the folder with `..`; a symlink that is absolute, that climbs out, or that climbs out only by following another symlink (`d -> .` then `e -> d/..`, whose own text stays inside, so a check of the link's text alone passes it); a fifo; a setuid, a setgid or a world-writable file (tar strips all three unless told to keep the archive's modes, so the archive would pass silently); an archive's own .install.json standing in for the hub's pin; a folder the hub cannot list, failing as a raw EACCES that names the staging folder instead of a refusal; a hard link, whose other name the freeze would chmod wherever it is)",
+    async (_name, entries, rename, says) => {
+      serveNode(
+        '1.2.3',
+        tarball('node-v1.2.3-linux-x64', { 'bin/node': '#!node', ...entries }, rename),
+      );
+      const error = await refusal(createInstaller({ root }).install(nodeOf(), '1.2.3'));
 
-    expect(error.code).toBe('archiveRefused');
-    expect(error.message).toContain(says);
-    expect(error.message).not.toContain(root);
-    expect(existsSync(installPath(root, 'node', '1.2.3'))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
-  });
+      expect(error.code).toBe('archiveRefused');
+      expect(error.message).toContain(says);
+      expect(error.message).not.toContain(root);
+      expect(existsSync(installPath(root, 'node', '1.2.3'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 });
 
-/*
- * Bug caught, one per row (High): an unpack that runs past its time or its byte cap left running,
- * so a gzip bomb fills the shared volume or a stalled tar holds the install's lock for good, or
- * stopped with tar still writing into a staging folder that is being deleted. The stall is a
- * stand-in tar that never finishes (the tests below); the byte cap's row lowers its limit, so it
- * writes little: 1 MiB of zeros gzips to about a kilobyte.
- */
 test.each<[string, UnpackLimits, string]>([
   [
     'an unpack past its byte cap',
     { ...UNPACK_LIMITS, floorBytes: 0 },
     'bytes, 10 times its download; tar was stopped',
   ],
-])('%s refuses and leaves nothing', async (_name, unpackLimits, says) => {
-  serveNode('1.2.3', nodeArchive('1.2.3', { 'lib/zeros': '\0'.repeat(1024 * 1024) }));
-  const error = await refusal(createInstaller({ root, unpackLimits }).install(nodeOf(), '1.2.3'));
+])(
+  "High: %s refuses and leaves nothing (bug: an unpack that runs past its time or its byte cap left running, so a gzip bomb fills the shared volume or a stalled tar holds the install's lock for good, or stopped with tar still writing into a staging folder that is being deleted. The stall is a stand-in tar that never finishes (the tests below); the byte cap's row lowers its limit, so it writes little: 1 MiB of zeros gzips to about a kilobyte)",
+  async (_name, unpackLimits, says) => {
+    serveNode('1.2.3', nodeArchive('1.2.3', { 'lib/zeros': '\0'.repeat(1024 * 1024) }));
+    const error = await refusal(createInstaller({ root, unpackLimits }).install(nodeOf(), '1.2.3'));
 
-  expect(error.code).toBe('archiveRefused');
-  expect(error.message).toContain(says);
-  expect(existsSync(installPath(root, 'node', '1.2.3'))).toBe(false);
-  expect(stagingEntries()).toEqual([]);
-});
+    expect(error.code).toBe('archiveRefused');
+    expect(error.message).toContain(says);
+    expect(existsSync(installPath(root, 'node', '1.2.3'))).toBe(false);
+    expect(stagingEntries()).toEqual([]);
+  },
+);
 
 test('a tar that never finishes is killed at the unpack time limit and leaves nothing', async () => {
   serveNode('1.2.3', nodeArchive('1.2.3', { 'lib/zeros': '\0'.repeat(1024) }));
@@ -641,17 +609,6 @@ test('a tar that never finishes is killed at the unpack time limit and leaves no
 });
 
 describe('a hostile release of several archives', () => {
-  /*
-   * Bug caught, one per row (High): an archive written through a link an earlier archive of the
-   * same release left, so a hostile or intercepted release writes anywhere the hub may (its
-   * checksums come from the same host, so they prove integrity, not authenticity). tar guards only
-   * links it made in the same run, and a check that runs after every archive is in comes after the
-   * write. One row per step that stops it: the check of each archive's own folder before anything
-   * else unpacks (a link out, then a write through it: the reproduction a reviewer ran); the merge,
-   * which must not write through a link that only leads out once the archives are side by side
-   * (`a -> .` in one, `b -> a/../..` in the next, nothing to follow in its own folder); and the check
-   * of the merged whole, which must refuse that link even when nothing writes through it.
-   */
   let outside: string;
 
   beforeEach(() => {
@@ -689,21 +646,22 @@ describe('a hostile release of several archives', () => {
       () => ({ rustc: { a: { link: '.' } }, cargo: { b: { link: outOfTree() } } }),
       'b is a symlink that leads outside the install',
     ],
-  ])('%s refuses and writes nothing outside', async (_name, extra, says) => {
-    serveRust('1.99.1', extra());
-    const error = await refusal(createInstaller({ root }).install(rustOf(), '1.99.1'));
+  ])(
+    "High: %s refuses and writes nothing outside (bug: an archive written through a link an earlier archive of the same release left, so a hostile or intercepted release writes anywhere the hub may (its checksums come from the same host, so they prove integrity, not authenticity). tar guards only links it made in the same run, and a check that runs after every archive is in comes after the write. One row per step that stops it: the check of each archive's own folder before anything else unpacks (a link out, then a write through it: the reproduction a reviewer ran); the merge, which must not write through a link that only leads out once the archives are side by side (`a -> .` in one, `b -> a/../..` in the next, nothing to follow in its own folder); and the check of the merged whole, which must refuse that link even when nothing writes through it)",
+    async (_name, extra, says) => {
+      serveRust('1.99.1', extra());
+      const error = await refusal(createInstaller({ root }).install(rustOf(), '1.99.1'));
 
-    expect(error.code).toBe('archiveRefused');
-    expect(error.message).toContain(says);
-    expect(readdirSync(outside)).toEqual([]);
-    expect(existsSync(installPath(root, 'rust', '1.99.1'))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
-  });
+      expect(error.code).toBe('archiveRefused');
+      expect(error.message).toContain(says);
+      expect(readdirSync(outside)).toEqual([]);
+      expect(existsSync(installPath(root, 'rust', '1.99.1'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 });
 
-// Bug caught (High): two first uses of one version downloading and unpacking it twice, racing
-// each other's rename; or an install already in place downloaded again.
-test('two installs of one version share one download, and a third downloads nothing', async () => {
+test("High: two installs of one version share one download, and a third downloads nothing (bug: two first uses of one version downloading and unpacking it twice, racing each other's rename; or an install already in place downloaded again)", async () => {
   const path = serveNode('1.2.3', nodeArchive('1.2.3', {}));
   const installer = createInstaller({ root });
   const [first, second] = await Promise.all([
@@ -718,10 +676,7 @@ test('two installs of one version share one download, and a third downloads noth
   expect(stagingEntries()).toEqual([]);
 });
 
-// Bug caught (High): an install a crash interrupted left in staging for good, filling the volume,
-// or a read-only folder in it (an archive's 0555 folder) stopping the sweep; or the sweep reaching
-// an install.
-test('the sweep deletes leftover staging folders, read-only ones too, and no install', async () => {
+test("High: the sweep deletes leftover staging folders, read-only ones too, and no install (bug: an install a crash interrupted left in staging for good, filling the volume, or a read-only folder in it (an archive's 0555 folder) stopping the sweep; or the sweep reaching an install)", async () => {
   serveNode('1.2.3', nodeArchive('1.2.3', {}));
   const installer = createInstaller({ root });
   const installed = await installer.install(nodeOf(), '1.2.3');
@@ -735,9 +690,7 @@ test('the sweep deletes leftover staging folders, read-only ones too, and no ins
   expect(installer.installed(nodeOf(), '1.2.3')?.path).toBe(installed.path);
 });
 
-// Bug caught (High): a removal that cannot delete the read-only install, deletes another version,
-// or leaves the removed tree in staging.
-test('removing a version deletes that version only', async () => {
+test('High: removing a version deletes that version only (bug: a removal that cannot delete the read-only install, deletes another version, or leaves the removed tree in staging)', async () => {
   serveNode('1.2.3', nodeArchive('1.2.3', {}));
   serveNode('1.2.4', nodeArchive('1.2.4', {}));
   const installer = createInstaller({ root });
@@ -863,12 +816,7 @@ const servePlaywright = ({
   });
 };
 
-// Bug caught (High): the kit assembled wrong, so every sandbox that picks Playwright gets a
-// browser Playwright cannot find (it looks for chromium_headless_shell-<revision>/chrome-headless-shell-linux64
-// under PLAYWRIGHT_BROWSERS_PATH), fonts fonts.conf does not reach, a launcher that is not
-// executable, a zip member outside the font folder unpacked, or a pin that does not say which
-// digest each archive matched (sha512 for npm's tarball, sha256 for the others).
-test('Playwright installs as one tree: core, browser where Playwright looks, fonts, launcher', async () => {
+test("High: Playwright installs as one tree: core, browser where Playwright looks, fonts, launcher (bug: the kit assembled wrong, so every sandbox that picks Playwright gets a browser Playwright cannot find (it looks for chromium_headless_shell-<revision>/chrome-headless-shell-linux64 under PLAYWRIGHT_BROWSERS_PATH), fonts fonts.conf does not reach, a launcher that is not executable, a zip member outside the font folder unpacked, or a pin that does not say which digest each archive matched (sha512 for npm's tarball, sha256 for the others))", async () => {
   const definition = servePlaywright();
   const installed = await createInstaller({ root }).install(definition, '1.65.0');
   const at = (path: string): string => join(installed.path, path);
@@ -929,10 +877,7 @@ test('High: a Playwright kit installed before ffmpeg is completed with it, so no
   expect(after.pin.archives).toHaveLength(5);
 });
 
-// Bug caught (High): a pin written before sha512 existed (`sha256` where the new one has
-// `algorithm` and `digest`) no longer read, so every install already in the cache fails as
-// notHubInstall and every project that picks one stops launching with it.
-test('an install whose pin was written before sha512 archives is still an install', async () => {
+test('High: an install whose pin was written before sha512 archives is still an install (bug: a pin written before sha512 existed (`sha256` where the new one has `algorithm` and `digest`) no longer read, so every install already in the cache fails as notHubInstall and every project that picks one stops launching with it)', async () => {
   serveNode('1.2.3', nodeArchive('1.2.3', {}));
   const installer = createInstaller({ root });
   const installed = await installer.install(nodeOf(), '1.2.3');
@@ -951,14 +896,6 @@ test('an install whose pin was written before sha512 archives is still an instal
 });
 
 describe('a Playwright release that cannot be verified', () => {
-  /*
-   * Bug caught, one per row (High): the kit installed, or even downloaded, although one of its
-   * pieces cannot be shown to be what its vendor published: the npm tarball when the registry's
-   * sha512 is not its (or lists none, or one of the wrong length), the browser zip when the
-   * definition's pinned sha256 (or one of the wrong digit count) or length is not its (Google
-   * publishes no checksum for it, so the pin is all there is), or a version the definition holds no pin for, which the registry would still
-   * serve; and any of them leaving a folder at the install's path or in staging.
-   */
   test.each<[string, () => ToolchainDefinition, string, string, ToolchainsErrorCode]>([
     [
       "a registry sha512 that is not the tarball's",
@@ -1016,31 +953,24 @@ describe('a Playwright release that cannot be verified', () => {
       'carries no Playwright 1.64.0',
       'versionNotFound',
     ],
-  ])('%s refuses and leaves nothing', async (_name, definitionOf, version, says, code) => {
-    const definition = definitionOf();
-    const error = await refusal(createInstaller({ root }).install(definition, version));
+  ])(
+    "High: %s refuses and leaves nothing (bug: the kit installed, or even downloaded, although one of its pieces cannot be shown to be what its vendor published: the npm tarball when the registry's sha512 is not its (or lists none, or one of the wrong length), the browser zip when the definition's pinned sha256 (or one of the wrong digit count) or length is not its (Google publishes no checksum for it, so the pin is all there is), or a version the definition holds no pin for, which the registry would still serve; and any of them leaving a folder at the install's path or in staging)",
+    async (_name, definitionOf, version, says, code) => {
+      const definition = definitionOf();
+      const error = await refusal(createInstaller({ root }).install(definition, version));
 
-    expect(error.code).toBe(code);
-    expect(error.message).toContain(says);
-    expect(existsSync(installPath(root, 'playwright', version))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
-    if (says === 'publishes no sha512' || code === 'versionNotFound') {
-      expect(vendor.hits('/playwright-core/-/playwright-core-1.65.0.tgz')).toBe(0);
-    }
-  });
+      expect(error.code).toBe(code);
+      expect(error.message).toContain(says);
+      expect(existsSync(installPath(root, 'playwright', version))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+      if (says === 'publishes no sha512' || code === 'versionNotFound') {
+        expect(vendor.hits('/playwright-core/-/playwright-core-1.65.0.tgz')).toBe(0);
+      }
+    },
+  );
 });
 
 describe('a hostile zip', () => {
-  /*
-   * Bug caught, one per row (High): the hub's own zip reader (zip.ts), which has no tar behind it,
-   * installing what a zip can say that no checksum catches when the zip is a vendor's to change
-   * (the pin proves integrity, not authenticity): a name that climbs out of the folder or is
-   * absolute, a symlink (a zip holds files only), a setuid file (the mode is kept so the tree walk
-   * can see it), a path twice (the second silently replacing the first), a file longer than its
-   * header says (a bomb under a small declared size), a file whose CRC-32 is not its header's, and
-   * a zip that unpacks to more than its cap. Each leaves nothing at the install's path or in
-   * staging.
-   */
   const big = '\0'.repeat(1024 * 1024);
   // a row's last cell is its unpack limits, null for the real ones (bun passes a row's missing cells a done callback)
   test.each<[string, Array<[string, ZipItem]>, string, UnpackLimits | null]>([
@@ -1085,21 +1015,24 @@ describe('a hostile zip', () => {
       'unpacks to more than',
       { ...UNPACK_LIMITS, floorBytes: 0 },
     ],
-  ])('%s refuses and leaves nothing', async (_name, items, says, unpackLimits) => {
-    const definition = servePlaywright({ shell: zipball(items) });
-    const error = await refusal(
-      createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
-        definition,
-        '1.65.0',
-      ),
-    );
+  ])(
+    "High: %s refuses and leaves nothing (bug: the hub's own zip reader (zip.ts), which has no tar behind it, installing what a zip can say that no checksum catches when the zip is a vendor's to change (the pin proves integrity, not authenticity): a name that climbs out of the folder or is absolute, a symlink (a zip holds files only), a setuid file (the mode is kept so the tree walk can see it), a path twice (the second silently replacing the first), a file longer than its header says (a bomb under a small declared size), a file whose CRC-32 is not its header's, and a zip that unpacks to more than its cap. Each leaves nothing at the install's path or in staging)",
+    async (_name, items, says, unpackLimits) => {
+      const definition = servePlaywright({ shell: zipball(items) });
+      const error = await refusal(
+        createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
+          definition,
+          '1.65.0',
+        ),
+      );
 
-    expect(error.code).toBe('archiveRefused');
-    expect(error.message).toContain(says);
-    expect(error.message).not.toContain(root);
-    expect(existsSync(installPath(root, 'playwright', '1.65.0'))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
-  });
+      expect(error.code).toBe('archiveRefused');
+      expect(error.message).toContain(says);
+      expect(error.message).not.toContain(root);
+      expect(existsSync(installPath(root, 'playwright', '1.65.0'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 });
 
 /*
@@ -1142,10 +1075,7 @@ const withArchive = (
 });
 
 describe('a Blender .tar.xz', () => {
-  // Bug caught (High): an xz archive read as gzip, its top folder kept, or its program not at the
-  // root where binDirs `.` puts it on PATH; a pin that names the address that did not serve it; an
-  // install left writable; or the first mirror asked when the vendor's order was the definition's.
-  test('installs through the first mirror that serves it', async () => {
+  test("High: installs through the first mirror that serves it (bug: an xz archive read as gzip, its top folder kept, or its program not at the root where binDirs `.` puts it on PATH; a pin that names the address that did not serve it; an install left writable; or the first mirror asked when the vendor's order was the definition's)", async () => {
     vendor.routes.set(BLENDER_PATH, () => new Response(blenderArchive()));
     const installed = await createInstaller({ root }).install(blenderOf(blenderArchive()), '5.2.3');
 
@@ -1157,40 +1087,35 @@ describe('a Blender .tar.xz', () => {
     expect(stagingEntries()).toEqual([]);
   });
 
-  // Bug caught, one per row (High): a mirror that is down, or has not the file, failing an install
-  // another mirror could serve; a mirror that serves other bytes than the pin taking the install
-  // (or the next mirror being asked instead of refusing, which would let a hostile first mirror
-  // choose); no mirror serving it reported as anything but the vendor not answering.
   test.each<[string, boolean, boolean, ToolchainsErrorCode | null]>([
     ['the first mirror has not the file', false, true, null],
     ['the first mirror serves other bytes', true, true, 'checksumMismatch'],
     ['no mirror has the file', false, false, 'vendorFailed'],
-  ])('%s', async (_name, firstServes, secondServes, code) => {
-    const good = blenderArchive();
-    // the same length as the pin, other bytes
-    const other = Uint8Array.from(good);
-    other[other.length - 1] = (other[other.length - 1] ?? 0) ^ 0xff;
-    if (firstServes) vendor.routes.set(BLENDER_PATH, () => new Response(other));
-    if (secondServes) mirror.routes.set(BLENDER_PATH, () => new Response(good));
-    const attempt = createInstaller({ root }).install(blenderOf(good), '5.2.3');
+  ])(
+    'High: %s (bug: a mirror that is down, or has not the file, failing an install another mirror could serve; a mirror that serves other bytes than the pin taking the install (or the next mirror being asked instead of refusing, which would let a hostile first mirror choose); no mirror serving it reported as anything but the vendor not answering)',
+    async (_name, firstServes, secondServes, code) => {
+      const good = blenderArchive();
+      // the same length as the pin, other bytes
+      const other = Uint8Array.from(good);
+      other[other.length - 1] = (other[other.length - 1] ?? 0) ^ 0xff;
+      if (firstServes) vendor.routes.set(BLENDER_PATH, () => new Response(other));
+      if (secondServes) mirror.routes.set(BLENDER_PATH, () => new Response(good));
+      const attempt = createInstaller({ root }).install(blenderOf(good), '5.2.3');
 
-    if (code === null) {
-      expect((await attempt).pin.archives[0]?.url).toBe(`${mirror.origin}${BLENDER_PATH}`);
-      expect(vendor.seen).toEqual([`GET ${BLENDER_PATH}`]);
-    } else {
-      const error = await refusal(attempt);
-      expect(error.code).toBe(code);
-      expect(existsSync(installPath(root, 'blender', '5.2.3'))).toBe(false);
-      // a refused digest does not move on to the next mirror
-      if (code === 'checksumMismatch') expect(mirror.seen).toEqual([]);
-    }
-    expect(stagingEntries()).toEqual([]);
-  });
+      if (code === null) {
+        expect((await attempt).pin.archives[0]?.url).toBe(`${mirror.origin}${BLENDER_PATH}`);
+        expect(vendor.seen).toEqual([`GET ${BLENDER_PATH}`]);
+      } else {
+        const error = await refusal(attempt);
+        expect(error.code).toBe(code);
+        expect(existsSync(installPath(root, 'blender', '5.2.3'))).toBe(false);
+        // a refused digest does not move on to the next mirror
+        if (code === 'checksumMismatch') expect(mirror.seen).toEqual([]);
+      }
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 
-  // Bug caught, one per row (High): an xz stream that is damaged, cut off, or not xz at all
-  // installing whatever tar made of what reached it (a short tar can end cleanly), or leaving xz
-  // running; a bomb or a stalled unpack that only the gzip path stops; and the rule tar.gz archives
-  // are held to (a hard link) not applying because the bytes came through xz.
   test.each<[string, () => Uint8Array, UnpackLimits | null, string]>([
     ['a stream cut off', () => blenderArchive().subarray(0, 120), null, 'was refused by xz'],
     [
@@ -1211,21 +1136,24 @@ describe('a Blender .tar.xz', () => {
       null,
       'lib/twin is a hard link (one file with 2 names)',
     ],
-  ])('%s refuses and leaves nothing', async (_name, archiveOf, unpackLimits, says) => {
-    const archive = archiveOf();
-    vendor.routes.set(BLENDER_PATH, () => new Response(archive));
-    const error = await refusal(
-      createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
-        blenderOf(archive),
-        '5.2.3',
-      ),
-    );
+  ])(
+    'High: %s refuses and leaves nothing (bug: an xz stream that is damaged, cut off, or not xz at all installing whatever tar made of what reached it (a short tar can end cleanly), or leaving xz running; a bomb or a stalled unpack that only the gzip path stops; and the rule tar.gz archives are held to (a hard link) not applying because the bytes came through xz)',
+    async (_name, archiveOf, unpackLimits, says) => {
+      const archive = archiveOf();
+      vendor.routes.set(BLENDER_PATH, () => new Response(archive));
+      const error = await refusal(
+        createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
+          blenderOf(archive),
+          '5.2.3',
+        ),
+      );
 
-    expect(error.code).toBe('archiveRefused');
-    expect(error.message).toContain(says);
-    expect(existsSync(installPath(root, 'blender', '5.2.3'))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
-  });
+      expect(error.code).toBe('archiveRefused');
+      expect(error.message).toContain(says);
+      expect(existsSync(installPath(root, 'blender', '5.2.3'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 
   test('a tar that never finishes is killed at the unpack time limit, xz with it', async () => {
     const archive = blenderArchive();
@@ -1301,12 +1229,7 @@ describe('an ffmpeg release', () => {
     mirror.routes.set('/asset', () => new Response(archive));
   };
 
-  // Bug caught (High): the wrong build of a release taken (another series, the GPL or shared
-  // build, the arm64 sums line, the master build with no ffmpeg number; each listed before the real
-  // one), so a sandbox gets a
-  // different ffmpeg than the version says or an install that cannot be verified; ffplay left in
-  // (143 MB of every install); or a pin that does not record the digest of the file it installed.
-  test('installs the LGPL build of the series asked for, checked against its own sums line', async () => {
+  test('High: installs the LGPL build of the series asked for, checked against its own sums line (bug: the wrong build of a release taken (another series, the GPL or shared build, the arm64 sums line, the master build with no ffmpeg number; each listed before the real one), so a sandbox gets a different ffmpeg than the version says or an install that cannot be verified; ffplay left in (143 MB of every install); or a pin that does not record the digest of the file it installed)', async () => {
     const archive = build();
     serve(archive);
     const installed = await createInstaller({ root }).install(ffmpegOf(), `9.0.2+${FFMPEG_HOUR}`);
@@ -1321,10 +1244,6 @@ describe('an ffmpeg release', () => {
     expect(stagingEntries()).toEqual([]);
   });
 
-  // Bug caught, one per row (High, the licence): a release that lists only the GPL build of the
-  // version asked for (the first asset a loose match would take) installed as the LGPL build, so
-  // the hub ships GPL code it told the owner was LGPL; or the real build's sums line missing and the
-  // install going ahead on another file's line, or unverified.
   test.each<[string, { lgpl?: boolean; sums?: boolean }, ToolchainsErrorCode, string]>([
     ['a release with only the GPL build', { lgpl: false }, 'versionNotFound', 'has no LGPL'],
     [
@@ -1333,25 +1252,26 @@ describe('an ffmpeg release', () => {
       'unverifiable',
       'publishes no sha256',
     ],
-  ])('%s refuses before downloading anything', async (_name, listing, code, says) => {
-    serve(build(), listing);
-    const error = await refusal(
-      createInstaller({ root }).install(ffmpegOf(), `9.0.2+${FFMPEG_HOUR}`),
-    );
+  ])(
+    "High: %s refuses before downloading anything (bug: a release that lists only the GPL build of the version asked for (the first asset a loose match would take) installed as the LGPL build, so the hub ships GPL code it told the owner was LGPL; or the real build's sums line missing and the install going ahead on another file's line, or unverified)",
+    async (_name, listing, code, says) => {
+      serve(build(), listing);
+      const error = await refusal(
+        createInstaller({ root }).install(ffmpegOf(), `9.0.2+${FFMPEG_HOUR}`),
+      );
 
-    expect(error.code).toBe(code);
-    expect(error.message).toContain(says);
-    expect(vendor.hits(`${FFMPEG_RELEASE}/${FFMPEG_FILE}`)).toBe(0);
-    expect(
-      vendor.hits(`${FFMPEG_RELEASE}/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz`),
-    ).toBe(0);
-    expect(existsSync(installPath(root, 'ffmpeg', `9.0.2+${FFMPEG_HOUR}`))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
-  });
+      expect(error.code).toBe(code);
+      expect(error.message).toContain(says);
+      expect(vendor.hits(`${FFMPEG_RELEASE}/${FFMPEG_FILE}`)).toBe(0);
+      expect(
+        vendor.hits(`${FFMPEG_RELEASE}/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz`),
+      ).toBe(0);
+      expect(existsSync(installPath(root, 'ffmpeg', `9.0.2+${FFMPEG_HOUR}`))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 
-  // Bug caught (High): a version the release has no build of (another series, a release GitHub
-  // pruned) installed as a neighbouring one, or failing as a download error instead of not found.
-  test('a version the release has no build of is not found', async () => {
+  test('High: a version the release has no build of is not found (bug: a version the release has no build of (another series, a release GitHub pruned) installed as a neighbouring one, or failing as a download error instead of not found)', async () => {
     serve(build());
     const error = await refusal(
       createInstaller({ root }).install(ffmpegOf(), `9.1.0+${FFMPEG_HOUR}`),
@@ -1401,15 +1321,7 @@ const inkscapeOf = (image: Uint8Array): ToolchainDefinition => {
 };
 
 describe('an Inkscape AppImage', () => {
-  // Bug caught (High): the squashfs not unpacked at the ELF-computed offset, or the AppImage run
-  // to open it; the two absolute symlinks the builder left refusing the whole install (or being
-  // kept); the 35 hard links a squashfs holds refused, or kept as copies that double the disk
-  // total; the vendor's fonts.conf left in place of ours, so the fonts the install brings are never
-  // read, or ours naming the fonts by a path relative to it, which the AppImage's old fontconfig
-  // ignores (text drawn as nothing, exit 0; found by the end-to-end run, not by any fixture); the
-  // `inkscape` alias missing, absolute (so it breaks when the install is mounted
-  // elsewhere), or not resolving to AppRun.
-  test("unpacks whole, keeps its hard links, drops the builder's links, and gets its alias", async () => {
+  test("High: unpacks whole, keeps its hard links, drops the builder's links, and gets its alias (bug: the squashfs not unpacked at the ELF-computed offset, or the AppImage run to open it; the two absolute symlinks the builder left refusing the whole install (or being kept); the 35 hard links a squashfs holds refused, or kept as copies that double the disk total; the vendor's fonts.conf left in place of ours, so the fonts the install brings are never read, or ours naming the fonts by a path relative to it, which the AppImage's old fontconfig ignores (text drawn as nothing, exit 0; found by the end-to-end run, not by any fixture); the `inkscape` alias missing, absolute (so it breaks when the install is mounted elsewhere), or not resolving to AppRun)", async () => {
     const installed = await createInstaller({ root }).install(
       inkscapeOf(appImage(inkscapeFiles)),
       '9.9.9',
@@ -1434,14 +1346,6 @@ describe('an Inkscape AppImage', () => {
     expect(stagingEntries()).toEqual([]);
   });
 
-  // Bug caught, one per row (High): a squashfs that says what no checksum catches when the vendor
-  // is the one who changed it (the pin proves integrity, not authenticity), or a file the hub
-  // misreads: a directory entry spelled `..` written outside the folder, an absolute symlink the
-  // definition did not name for dropping, a fifo, a file that is not an AppImage, one that is not
-  // type 2, a header table that ends outside the file or at no squashfs (the offset is the one
-  // thing read from untrusted bytes before unsquashfs runs), a squashfs it can neither list nor
-  // unpack (either exit of unsquashfs), a bomb under a small download, and an
-  // unpack that stalls. Each leaves nothing at the install's path or in staging.
   const bombFiles: Record<string, Entry> = { AppRun: 'x', 'lib/zeros': zeros };
   test.each<
     [
@@ -1510,20 +1414,23 @@ describe('an Inkscape AppImage', () => {
       'unsquashfs failed',
     ],
     ['a bomb', bombFiles, {}, { ...UNPACK_LIMITS, floorBytes: 0 }, 'unpacks to more than'],
-  ])('%s refuses and leaves nothing', async (_name, entries, options, unpackLimits, says) => {
-    const error = await refusal(
-      createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
-        inkscapeOf(appImage(entries, options)),
-        '9.9.9',
-      ),
-    );
+  ])(
+    "High: %s refuses and leaves nothing (bug: a squashfs that says what no checksum catches when the vendor is the one who changed it (the pin proves integrity, not authenticity), or a file the hub misreads: a directory entry spelled `..` written outside the folder, an absolute symlink the definition did not name for dropping, a fifo, a file that is not an AppImage, one that is not type 2, a header table that ends outside the file or at no squashfs (the offset is the one thing read from untrusted bytes before unsquashfs runs), a squashfs it can neither list nor unpack (either exit of unsquashfs), a bomb under a small download, and an unpack that stalls. Each leaves nothing at the install's path or in staging)",
+    async (_name, entries, options, unpackLimits, says) => {
+      const error = await refusal(
+        createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
+          inkscapeOf(appImage(entries, options)),
+          '9.9.9',
+        ),
+      );
 
-    expect(error.code).toBe('archiveRefused');
-    expect(error.message).toContain(says);
-    expect(error.message).not.toContain(root);
-    expect(existsSync(installPath(root, 'inkscape', '9.9.9'))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
-  });
+      expect(error.code).toBe('archiveRefused');
+      expect(error.message).toContain(says);
+      expect(error.message).not.toContain(root);
+      expect(existsSync(installPath(root, 'inkscape', '9.9.9'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 
   test('an unsquashfs that never finishes is killed at the unpack time limit', async () => {
     await withStalledTool('unsquashfs', '-ll', async () => {
@@ -1541,10 +1448,7 @@ describe('an Inkscape AppImage', () => {
     });
   });
 
-  // Bug caught (High): a setuid bit in a squashfs reaching an install. unsquashfs, run as the
-  // hub's user, drops the bit when it cannot chown; as root it would keep it, and the tree check
-  // refuses it. Either way no setuid file is in an install.
-  test('a setuid file never arrives with its bit', async () => {
+  test("High: a setuid file never arrives with its bit (bug: a setuid bit in a squashfs reaching an install. unsquashfs, run as the hub's user, drops the bit when it cannot chown; as root it would keep it, and the tree check refuses it. Either way no setuid file is in an install)", async () => {
     const outcome = await createInstaller({ root })
       .install(
         inkscapeOf(appImage({ AppRun: 'x', 'bin/su': { mode: 0o4755, text: 'x' } })),
@@ -1563,11 +1467,7 @@ describe('an Inkscape AppImage', () => {
     }
   });
 
-  // Bug caught (High): a full volume under unsquashfs reported as a refused archive, so the owner
-  // is told the vendor's file is bad and not that the cache volume is full (the tar path says the
-  // latter). A full volume cannot be made here, so a stand-in `unsquashfs` first on PATH lists
-  // through the real one and fails the unpack the way a full disk does.
-  test('a full volume under unsquashfs is noDiskSpace, not a refused archive', async () => {
+  test("High: a full volume under unsquashfs is noDiskSpace, not a refused archive (bug: a full volume under unsquashfs reported as a refused archive, so the owner is told the vendor's file is bad and not that the cache volume is full (the tar path says the latter). A full volume cannot be made here, so a stand-in `unsquashfs` first on PATH lists through the real one and fails the unpack the way a full disk does)", async () => {
     const real = Bun.which('unsquashfs') ?? '/usr/bin/unsquashfs';
     const bin = mkdtempSync(join(root, 'stub-'));
     writeFileSync(
@@ -1590,9 +1490,7 @@ describe('an Inkscape AppImage', () => {
     }
   });
 
-  // Bug caught (High): an AppImage that brings the path of the alias the hub made (`bin/inkscape`)
-  // replacing it, so what `inkscape` runs is the archive's choice and not the definition's.
-  test("an archive that brings the alias's path refuses", async () => {
+  test("High: an archive that brings the alias's path refuses (bug: an AppImage that brings the path of the alias the hub made (`bin/inkscape`) replacing it, so what `inkscape` runs is the archive's choice and not the definition's)", async () => {
     const error = await refusal(
       createInstaller({ root }).install(
         inkscapeOf(appImage({ AppRun: 'x', 'bin/inkscape': { mode: 0o755, text: 'planted' } })),
@@ -1607,9 +1505,6 @@ describe('an Inkscape AppImage', () => {
 });
 
 describe('the hard link rule', () => {
-  // Bug caught, one per row (High): tree.ts letting a squashfs's hard links through by dropping the
-  // rule altogether, so a file with a name outside the tree (the freeze would chmod that file
-  // wherever it is) passes; or still refusing the links a squashfs holds between its own files.
   test.each<[string, boolean, boolean, string | null]>([
     ['both names inside, allowed', true, true, null],
     ['both names inside, not allowed', false, true, 'a.txt is a hard link (one file with 2 names)'],
@@ -1619,26 +1514,25 @@ describe('the hard link rule', () => {
       false,
       'a.txt is a hard link with a name outside the install (2 names, 1 inside)',
     ],
-  ])('%s', (_name, allowed, bothInside, says) => {
-    const work = mkdtempSync(join(root, 'links-'));
-    const tree = join(work, 'tree');
-    mkdirSync(tree);
-    writeFileSync(join(tree, 'a.txt'), 'x');
-    linkSync(join(tree, 'a.txt'), bothInside ? join(tree, 'b.txt') : join(work, 'outside.txt'));
-    const check = (): void => {
-      checkTree(tree, 'X', { ...STRICT_TREE, hardLinks: allowed });
-    };
+  ])(
+    "High: %s (bug: tree.ts letting a squashfs's hard links through by dropping the rule altogether, so a file with a name outside the tree (the freeze would chmod that file wherever it is) passes; or still refusing the links a squashfs holds between its own files)",
+    (_name, allowed, bothInside, says) => {
+      const work = mkdtempSync(join(root, 'links-'));
+      const tree = join(work, 'tree');
+      mkdirSync(tree);
+      writeFileSync(join(tree, 'a.txt'), 'x');
+      linkSync(join(tree, 'a.txt'), bothInside ? join(tree, 'b.txt') : join(work, 'outside.txt'));
+      const check = (): void => {
+        checkTree(tree, 'X', { ...STRICT_TREE, hardLinks: allowed });
+      };
 
-    if (says === null) expect(check).not.toThrow();
-    else expect(check).toThrow(says);
-  });
+      if (says === null) expect(check).not.toThrow();
+      else expect(check).toThrow(says);
+    },
+  );
 });
 
 describe('a definition that names a path outside its install', () => {
-  // Bug caught, one per row (Low: a mistake in this repository's own definition, which the brief
-  // that asked for the check names, and which fails the first install loudly): an archive unpacked into a folder outside the install, a drop
-  // that deletes outside it, or an AppImage told to strip or select inside a squashfs it unpacks
-  // whole, found at the first install instead of silently honoured.
   test.each<[string, () => ToolchainDefinition, Partial<Archive>, string]>([
     [
       'an unpack folder outside',
@@ -1658,17 +1552,20 @@ describe('a definition that names a path outside its install', () => {
       { strip: 1 },
       'strips or selects inside an AppImage',
     ],
-  ])('%s fails before anything is downloaded', async (_name, definitionOf, change, says) => {
-    const definition = withArchive(definitionOf(), change);
-    const error = await createInstaller({ root })
-      .install(definition, definition.name === 'blender' ? '5.2.3' : '9.9.9')
-      .then(
-        () => null,
-        (thrown: unknown) => thrown,
-      );
+  ])(
+    'Low: %s fails before anything is downloaded (bug: an archive unpacked into a folder outside the install, a drop that deletes outside it, or an AppImage told to strip or select inside a squashfs it unpacks whole, found at the first install instead of silently honoured)',
+    async (_name, definitionOf, change, says) => {
+      const definition = withArchive(definitionOf(), change);
+      const error = await createInstaller({ root })
+        .install(definition, definition.name === 'blender' ? '5.2.3' : '9.9.9')
+        .then(
+          () => null,
+          (thrown: unknown) => thrown,
+        );
 
-    expect(String((error as Error | null)?.message)).toContain(says);
-    expect(vendor.seen).toEqual([]);
-    expect(stagingEntries()).toEqual([]);
-  });
+      expect(String((error as Error | null)?.message)).toContain(says);
+      expect(vendor.seen).toEqual([]);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 });

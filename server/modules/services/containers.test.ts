@@ -66,9 +66,7 @@ const waitOn = async (
 };
 
 describe('waitHealthy', () => {
-  // High tier (the start's health wait). Bug caught: a start that is healthy at once gaining a wait
-  // (the first check must answer, as before).
-  test('a container healthy at the first check returns after one inspect, no wait', async () => {
+  test('High: a container healthy at the first check returns after one inspect, no wait (bug: a start that is healthy at once gaining a wait (the first check must answer, as before))', async () => {
     const { result, inspects, waitedMs } = await waitOn([{ health: 'healthy' }]);
     expect([(result as ContainerState).health, inspects, waitedMs <= POLL_MS]).toEqual([
       'healthy',
@@ -77,10 +75,7 @@ describe('waitHealthy', () => {
     ]);
   });
 
-  // High tier. Bug caught: a running container the daemon reports with no health state yet, though
-  // its check was made, failing the start at the 60 s window as "not healthy" when the check
-  // turns healthy a little later.
-  test('no health state yet on a container made with a check is waited for past the window', async () => {
+  test('High: no health state yet on a container made with a check is waited for past the window (bug: a running container the daemon reports with no health state yet, though its check was made, failing the start at the 60 s window as "not healthy" when the check turns healthy a little later.)', async () => {
     const script = [
       ...Array.from({ length: 70 }, () => ({ health: 'none' as const })),
       { health: 'healthy' as const },
@@ -89,9 +84,7 @@ describe('waitHealthy', () => {
     expect([(result as ContainerState).health, waitedMs > WINDOW_MS]).toEqual(['healthy', true]);
   });
 
-  // High tier. Bug caught: a failure that names no state, so the next reader cannot tell a service
-  // that never started its check from one that was still starting.
-  test('a container with no health check at all fails at the window, naming its status and health', async () => {
+  test('High: a container with no health check at all fails at the window, naming its status and health (bug: a failure that names no state, so the next reader cannot tell a service that never started its check from one that was still starting.)', async () => {
     const { result, waitedMs } = await waitOn([{ health: 'none', healthStartPeriodMs: null }]);
     expect([(result as Error).message, waitedMs >= WINDOW_MS]).toEqual([
       'It was not healthy after 60 s (its container is running, health none)',

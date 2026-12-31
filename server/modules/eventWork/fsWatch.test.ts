@@ -5,9 +5,7 @@ const settle = async (): Promise<void> => {
   for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
 };
 
-// Medium tier. Bug caught: a watch that cannot be armed or that errors going quiet, so the view it
-// feeds goes stale with no log. It must do one full check of what it covered, log once, and arm again.
-test('a watch that cannot be armed does one full check, logs once, and is armed again after the backoff', async () => {
+test('Medium: a watch that cannot be armed does one full check, logs once, and is armed again after the backoff (bug: a watch that cannot be armed or that errors going quiet, so the view it feeds goes stale with no log. It must do one full check of what it covered, log once, and arm again.)', async () => {
   jest.useFakeTimers();
   const logged = spyOn(console, 'error').mockImplementation(() => undefined);
   try {

@@ -72,10 +72,7 @@ const conservedAcross = (whole: Counts, parts: ReadonlyArray<Counts>): boolean =
   Math.abs(whole.costMicros - parts.reduce((sum, part) => sum + part.costMicros, 0)) <=
     parts.length;
 
-// Bug caught: a recomputed row whose cost or tokens differ from the calls it was made of, so the
-// owner's spend is over- or under-stated by a recompute. Costs may differ only by the micro each
-// priced part rounds.
-test('High: the price of calls split into two groups differing from the price of all of them', () => {
+test("High: the price of calls split into two groups differing from the price of all of them (bug: a recomputed row whose cost or tokens differ from the calls it was made of, so the owner's spend is over- or under-stated by a recompute. Costs may differ only by the micro each priced part rounds)", () => {
   assertProperty(
     fc.property(calls, fc.array(fc.boolean(), { maxLength: 12 }), (all, mask) => {
       const first = all.filter((_call, index) => mask[index] === true);
@@ -88,9 +85,7 @@ test('High: the price of calls split into two groups differing from the price of
   );
 });
 
-// Bug caught: a call credited to two rows (spend counted twice), or to none and not listed (spend
-// lost), so the rows plus the contested and unclaimed calls no longer add up to the session's spend.
-test('High: a call credited to two turns’ rows, or lost, so a session’s rows, contested and unclaimed calls do not add up to its calls', () => {
+test("High: a call credited to two turns’ rows, or lost, so a session’s rows, contested and unclaimed calls do not add up to its calls (bug: a call credited to two rows (spend counted twice), or to none and not listed (spend lost), so the rows plus the contested and unclaimed calls no longer add up to the session's spend)", () => {
   assertProperty(
     fc.property(calls, fc.array(turn, { maxLength: 4 }), (all, turns) => {
       const { windows, contested, unclaimed } = assignCalls(all, turns);

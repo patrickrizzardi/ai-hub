@@ -1,10 +1,7 @@
 import { expect, test } from 'bun:test';
 import { offThreadFormat } from './offThreadFormat';
 
-// Bug caught: a repository's rule file that Prettier's markdown parser takes minutes or hours on
-// (quadratic input, here 40 KB of `[`) stalling the hub's main thread, and with it every project's
-// sync, instead of being refused at the time limit. High tier (untrusted input).
-test('a file Prettier is slow on is refused at the limit without stalling the main thread', async () => {
+test("High: a file Prettier is slow on is refused at the limit without stalling the main thread (bug: a repository's rule file that Prettier's markdown parser takes minutes or hours on (quadratic input, here 40 KB of `[`) stalling the hub's main thread, and with it every project's sync, instead of being refused at the time limit)", async () => {
   // the limit is far below the slow file's time and well above a cold worker's start, so the first
   // (fast) call is not at risk on a loaded runner
   const format = offThreadFormat(1_000);

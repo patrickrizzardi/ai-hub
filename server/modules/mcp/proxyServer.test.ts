@@ -35,9 +35,7 @@ afterAll(async () => {
 });
 
 describe('a remote server offered as an in-process one', () => {
-  // Bug caught: a schema converted through zod (losing $ref, oneOf, additionalProperties, format);
-  // a call that loses the key or an image/resource block on the way back.
-  test('lists the remote JSON Schema unchanged and forwards a call with the key', async () => {
+  test('High: lists the remote JSON Schema unchanged and forwards a call with the key (bug: a schema converted through zod (losing $ref, oneOf, additionalProperties, format); a call that loses the key or an image/resource block on the way back)', async () => {
     const connected = await connectRemote({ name: 'meshy', url: FAKE_MCP_URL, bearerToken: KEY });
     if (!connected.ok) throw new Error(connected.error);
     const served = proxyServer('meshy', connected.connection);
@@ -80,9 +78,7 @@ describe('a remote server offered as an in-process one', () => {
     await connected.connection.close();
   });
 
-  // Bug caught: a rejected key reported as a thrown error or silently as no tools, or its text
-  // carrying the key.
-  test('a wrong key is a named failure, not a thrown error', async () => {
+  test('High: a wrong key is a named failure, not a thrown error (bug: a rejected key reported as a thrown error or silently as no tools, or its text carrying the key)', async () => {
     const connected = await connectRemote({
       name: 'meshy',
       url: FAKE_MCP_URL,

@@ -51,10 +51,7 @@ describe('job ids', () => {
 });
 
 describe('statusCommand', () => {
-  // High tier (state machine). Bug caught: a job whose runner ends between the status script's
-  // look for `done` and its look at the runner's pid reported as lost, so its result is thrown away.
-  // The `pid` file is a named pipe, so the script stops there until the test has finished the job.
-  test('a job that ends after the script looked for its result is done, not lost', async () => {
+  test("High: a job that ends after the script looked for its result is done, not lost (bug: a job whose runner ends between the status script's look for `done` and its look at the runner's pid reported as lost, so its result is thrown away. The `pid` file is a named pipe, so the script stops there until the test has finished the job)", async () => {
     const home = await mkdtemp(join(tmpdir(), 'status-race-'));
     try {
       const job = join(home, '.cache', 'chief-hub-jobs', JOB_ID);
