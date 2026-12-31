@@ -11,7 +11,8 @@ import type { RulePicker } from '../modules/relevance/picker';
 import type { SessionTitleModel } from '../modules/sessions/sessionTitleModel';
 import type { GitApprovals } from '../../shared/validation/Project';
 import { dropScratchOnThrowawayServer, isScratchName } from './template-database';
-import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
+import { seedAgentLibrary, seedRole, seedRule, seedRunbook, seedSession } from './seeds';
+import type { SessionSeedFields } from './seeds';
 import { useTokenCountCli } from './fakeTokenCountCli';
 import type { TokenCounters } from './fakeTokenCountCli';
 import { replaceModelSeams } from './modelSeams';
@@ -194,6 +195,7 @@ export interface Harness {
       excludedRuleIds?: Array<number>;
     },
   ) => Promise<number>;
+  newSession: (userId: number, accountId: number, fields?: SessionSeedFields) => Promise<string>;
   // a role of the user
   newRole: (userId: number, name: string) => Promise<number>;
   // a rule of the user, held by these roles, or of one of the user's projects; its token counts
@@ -735,6 +737,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     newProject,
     newHubProject,
     newAgent,
+    newSession: seedSession,
     newRole: seedRole,
     newRule: seedRule,
     newRunbook: seedRunbook,

@@ -315,16 +315,7 @@ afterAll(async () => {
 });
 
 const newSession = async (projectId: number | null): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId: world.accountId,
-    userId: world.user,
-    projectId,
-    noProject: projectId === null,
-  });
-  return id;
+  return h.newSession(world.user, world.accountId, { projectId, noProject: projectId === null });
 };
 
 // A new worktree of the project, on a branch of its own, and its repository.

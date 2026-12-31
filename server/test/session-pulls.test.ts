@@ -29,17 +29,11 @@ const newSession = async (
   agentId: number | null,
   parentSessionId: string | null,
 ): Promise<string> => {
-  const { default: Session } = await import('../database/models/Session');
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId,
-    userId: world.user,
+  return h.newSession(world.user, accountId, {
     agentId,
     parentSessionId,
     projectId: world.project,
   });
-  return id;
 };
 
 beforeAll(async () => {

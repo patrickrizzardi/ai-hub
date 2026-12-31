@@ -3,6 +3,7 @@ import type { Turn, TurnResult } from '../modules/claude/execute';
 import { TurnError } from '../modules/claude/runError';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
 
 /*
  * The runs table's bookkeeping (modules/sessions/runLog.ts) as the hub's turns write it: the real
@@ -28,7 +29,6 @@ let db: ScratchDatabase;
 let turns: typeof import('../modules/sessions/turns');
 let runLog: typeof import('../modules/sessions/runLog');
 let Run: typeof import('../database/models/Run').default;
-let Session: typeof import('../database/models/Session').default;
 let userId: number;
 let accountId: number;
 
@@ -40,7 +40,6 @@ beforeAll(async () => {
   userId = user.id;
   accountId = (await Account.create({ userId, name: 'Claude', weeklyReset: new Date() })).id;
   ({ default: Run } = await import('../database/models/Run'));
-  ({ default: Session } = await import('../database/models/Session'));
   turns = await import('../modules/sessions/turns');
   runLog = await import('../modules/sessions/runLog');
   (await import('../modules/usageStats/toolCapture')).startToolCallCapture();
@@ -49,12 +48,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.stop();
 });
-
-const newSession = async (): Promise<string> => {
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId });
-  return id;
-};
 
 const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
   blocks: [],
@@ -272,7 +265,7 @@ describe('how a run ends', () => {
       },
     ],
   ] as const)('%s', async (_case, endIt, expected) => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const c = controlled();
     const runId = startWith(sessionId, c.turn);
     const [open] = await runsWhen(sessionId, (rows) => rows.length === 1);
@@ -286,7 +279,7 @@ describe('how a run ends', () => {
   // High tier. Bug caught: an interrupt recorded as a plain stop, the stopped run and the next one
   // written as one row, or the next run never opened, so the session reads idle while it runs.
   test('an interrupt ends the running run and the next one is a new row', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const first = controlled();
     startWith(sessionId, first.turn);
     await runsWhen(sessionId, (rows) => rows.length === 1);
@@ -326,7 +319,7 @@ describe('a close that fails', () => {
   // forgotten with endedAt null, so its session read idle beside an open row until the next restart
   // closed it as failed, and its tool calls were captured only then.
   test('is tried again until the row is closed, and the run is announced closed once', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const c = controlled();
     const runId = startWith(sessionId, c.turn);
     await runsWhen(sessionId, (rows) => rows.length === 1);
@@ -355,7 +348,7 @@ describe('the start-up close', () => {
   // High tier. Bug caught: a run a restart cut off left open (the session reads running forever),
   // closed with no reason, or a closed run rewritten with the restart's outcome.
   test('closes every open run as failed and leaves closed ones alone', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const endedAt = new Date('2026-10-01T10:00:00Z');
     const done = await Run.create({
       runId: crypto.randomUUID(),
@@ -444,7 +437,7 @@ describe('the tool-call capture', () => {
   // High tier (data integrity). Bug caught: a run's calls never written when it ends (the Tools
   // tab reads nothing for every new run), or written with no run or another run.
   test("a run's calls are written once its row is closed", async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const c = controlled();
     const runId = startWith(sessionId, c.turn);
     await runsWhen(sessionId, (rows) => rows.length === 1);
@@ -462,7 +455,7 @@ describe('the tool-call capture', () => {
   test('every run of a burst the restart closes has its calls captured', async () => {
     const runs = await Promise.all(
       Array.from({ length: 6 }, async (_, index) => {
-        const sessionId = await newSession();
+        const sessionId = await seedSession(userId, accountId);
         const runId = crypto.randomUUID();
         await Run.create({ runId, sessionId, userId, startedAt: new Date(Date.now() - 1000) });
         await storeCall(sessionId, `burst-${index}`);
@@ -509,7 +502,7 @@ describe('the tool-call capture', () => {
   // High tier. Bug caught: a capture that fails (here its table is missing) failing the run,
   // leaving it open, or throwing out of the run's end.
   test('a capture that fails leaves the run closed as it ended', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const c = controlled();
     startWith(sessionId, c.turn);
     await runsWhen(sessionId, (rows) => rows.length === 1);
@@ -538,7 +531,7 @@ describe('the tool-call capture', () => {
   // High tier (state handling). Bug caught: a settle listener that throws becoming an unhandled
   // rejection (a hub that can go down on it, the error dropped), or ending the other listeners.
   test('a settle listener that throws is logged and the other listeners still run', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const settledSessions: Array<string> = [];
     const unhandled: Array<unknown> = [];
     const onUnhandled = (reason: unknown): void => {

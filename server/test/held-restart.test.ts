@@ -3,6 +3,7 @@ import type { Turn, TurnResult } from '../modules/claude/execute';
 import type { StartTurn } from '../modules/sessions/turns';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { seedSession } from './seeds';
 
 /*
  * The messages held for paused sessions across a hub restart (modules/sessions/heldStore.ts,
@@ -48,12 +49,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.stop();
 });
-
-const newSession = async (): Promise<string> => {
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId });
-  return id;
-};
 
 const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
   blocks: [],
@@ -166,7 +161,7 @@ describe('held messages across a restart', () => {
   // another kind not as its text (the model would get the wrong content after a restart), or its
   // links dropped.
   test('a held message keeps its files, a PDF as bytes and the rest as text', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const pdfId = crypto.randomUUID();
     const csvId = crypto.randomUUID();
     const pdfBytes = Buffer.from('%PDF-1.4 stand-in');
@@ -203,7 +198,7 @@ describe('held messages across a restart', () => {
       },
     });
     await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
-    const sender = await newSession();
+    const sender = await seedSession(userId, accountId);
     expect(holdState.holding.get(sessionId)).toBeDefined();
     const start = recorder().start;
     turns.deliver(
@@ -247,11 +242,11 @@ describe('held messages across a restart', () => {
   // order, Resume all starts exactly one run for each session that held something, the agent's pause
   // included (Chief, 2026-12-24), and a second restart delivers nothing again.
   test('Pause all, owner pause and agent pause keep their messages; Resume all starts each once', async () => {
-    const cut = await newSession();
-    const ownerPaused = await newSession();
-    const agentPaused = await newSession();
-    const idle = await newSession();
-    const dispatcher = await newSession();
+    const cut = await seedSession(userId, accountId);
+    const ownerPaused = await seedSession(userId, accountId);
+    const agentPaused = await seedSession(userId, accountId);
+    const idle = await seedSession(userId, accountId);
+    const dispatcher = await seedSession(userId, accountId);
     const toolCalls = await import('../modules/sessions/toolCalls');
     const unused = recorder();
     // the session cut at its tool call by Pause all: its carry-on message is held ahead, then the
@@ -325,7 +320,7 @@ describe('held messages across a restart', () => {
   // handed over, which left them stored for a session nothing held (never delivered), or delivered
   // twice. They are handed over once, when the app is up.
   test('messages stored for a session nothing holds are handed over once at start', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
     deliverTo(sessionId, 'stuck one', recorder().start);
     deliverTo(sessionId, 'stuck two', recorder().start);
@@ -347,8 +342,8 @@ describe('held messages across a restart', () => {
   // Bug caught: Resume all stopped by one session whose agent is gone (its starter cannot be
   // built), or that session's messages deleted. The others resume; its messages stay stored.
   test('Resume all skips a session that cannot start and keeps its stored messages', async () => {
-    const broken = await newSession();
-    const fine = await newSession();
+    const broken = await seedSession(userId, accountId);
+    const fine = await seedSession(userId, accountId);
     for (const sessionId of [broken, fine]) {
       await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
       deliverTo(sessionId, `held for ${sessionId}`, recorder().start);
@@ -414,7 +409,7 @@ describe('held messages across a restart', () => {
   // (a hub nudge) was kept and then made the next, unrelated sender's flushed() reject, telling it
   // its message was held in memory only when it was stored. A later hold must be reported as stored.
   test('a held write that failed earlier does not fail a later sender', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
     const realQuery = sequelize.query.bind(sequelize) as (...args: Array<unknown>) => unknown;
     let failing = true;
@@ -440,7 +435,7 @@ describe('held messages across a restart', () => {
   // Bug caught (found in review of #850): an insert that committed but whose answer was lost was tried
   // again, hit the primary key and was reported as "could not be stored" for a message that is stored.
   test('an insert that committed but lost its answer is not reported as a failed store', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
     const realQuery = sequelize.query.bind(sequelize) as (
       ...args: Array<unknown>
@@ -468,8 +463,8 @@ describe('held messages across a restart', () => {
   // Bug caught: a kill that leaves its dropped messages stored, so the next restart brings back what
   // the owner killed; and kill_agent's kept messages (a session the owner still holds) deleted.
   test("a kill deletes the stored messages it drops; a lead's kill keeps the ones the owner holds", async () => {
-    const killed = await newSession();
-    const kept = await newSession();
+    const killed = await seedSession(userId, accountId);
+    const kept = await seedSession(userId, accountId);
     await pauseModule.pauseSession(userId, killed, { by: 'agent', agentId: 1 });
     await pauseModule.pauseSession(userId, kept, { by: 'owner' });
     await pauseModule.pauseSession(userId, kept, { by: 'agent', agentId: 1 });
@@ -485,7 +480,7 @@ describe('held messages across a restart', () => {
   // Bug caught: an image attached to a held message lost or its bytes not read back, and a held
   // message restored out of its stored order (an interrupt's follow-up is held ahead of the rest).
   test('a held message keeps its image, its sender and its place ahead of the others', async () => {
-    const sessionId = await newSession();
+    const sessionId = await seedSession(userId, accountId);
     const imageId = crypto.randomUUID();
     const bytes = Buffer.from('not really a png');
     await sequelize.query(
@@ -495,7 +490,7 @@ describe('held messages across a restart', () => {
       { replacements: { imageId, sessionId, userId, size: bytes.length, data: bytes } },
     );
     await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
-    const sender = await newSession();
+    const sender = await seedSession(userId, accountId);
     const hold = holdState.holding.get(sessionId);
     expect(hold).toBeDefined();
     const start = recorder().start;
@@ -526,7 +521,7 @@ describe('held messages across a restart', () => {
   // carry-on message and Resume all starts one run with it, once; a second release starts nothing.
   // A session of another user that nothing holds is left as it is, run cut or not.
   test('a held session whose run the restart cut is resumed with a carry-on message, once', async () => {
-    const pausing = await newSession();
+    const pausing = await seedSession(userId, accountId);
     const other = await (
       await import('../database/models/User')
     ).default.create({

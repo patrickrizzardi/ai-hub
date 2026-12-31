@@ -53,11 +53,7 @@ interface Seed {
 }
 
 const seedSession = async (world: World, seed: Seed = {}): Promise<string> => {
-  const id = crypto.randomUUID();
-  await Session.create({
-    id,
-    accountId: world.accountId,
-    userId: world.user,
+  const id = await h.newSession(world.user, world.accountId, {
     parentSessionId: seed.parent ?? null,
     projectId: seed.projectId ?? null,
     noProject: seed.noProject ?? false,

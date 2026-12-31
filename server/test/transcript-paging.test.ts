@@ -94,10 +94,8 @@ const fixtureEntries = (sessionId: string): Array<Record<string, unknown>> => [
 ];
 
 const newSessionWith = async (entries: (sessionId: string) => Array<Record<string, unknown>>) => {
-  const { default: Session } = await import('../database/models/Session');
   const { sessionStore } = await import('../modules/claude/sessionStore');
-  const sessionId = crypto.randomUUID();
-  await Session.create({ id: sessionId, accountId: await harness.newAccount(userId), userId });
+  const sessionId = await harness.newSession(userId, await harness.newAccount(userId));
   const append = async (more: Array<Record<string, unknown>>): Promise<void> => {
     await sessionStore.append(
       { projectKey: 'unused', sessionId },
