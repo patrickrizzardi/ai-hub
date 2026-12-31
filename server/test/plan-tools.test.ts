@@ -744,6 +744,7 @@ const MISSION = {
   reading:
     'I read this as one engine that commits whole plans, with the owner approving nothing midway.',
   unsure: [],
+  noParentReason: "the engine is no strategic plan's line of effort",
 };
 const UNSURE = [
   'Should a plan with one card still be committed as a plan?',
@@ -1239,6 +1240,175 @@ describe('a rapid plan whose reading is unsure of nothing', () => {
       unsure: [],
       writtenAt: expect.any(String),
     });
+    expect(page.json).toMatchObject({
+      parentPlanId: null,
+      lineKey: null,
+      noParentReason: MISSION.noParentReason,
+    });
+  });
+});
+
+const RAPID_LINE_PARENT = (): ReturnType<typeof LINES> => {
+  const [experimentLine, rapidLine] = LINES(plannerId).lines;
+  return {
+    ...LINES(plannerId),
+    lines: [{ ...rapidLine, key: 'L0', after: [] }, experimentLine],
+  } as ReturnType<typeof LINES>;
+};
+
+describe('an operational plan says which strategic plan and line it belongs under', () => {
+  const placed = { ...MISSION, noParentReason: undefined };
+
+  // A rapid session answered through O3 on a plan row, as the test above seeds it.
+  const openRapid = async (): Promise<{
+    session: Awaited<ReturnType<typeof start>>;
+    planId: number;
+  }> => {
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const planId = (
+      await BoardPlan.create({ userId: user, projectId: project, title: 'Plan work in sessions' })
+    ).id;
+    const session = await seedRapid(
+      ['R1', 'R2', 'R3', 'R4', 'R5', 'O1', 'O2', 'O3'],
+      { R6: { none: true, searched: [{ where: 'code', what: 'the engine' }] } },
+      planId,
+    );
+    return { session, planId };
+  };
+
+  // Everything after O4's approval, to the owner's approval of the draft: the commit's reply.
+  const commitAfterMission = async (
+    session: Awaited<ReturnType<typeof start>>,
+  ): Promise<string> => {
+    await storeAnswers(session.id, {
+      ...Object.fromEntries(
+        ['O5', 'O6', 'O8', 'O10', 'O11', 'O12'].map((key) => [key, SEEDED[key]]),
+      ),
+      O7: { spikes: [], approved: true },
+      O9: { cards: [REVIEWED_CARD('C1', 'server/modules/board')] },
+    });
+    await session.answer('O13', {
+      none: true,
+      reason: 'the plan changes nothing anyone documents',
+    });
+    return approvedOn(session.id, await session.answer('O14', { ready: true }));
+  };
+
+  test("High: an O4 with no parent line and no reason is refused, a parent line must be open for a rapid child, and the committed plan is listed in that line of its parent with its line key readable (bug: a plan committed under no strategic plan and no stated reason, as plan #41 was; a child on an experiment line, or one named at O4 that plan_start would refuse; a child committed but missing from its parent's line, or with its line key lost)", async () => {
+    const parentId = await seedParent(400, RAPID_LINE_PARENT());
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const parentVersion = (await BoardPlan.findByPk(parentId))?.version ?? 0;
+    const { session, planId } = await openRapid();
+    const unanswered = await session.answer('O4', placed);
+    expect(unanswered).toContain('Answer whether this plan belongs under a strategic plan');
+    expect(unanswered).toContain(`plan #${parentId}`);
+    expect(unanswered).toContain('line L0');
+    const onLine = { ...placed, parentPlanId: parentId, carriedIntent: [OWNER_WORDS] };
+    expect(await session.answer('O4', { ...onLine, lineKey: 'L1' })).toContain(
+      'plans experiment children',
+    );
+    expect(await session.answer('O4', { ...onLine, lineKey: 'L9' })).toContain('has no line L9');
+    await approvedOn(session.id, await session.answer('O4', { ...onLine, lineKey: 'L0' }));
+    expect(await commitAfterMission(session)).toContain('committed');
+    expect((await BoardPlan.findByPk(planId))?.toJSON()).toMatchObject({
+      parentPlanId: parentId,
+      lineKey: 'L0',
+      noParentReason: null,
+      status: 'queued',
+    });
+    const parent = await BoardPlan.findByPk(parentId);
+    expect(parent?.styleFields).toMatchObject({
+      lines: [
+        { key: 'L0', childPlanIds: [planId] },
+        { key: 'L1', childPlanIds: [] },
+      ],
+    });
+    expect(parent?.version).toBe(parentVersion + 1);
+    expect((await h.api(user, 'GET', `/api/v1/plans/${planId}`)).json).toMatchObject({
+      parentPlanId: parentId,
+      lineKey: 'L0',
+    });
+    expect(
+      (await h.api(user, 'GET', '/api/v1/board')).json.plans.find(
+        (plan: { id: number }) => plan.id === planId,
+      ),
+    ).toMatchObject({ lineKey: 'L0' });
+  });
+
+  test('High: a line taken between O4 and the commit refuses the commit and leaves the plan unlinked with no cards (bug: a plan committed with its cards when the link to its line cannot be written, today skipped silently)', async () => {
+    const parentId = await seedParent(400, RAPID_LINE_PARENT());
+    const { session, planId } = await openRapid();
+    await approvedOn(
+      session.id,
+      await session.answer('O4', {
+        ...placed,
+        parentPlanId: parentId,
+        lineKey: 'L0',
+        carriedIntent: [OWNER_WORDS],
+      }),
+    );
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const rival = await BoardPlan.create({
+      userId: user,
+      projectId: project,
+      title: 'Rival child',
+      status: 'queued',
+      parentPlanId: parentId,
+      lineKey: 'L0',
+    });
+    const parent = await BoardPlan.findByPk(parentId);
+    await parent?.update({
+      styleFields: {
+        ...parent.styleFields,
+        lines: [
+          { ...RAPID_LINE_PARENT().lines[0], childPlanIds: [rival.id] },
+          { ...RAPID_LINE_PARENT().lines[1], childPlanIds: [] },
+        ],
+      },
+    });
+    const refused = await commitAfterMission(session);
+    expect(refused).toContain('The commit was refused');
+    expect(refused).toContain(`already has child plan #${rival.id}`);
+    const { default: Task } = await import('../database/models/Task');
+    expect(await Task.count({ where: { planId } })).toBe(0);
+    expect((await BoardPlan.findByPk(planId))?.toJSON()).toMatchObject({
+      parentPlanId: null,
+      lineKey: null,
+      status: 'backlog',
+    });
+    expect((await BoardPlan.findByPk(parentId))?.styleFields).toMatchObject({
+      lines: [{ key: 'L0', childPlanIds: [rival.id] }, { key: 'L1' }],
+    });
+  });
+
+  test("High: a session plan_start opened on a line answers O4 with that line (bug: a line session whose plan names another parent or none, so its commit links one parent's line and records another)", async () => {
+    const parentId = await seedParent(400, RAPID_LINE_PARENT());
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const opened = await PlanSession.create({
+      userId: user,
+      agentId: plannerId,
+      sessionId: plannerSession,
+      sequence: 'rapid',
+      parentPlanId: parentId,
+      lineKey: 'L0',
+    });
+    await storeAnswers(opened.id, {
+      ...Object.fromEntries(
+        ['R1', 'R2', 'R3', 'R4', 'R5', 'O1', 'O2', 'O3'].map((key) => [key, SEEDED[key]]),
+      ),
+      R6: { none: true, searched: [{ where: 'code', what: 'the engine' }] },
+    });
+    const answer = async (given: object): Promise<string> =>
+      planner('plan_answer', { planSessionId: opened.id, questionKey: 'O4', answer: given });
+    expect(await answer(MISSION)).toContain('This session plans line L0');
+    expect(
+      await answer({
+        ...placed,
+        parentPlanId: parentId,
+        lineKey: 'L0',
+        carriedIntent: [OWNER_WORDS],
+      }),
+    ).toContain('blocked on the owner (O4)');
   });
 });
 
@@ -2459,13 +2629,13 @@ describe('a goal planned strategically', () => {
 
 // A committed strategic parent as the strategic commit writes it, seeded so the round's test does
 // not lean on the strategic test's rows.
-const seedParent = async (cap: number): Promise<number> => {
+const seedParent = async (cap: number, lines = LINES(plannerId)): Promise<number> => {
   const { default: BoardPlan } = await import('../database/models/BoardPlan');
   const answers = {
     S2: { ...CONSTRAINTS(cap), reallocation: 'owner' },
     S4: DRIVERS,
     S6: POSITIONING,
-    S7: LINES(plannerId),
+    S7: lines,
   };
   return (
     await BoardPlan.create({
@@ -2481,7 +2651,7 @@ const seedParent = async (cap: number): Promise<number> => {
         answers,
         target: { number: 1000, unit: 'users', by: dayFromNow(200) },
         spendCap: { amount: cap, currency: 'USD', period: 'month', committed: 0 },
-        lines: LINES(plannerId).lines.map((line) => ({
+        lines: lines.lines.map((line) => ({
           key: line.key,
           childType: line.childType,
           after: line.after,
@@ -2581,6 +2751,7 @@ describe('an experiment round on a line of the parent', () => {
       approvalTaskId: null,
       level: 'operational',
       style: 'experiment',
+      lineKey: 'L1',
       styleFields: { lineKey: 'L1', round: 1, roundCap: 2, cost: { amount: 400 } },
     });
     const made = child?.styleFields?.['cards'] as {
@@ -2784,6 +2955,62 @@ describe('a plan an agent edits or cancels', () => {
     expect(
       await worker('edit_plan', { planId: bare, version: 1, paragraphs: { intent: 'Mine now' } }),
     ).toContain('cannot add one');
+  });
+
+  test("High: attaches a plan to a line of a strategic plan, moves it and detaches it, the parent's record of the line kept in step (bug: a plan attached to a parent whose line it is not listed under, or a line that does not exist; a move that leaves the plan on the old line's list; a detach that leaves the child listed or the line key behind; an operational plan detached with no reason; a refused edit that still wrote the parent)", async () => {
+    const parentId = await seedParent(400, RAPID_LINE_PARENT());
+    const planId = await ledPlan('Attach me');
+    await BoardPlan.update({ level: 'operational' }, { where: { id: planId } });
+    const bystander = await ledPlan('Not strategic');
+    const parentState = async (): Promise<{ version: number; lists: Array<Array<number>> }> => {
+      const parent = await BoardPlan.findByPk(parentId);
+      const lines = (parent?.styleFields?.['lines'] ?? []) as Array<{
+        childPlanIds: Array<number>;
+      }>;
+      return { version: parent?.version ?? 0, lists: lines.map((line) => line.childPlanIds) };
+    };
+    const before = await parentState();
+    expect(await worker('edit_plan', { planId, version: 1, parentPlanId: parentId })).toContain(
+      'send lineKey with parentPlanId',
+    );
+    expect(
+      await worker('edit_plan', { planId, version: 1, parentPlanId: parentId, lineKey: 'L9' }),
+    ).toContain('has no line L9');
+    expect(
+      await worker('edit_plan', { planId, version: 1, parentPlanId: bystander, lineKey: 'L0' }),
+    ).toContain('is not a committed strategic plan');
+    expect(await worker('edit_plan', { planId, version: 1, lineKey: 'L0' })).toContain(
+      'send parentPlanId with it',
+    );
+    expect(await parentState()).toEqual(before);
+    expect(
+      await worker('edit_plan', { planId, version: 1, parentPlanId: parentId, lineKey: 'L0' }),
+    ).toContain('line L0');
+    expect(await parentState()).toEqual({ version: before.version + 1, lists: [[planId], []] });
+    expect(await worker('edit_plan', { planId, version: 2, lineKey: 'L1' })).toContain('line L1');
+    expect(await parentState()).toEqual({ version: before.version + 2, lists: [[], [planId]] });
+    expect(await worker('edit_plan', { planId, version: 3, parentPlanId: null })).toContain(
+      'needs noParentReason',
+    );
+    expect(await parentState()).toEqual({ version: before.version + 2, lists: [[], [planId]] });
+    expect(
+      await worker('edit_plan', {
+        planId,
+        version: 3,
+        parentPlanId: null,
+        noParentReason: 'the work turned out to serve no strategic plan',
+      }),
+    ).toContain('line none');
+    expect(await parentState()).toEqual({ version: before.version + 3, lists: [[], []] });
+    expect((await BoardPlan.findByPk(planId))?.toJSON()).toMatchObject({
+      parentPlanId: null,
+      lineKey: null,
+      noParentReason: 'the work turned out to serve no strategic plan',
+    });
+    expect(
+      await worker('edit_plan', { planId, version: 4, parentPlanId: parentId, lineKey: 'L0' }),
+    ).toContain('line L0');
+    expect((await BoardPlan.findByPk(planId))?.noParentReason).toBeNull();
   });
 
   test("High: refuses while a card is open, then cancels once with the reason on the plan (bug: a plan cancelled under open cards, or the refusal not naming them; the reason not recorded on the plan; the finished listeners told twice, never, or as the user's move; a second cancel accepted; an agent's cancel not recorded as set by hand (planStatus.ts rule 6), so a card added afterwards, with a done card on the plan, moved the plan back to inProgress)", async () => {

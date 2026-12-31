@@ -208,6 +208,7 @@ const planRoutes = (
       ...seededPlan,
       version: now?.version ?? seededPlan.version,
       body: '',
+      noParentReason: null,
       paragraphs: null,
       intentSource: null,
       intentMessageId: null,

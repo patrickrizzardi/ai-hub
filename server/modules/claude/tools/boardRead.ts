@@ -119,7 +119,10 @@ const planText = (plan: BoardPlanPageView): string =>
     planLine('Version', plan.version),
     planLine('Project', plan.projectId),
     `${planLine('Level', plan.level)}   ${planLine('Style', plan.style)}   ${planLine('Rigor', plan.rigor)}`,
-    `${planLine('Parent plan', plan.parentPlanId)}   ${planLine('Supersedes plan', plan.supersedesPlanId)}`,
+    `${planLine('Parent plan', plan.parentPlanId)}   ${planLine('Line', plan.lineKey)}   ${planLine('Supersedes plan', plan.supersedesPlanId)}`,
+    ...(plan.noParentReason === null
+      ? []
+      : [`No parent because: ${neutralizePromptTags(plan.noParentReason)}`]),
     `Created: ${plan.createdAt}   Updated: ${plan.updatedAt}`,
     ...(plan.intentSource === null
       ? []

@@ -21,7 +21,7 @@ import { insertPlan, writePlan } from '../board/plans';
 import { approveAtReview } from '../board/planApproval';
 import { projectTip } from '../board/execution';
 import type { FinishContext } from './finish';
-import { linkChild, lockedRecord } from './lineage';
+import { lockedRecord } from './lineage';
 import { lineRounds, parentFacts, parentLineOf } from './parent';
 import type { ParentLine } from './parent';
 import { createCard } from './rapid';
@@ -356,12 +356,14 @@ export const finishExperiment = async (ctx: FinishContext): Promise<void> => {
     ],
   });
   const made = await createRound(ctx, plan, answered, parent);
-  const { plan: written } = await writePlan(write.transaction, caller.userId, plan.id, {
-    fields: { style: 'experiment', styleFields: record(made, decisionRuleAt) },
+  const { plan: written, linked } = await writePlan(write.transaction, caller.userId, plan.id, {
+    fields: {
+      style: 'experiment',
+      styleFields: record(made, decisionRuleAt),
+      lineKey: parent.line.key,
+    },
   });
-  ctx.plans.push(written);
-  const linked = await linkChild(ctx, parent.plan.id, parent.line.key, plan.id);
-  if (linked !== null) ctx.plans.push(linked);
+  ctx.plans.push(written, ...linked);
   await approveAtReview(write, written);
   await ctx.bump({ status: 'committed', planId: plan.id });
   ctx.outcomes.push({

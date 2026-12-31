@@ -45,6 +45,7 @@ export const viewOfPlan = (plan: BoardPlan): BoardPlanView => ({
   style: plan.style,
   rigor: plan.rigor,
   parentPlanId: plan.parentPlanId,
+  lineKey: plan.lineKey,
   supersedesPlanId: plan.supersedesPlanId,
   approval: plan.approval,
   approvalTaskId: plan.approvalTaskId,
@@ -56,6 +57,7 @@ export const viewOfPlan = (plan: BoardPlan): BoardPlanView => ({
 export const pageOfPlan = (plan: BoardPlan): BoardPlanPageView => ({
   ...viewOfPlan(plan),
   body: plan.body,
+  noParentReason: plan.noParentReason,
   paragraphs: plan.paragraphs,
   intentSource: plan.intentSource,
   intentMessageId: plan.intentMessageId,

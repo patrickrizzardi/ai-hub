@@ -132,6 +132,8 @@ export const MissionAnswerSchema = v.strictObject({
   reading: IntentReadingTextSchema,
   unsure: IntentUnsureSchema,
   parentPlanId: v.optional(v.nullable(IdSchema)),
+  lineKey: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(32)))),
+  noParentReason: v.optional(v.nullable(Text)),
   carriedIntent: v.optional(list(Text, RAPID_CAPS.carriedIntents)),
 });
 export type MissionAnswer = v.InferOutput<typeof MissionAnswerSchema>;
@@ -350,9 +352,23 @@ export const missionProblem = (answer: MissionAnswer): string | null => {
     return `unsure item ${statement + 1} is not a question: write each as a question the owner could answer, ending in ?`;
   }
   const parent = answer.parentPlanId ?? null;
+  const line = answer.lineKey ?? null;
+  const none = answer.noParentReason ?? null;
   const carried = answer.carriedIntent ?? [];
   if (parent === null && carried.length > 0) {
     return 'carriedIntent goes with parentPlanId, the plan whose intent it carries';
+  }
+  if (parent !== null && none !== null) {
+    return 'Either the plan belongs under a strategic plan (parentPlanId and lineKey) or it belongs under none (noParentReason): send one, not both';
+  }
+  if (parent !== null && line === null) {
+    return "parentPlanId goes with lineKey, the line of effort of that strategic plan this plan is planned on (the strategic plan's S7 names its lines)";
+  }
+  if (parent === null && line !== null) {
+    return 'lineKey goes with parentPlanId, the strategic plan whose line this plan is planned on';
+  }
+  if (parent === null && none === null) {
+    return 'Answer whether this plan belongs under a strategic plan: send parentPlanId with lineKey and carriedIntent when it does, or noParentReason (one sentence on why no strategic plan has this work as one of its lines) when it belongs under none';
   }
   return null;
 };
@@ -614,9 +630,10 @@ export const commitProblem = (
     typeof value === 'object' && value !== null && 'why' in value;
   // an O4 answered before reading and unsure were asked has no answer that stands; its own `why`
   // field is why it is not read through `shaped`, which takes any object with a `why` for a refusal
-  if (!v.safeParse(MissionAnswerSchema, plannerAnswer(answered['O4'])).success) {
-    return { key: 'O4', why: 'O4 has no answer that stands' };
-  }
+  const mission = v.safeParse(MissionAnswerSchema, plannerAnswer(answered['O4']));
+  if (!mission.success) return { key: 'O4', why: 'O4 has no answer that stands' };
+  const missionWhy = missionProblem(mission.output);
+  if (missionWhy !== null) return { key: 'O4', why: missionWhy };
   const spikes = v.safeParse(SpikesAnswerSchema, plannerAnswer(answered['O7']));
   if (!spikes.success) return { key: 'O7', why: 'O7 has no answer that stands' };
   const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);

@@ -2,8 +2,9 @@ import * as v from 'valibot';
 import { StrategicRecordSchema } from '../../../shared/validation/PlanStyles';
 import type { StrategicRecord } from '../../../shared/validation/PlanStyles';
 import BoardPlan from '../../database/models/BoardPlan';
-import { writePlan } from '../board/plans';
-import type { SessionWrite } from './finish';
+import { PlanningError } from './errors';
+import type { FinishContext, SessionWrite } from './finish';
+import { openLine } from './parent';
 
 /*
  * The parent's record of its children (boardPlans.styleFields.lines, shared/validation/
@@ -26,23 +27,32 @@ export const lockedRecord = async (
   return plan === null || !record.success ? null : { plan, record: record.output };
 };
 
-// Adds `childPlanId` to the parent's line; answers the parent as written, or null for a parent gone
-// since the session opened (deleted, or no longer strategic), which is left as it is.
-export const linkChild = async (
-  ctx: Pick<SessionWrite, 'write'>,
+export const notRapidLine = (
   parentPlanId: number,
-  lineKey: string,
-  childPlanId: number,
-): Promise<BoardPlan | null> => {
-  const found = await lockedRecord(ctx, parentPlanId);
-  if (found === null) return null;
-  const lines = found.record.lines.map((line) =>
-    line.key === lineKey && !line.childPlanIds.includes(childPlanId)
-      ? { ...line, childPlanIds: [...line.childPlanIds, childPlanId] }
-      : line,
-  );
-  const { plan } = await writePlan(ctx.write.transaction, ctx.write.userId, parentPlanId, {
-    fields: { style: 'strategic', styleFields: { ...found.record, lines } },
-  });
-  return plan;
+  line: { key: string; childType: string },
+): string =>
+  `Line ${line.key} of plan ${parentPlanId} plans ${line.childType} children: plan_start with parentPlanId and lineKey opens it on its own questions, and a rapid plan belongs on a line whose child type is rapid`;
+
+export const lineProblem = async (
+  ctx: Pick<FinishContext, 'write' | 'caller'>,
+  line: { parentPlanId: number; lineKey: string },
+  { chosenAtMission }: { chosenAtMission: boolean },
+): Promise<string | null> => {
+  const found = await lockedRecord(ctx, line.parentPlanId);
+  if (found === null) {
+    return `Plan ${line.parentPlanId} is gone, or no longer a committed strategic plan: its line ${line.lineKey} takes no child plan`;
+  }
+  const entry = found.record.lines.find((each) => each.key === line.lineKey);
+  if (entry === undefined) {
+    return `Plan ${line.parentPlanId} has no line ${line.lineKey}; its lines are ${found.record.lines.map((each) => each.key).join(', ')}`;
+  }
+  if (!chosenAtMission) return null;
+  if (entry.childType !== 'rapid') return notRapidLine(line.parentPlanId, entry);
+  try {
+    await openLine(ctx.caller, line.parentPlanId, line.lineKey);
+    return null;
+  } catch (error) {
+    if (error instanceof PlanningError) return error.message;
+    throw error;
+  }
 };

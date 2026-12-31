@@ -58,6 +58,14 @@ export type PlanShown =
       unknown: string | null;
       constraint: string | null;
     }
+  | {
+      kind: 'strategicParents';
+      plans: Array<{
+        planId: number;
+        title: string;
+        lines: Array<{ key: string; goal: string; owner: number; childPlanIds: Array<number> }>;
+      }>;
+    }
   | { kind: 'unavailable'; why: string };
 
 // A brainstorm answer a later question draws on (sequences.ts drawsOn): whose words they are
