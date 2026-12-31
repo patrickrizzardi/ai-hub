@@ -10,7 +10,7 @@ import type { ServerConnection, ServerView } from '@shared/validation/Server';
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { KeyDialog } from './components/KeyDialog';
-import { json, testQueryClient } from '@/test/kit';
+import { fakeHub, json, testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -42,43 +42,31 @@ interface Hub {
 }
 
 /** A hub answering the two routes of the flow, with the network mocked at the injected fetch. */
-const fakeHub = ({
+const keyHub = ({
   keySet,
   confirm,
 }: {
   readonly keySet: { connection: ServerConnection | null; offered: boolean };
   readonly confirm?: ServerConnection;
 }): Hub => {
-  const requests: Hub['requests'] = [];
-  const transport: Transport = {
-    openSocket: null,
-    fetch: async (input, init) => {
-      await Promise.resolve();
-      const path = new URL(input, 'http://localhost').pathname.replace(/^\/api\/v1/, '');
-      const method = init?.method ?? 'GET';
-      requests.push({
-        method,
-        path,
-        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+  const { transport, requests } = fakeHub(({ method, path }) => {
+    if (method === 'PUT' && path === '/servers/7/key') {
+      return json({
+        ...serverView(),
+        connection: keySet.connection,
+        hostKeyOffer: keySet.offered
+          ? { fingerprint: offeredFingerprint, keyType: 'ed25519' }
+          : null,
       });
-      if (method === 'PUT' && path === '/servers/7/key') {
-        return json({
-          ...serverView(),
-          connection: keySet.connection,
-          hostKeyOffer: keySet.offered
-            ? { fingerprint: offeredFingerprint, keyType: 'ed25519' }
-            : null,
-        });
-      }
-      if (method === 'POST' && path === '/servers/7/host-key/confirm' && confirm !== undefined) {
-        return json({
-          ...serverView({ hostKeyConfirmedAt: stamp }),
-          connection: confirm,
-        });
-      }
-      return json({ error: `No fake route for ${method} ${path}` });
-    },
-  };
+    }
+    if (method === 'POST' && path === '/servers/7/host-key/confirm' && confirm !== undefined) {
+      return json({
+        ...serverView({ hostKeyConfirmedAt: stamp }),
+        connection: confirm,
+      });
+    }
+    return null;
+  });
   return { transport, requests };
 };
 
@@ -116,7 +104,7 @@ const setTheKey = async (hub: Hub): Promise<HTMLElement> => {
 // second "Test connection" click to find out; the result names the wrong user or uid.
 // Tier: Medium (the flow of the Set key dialog).
 test('with the host key confirmed, Set key shows the login in the same dialog', async () => {
-  const hub = fakeHub({
+  const hub = keyHub({
     keySet: { connection: { ok: true, uid: 1001, root: false }, offered: false },
   });
   const dialog = await setTheKey(hub);
@@ -135,7 +123,7 @@ test('with the host key confirmed, Set key shows the login in the same dialog', 
 // fingerprint that was shown), or the result of the login after it is never shown.
 // Tier: Medium.
 test('without a confirmed host key, Set key offers it and Confirm and connect pins it and logs in', async () => {
-  const hub = fakeHub({
+  const hub = keyHub({
     keySet: { connection: null, offered: true },
     confirm: { ok: true, uid: 1001, root: false },
   });
@@ -151,7 +139,7 @@ test('without a confirmed host key, Set key offers it and Confirm and connect pi
 
   expect(await within(dialog).findByText('Connected as deploy (uid 1001)')).toBeDefined();
   expect(within(dialog).queryByRole('button', { name: 'Confirm and connect' })).toBeNull();
-  expect(hub.requests[1]).toEqual({
+  expect(hub.requests[1]).toMatchObject({
     method: 'POST',
     path: '/servers/7/host-key/confirm',
     body: { fingerprint: offeredFingerprint },
@@ -161,7 +149,7 @@ test('without a confirmed host key, Set key offers it and Confirm and connect pi
 // Bug: a failed login is shown as a thrown error (or not at all), or hides that the key was saved.
 // Tier: Medium.
 test('a failed login is named in words and the key still shows as saved', async () => {
-  const hub = fakeHub({
+  const hub = keyHub({
     keySet: {
       connection: {
         ok: false,
@@ -183,7 +171,7 @@ test('a failed login is named in words and the key still shows as saved', async 
 // Bug: a uid 0 login blocks, or passes without the root advice.
 // Tier: Medium.
 test('a root login shows the non-root advice and the connection stands', async () => {
-  const hub = fakeHub({
+  const hub = keyHub({
     keySet: { connection: { ok: true, uid: 0, root: true }, offered: false },
   });
   await setTheKey(hub);

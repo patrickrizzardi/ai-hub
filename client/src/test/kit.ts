@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
 import { TransportProvider } from '@/features/library/api/http';
-import type { Transport } from '@/features/library/api/http';
+import type { SocketLike, Transport } from '@/features/library/api/http';
 
 export const testQueryClient = (): QueryClient =>
   new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -52,3 +52,52 @@ export const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_0
 
 export const minutesAgo = (minutes: number, now = Date.now()): string =>
   new Date(now - minutes * 60_000).toISOString();
+
+export interface HubRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly search: URLSearchParams;
+  readonly body: unknown;
+  readonly init: RequestInit | undefined;
+}
+
+export type HubRoutes = (request: HubRequest) => Response | null | Promise<Response | null>;
+
+export const fakeHub = (
+  routes: HubRoutes,
+): { readonly transport: Transport; readonly requests: Array<HubRequest> } => {
+  const requests: Array<HubRequest> = [];
+  const transport: Transport = {
+    openSocket: null,
+    fetch: async (input, init) => {
+      await Promise.resolve();
+      const url = new URL(input, 'http://localhost');
+      const request: HubRequest = {
+        method: init?.method ?? 'GET',
+        path: url.pathname.replace(/^\/api\/v1/, ''),
+        search: url.searchParams,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+        init,
+      };
+      requests.push(request);
+      return (
+        (await routes(request)) ??
+        json({ error: `No fake route for ${request.method} ${request.path}` }, 404)
+      );
+    },
+  };
+  return { transport, requests };
+};
+
+export interface BareSocket extends SocketLike {
+  readyState: number;
+}
+
+export const fakeSocket = (): BareSocket => ({
+  onopen: null,
+  onmessage: null,
+  onclose: null,
+  readyState: 1,
+  send: () => undefined,
+  close: () => undefined,
+});
