@@ -5,6 +5,7 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf } from '../modules/claude/turnInput';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * Notes cleanups (card #239; notes/cleanups.ts, sessions/noteCleanupStart.ts, sessions/
@@ -256,7 +257,7 @@ describe('starting a cleanup', () => {
     try {
       await sequelize.query('LOCK TABLE accounts IN ACCESS EXCLUSIVE MODE', { transaction: lock });
       first = startCleanup(lonelyAgent, lonely, lonelyProject);
-      while ((await rows()) === 0) await Bun.sleep(5);
+      await until(async () => (await rows()) !== 0, { unlimited: true, intervalMs: 5 });
       second = startCleanup(lonelyAgent, lonely, lonelyProject);
       await Bun.sleep(100);
     } finally {

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REACH_SOCKET_INSIDE, REACH_SOCKET_NAME, sandboxArgs } from './bwrap';
 import { RELAY_SCRIPT } from './egress';
+import { until } from '../../test/polling';
 
 const directories: Array<string> = [];
 const relays: Array<ChildProcess> = [];
@@ -48,8 +49,7 @@ const startRelay = async (withReach: boolean): Promise<{ directory: string; reac
   relays.push(relay);
   await Bun.sleep(withReach ? 0 : 500);
   if (withReach) {
-    const deadline = Date.now() + 5000;
-    while (!existsSync(reach) && Date.now() < deadline) await Bun.sleep(20);
+    await until(() => existsSync(reach), { timeoutMs: 5000, intervalMs: 20, onTimeout: 'false' });
   }
   return { directory, reach };
 };

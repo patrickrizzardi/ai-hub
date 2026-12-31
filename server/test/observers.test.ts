@@ -21,6 +21,7 @@ import {
   until,
 } from './turnStub';
 import type { Run } from './turnStub';
+import { until as untilTrue, untilFound } from './polling';
 
 let h: Harness;
 
@@ -122,11 +123,10 @@ const startLead = async (world: World, tag: string): Promise<Run> => {
 
 const observerSessionOf = async (world: World, rootSessionId: string): Promise<string> => {
   const key = { userId: world.user, observerAgentId: world.watcher, rootSessionId };
-  for (;;) {
-    const found = await observerRowOf(key);
-    if (found !== null) return found.sessionId;
-    await Bun.sleep(5);
-  }
+  return untilFound(async () => (await observerRowOf(key))?.sessionId, {
+    unlimited: true,
+    intervalMs: 5,
+  });
 };
 
 const observerRunWith = async (observerSessionId: string, needle: string): Promise<Run> =>
@@ -469,10 +469,11 @@ describe('the observer run and suggest', () => {
       observerAgentId: world.watcher,
       rootSessionId: lead.sessionId,
     };
-    for (let tries = 0; (await observerRowOf(key))?.sessionId !== fresh.sessionId; tries += 1) {
-      expect(tries).toBeLessThan(500);
-      await Bun.sleep(10);
-    }
+    await untilTrue(async () => (await observerRowOf(key))?.sessionId === fresh.sessionId, {
+      tries: 501,
+      intervalMs: 10,
+      what: 'the fresh observer row',
+    });
     release('obs4');
   });
 

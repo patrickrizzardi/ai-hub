@@ -7,6 +7,7 @@ import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * services_start's answer to a start the owner's Stop ended (projectTools.ts coolsDown), through
@@ -65,7 +66,10 @@ describe('a start the owner stopped', () => {
     fake.behaviour.health = 'never';
     const first = tools.start(target, { waitMs: 5000 });
     // bounded by the test's own timeout, not a count a loaded machine can use up
-    while ((await instances.find(id)).recovery == null) await Bun.sleep(2);
+    await until(async () => (await instances.find(id)).recovery != null, {
+      unlimited: true,
+      intervalMs: 2,
+    });
     await instances.stop(id).done;
     // the call may read the row before the Stop has marked it stopped: only its problem is fixed
     const [stopped] = (await first).entries as Array<ServiceEntry>;

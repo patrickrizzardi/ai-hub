@@ -19,6 +19,7 @@ import {
   until,
 } from './turnStub';
 import type { Chain, Run } from './turnStub';
+import { untilFound } from './polling';
 
 /*
  * dispatch_agent's, consult_agent's, ask_agent's and answer_agent's attachmentIds and forward_file through the real hub: the app, the database,
@@ -188,35 +189,37 @@ const attachedIn = async (
   wanted: number,
   carries: { images: number; files: number },
 ) => {
-  const startedAt = performance.now();
-  for (;;) {
-    const found = (await transcriptOf(user, sessionId)).flatMap((entry) =>
-      entry.type === 'message' &&
-      (entry.images?.length ?? 0) === carries.images &&
-      (entry.files?.length ?? 0) === carries.files
-        ? [entry]
-        : [],
-    );
-    if (found.length >= wanted) return found;
-    if (performance.now() - startedAt > LIVENESS_LIMIT_MS) {
-      throw new Error(
-        `the transcript never showed ${wanted} message(s) carrying ${carries.images} image(s) and ${carries.files} file(s) in ${LIVENESS_LIMIT_MS} ms`,
+  return untilFound(
+    async () => {
+      const found = (await transcriptOf(user, sessionId)).flatMap((entry) =>
+        entry.type === 'message' &&
+        (entry.images?.length ?? 0) === carries.images &&
+        (entry.files?.length ?? 0) === carries.files
+          ? [entry]
+          : [],
       );
-    }
-    await Bun.sleep(5);
-  }
+      return found.length >= wanted ? found : undefined;
+    },
+    {
+      timeoutMs: LIVENESS_LIMIT_MS,
+      intervalMs: 5,
+      what: `the transcript showing ${wanted} message(s) carrying ${carries.images} image(s) and ${carries.files} file(s)`,
+    },
+  );
 };
 
 // The transcript's messages carrying the file, once the stub has stored the one it took: the stub
 // lists a message as taken before it stores it, so a read made at that moment can find none.
 const storedCarrying = async (user: number, sessionId: string, fileId: string | undefined) => {
-  for (;;) {
-    const carried = (await transcriptOf(user, sessionId)).flatMap((entry) =>
-      entry.type === 'message' && entry.files?.some(({ id }) => id === fileId) ? [entry] : [],
-    );
-    if (carried.length > 0) return carried;
-    await Bun.sleep(5);
-  }
+  return untilFound(
+    async () => {
+      const carried = (await transcriptOf(user, sessionId)).flatMap((entry) =>
+        entry.type === 'message' && entry.files?.some(({ id }) => id === fileId) ? [entry] : [],
+      );
+      return carried.length > 0 ? carried : undefined;
+    },
+    { unlimited: true, intervalMs: 5 },
+  );
 };
 
 // Root's dispatch_agent for a new Lead session in the chain's project.
@@ -408,11 +411,14 @@ describe('a message linking its attachments while they are copied on', () => {
     isLinked: () => boolean,
     isWaiting: () => Promise<boolean>,
   ): Promise<string> => {
-    for (;;) {
-      if (isLinked()) return 'linked while the copy was open';
-      if (await isWaiting()) return 'waiting on the copy for a lock';
-      await Bun.sleep(5);
-    }
+    return untilFound(
+      async () => {
+        if (isLinked()) return 'linked while the copy was open';
+        if (await isWaiting()) return 'waiting on the copy for a lock';
+        return undefined;
+      },
+      { unlimited: true, intervalMs: 5 },
+    );
   };
 
   test('High: data integrity, a file link taking FOR UPDATE on files a copy holds a key share on, deadlocks (40P01) with the copy or waits for it', async () => {

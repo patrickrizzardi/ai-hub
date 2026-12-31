@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { allowedCpusFromStatus } from './layout';
 import { HEAVY_GATE_DIR, shimScript } from './shims';
 import { writeSlotFiles } from './slots';
+import { until as pollUntil } from '../../test/polling';
 
 const GATE = join(HEAVY_GATE_DIR, 'gate.sh');
 const cpus = allowedCpusFromStatus(readFileSync('/proc/self/status', 'utf8'));
@@ -46,13 +47,8 @@ const startHolder = (
   return { announced, release, proc };
 };
 
-const until = async (condition: () => boolean, what: string): Promise<void> => {
-  const deadline = Date.now() + 8000;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await Bun.sleep(25);
-  }
-};
+const until = (condition: () => boolean, what: string): Promise<void> =>
+  pollUntil(condition, { timeoutMs: 8000, intervalMs: 25, what });
 
 const coresOf = (slots: ReadonlyArray<number>): string =>
   slots.map((slot) => coresOfSlot(slot).join(',')).join(',');

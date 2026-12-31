@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createConnection } from 'node:net';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 let h: Harness;
 
@@ -38,7 +39,7 @@ const exchange = async (requestLine: string, extraHeaders: Array<string>): Promi
       '\r\n',
     ),
   );
-  while (!received.includes('\r\n\r\n')) await Bun.sleep(10);
+  await until(() => received.includes('\r\n\r\n'), { unlimited: true, intervalMs: 10 });
   await Bun.sleep(300);
   socket.destroy();
   return { head: received.slice(0, received.indexOf('\r\n\r\n')), closedByServer };

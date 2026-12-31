@@ -5,6 +5,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 /*
  * Hub suggestions (board/hubSuggestions.ts, claude/tools/suggestions.ts, the owner's
@@ -88,21 +89,19 @@ const startAgent = async (
     text: `${name} run`,
     attach: hubAttachOf,
   });
-  for (;;) {
-    const run = runs.find((candidate) => candidate.sessionId === sessionId);
-    if (run !== undefined) {
-      return async (input) => {
-        const definition = (run.options.hubTools?.tools ?? []).find(
-          (candidate: HubToolDefinition) => candidate.name === 'suggest_hub_change',
-        );
-        if (definition === undefined) throw new Error('the run has no suggest_hub_change');
-        return (await definition.handler(input, {
-          signal: new AbortController().signal,
-        })) as ToolText;
-      };
-    }
-    await Bun.sleep(2);
-  }
+  const run = await untilFound(() => runs.find((candidate) => candidate.sessionId === sessionId), {
+    unlimited: true,
+    intervalMs: 2,
+  });
+  return async (input) => {
+    const definition = (run.options.hubTools?.tools ?? []).find(
+      (candidate: HubToolDefinition) => candidate.name === 'suggest_hub_change',
+    );
+    if (definition === undefined) throw new Error('the run has no suggest_hub_change');
+    return (await definition.handler(input, {
+      signal: new AbortController().signal,
+    })) as ToolText;
+  };
 };
 
 const idOf = (text: string): number => Number(/Hub suggestion (\d+)/.exec(text)?.[1]);

@@ -3,6 +3,7 @@ import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promise
 import { dirname, join } from 'node:path';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * The projects endpoints and the rules around them, through the real HTTP layer and a real
@@ -421,13 +422,11 @@ describe('clones that end without a finished row', () => {
       release();
 
       // the clone makes the directory, then finishClone finds no row and must remove it again
-      const deadline = Date.now() + 500;
-      while (
-        Date.now() < deadline &&
-        (clone.made === null || (await exists(created.workspacePath)))
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      await until(async () => clone.made !== null && !(await exists(created.workspacePath)), {
+        timeoutMs: 500,
+        intervalMs: 20,
+        onTimeout: 'false',
+      });
       expect(clone.made).toBe(true);
       expect(await exists(created.workspacePath)).toBe(false);
       expect(await Project.findByPk(created.id)).toBeNull();

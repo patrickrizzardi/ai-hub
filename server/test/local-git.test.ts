@@ -11,6 +11,7 @@ import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
 import { withoutFences } from './withoutFences';
 import { tempDirs } from './tempDir';
+import { until } from './polling';
 
 /*
  * A project with no GitHub repository, whose branches live in the hub's own repository
@@ -794,7 +795,10 @@ describe('a project made from an empty GitHub repository', () => {
       name: `Fresh ${remotes}`,
       githubUrl: `https://github.com/${remote.slug}`,
     });
-    while ((await Project.findByPk(created.id))?.status === 'cloning') await Bun.sleep(5);
+    await until(async () => (await Project.findByPk(created.id))?.status !== 'cloning', {
+      unlimited: true,
+      intervalMs: 5,
+    });
     expect((await Project.findByPk(created.id))?.status).toBe('ready');
     await pointSessionsAt(created.id);
     const { repoGit } = await import('../modules/git/repoGit');
@@ -882,7 +886,10 @@ describe('a project made from an empty GitHub repository that gains history on G
       name: `Gains ${name}`,
       githubUrl: `https://github.com/${slug}`,
     });
-    while ((await Project.findByPk(created.id))?.status === 'cloning') await Bun.sleep(5);
+    await until(async () => (await Project.findByPk(created.id))?.status !== 'cloning', {
+      unlimited: true,
+      intervalMs: 5,
+    });
     expect((await Project.findByPk(created.id))?.status).toBe('ready');
     world.project = created.id;
     world.repo = repoPath(created.id);

@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dropScratch, newScratch } from './bwrap';
+import { until } from '../../test/polling';
 
 /*
  * Removing what an agent leaves behind (removeTree.ts, bwrap.ts dropScratch). High tier (the
@@ -45,7 +46,7 @@ describe("a launch's scratch folder", () => {
     chmodSync(join(home, 'sealed'), 0o000);
     dropScratch(scratch);
     // the removal runs in the background, as it does where a launch's process has exited
-    for (let tries = 0; tries < 100 && existsSync(scratch); tries += 1) await Bun.sleep(5);
+    await until(() => !existsSync(scratch), { tries: 100, intervalMs: 5, onTimeout: 'false' });
     expect(existsSync(scratch)).toBe(false);
     expect([
       statSync(join(outside, 'kept')).mode & 0o777,

@@ -9,7 +9,7 @@ import { textVersion } from '../modules/library/itemText';
 import { sameJobAuthors } from '../modules/library/sameJob';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
-import { untilFound } from './polling';
+import { until as untilTrue, untilFound } from './polling';
 
 /*
  * Library change requests that never go stale (library/changePropose.ts, changeFold.ts, changes.ts;
@@ -1232,14 +1232,16 @@ describe('writes at the same moment', () => {
         name: 'Alice, renamed',
       });
       // the write is waiting for the card's row
-      for (;;) {
-        const [waiting] = await sequelize.query(
-          `SELECT 1 FROM pg_locks WHERE NOT "granted" AND "pid" <> pg_backend_pid()`,
-          { transaction: approving },
-        );
-        if (waiting.length > 0) break;
-        await Bun.sleep(2);
-      }
+      await untilTrue(
+        async () => {
+          const [waiting] = await sequelize.query(
+            `SELECT 1 FROM pg_locks WHERE NOT "granted" AND "pid" <> pg_backend_pid()`,
+            { transaction: approving },
+          );
+          return waiting.length > 0;
+        },
+        { unlimited: true, intervalMs: 2 },
+      );
       await sequelize.query(`SET LOCAL lock_timeout = 500`, { transaction: approving });
       await sequelize.query(`UPDATE "agents" SET "updatedAt" = "updatedAt" WHERE "id" = :agentId`, {
         replacements: { agentId: w.alice.agentId },

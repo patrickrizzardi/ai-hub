@@ -4524,7 +4524,10 @@ describe('asking the agent that dispatched you', () => {
     const askingOf = async (sessionId: string): Promise<boolean> =>
       (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`)).json.asking as boolean;
     const reaches = async (sessionId: string, state: string): Promise<void> => {
-      while ((await stateOf(sessionId)) !== state) await Bun.sleep(2);
+      await untilTrue(async () => (await stateOf(sessionId)) === state, {
+        unlimited: true,
+        intervalMs: 2,
+      });
     };
     const leadWaits = async (): Promise<void> => reaches(leadRun.sessionId, 'waiting');
     // its run is on record, so the state read below is the ask's and not a run not yet recorded
@@ -4895,15 +4898,16 @@ describe('pausing down the tree', () => {
     });
     await watcher.connect();
     const lockWaiters = async (count: number): Promise<void> => {
-      for (let tries = 0; ; tries += 1) {
-        const { rows } = await watcher.query<{ waiting: number }>(
-          `SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+      await untilTrue(
+        async () => {
+          const { rows } = await watcher.query<{ waiting: number }>(
+            `SELECT count(*)::int AS "waiting" FROM pg_stat_activity
            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-        );
-        if ((rows[0]?.waiting ?? 0) >= count) return;
-        if (tries > 1000) throw new Error(`fewer than ${count} statements wait on the row lock`);
-        await Bun.sleep(2);
-      }
+          );
+          return (rows[0]?.waiting ?? 0) >= count;
+        },
+        { tries: 1002, intervalMs: 2, what: `${count} statements waiting on the row lock` },
+      );
     };
     const holder = await sequelize.transaction();
     await Session.findOne({
@@ -6738,7 +6742,10 @@ describe('forwarding an image to the dispatcher or the owner', () => {
     void waiting.then(() => {
       answered = true;
     });
-    while ((await stateOf(leadRun.sessionId)) !== 'waiting') await Bun.sleep(2);
+    await untilTrue(async () => (await stateOf(leadRun.sessionId)) === 'waiting', {
+      unlimited: true,
+      intervalMs: 2,
+    });
 
     await toolsOf(askerRun)('forward_image', { imageId: original, to: 'dispatcher' });
     const [message] = await until(() => (leadRun.sent.length > 0 ? leadRun.sent : undefined));

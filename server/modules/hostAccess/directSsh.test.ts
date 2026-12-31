@@ -20,6 +20,7 @@ import type {
   TransportError,
 } from './transport';
 import { openWorkFolder } from './workFolder';
+import { until } from '../../test/polling';
 
 /*
  * The direct SSH connector against the real sshd test service (compose.test.yml `sshd-test`): every
@@ -98,7 +99,10 @@ const processWith = async (marker: string, within = workRoot): Promise<number> =
 // Resolves once a master of a connection under `within` is running; against a server that never
 // answers it stays mid-login.
 const masterIsRunning = async (within: string): Promise<void> => {
-  while ((await processWith(' -M ', within).catch(() => 0)) === 0) await Bun.sleep(5);
+  await until(async () => (await processWith(' -M ', within).catch(() => 0)) !== 0, {
+    unlimited: true,
+    intervalMs: 5,
+  });
 };
 
 // The command line of every process on the machine.

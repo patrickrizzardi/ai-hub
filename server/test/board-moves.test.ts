@@ -9,6 +9,7 @@ import type {
 } from '../../shared/validation/Board';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * The board's move engine (modules/board/moves.ts, write.ts, tasks.ts) and its trigger sweep
@@ -647,10 +648,11 @@ describe('date and file-change triggers', () => {
     const { refreshShared } = await import('../modules/worktrees/shared');
     const { repoProjectOf } = await import('../modules/worktrees/project');
     await refreshShared(await repoProjectOf(user, armed.projectId ?? 0));
-    for (let tries = 0; (await statusOf(user, task.id))?.status !== 'backlog'; tries += 1) {
-      if (tries > 500) throw new Error('the file trigger did not fire on the refresh event');
-      await Bun.sleep(10);
-    }
+    await until(async () => (await statusOf(user, task.id))?.status === 'backlog', {
+      tries: 502,
+      intervalMs: 10,
+      what: 'the file trigger firing on the refresh event',
+    });
     const history = await h.api(user, 'GET', `/api/v1/tasks/${task.id}/history`);
     expect(history.json.at(-1)).toMatchObject({
       note: 'A commit on the default branch changed src/landed.ts',

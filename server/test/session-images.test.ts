@@ -19,6 +19,7 @@ import { startHarness, TEST_ORIGIN } from './harness';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
 import { withTempDir } from './tempDir';
+import { until } from './polling';
 
 /*
  * A session's images (modules/images/, shared/validation/SessionImage.ts) through the real app, the
@@ -626,11 +627,13 @@ describe('a message with images, carried', () => {
            ORDER BY "position"`,
           { bind: [a, b, c], type: QueryTypes.SELECT },
         );
-      for (let wait = 0; wait < 40; wait += 1) {
-        const rows = await linked();
-        if (rows.every((row) => row.messageId === opening) && rows[2]?.position === 2) break;
-        await Bun.sleep(10);
-      }
+      await until(
+        async () => {
+          const rows = await linked();
+          return rows.every((row) => row.messageId === opening) && rows[2]?.position === 2;
+        },
+        { tries: 40, intervalMs: 10, onTimeout: 'false' },
+      );
       expect(await linked()).toEqual([
         { id: a, messageId: opening, position: 0 },
         { id: b, messageId: opening, position: 1 },
@@ -699,7 +702,11 @@ describe('a message with images, carried', () => {
       },
     );
     await late.catch(() => undefined);
-    for (let wait = 0; wait < 40 && (await messageOf()) !== told; wait += 1) await Bun.sleep(10);
+    await until(async () => (await messageOf()) === told, {
+      tries: 40,
+      intervalMs: 10,
+      onTimeout: 'false',
+    });
     expect(await messageOf()).toBe(told);
   });
 });

@@ -30,6 +30,7 @@ import {
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
 import { withoutFences } from './withoutFences';
+import { until } from './polling';
 
 const held = new Map<string, (cancelled: boolean) => void>();
 
@@ -2305,9 +2306,11 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       const pull = await hubPull(w, 79, ['src/lib.rs']);
       routeOpen(w, [pull]);
       api.route('PUT', `/repos/${w.slug}/pulls/79/merge`, async () => {
-        for (let waited = 0; mergesOf(w, 79) < 2 && waited < 1500; waited += 20) {
-          await Bun.sleep(20);
-        }
+        await until(() => mergesOf(w, 79) >= 2, {
+          timeoutMs: 1500,
+          intervalMs: 20,
+          onTimeout: 'false',
+        });
         api.route('GET', `/repos/${w.slug}/pulls/79`, {
           body: {
             number: 79,

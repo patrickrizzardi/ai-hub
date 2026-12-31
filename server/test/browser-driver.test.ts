@@ -3,6 +3,7 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { HEAD_SHA, realBrowser, startDriverFixture } from './browserDriverFixture';
 import type { DriverFixture, DriverOwner } from './browserDriverFixture';
+import { until } from './polling';
 
 let h: Harness;
 let fixture: DriverFixture;
@@ -10,6 +11,19 @@ let appOrigin = '';
 let owner: DriverOwner;
 
 const newOwner = async (): Promise<DriverOwner> => fixture.newOwner();
+
+const driveRowWhenNotOpen = async (sessionId: string) => {
+  const { readDrivesOfSession } = await import('../modules/browserDriver/driveLog');
+  let row = (await readDrivesOfSession(sessionId))[0];
+  await until(
+    async () => {
+      row = (await readDrivesOfSession(sessionId))[0];
+      return row?.status !== 'open';
+    },
+    { tries: 21, intervalMs: 100, onTimeout: 'false' },
+  );
+  return row;
+};
 
 beforeAll(async () => {
   h = await startHarness();
@@ -97,12 +111,7 @@ describe('a drive of the app', () => {
       if (!started.ok) throw new Error(started.message);
       await started.value.drive.navigate(`${appOrigin}/start`);
       forgetRunScratch(next.sessionId, scratch);
-      const { readDrivesOfSession } = await import('../modules/browserDriver/driveLog');
-      let row = (await readDrivesOfSession(next.sessionId))[0];
-      for (let waited = 0; row?.status === 'open' && waited < 20; waited += 1) {
-        await Bun.sleep(100);
-        row = (await readDrivesOfSession(next.sessionId))[0];
-      }
+      const row = await driveRowWhenNotOpen(next.sessionId);
       expect(row).toMatchObject({ status: 'finished', endReason: 'runEnded', prNumber: null });
       expect(row?.artifactId).not.toBeNull();
       expect(row?.routes.map((entry) => entry.route)).toEqual(['/start', '/landed']);
@@ -223,7 +232,6 @@ describe('a drive whose run ends while its browser starts', () => {
     const kit = await import('../modules/browserDriver/kit');
     const { driveOfSession, endSessionDrive, openDriveCount } =
       await import('../modules/browserDriver/drives');
-    const { readDrivesOfSession } = await import('../modules/browserDriver/driveLog');
     await endEveryOpenDrive();
     const launch = Promise.withResolvers<void>();
     const launching = Promise.withResolvers<void>();
@@ -243,11 +251,7 @@ describe('a drive whose run ends while its browser starts', () => {
     launch.resolve();
     const started = await starting;
     expect(started.ok).toBe(true);
-    let row = (await readDrivesOfSession(next.sessionId))[0];
-    for (let waited = 0; row?.status === 'open' && waited < 20; waited += 1) {
-      await Bun.sleep(100);
-      row = (await readDrivesOfSession(next.sessionId))[0];
-    }
+    const row = await driveRowWhenNotOpen(next.sessionId);
     expect(row).toMatchObject({ status: 'failed', endReason: 'nothingRecorded' });
     expect(closed).toEqual(['closed']);
     expect(openDriveCount()).toBe(0);
@@ -283,16 +287,6 @@ describe('a drive the agent never ends', () => {
     expect((await started.value.drive.screenshot('Recorded', false)).ok).toBe(true);
   };
 
-  const endedRow = async (sessionId: string) => {
-    const { readDrivesOfSession } = await import('../modules/browserDriver/driveLog');
-    let row = (await readDrivesOfSession(sessionId))[0];
-    for (let waited = 0; row?.status === 'open' && waited < 20; waited += 1) {
-      await Bun.sleep(100);
-      row = (await readDrivesOfSession(sessionId))[0];
-    }
-    return row;
-  };
-
   test('High: ends a drive after 10 idle minutes, and every call restarts the idle clock', async () => {
     await withRecordedDrive(async (next, closed) => {
       const { driveOfSession, openDriveCount } = await import('../modules/browserDriver/drives');
@@ -306,7 +300,7 @@ describe('a drive the agent never ends', () => {
       jest.advanceTimersByTime(2 * MINUTE);
       expect(openDriveCount()).toBe(0);
       jest.useRealTimers();
-      expect(await endedRow(next.sessionId)).toMatchObject({
+      expect(await driveRowWhenNotOpen(next.sessionId)).toMatchObject({
         status: 'finished',
         endReason: 'idle',
       });
@@ -330,7 +324,7 @@ describe('a drive the agent never ends', () => {
       jest.advanceTimersByTime(MAX_DRIVE_MS - elapsed);
       expect(openDriveCount()).toBe(0);
       jest.useRealTimers();
-      expect(await endedRow(next.sessionId)).toMatchObject({
+      expect(await driveRowWhenNotOpen(next.sessionId)).toMatchObject({
         status: 'finished',
         endReason: 'maxDuration',
       });

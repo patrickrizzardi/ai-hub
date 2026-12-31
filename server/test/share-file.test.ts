@@ -13,6 +13,7 @@ import type { Harness, SocketClient } from './harness';
 import { chainOf, settleRuns, stubRunner, textOf, toolsOf } from './turnStub';
 import type { Run } from './turnStub';
 import { withTempDir } from './tempDir';
+import { untilFound } from './polling';
 
 /*
  * share_file (modules/files/share.ts, claude/tools/shareFile.ts) through the real hub: the app, the
@@ -249,14 +250,13 @@ describe('a file the agent shared', () => {
     expect(dispatched.isError).toBeUndefined();
 
     // the stub stores each message it reads in the transcript, so poll for both copies
-    const received = await (async () => {
-      for (let tries = 0; tries < 400; tries += 1) {
+    const received = await untilFound(
+      async () => {
         const files = await filesCarriedBy(user, lead.sessionId);
-        if (files.length === 2) return files;
-        await Bun.sleep(5);
-      }
-      throw new Error('the transcript never showed both files');
-    })();
+        return files.length === 2 ? files : undefined;
+      },
+      { tries: 400, intervalMs: 5, what: 'the transcript showing both files' },
+    );
     expect(
       received
         .map(({ name, source, forwardedByAgentName }) => [name, source, forwardedByAgentName])
