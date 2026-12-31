@@ -144,11 +144,6 @@
       "count": 11
     }
   },
-  "client/src/components/ui/EmptyState.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
   "client/src/components/ui/EventRow.tsx": {
     "local/no-prose-comments": {
       "count": 7

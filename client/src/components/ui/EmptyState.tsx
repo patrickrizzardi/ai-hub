@@ -4,16 +4,12 @@ import { cx } from '@/lib/cx';
 
 interface EmptyStateProps {
   readonly title: string;
-  /** One or two sentences: why it is empty and what to do about it. */
   readonly description?: string;
-  /** An icon above the title. */
   readonly icon?: ReactNode;
-  /** The one action that fills the page, usually a Button. */
   readonly action?: ReactNode;
   readonly className?: string;
 }
 
-/** What a list or page shows when there is nothing in it yet. */
 export const EmptyState = ({
   title,
   description,
