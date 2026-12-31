@@ -45,14 +45,7 @@ const step: Step = {
     await seedOwner(db, theirs);
   },
 
-  // Bug caught: rows made at migrate time; a command logged under another user's agent or session
-  // (their log would show it); a level or status outside the vocabulary; a finished command still
-  // reading as running, or a running one with an end; a command with neither probe nor command; an
-  // server or grant id that is zero or negative; output past 256 KiB of UTF-8 bytes (a multi-byte text can be
-  // under the cap in characters and over it in bytes) or truncated with no output; an agent's or a
-  // session's delete that deletes the log line or nulls the user, or a user's delete that leaves
-  // the log.
-  afterUp: async (db) => {
+  afterUp: async function highHostCommandRulesBrokenOrCrossUserLogOrFinishedStillRunning(db) {
     expect(await db.count('SELECT count(*)::int AS "n" FROM "hostCommands"')).toBe(0);
     const own = [mine.user, mine.agent, mine.session];
     await db.probe(async (probeQuery) => {
@@ -133,8 +126,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(await db.rows(`SELECT to_regclass('"hostCommands"') AS "t"`)).toEqual([{ t: null }]);
   },
 };

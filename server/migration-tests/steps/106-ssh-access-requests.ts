@@ -85,12 +85,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: an existing request or logged command lost or changed; an access request that is an
-  // update or a delete; a status outside the list (withdrawn without its decidedAt, or pending with
-  // one); a chat hold on a decided request or a request of another kind; an access event that has a
-  // command, an exit code, an output or a running status, or an unknown kind, or hours out of range,
-  // or a request of another user; an opt-out for another user's agent, or a second for one agent.
-  afterUp: async (db) => {
+  afterUp: async function highRequestOrCommandLostOrBadAccessRequestOrStatusOrHoldOrEventRules(db) {
     expect(
       await db.one(`SELECT "status", "inChat" FROM "libraryChanges" WHERE "id" = $1`, [
         fixture.request,
@@ -208,32 +203,32 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a rollback that keeps an event row (the old constraint would refuse it) or a request of
-  // the new kind, that touches a request of another kind or the logged command, or that leaves a column,
-  // the table or a constraint of the migration behind.
-  afterDown: async (db) => {
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "libraryChanges" WHERE "id" = $1 AND "kind" = 'rule'`,
-        [fixture.request],
-      ),
-    ).toBe(1);
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "libraryChanges" WHERE "kind" = 'sshAccess'`,
-      ),
-    ).toBe(0);
-    expect(await db.rows(`SELECT to_regclass('"sshRequestOptOuts"') AS "t"`)).toEqual([
-      { t: null },
-    ]);
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "information_schema"."columns"
+  afterDown:
+    async function highRollbackKeepsEventRowOrNewKindRequestOrTouchesOtherKindOrLeavesObjectsBehind(
+      db,
+    ) {
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "libraryChanges" WHERE "id" = $1 AND "kind" = 'rule'`,
+          [fixture.request],
+        ),
+      ).toBe(1);
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "libraryChanges" WHERE "kind" = 'sshAccess'`,
+        ),
+      ).toBe(0);
+      expect(await db.rows(`SELECT to_regclass('"sshRequestOptOuts"') AS "t"`)).toEqual([
+        { t: null },
+      ]);
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "information_schema"."columns"
           WHERE ("table_name" = 'hostCommands' AND "column_name" IN ('eventKind', 'requestId', 'accessHours'))
              OR ("table_name" = 'libraryChanges' AND "column_name" = 'inChat')`,
-      ),
-    ).toBe(0);
-  },
+        ),
+      ).toBe(0);
+    },
 };
 
 export default step;

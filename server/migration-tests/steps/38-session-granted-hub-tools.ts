@@ -73,10 +73,7 @@ const step: Step = {
     }
   },
 
-  // Bug caught: the backfill granting a session a tool its stored blocks did not (or missing one
-  // they did): answer not counted as delegate, a session with no blocks granted something, or one
-  // user's sessions' blocks granting another user's sessions their tools.
-  afterUp: async (db) => {
+  afterUp: async function highBackfillGrantsSessionWrongTools(db) {
     expect(await granted(db)).toEqual(
       sessions
         .map((session) => [session.id, session.tools])
@@ -84,8 +81,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a down that leaves the column, or takes a session with it.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesColumnOrLosesSession(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

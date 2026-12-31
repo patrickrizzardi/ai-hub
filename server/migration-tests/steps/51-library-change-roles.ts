@@ -48,9 +48,7 @@ const step: Step = {
     await request(db, 'rule', RULE);
   },
 
-  // Bug caught: the up leaving role requests refused, letting any other kind in, or touching an
-  // existing request. The role requests written here stay, so the down below runs over them.
-  afterUp: async (db) => {
+  afterUp: async function highUpLeavesRoleRequestsRefusedOrAdmitsOtherKindsOrTouchesRequests(db) {
     const newer = await request(db, 'role', '{"name":"Reviewers"}');
     const older = await request(db, 'role', '{"name":"reviewers"}');
     await db.rows(
@@ -68,9 +66,7 @@ const step: Step = {
     ).toBe('libraryChanges_kind_check');
   },
 
-  // Bug caught: a down that fails on the role requests the narrow check would refuse, deletes a
-  // request of another kind with them, or does not bring the narrow check back.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOnRoleRequestsOrDeletesOtherKindsOrKeepsWideCheck(db) {
     expect(await kinds(db)).toEqual(['rule pending']);
     expect(
       await db.refusal(

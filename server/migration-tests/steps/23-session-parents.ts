@@ -51,10 +51,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: existing sessions given a parent, a child accepted under another user's session or
-  // under a session with no owner (an agent could then address a session across users), or a
-  // deleted parent taking its children's history with it (or blocking the delete).
-  afterUp: async (db) => {
+  afterUp: async function highSessionGivenParentOrCrossUserChildOrParentDeleteLosesHistory(db) {
     const [u0 = 0, u1 = 0] = fixture.users;
     const [a0 = 0, a1 = 0] = fixture.accounts;
     const [root0 = '', root1 = ''] = fixture.roots;
@@ -87,8 +84,7 @@ const step: Step = {
     sessionsBeforeDown = await countSessions(db);
   },
 
-  // Bug caught: a down migration that fails or loses a session, or leaves the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLosesSessionOrKeepsColumn(db) {
     expect(await countSessions(db)).toBe(sessionsBeforeDown);
     expect(
       await db.rows(

@@ -35,9 +35,7 @@ const step: Step = {
     await db.rows(`UPDATE "agents" SET "maxTurns" = 120 WHERE "id" = $1`, [fixture.capped]);
   },
 
-  // Bug caught: an agent lost with the column, the column or its check left behind, or a new
-  // setting that reads as stored (it must be null, so the default applies).
-  afterUp: async (db) => {
+  afterUp: async function highAgentLostWithColumnOrColumnOrCheckLeftOrNewSettingReadsAsStored(db) {
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "agents" WHERE "id" = ANY($1)`, [
         [fixture.capped, fixture.uncapped],
@@ -54,10 +52,7 @@ const step: Step = {
     ).toEqual([{ maxTurns: null, refuseContextLimitWorkers: null }]);
   },
 
-  // Bug caught: a rollback that leaves the settings columns behind, brings the column back with a
-  // default (every agent would then carry a cap nobody set) or without 113's check. The dropped
-  // value of the capped agent does not come back: that is the declared cost of the up.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnsOrBringsDefaultBackOrDropsCheck(db) {
     expect(
       await db.rows(`SELECT "id", "maxTurns" FROM "agents" WHERE "id" = ANY($1) ORDER BY "id"`, [
         [fixture.capped, fixture.uncapped],

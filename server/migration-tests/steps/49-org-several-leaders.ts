@@ -71,10 +71,7 @@ const step: Step = {
     expect(await insertLine(db, secondLeader())).toBe('orgLines_one_parent');
   },
 
-  // Bug caught: the up touching an existing line; the one-leader index left in place (a second
-  // leader refused) or the plain toSeatId index dropped with it; the same line twice let in once
-  // the index is gone; or a line under one user to another user's seat.
-  afterUp: async (db) => {
+  afterUp: async function highUpTouchesLineOrKeepsOneLeaderIndexOrDuplicateOrCrossUserLine(db) {
     expect(await lines(db)).toEqual(before);
     expect(await indexes(db)).toEqual(['orgLines_toSeatId']);
     // the second leader stays: the reverse pass shows the down refusing it
@@ -88,9 +85,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a down that drops a line or picks a leader on its own, or that does not refuse with
-  // the count while a seat has two leaders.
-  beforeDown: async (db) => {
+  beforeDown: async function highDownDropsLineOrPicksLeaderOrDoesNotRefuseWithCount(db) {
     several = await lines(db);
     expect(await errorOf(db.migrate(MIGRATION, 'down'))).toBe(
       'Cannot roll back migration 49: 1 seat has several leaders (more than one delegate line in). ' +
@@ -105,8 +100,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a down that fails on one-leader data, or does not bring the one-leader rule back.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOnOneLeaderDataOrDoesNotRestoreOneLeaderRule(db) {
     expect(await lines(db)).toEqual(before);
     expect(await indexes(db)).toEqual(['orgLines_one_parent', 'orgLines_toSeatId']);
     expect(await insertLine(db, secondLeader())).toBe('orgLines_one_parent');

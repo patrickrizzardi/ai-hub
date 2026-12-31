@@ -27,17 +27,13 @@ const step: Step = {
     expect(await setMode(db, 'brief')).toBe('sessions_mode_check');
   },
 
-  // Bug caught: the widened check still refusing 'brief', or admitting a mode that is none of the
-  // three. The session stays in 'brief' for the down to meet.
-  afterUp: async (db) => {
+  afterUp: async function highWidenedCheckRefusesBriefOrAdmitsUnknownMode(db) {
     expect(await setMode(db, 'other')).toBe('sessions_mode_check');
     expect(await setMode(db, 'brief')).toBeNull();
     expect(await modeOf(db)).toBe('brief');
   },
 
-  // Bug caught: a down that fails on a brief session (narrowing the check before rewriting the
-  // row), deletes it, or leaves 'brief' admitted.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOnBriefSessionOrDeletesItOrKeepsBriefAdmitted(db) {
     expect(await modeOf(db)).toBe('work');
     expect(await setMode(db, 'brief')).toBe('sessions_mode_check');
   },

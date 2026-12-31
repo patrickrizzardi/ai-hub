@@ -20,11 +20,9 @@ const step: Step = {
     fixture.user = await newUser(db, 'owner');
   },
 
-  // Bug caught: sessions made for existing users at migrate time (every one would be a sign-in
-  // nobody did), two sessions on one token hash (a lookup could return either user), a value that
-  // is not a SHA-256 (a raw token stored by mistake), a session for a user that does not exist, or
-  // a user's delete that leaves their sessions signed in.
-  afterUp: async (db) => {
+  afterUp: async function highSessionsMadeAtMigrateTimeOrDuplicateTokenHashOrRawTokenStoredOrOrphan(
+    db,
+  ) {
     expect(await db.count('SELECT count(*)::int AS "n" FROM "authSessions"')).toBe(0);
     await db.probe(async (q) => {
       const insert = `INSERT INTO "authSessions" ("userId", "tokenHash", "expiresAt")
@@ -40,8 +38,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(await db.rows(`SELECT to_regclass('"authSessions"') AS "t"`)).toEqual([{ t: null }]);
   },
 };

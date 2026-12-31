@@ -134,76 +134,69 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a MySQL attachment left on the shared instance, or two projects' moved onto one
-  // instance; a database left on the old instance (its key to the attachment broken); a new
-  // instance of another project, version or service, or one not stopped (the hub would think a
-  // container runs); the shared row deleted (its container and volume orphaned in the daemon) or
-  // still holding a project; an attachment still able to point at an instance of no project; an
-  // attachment with no admin variables, a default name the project already gave a typed secret
-  // (the launch would refuse it), or Dragonfly's under the database names.
-  afterUp: async (db) => {
-    const [shop, blog] = [
-      await instanceOf(db, fixture.onShop),
-      await instanceOf(db, fixture.onBlog),
-    ];
-    expect(
-      [shop, blog].map(({ id, ...rest }) => ({ ...rest, own: id !== fixture.shared })),
-    ).toEqual(
-      [fixture.shop, fixture.blog].map((projectId) => ({
-        projectId,
-        service: 'mysql',
-        version: '8.0.96',
-        state: 'stopped',
-        instanceProjectId: projectId,
-        databases: [projectId === fixture.shop ? shop['id'] : blog['id']],
-        own: true,
-      })),
-    );
-    expect(shop['id'] === blog['id']).toBe(false);
-    expect(
-      await db.rows(
-        `SELECT "projectId", (SELECT count(*)::int FROM "serviceAttachments"
+  afterUp:
+    async function highMysqlAttachmentsNotMovedToOwnInstancesOrSharedRowKeptOrOrphanedInstance(db) {
+      const [shop, blog] = [
+        await instanceOf(db, fixture.onShop),
+        await instanceOf(db, fixture.onBlog),
+      ];
+      expect(
+        [shop, blog].map(({ id, ...rest }) => ({ ...rest, own: id !== fixture.shared })),
+      ).toEqual(
+        [fixture.shop, fixture.blog].map((projectId) => ({
+          projectId,
+          service: 'mysql',
+          version: '8.0.96',
+          state: 'stopped',
+          instanceProjectId: projectId,
+          databases: [projectId === fixture.shop ? shop['id'] : blog['id']],
+          own: true,
+        })),
+      );
+      expect(shop['id'] === blog['id']).toBe(false);
+      expect(
+        await db.rows(
+          `SELECT "projectId", (SELECT count(*)::int FROM "serviceAttachments"
                                WHERE "instanceId" = $1) AS "attached"
            FROM "serviceInstances" WHERE "id" = $1`,
-        [fixture.shared],
-      ),
-    ).toEqual([{ projectId: null, attached: 0 }]);
-    expect(
-      await db.refused(`UPDATE "serviceAttachments" SET "instanceProjectId" = 0 WHERE "id" = $1`, [
-        fixture.onShop,
-      ]),
-    ).toBe(true);
-    const admin = await db.rows(
-      `SELECT "attachmentId"::int AS "attachment", "envName", "carries"
+          [fixture.shared],
+        ),
+      ).toEqual([{ projectId: null, attached: 0 }]);
+      expect(
+        await db.refused(
+          `UPDATE "serviceAttachments" SET "instanceProjectId" = 0 WHERE "id" = $1`,
+          [fixture.onShop],
+        ),
+      ).toBe(true);
+      const admin = await db.rows(
+        `SELECT "attachmentId"::int AS "attachment", "envName", "carries"
          FROM "serviceEnvEntries" WHERE "attachmentId" IN ($1, $2, $3) AND "isDefault"
         ORDER BY "attachmentId", "carries"`,
-      [fixture.onShop, fixture.onBlog, fixture.dragonfly],
-    );
-    expect(admin).toEqual([
-      { attachment: fixture.onShop, envName: 'DB_ADMIN_PASSWORD', carries: 'adminPassword' },
-      { attachment: fixture.onShop, envName: 'DB_ADMIN_USER', carries: 'adminUser' },
-      {
-        attachment: fixture.onBlog,
-        envName: 'DB_ADMIN_PASSWORD',
-        carries: 'adminPassword',
-      },
-      {
-        attachment: fixture.onBlog,
-        envName: `DB_ADMIN_USER_${fixture.onBlog}`,
-        carries: 'adminUser',
-      },
-      {
-        attachment: fixture.dragonfly,
-        envName: 'REDIS_ADMIN_PASSWORD',
-        carries: 'adminPassword',
-      },
-      { attachment: fixture.dragonfly, envName: 'REDIS_ADMIN_USER', carries: 'adminUser' },
-    ]);
-  },
+        [fixture.onShop, fixture.onBlog, fixture.dragonfly],
+      );
+      expect(admin).toEqual([
+        { attachment: fixture.onShop, envName: 'DB_ADMIN_PASSWORD', carries: 'adminPassword' },
+        { attachment: fixture.onShop, envName: 'DB_ADMIN_USER', carries: 'adminUser' },
+        {
+          attachment: fixture.onBlog,
+          envName: 'DB_ADMIN_PASSWORD',
+          carries: 'adminPassword',
+        },
+        {
+          attachment: fixture.onBlog,
+          envName: `DB_ADMIN_USER_${fixture.onBlog}`,
+          carries: 'adminUser',
+        },
+        {
+          attachment: fixture.dragonfly,
+          envName: 'REDIS_ADMIN_PASSWORD',
+          carries: 'adminPassword',
+        },
+        { attachment: fixture.dragonfly, envName: 'REDIS_ADMIN_USER', carries: 'adminUser' },
+      ]);
+    },
 
-  // Bug caught: a rollback that runs while a project's MySQL container is up (the older code would
-  // never see or stop it), or that puts two projects' same-named databases on one shared server.
-  beforeDown: async (db) => {
+  beforeDown: async function highRollbackRunsWhileMysqlContainerUpOrMergesSameNamedDatabases(db) {
     const { id } = await instanceOf(db, fixture.onShop);
     await db.rows(`UPDATE "serviceInstances" SET "state" = 'running' WHERE "id" = $1`, [id]);
     const running = await errorOf(db.migrate('96-own-instances', 'down'));
@@ -221,32 +214,33 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a rollback that leaves a MySQL attachment off its version's shared instance, a
-  // per-project MySQL row behind, or an admin variable the older code cannot read.
-  afterDown: async (db) => {
-    // the typed secret the seed made goes, so the earlier steps' downs count only their own
-    await db.rows(`DELETE FROM "secrets" WHERE "kind" = 'project' AND "projectId" = $1`, [
-      fixture.blog,
-    ]);
-    const [shop, blog] = [
-      await instanceOf(db, fixture.onShop),
-      await instanceOf(db, fixture.onBlog),
-    ];
-    expect([
-      shop['id'],
-      blog['id'],
-      shop['instanceProjectId'],
-      shop['databases'],
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "serviceInstances"
+  afterDown:
+    async function highRollbackLeavesAttachmentOffSharedInstanceOrPerProjectRowOrUnreadableAdminVariable(
+      db,
+    ) {
+      // the typed secret the seed made goes, so the earlier steps' downs count only their own
+      await db.rows(`DELETE FROM "secrets" WHERE "kind" = 'project' AND "projectId" = $1`, [
+        fixture.blog,
+      ]);
+      const [shop, blog] = [
+        await instanceOf(db, fixture.onShop),
+        await instanceOf(db, fixture.onBlog),
+      ];
+      expect([
+        shop['id'],
+        blog['id'],
+        shop['instanceProjectId'],
+        shop['databases'],
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "serviceInstances"
           WHERE "service" = 'mysql' AND "projectId" IS NOT NULL`,
-      ),
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "serviceEnvEntries"
+        ),
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "serviceEnvEntries"
           WHERE "carries" IN ('adminUser', 'adminPassword')`,
-      ),
-    ]).toEqual([fixture.shared, fixture.shared, 0, [fixture.shared], 0, 0]);
-  },
+        ),
+      ]).toEqual([fixture.shared, fixture.shared, 0, [fixture.shared], 0, 0]);
+    },
 };
 
 export default step;

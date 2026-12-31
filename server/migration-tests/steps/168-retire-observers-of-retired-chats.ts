@@ -57,55 +57,52 @@ const step: Step = {
     await watch(fixture.liveChat, fixture.handRetiredObserverOfLive);
   },
 
-  // Bug caught (card #2429): a live observer left on a retired chat (it pulls the chat back into
-  // the list), an observer of a live chat or one retired by hand changed, updatedAt (the last
-  // activity that orders the list) bumped by the rewrite.
-  afterUp: async (db) => {
-    const retired = async (id: string): Promise<boolean> =>
-      (await db.one(stateOf, [id]))['retired'] === true;
-    expect(
-      await Promise.all(
-        [
-          fixture.liveObserverOfRetired,
-          fixture.handRetiredObserverOfRetired,
-          fixture.observerOfLive,
-          fixture.handRetiredObserverOfLive,
-        ].map(retired),
-      ),
-    ).toEqual([true, true, false, true]);
-    const { updatedAt } = await db.one(stateOf, [fixture.liveObserverOfRetired]);
-    expect((updatedAt as Date).toISOString()).toBe('2026-01-01T00:00:00.000Z');
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "observerSessions" AS "link"
+  afterUp:
+    async function highLiveObserverLeftOnRetiredChatOrLiveChatObserverChangedOrUpdatedAtBumped(db) {
+      const retired = async (id: string): Promise<boolean> =>
+        (await db.one(stateOf, [id]))['retired'] === true;
+      expect(
+        await Promise.all(
+          [
+            fixture.liveObserverOfRetired,
+            fixture.handRetiredObserverOfRetired,
+            fixture.observerOfLive,
+            fixture.handRetiredObserverOfLive,
+          ].map(retired),
+        ),
+      ).toEqual([true, true, false, true]);
+      const { updatedAt } = await db.one(stateOf, [fixture.liveObserverOfRetired]);
+      expect((updatedAt as Date).toISOString()).toBe('2026-01-01T00:00:00.000Z');
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "observerSessions" AS "link"
          JOIN "sessions" AS "chat" ON "chat"."id" = "link"."rootSessionId"
          JOIN "sessions" AS "observer" ON "observer"."id" = "link"."sessionId"
          WHERE "chat"."retired" AND NOT "observer"."retired"`,
-      ),
-    ).toBe(0);
-  },
+        ),
+      ).toBe(0);
+    },
 
-  // Bug caught: a down that un-retires an observer the owner retired by hand, or leaves the
-  // backfilled observers retired, or the record behind.
-  afterDown: async (db) => {
-    const retired = async (id: string): Promise<boolean> =>
-      (await db.one(stateOf, [id]))['retired'] === true;
-    expect(
-      await Promise.all(
-        [
-          fixture.liveObserverOfRetired,
-          fixture.handRetiredObserverOfRetired,
-          fixture.handRetiredObserverOfLive,
-        ].map(retired),
-      ),
-    ).toEqual([false, true, true]);
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "information_schema"."tables"
+  afterDown:
+    async function highDownUnretiresHandRetiredObserverOrLeavesBackfilledRetiredOrRecordBehind(db) {
+      const retired = async (id: string): Promise<boolean> =>
+        (await db.one(stateOf, [id]))['retired'] === true;
+      expect(
+        await Promise.all(
+          [
+            fixture.liveObserverOfRetired,
+            fixture.handRetiredObserverOfRetired,
+            fixture.handRetiredObserverOfLive,
+          ].map(retired),
+        ),
+      ).toEqual([false, true, true]);
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "information_schema"."tables"
           WHERE "table_name" = 'retireBackfilledObservers'`,
-      ),
-    ).toBe(0);
-  },
+        ),
+      ).toBe(0);
+    },
 };
 
 export default step;

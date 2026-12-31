@@ -33,13 +33,7 @@ interface Side {
   key: string;
 }
 
-/*
- * Bug caught: a link table whose foreign key on one side does not carry userId, so one user's
- * agent (or project) is linked to another user's rule, runbook, tag or project with no error,
- * invisible until someone reads it. Each refusal names the key that must refuse it, so a key that
- * lost its userId column lets that row in and fails here.
- */
-export const assertLinkKeysCarryUser = async (
+export const assertHighLinkKeysCarryUser = async (
   db: Db,
   table: string,
   left: Side,
@@ -74,7 +68,7 @@ const step: Step = {
 
   afterUp: async (db) => {
     const f = linkFixture;
-    await assertLinkKeysCarryUser(
+    await assertHighLinkKeysCarryUser(
       db,
       'agentRules',
       { column: 'agentId', a: f.agentA, b: f.agentB, key: 'agentRules_agent_fkey' },

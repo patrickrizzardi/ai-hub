@@ -49,11 +49,9 @@ const step: Step = {
     await db.rows(BEFORE, [fixture.userImage, ...args, 'user', null, two]);
   },
 
-  // Bug caught: an existing image given a sender or changed; a forward accepted with no sender
-  // session or agent name, with a path, or as a `user` or `agent` image carrying sender fields; a
-  // delete of the original blocked or taking the copy with it; a sender's session delete taking
-  // the tag; a forward copy given to a session of another user.
-  afterUp: async (db) => {
+  afterUp: async function highExistingImageChangedOrBadForwardAcceptedOrDeleteBlockedOrTakesCopy(
+    db,
+  ) {
     const { owner, session, receiver, agentImage, userImage } = fixture;
     const senderOf = `SELECT "source", "path", "forwardedFromImageId" AS "from",
       "forwardedBySessionId" AS "by", "forwardedByAgentName" AS "name"
@@ -136,9 +134,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a down that leaves a forward row (the old check would then refuse it), a column or
-  // the new check behind, or that loses an image that is not a forward.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesForwardRowOrColumnOrCheckOrLosesNonForwardImage(db) {
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "sessionImages" WHERE "id" = $1`, [
         fixture.userImage,

@@ -32,52 +32,51 @@ const step: Step = {
     );
   },
 
-  // Bug caught: an old org row reading as a cap above zero (spend allowed the owner never set), a
-  // cap stored without its currency or period, a negative cap, a session linked to another user's
-  // plan or to a parent with no line, or a parent's delete that takes the session with it.
-  afterUp: async (db) => {
-    const { owner, mine, theirs, session } = fixture;
-    expect(
-      await db.rows(
-        `SELECT "spendCapCents"::int AS "spendCapCents", "spendCapCurrency", "spendCapPeriod" FROM "orgSettings"
-          WHERE "userId" = $1`,
-        [owner],
-      ),
-    ).toEqual([{ spendCapCents: 0, spendCapCurrency: null, spendCapPeriod: null }]);
-    expect(
-      await db.rows(`SELECT "parentPlanId", "lineKey" FROM "planSessions" WHERE "id" = $1`, [
-        session,
-      ]),
-    ).toEqual([{ parentPlanId: null, lineKey: null }]);
-    const cap = `UPDATE "orgSettings" SET "spendCapCents" = $2, "spendCapCurrency" = $3,
-                   "spendCapPeriod" = $4 WHERE "userId" = $1`;
-    const link = `UPDATE "planSessions" SET "parentPlanId" = $2, "lineKey" = $3 WHERE "id" = $1`;
-    await db.probe(async (q) => {
-      expect(await q.refusal(cap, [owner, 50000, null, 'month'])).toBe(
-        'orgSettings_spendCap_complete',
-      );
-      expect(await q.refusal(cap, [owner, -1, 'USD', 'month'])).toBe('orgSettings_spendCap_check');
-      expect(await q.refusal(cap, [owner, 100, 'usd', 'month'])).toBe(
-        'orgSettings_spendCapCurrency_check',
-      );
-      expect(await q.refusal(cap, [owner, 100, 'USD', 'daily'])).toBe(
-        'orgSettings_spendCapPeriod_check',
-      );
-      expect(await q.refusal(cap, [owner, 50000, 'USD', 'month'])).toBeNull();
-      expect(await q.refusal(link, [session, theirs, 'L1'])).toBe('planSessions_parentPlan_fkey');
-      expect(await q.refusal(link, [session, mine, null])).toBe('planSessions_line_check');
-      expect(await q.refusal(link, [session, mine, 'L1'])).toBeNull();
-      await q.rows(`DELETE FROM "boardPlans" WHERE "id" = $1`, [mine]);
+  afterUp:
+    async function highOldOrgRowReadsAsCapOrCapWithoutCurrencyOrNegativeCapOrCrossUserPlanLink(db) {
+      const { owner, mine, theirs, session } = fixture;
       expect(
-        await q.rows(`SELECT "parentPlanId", "lineKey" FROM "planSessions" WHERE "id" = $1`, [
+        await db.rows(
+          `SELECT "spendCapCents"::int AS "spendCapCents", "spendCapCurrency", "spendCapPeriod" FROM "orgSettings"
+          WHERE "userId" = $1`,
+          [owner],
+        ),
+      ).toEqual([{ spendCapCents: 0, spendCapCurrency: null, spendCapPeriod: null }]);
+      expect(
+        await db.rows(`SELECT "parentPlanId", "lineKey" FROM "planSessions" WHERE "id" = $1`, [
           session,
         ]),
-      ).toEqual([{ parentPlanId: null, lineKey: 'L1' }]);
-    });
-  },
+      ).toEqual([{ parentPlanId: null, lineKey: null }]);
+      const cap = `UPDATE "orgSettings" SET "spendCapCents" = $2, "spendCapCurrency" = $3,
+                   "spendCapPeriod" = $4 WHERE "userId" = $1`;
+      const link = `UPDATE "planSessions" SET "parentPlanId" = $2, "lineKey" = $3 WHERE "id" = $1`;
+      await db.probe(async (q) => {
+        expect(await q.refusal(cap, [owner, 50000, null, 'month'])).toBe(
+          'orgSettings_spendCap_complete',
+        );
+        expect(await q.refusal(cap, [owner, -1, 'USD', 'month'])).toBe(
+          'orgSettings_spendCap_check',
+        );
+        expect(await q.refusal(cap, [owner, 100, 'usd', 'month'])).toBe(
+          'orgSettings_spendCapCurrency_check',
+        );
+        expect(await q.refusal(cap, [owner, 100, 'USD', 'daily'])).toBe(
+          'orgSettings_spendCapPeriod_check',
+        );
+        expect(await q.refusal(cap, [owner, 50000, 'USD', 'month'])).toBeNull();
+        expect(await q.refusal(link, [session, theirs, 'L1'])).toBe('planSessions_parentPlan_fkey');
+        expect(await q.refusal(link, [session, mine, null])).toBe('planSessions_line_check');
+        expect(await q.refusal(link, [session, mine, 'L1'])).toBeNull();
+        await q.rows(`DELETE FROM "boardPlans" WHERE "id" = $1`, [mine]);
+        expect(
+          await q.rows(`SELECT "parentPlanId", "lineKey" FROM "planSessions" WHERE "id" = $1`, [
+            session,
+          ]),
+        ).toEqual([{ parentPlanId: null, lineKey: 'L1' }]);
+      });
+    },
 
-  // Bug caught: a rollback that leaves a column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

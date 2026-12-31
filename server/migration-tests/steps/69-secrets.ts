@@ -44,11 +44,9 @@ const secretSql = (fields: {
      ${fields.nonce ?? NONCE}, 1, false, ${fields.project ?? 'NULL'}, ${fields.env ?? 'NULL'},
      now(), now())`;
 
-// Bug caught: each refusal below let through, so a value could land on the wrong user's project,
-// under a name or variable the store promises is unique, with a malformed nonce, or under an
-// account of another user; a secret an account runs on deleted from under it; a project's
-// secrets kept after it is deleted; or the change log emptied when its secret goes.
-const refusals = async (db: Db): Promise<void> => {
+const highRefusalLetThroughSoSecretLandsOnWrongUserProjectOrDuplicatesOrMalformedNonce = async (
+  db: Db,
+): Promise<void> => {
   const other = String(fixture.pair);
   const solo = String(fixture.solo);
   const project = String(fixture.project);
@@ -158,26 +156,23 @@ const step: Step = {
     fixture.older = await newAccount(db, fixture.pair);
     fixture.newer = await newAccount(db, fixture.pair);
 
-    // Bug caught: an up that drops accounts.token while an account holds a token in it, losing it
-    // unseen, or that refuses without the count, or changes anything before it refuses.
-    await db.probe(async (q) => {
-      await q.rows(`UPDATE "accounts" SET "token" = 'sk-ant-oat01-held' WHERE "id" IN ($1, $2)`, [
-        fixture.soloAccount,
-        fixture.newer,
-      ]);
-      expect(await errorOf(q.migrate(MIGRATION, 'up'))).toBe(
-        'Cannot run migration 69: 2 accounts hold a token in accounts.token, which this migration ' +
-          "drops. Note each token so it can be entered again on its account's Secrets card once " +
-          "the new hub is up, set accounts.token to '' on those rows, then migrate again.",
-      );
-      expect(await tokenColumn(q)).toBe(1);
-    });
+    await db.probe(
+      async function highUpDropsAccountTokenUnseenOrRefusesWithoutCountOrChangesBeforeRefusing(q) {
+        await q.rows(`UPDATE "accounts" SET "token" = 'sk-ant-oat01-held' WHERE "id" IN ($1, $2)`, [
+          fixture.soloAccount,
+          fixture.newer,
+        ]);
+        expect(await errorOf(q.migrate(MIGRATION, 'up'))).toBe(
+          'Cannot run migration 69: 2 accounts hold a token in accounts.token, which this migration ' +
+            "drops. Note each token so it can be entered again on its account's Secrets card once " +
+            "the new hub is up, set accounts.token to '' on those rows, then migrate again.",
+        );
+        expect(await tokenColumn(q)).toBe(1);
+      },
+    );
   },
 
-  // Bug caught: an account lost, its plan limits or project or session dropped, an existing account
-  // left without a name or with no default (no session could start), a user given two defaults or
-  // two accounts one name, or the token column left behind.
-  afterUp: async (db) => {
+  afterUp: async function highUpLosesAccountOrLimitsOrLeavesNoNameOrDefaultOrTokenColumn(db) {
     expect(await tokenColumn(db)).toBe(0);
     expect(
       await db.rows(
@@ -211,12 +206,10 @@ const step: Step = {
         sessions: 0,
       })),
     ]);
-    await refusals(db);
+    await highRefusalLetThroughSoSecretLandsOnWrongUserProjectOrDuplicatesOrMalformedNonce(db);
   },
 
-  // Bug caught: a down that drops stored secrets with no way back instead of refusing, with the
-  // count, while any is stored; or one that changes anything before it refuses.
-  beforeDown: async (db) => {
+  beforeDown: async function highDownDropsStoredSecretsInsteadOfRefusingWithCount(db) {
     const id = await db.id(
       secretSql({ user: String(fixture.solo), kind: 'git', name: 'GitHub token' }),
     );
@@ -231,9 +224,7 @@ const step: Step = {
     await db.rows(`DELETE FROM "secrets" WHERE "id" = $1`, [id]);
   },
 
-  // Bug caught: a rollback that loses an account or its plan limits, or brings token back
-  // nullable or without a value, so the code before this migration fails to read the rows.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLosesAccountOrBringsTokenBackNullable(db) {
     expect(
       await db.rows(
         `SELECT "token", "planLimits" IS NOT NULL AS "limits" FROM "accounts"

@@ -24,9 +24,9 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a default that makes an old agent a verifier, an old plan override the org's list,
-  // or an old card ask for lenses; a check that lets a sentence in as a lens or a made-up verdict.
-  afterUp: async (db) => {
+  afterUp: async function highDefaultMakesOldAgentVerifierOrPlanOverridesOrCheckAdmitsSentenceLens(
+    db,
+  ) {
     expect(
       await db.rows(
         `SELECT a."verifierLens", p."verifierAgentIds", t."verifyLenses", t."failedVerifications", t."timeBoxAt"
@@ -65,8 +65,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a column or a table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrTableBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

@@ -80,10 +80,7 @@ const step: Step = {
     fixture.stranger = await newWorld(db, 'stranger');
   },
 
-  // Bug caught: a guided session naming another user's agent, run, plan or card; an answer filed
-  // under another user's session; an answered row with no answer; a status outside its list; a
-  // revision dated before the first answer; one question answered twice in one session.
-  afterUp: async (db) => {
+  afterUp: async function highGuidedSessionCrossUserOrInconsistentAnswerOrStatusAccepted(db) {
     await db.probe(async (q) => {
       const { owner, stranger } = fixture;
       const mine = await q.id(
@@ -138,10 +135,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: deleting the agent, run, plan or card a guided session names deleting the session
-  // (instead of nulling its own column), so the record of how a plan was made goes with it; deleting
-  // the user leaving sessions or answers behind.
-  atLatest: async (db) => {
+  atLatest: async function highDeleteTakesGuidedSessionOrUserDeleteLeavesRows(db) {
     await db.probe(async (q) => {
       const { owner } = fixture;
       const id = await q.id(
@@ -172,8 +166,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(await exists(db, 'planSessions')).toBe(false);
     expect(await exists(db, 'planAnswers')).toBe(false);
   },

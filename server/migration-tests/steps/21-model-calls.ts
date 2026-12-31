@@ -54,6 +54,38 @@ const insertCall = async (
     [userId, agentId, sessionId, outcome],
   );
 
+const highOutcomeOutsideKnownSetStored = async (q: Queries): Promise<void> => {
+  const own = { userId: mine.user, agentId: mine.agent, sessionId: mine.session };
+  expect(await insertCall(q, { ...own, outcome: 'maybe' })).not.toBeNull();
+  expect(await insertCall(q, { ...own, outcome: 'timeout' })).toBeNull();
+};
+
+const highCallNamesAnotherUsersAgentOrSession = async (q: Queries): Promise<void> => {
+  expect(
+    await insertCall(q, { userId: mine.user, agentId: theirs.agent, sessionId: null }),
+  ).not.toBeNull();
+  expect(
+    await insertCall(q, { userId: mine.user, agentId: null, sessionId: theirs.session }),
+  ).not.toBeNull();
+};
+
+const highDeleteTakesCallsOrNullsUserId = async (q: Queries): Promise<void> => {
+  const id = await q.id(
+    `INSERT INTO "modelCalls" ("purpose", "userId", "agentId", "sessionId", "model", "outcome",
+       "timeoutMs", "latencyMs", "ruleCount", "pickedRuleIds")
+     VALUES ('relevance', $1, $2, $3, 'm', 'ok', 2500, 1200, 3, '{4,5}')`,
+    [mine.user, mine.agent, mine.session],
+  );
+  await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [mine.session]);
+  await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [mine.agent]);
+  expect(
+    await q.one(
+      `SELECT "userId", "agentId", "sessionId", "pickedRuleIds" FROM "modelCalls" WHERE "id" = $1`,
+      [id],
+    ),
+  ).toEqual({ userId: mine.user, agentId: null, sessionId: null, pickedRuleIds: [4, 5] });
+};
+
 const step: Step = {
   seed: async (db) => {
     await seedOwner(db, mine);
@@ -68,38 +100,10 @@ const step: Step = {
   },
 
   afterUp: async (db) => {
-    const own = { userId: mine.user, agentId: mine.agent, sessionId: mine.session };
     await db.probe(async (q) => {
-      // Bug caught: an outcome outside ok, timeout and error stored, which the summary's counts
-      // would silently leave out.
-      expect(await insertCall(q, { ...own, outcome: 'maybe' })).not.toBeNull();
-      expect(await insertCall(q, { ...own, outcome: 'timeout' })).toBeNull();
-
-      // Bug caught: a row naming another user's agent or session, so one user's usage lands in the
-      // history of another's.
-      expect(
-        await insertCall(q, { userId: mine.user, agentId: theirs.agent, sessionId: null }),
-      ).not.toBeNull();
-      expect(
-        await insertCall(q, { userId: mine.user, agentId: null, sessionId: theirs.session }),
-      ).not.toBeNull();
-
-      // Bug caught: deleting an agent or a session deleting the usage it caused (the spend history
-      // is the user's), or nulling the row's userId with it, so the summary loses the call.
-      const id = await q.id(
-        `INSERT INTO "modelCalls" ("purpose", "userId", "agentId", "sessionId", "model", "outcome",
-           "timeoutMs", "latencyMs", "ruleCount", "pickedRuleIds")
-         VALUES ('relevance', $1, $2, $3, 'm', 'ok', 2500, 1200, 3, '{4,5}')`,
-        [mine.user, mine.agent, mine.session],
-      );
-      await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [mine.session]);
-      await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [mine.agent]);
-      expect(
-        await q.one(
-          `SELECT "userId", "agentId", "sessionId", "pickedRuleIds" FROM "modelCalls" WHERE "id" = $1`,
-          [id],
-        ),
-      ).toEqual({ userId: mine.user, agentId: null, sessionId: null, pickedRuleIds: [4, 5] });
+      await highOutcomeOutsideKnownSetStored(q);
+      await highCallNamesAnotherUsersAgentOrSession(q);
+      await highDeleteTakesCallsOrNullsUserId(q);
     });
     // the second user's own call is accepted
     await db.probe(async (q) => {
@@ -113,8 +117,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down migration that fails or leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrLeavesTableBehind(db) {
     expect(await db.rows(`SELECT to_regclass('"modelCalls"') AS "t"`)).toEqual([{ t: null }]);
   },
 };

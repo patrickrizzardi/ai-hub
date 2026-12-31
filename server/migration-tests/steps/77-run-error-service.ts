@@ -54,9 +54,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: the up leaving `service` refused (every run a service failed would then fail to
-  // close), or dropping the list so any made-up kind lands.
-  afterUp: async (db) => {
+  afterUp: async function highUpLeavesServiceKindRefusedOrDropsKindList(db) {
     await db.probe(async (q) => {
       expect([
         await failedRun(q, crypto.randomUUID(), 'service'),
@@ -77,24 +75,22 @@ const step: Step = {
     catchWarnings();
   },
 
-  // Bug caught: a down that refuses to run over a `service` run, or one that loses the run or its
-  // reason instead of keeping it as `unknown`; the old list not back in force; a rewrite that does
-  // not say how many runs it changed.
-  afterDown: async (db) => {
-    const printed = warned ?? [];
-    warned = null;
-    expect(printed).toEqual([
-      "Migration 77 down: if this rollback commits, 1 run of kind 'service' reads 'unknown', each keeping its error text.",
-    ]);
-    expect(
-      await db.one(`SELECT "outcome", "error", "errorKind" FROM "runs" WHERE "runId" = $1`, [
-        fixture.serviceRun,
-      ]),
-    ).toEqual({ outcome: 'failed', error: 'Postgres 17 did not start', errorKind: 'unknown' });
-    await db.probe(async (q) => {
-      expect(await failedRun(q, crypto.randomUUID(), 'service')).toBe('runs_errorKind_check');
-    });
-  },
+  afterDown:
+    async function highDownRefusesServiceRunOrLosesRunReasonOrKeepsNewListOrRewriteUncounted(db) {
+      const printed = warned ?? [];
+      warned = null;
+      expect(printed).toEqual([
+        "Migration 77 down: if this rollback commits, 1 run of kind 'service' reads 'unknown', each keeping its error text.",
+      ]);
+      expect(
+        await db.one(`SELECT "outcome", "error", "errorKind" FROM "runs" WHERE "runId" = $1`, [
+          fixture.serviceRun,
+        ]),
+      ).toEqual({ outcome: 'failed', error: 'Postgres 17 did not start', errorKind: 'unknown' });
+      await db.probe(async (q) => {
+        expect(await failedRun(q, crypto.randomUUID(), 'service')).toBe('runs_errorKind_check');
+      });
+    },
 };
 
 export default step;

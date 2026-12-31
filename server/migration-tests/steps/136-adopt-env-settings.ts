@@ -47,38 +47,34 @@ const step: Step = {
     for (const [variable, value] of Object.entries(VARIABLES)) Bun.env[variable] = value;
   },
 
-  // Bug caught: an env value not stored (the live hub would change behaviour once the environment
-  // layer goes), a stored value overwritten, an out-of-bounds value stored, or the up not recording
-  // what it adopted (the down could not undo it).
-  afterUp: async (db) => {
-    for (const variable of Object.keys(VARIABLES)) Reflect.deleteProperty(Bun.env, variable);
-    expect(
-      await db.rows(
-        `SELECT "maxRunningSessions", "taskDependencyGate", "refuseContextLimitWorkers",
+  afterUp:
+    async function highEnvValueNotStoredOrStoredOverwrittenOrOutOfBoundsOrAdoptionNotRecorded(db) {
+      for (const variable of Object.keys(VARIABLES)) Reflect.deleteProperty(Bun.env, variable);
+      expect(
+        await db.rows(
+          `SELECT "maxRunningSessions", "taskDependencyGate", "refuseContextLimitWorkers",
                 "stallSeconds", "runNudgeSeconds", "maxTurns" FROM "hubSettings"`,
-      ),
-    ).toEqual([
-      {
-        maxRunningSessions: 4,
-        taskDependencyGate: 'inReview',
-        refuseContextLimitWorkers: true,
-        stallSeconds: 100,
-        runNudgeSeconds: null,
-        maxTurns: null,
-      },
-    ]);
-    expect(
-      await db.rows(`SELECT "setting" FROM "hubSettingsEnvAdopted" ORDER BY "setting"`),
-    ).toEqual([
-      { setting: 'maxRunningSessions' },
-      { setting: 'refuseContextLimitWorkers' },
-      { setting: 'taskDependencyGate' },
-    ]);
-  },
+        ),
+      ).toEqual([
+        {
+          maxRunningSessions: 4,
+          taskDependencyGate: 'inReview',
+          refuseContextLimitWorkers: true,
+          stallSeconds: 100,
+          runNudgeSeconds: null,
+          maxTurns: null,
+        },
+      ]);
+      expect(
+        await db.rows(`SELECT "setting" FROM "hubSettingsEnvAdopted" ORDER BY "setting"`),
+      ).toEqual([
+        { setting: 'maxRunningSessions' },
+        { setting: 'refuseContextLimitWorkers' },
+        { setting: 'taskDependencyGate' },
+      ]);
+    },
 
-  // Bug caught: a down that nulls a setting the owner stored (stallSeconds), leaves an adopted one
-  // behind, or leaves the record table.
-  afterDown: async (db) => {
+  afterDown: async function highDownNullsOwnersSettingOrLeavesAdoptedOneOrRecordTable(db) {
     expect(
       await db.rows(
         `SELECT "maxRunningSessions", "taskDependencyGate", "refuseContextLimitWorkers",

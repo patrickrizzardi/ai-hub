@@ -41,10 +41,7 @@ const step: Step = {
     fixture.theirProject = await newProject(db, fixture.stranger, 'Theirs');
   },
 
-  // Bug caught: a link accepted twice, or between a group and another user's project or under
-  // another user's id; deleting a group or a project leaving its link behind, or taking a seat, an
-  // agent or the other side with it.
-  afterUp: async (db) => {
+  afterUp: async function highLinkAcceptedTwiceOrCrossUserOrDeleteLeavesLinkOrTakesNeighbours(db) {
     expect(await tableExists(db)).toBe(true);
     await db.probe(async (q) => {
       const { owner, stranger, project, theirProject, seat, agent } = fixture;
@@ -82,9 +79,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that drops more than the table, or leaves it, or an up after it that
-  // does not start with no links.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackDropsMoreThanTableOrLeavesItOrUpStartsWithLinks(db) {
     expect(await tableExists(db)).toBe(false);
     await db.probe(async (q) => {
       await q.migrate(MIGRATION, 'up');

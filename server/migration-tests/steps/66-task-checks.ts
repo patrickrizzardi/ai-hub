@@ -69,11 +69,9 @@ const step: Step = {
     fixture.stranger = await newWorld(db, 'stranger');
   },
 
-  // Bug caught: a card from before the migration reading as high-risk, so it waits on the owner for
-  // no reason; a check or run on another user's card, agent or session; a check whose kind and text
-  // disagree, so the runner runs a human look as a shell command; a running run with a finish time,
-  // or results that are not a list; an error run that does not say why; a high-risk reason left on a card that is not high-risk.
-  afterUp: async (db) => {
+  afterUp: async function highOldCardReadsHighRiskOrCrossUserCheckOrInconsistentCheckAndRunAccepted(
+    db,
+  ) {
     expect(
       await db.rows(`SELECT "highRisk", "highRiskReason" FROM "tasks" WHERE "id" IN ($1, $2)`, [
         fixture.owner.task,
@@ -135,40 +133,40 @@ const step: Step = {
         'tasks_highRisk_reason',
       ]);
     });
-    // Bug caught, per delete: a deleted card leaving checks or runs behind (a run the runner then
-    // picks up for a card that is gone); a deleted agent, session or project refused while a check
-    // or run names it, or taking the check or run with it instead of nulling only its own column.
-    await db.probe(async (q) => {
-      const { user, agent, session, task, project } = fixture.owner;
-      const checkId = await q.id(
-        `INSERT INTO "taskChecks" ("userId", "taskId", "kind", "run", "setByKind", "setByAgentId")
+    await db.probe(
+      async function highDeleteLeavesChecksAndRunsOrIsRefusedOrTakesThemInsteadOfNulling(q) {
+        const { user, agent, session, task, project } = fixture.owner;
+        const checkId = await q.id(
+          `INSERT INTO "taskChecks" ("userId", "taskId", "kind", "run", "setByKind", "setByAgentId")
          VALUES ($1, $2, 'command', 'true', 'agent', $3)`,
-        [user, task, agent],
-      );
-      const runId = await q.id(
-        `INSERT INTO "checkRuns" ("userId", "taskId", "sessionId", "projectId")
+          [user, task, agent],
+        );
+        const runId = await q.id(
+          `INSERT INTO "checkRuns" ("userId", "taskId", "sessionId", "projectId")
          VALUES ($1, $2, $3, $4)`,
-        [user, task, session, project],
-      );
-      await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [session]);
-      await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [agent]);
-      await q.rows(`DELETE FROM "projects" WHERE "id" = $1`, [project]);
-      expect(
-        await q.one(`SELECT "setByAgentId" FROM "taskChecks" WHERE "id" = $1`, [checkId]),
-      ).toEqual({ setByAgentId: null });
-      expect(
-        await q.one(`SELECT "sessionId", "projectId" FROM "checkRuns" WHERE "id" = $1`, [runId]),
-      ).toEqual({ sessionId: null, projectId: null });
-      await q.rows(`DELETE FROM "tasks" WHERE "id" = $1`, [task]);
-      expect([
-        await q.count(`SELECT count(*)::int AS "n" FROM "taskChecks" WHERE "taskId" = $1`, [task]),
-        await q.count(`SELECT count(*)::int AS "n" FROM "checkRuns" WHERE "taskId" = $1`, [task]),
-      ]).toEqual([0, 0]);
-    });
+          [user, task, session, project],
+        );
+        await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [session]);
+        await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [agent]);
+        await q.rows(`DELETE FROM "projects" WHERE "id" = $1`, [project]);
+        expect(
+          await q.one(`SELECT "setByAgentId" FROM "taskChecks" WHERE "id" = $1`, [checkId]),
+        ).toEqual({ setByAgentId: null });
+        expect(
+          await q.one(`SELECT "sessionId", "projectId" FROM "checkRuns" WHERE "id" = $1`, [runId]),
+        ).toEqual({ sessionId: null, projectId: null });
+        await q.rows(`DELETE FROM "tasks" WHERE "id" = $1`, [task]);
+        expect([
+          await q.count(`SELECT count(*)::int AS "n" FROM "taskChecks" WHERE "taskId" = $1`, [
+            task,
+          ]),
+          await q.count(`SELECT count(*)::int AS "n" FROM "checkRuns" WHERE "taskId" = $1`, [task]),
+        ]).toEqual([0, 0]);
+      },
+    );
   },
 
-  // Bug caught: a rollback that leaves a table or a column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableOrColumnBehind(db) {
     expect([await exists(db, 'taskChecks'), await exists(db, 'checkRuns')]).toEqual([false, false]);
     expect(
       await db.count(

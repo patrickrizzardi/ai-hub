@@ -63,67 +63,72 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the hosted server from before gaining ssh fields; plain http (or any other
-  // address) allowed for a server that is not tunnelled; a tunnelled url that is not exactly the
-  // loopback port and path (the hub would send requests, key headers included, to some other host);
-  // half the ssh fields; a port or path out of range; another user's SSH server tunnelled to; an
-  // SSH server deleted from under its MCP server; a key on a tunnelled server.
-  afterUp: async (db) => {
-    expect(
-      await db.one(`SELECT "sshServerId", "sshPort", "sshPath" FROM "mcpServers" WHERE "id" = $1`, [
-        fixture.mcp,
-      ]),
-    ).toEqual({ sshServerId: null, sshPort: null, sshPath: null });
-    await db.probe(async (queries) => {
-      const secret = await queries.id(
-        `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
+  afterUp:
+    async function highHostedServerLosesFieldsOrPlainHttpAllowedOrTunnelUrlNotLoopbackOrHalfSetFields(
+      db,
+    ) {
+      expect(
+        await db.one(
+          `SELECT "sshServerId", "sshPort", "sshPath" FROM "mcpServers" WHERE "id" = $1`,
+          [fixture.mcp],
+        ),
+      ).toEqual({ sshServerId: null, sshPort: null, sshPath: null });
+      await db.probe(async (queries) => {
+        const secret = await queries.id(
+          `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
            "multiline", "createdAt", "updatedAt")
          VALUES ($1, 'mcp', 'k', $2, $3, 1, false, now(), now())`,
-        [fixture.user, Buffer.alloc(20, 2), Buffer.alloc(12, 1)],
-      );
-      expect([
-        await insertMcp(queries, tunnelled()),
-        await insertMcp(queries, tunnelled({ sshPort: 65_535, url: 'http://127.0.0.1:65535/mcp' })),
-        await insertMcp(queries, { url: 'http://127.0.0.1:8000/mcp' }),
-        await insertMcp(queries, tunnelled({ url: 'http://127.0.0.1:8001/mcp' })),
-        await insertMcp(queries, tunnelled({ url: 'http://evil.example.com:8000/mcp' })),
-        await insertMcp(queries, tunnelled({ url: 'https://mcp.example.com/mcp' })),
-        await insertMcp(queries, tunnelled({ sshPort: null })),
-        await insertMcp(queries, tunnelled({ sshPort: 0, url: 'http://127.0.0.1:0/mcp' })),
-        await insertMcp(queries, tunnelled({ sshPort: 65_536, url: 'http://127.0.0.1:65536/mcp' })),
-        await insertMcp(queries, tunnelled({ sshPath: 'mcp', url: 'http://127.0.0.1:8000mcp' })),
-        await insertMcp(
-          queries,
-          tunnelled({ sshPath: '/m cp', url: 'http://127.0.0.1:8000/m cp' }),
-        ),
-        await insertMcp(
-          queries,
-          tunnelled({ sshPath: '/mcp?x=1', url: 'http://127.0.0.1:8000/mcp?x=1' }),
-        ),
-        await insertMcp(queries, tunnelled({ sshServerId: fixture.otherSshServer })),
-        await insertMcp(queries, tunnelled({ secretId: secret, secretKind: 'mcp' })),
-      ]).toEqual([
-        null,
-        null,
-        'mcpServers_url_check',
-        'mcpServers_url_check',
-        'mcpServers_url_check',
-        'mcpServers_url_check',
-        'mcpServers_ssh_check',
-        'mcpServers_ssh_check',
-        'mcpServers_ssh_check',
-        'mcpServers_ssh_check',
-        'mcpServers_ssh_check',
-        'mcpServers_ssh_check',
-        'mcpServers_sshServer_fkey',
-        'mcpServers_sshNoSignIn_check',
-      ]);
-      expect(await insertMcp(queries, tunnelled({ name: 'kept' }))).toBeNull();
-      expect(
-        await queries.refusal(`DELETE FROM "servers" WHERE "id" = $1`, [fixture.sshServer]),
-      ).toBe('mcpServers_sshServer_fkey');
-    });
-  },
+          [fixture.user, Buffer.alloc(20, 2), Buffer.alloc(12, 1)],
+        );
+        expect([
+          await insertMcp(queries, tunnelled()),
+          await insertMcp(
+            queries,
+            tunnelled({ sshPort: 65_535, url: 'http://127.0.0.1:65535/mcp' }),
+          ),
+          await insertMcp(queries, { url: 'http://127.0.0.1:8000/mcp' }),
+          await insertMcp(queries, tunnelled({ url: 'http://127.0.0.1:8001/mcp' })),
+          await insertMcp(queries, tunnelled({ url: 'http://evil.example.com:8000/mcp' })),
+          await insertMcp(queries, tunnelled({ url: 'https://mcp.example.com/mcp' })),
+          await insertMcp(queries, tunnelled({ sshPort: null })),
+          await insertMcp(queries, tunnelled({ sshPort: 0, url: 'http://127.0.0.1:0/mcp' })),
+          await insertMcp(
+            queries,
+            tunnelled({ sshPort: 65_536, url: 'http://127.0.0.1:65536/mcp' }),
+          ),
+          await insertMcp(queries, tunnelled({ sshPath: 'mcp', url: 'http://127.0.0.1:8000mcp' })),
+          await insertMcp(
+            queries,
+            tunnelled({ sshPath: '/m cp', url: 'http://127.0.0.1:8000/m cp' }),
+          ),
+          await insertMcp(
+            queries,
+            tunnelled({ sshPath: '/mcp?x=1', url: 'http://127.0.0.1:8000/mcp?x=1' }),
+          ),
+          await insertMcp(queries, tunnelled({ sshServerId: fixture.otherSshServer })),
+          await insertMcp(queries, tunnelled({ secretId: secret, secretKind: 'mcp' })),
+        ]).toEqual([
+          null,
+          null,
+          'mcpServers_url_check',
+          'mcpServers_url_check',
+          'mcpServers_url_check',
+          'mcpServers_url_check',
+          'mcpServers_ssh_check',
+          'mcpServers_ssh_check',
+          'mcpServers_ssh_check',
+          'mcpServers_ssh_check',
+          'mcpServers_ssh_check',
+          'mcpServers_ssh_check',
+          'mcpServers_sshServer_fkey',
+          'mcpServers_sshNoSignIn_check',
+        ]);
+        expect(await insertMcp(queries, tunnelled({ name: 'kept' }))).toBeNull();
+        expect(
+          await queries.refusal(`DELETE FROM "servers" WHERE "id" = $1`, [fixture.sshServer]),
+        ).toBe('mcpServers_sshServer_fkey');
+      });
+    },
 
   // A down with an MCP server on an SSH server refuses with the count; with none it runs.
   beforeDown: async (db) => {
@@ -138,9 +143,7 @@ const step: Step = {
     await db.rows(`DELETE FROM "mcpServers" WHERE "id" = $1`, [tunnelledId]);
   },
 
-  // Bug caught: a down that leaves a column behind, loses the hosted server, or leaves a url check
-  // that lets plain http in.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesColumnOrLosesHostedServerOrKeepsPlainHttpCheck(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

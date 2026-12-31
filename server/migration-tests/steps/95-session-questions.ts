@@ -29,60 +29,57 @@ const step: Step = {
     fixture.session = await newSession(db, { accountId: account, userId: fixture.owner });
   },
 
-  // Bug caught: questions made at migrate time, a question filed in a session under another user, a
-  // second open question in one session, an answer on a question that is not answered (or an
-  // answered one with none), a closed question with no close time or an open one with one, options
-  // outside 2 to 4 or on an open question, an unknown kind or state, or a session's delete that
-  // leaves its questions.
-  afterUp: async (db) => {
-    expect(await db.count('SELECT count(*)::int AS "n" FROM "sessionQuestions"')).toBe(0);
-    const { owner, other, session } = fixture;
-    const now = new Date();
-    await db.probe(async (q) => {
-      expect(await q.refusal(QUESTION, [session, other, 'choice', TWO, 'open', null, null])).toBe(
-        'sessionQuestions_session_fkey',
-      );
-      expect(await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'open', null, null])).toBe(
-        null,
-      );
-      expect(await q.refusal(QUESTION, [session, owner, 'open', '[]', 'open', null, null])).toBe(
-        'sessionQuestions_one_open',
-      );
-      expect(
-        await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'expired', ANSWER, now]),
-      ).toBe('sessionQuestions_answer_check');
-      expect(
-        await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'answered', null, now]),
-      ).toBe('sessionQuestions_answer_check');
-      expect(await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'ended', null, null])).toBe(
-        'sessionQuestions_closed_check',
-      );
-      expect(
-        await q.refusal(QUESTION, [session, owner, 'choice', '["a"]', 'ended', null, now]),
-      ).toBe('sessionQuestions_options_check');
-      const five = JSON.stringify(['a', 'b', 'c', 'd', 'e']);
-      expect(await q.refusal(QUESTION, [session, owner, 'multi', five, 'ended', null, now])).toBe(
-        'sessionQuestions_options_check',
-      );
-      expect(await q.refusal(QUESTION, [session, owner, 'open', TWO, 'ended', null, now])).toBe(
-        'sessionQuestions_options_check',
-      );
-      expect(await q.refusal(QUESTION, [session, owner, 'poll', TWO, 'ended', null, now])).toBe(
-        'sessionQuestions_kind_check',
-      );
-      expect(await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'gone', null, now])).toBe(
-        'sessionQuestions_state_check',
-      );
-      expect(
-        await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'answered', ANSWER, now]),
-      ).toBeNull();
-      await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [session]);
-      expect(await q.count('SELECT count(*)::int AS "n" FROM "sessionQuestions"')).toBe(0);
-    });
-  },
+  afterUp:
+    async function highQuestionRulesBrokenOrMadeAtMigrateTimeOrCrossUserQuestionOrSessionDeleteLeavesQuestions(
+      db,
+    ) {
+      expect(await db.count('SELECT count(*)::int AS "n" FROM "sessionQuestions"')).toBe(0);
+      const { owner, other, session } = fixture;
+      const now = new Date();
+      await db.probe(async (q) => {
+        expect(await q.refusal(QUESTION, [session, other, 'choice', TWO, 'open', null, null])).toBe(
+          'sessionQuestions_session_fkey',
+        );
+        expect(await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'open', null, null])).toBe(
+          null,
+        );
+        expect(await q.refusal(QUESTION, [session, owner, 'open', '[]', 'open', null, null])).toBe(
+          'sessionQuestions_one_open',
+        );
+        expect(
+          await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'expired', ANSWER, now]),
+        ).toBe('sessionQuestions_answer_check');
+        expect(
+          await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'answered', null, now]),
+        ).toBe('sessionQuestions_answer_check');
+        expect(
+          await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'ended', null, null]),
+        ).toBe('sessionQuestions_closed_check');
+        expect(
+          await q.refusal(QUESTION, [session, owner, 'choice', '["a"]', 'ended', null, now]),
+        ).toBe('sessionQuestions_options_check');
+        const five = JSON.stringify(['a', 'b', 'c', 'd', 'e']);
+        expect(await q.refusal(QUESTION, [session, owner, 'multi', five, 'ended', null, now])).toBe(
+          'sessionQuestions_options_check',
+        );
+        expect(await q.refusal(QUESTION, [session, owner, 'open', TWO, 'ended', null, now])).toBe(
+          'sessionQuestions_options_check',
+        );
+        expect(await q.refusal(QUESTION, [session, owner, 'poll', TWO, 'ended', null, now])).toBe(
+          'sessionQuestions_kind_check',
+        );
+        expect(await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'gone', null, now])).toBe(
+          'sessionQuestions_state_check',
+        );
+        expect(
+          await q.refusal(QUESTION, [session, owner, 'choice', TWO, 'answered', ANSWER, now]),
+        ).toBeNull();
+        await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [session]);
+        expect(await q.count('SELECT count(*)::int AS "n" FROM "sessionQuestions"')).toBe(0);
+      });
+    },
 
-  // Bug caught: a rollback that leaves the table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.tables

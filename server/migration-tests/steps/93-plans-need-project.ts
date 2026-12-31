@@ -27,9 +27,7 @@ const step: Step = {
     },
   },
 
-  // Bug caught: an up that runs over a plan with no project, so NOT NULL fails with a bare error
-  // or the plan is silently dropped or moved, instead of the up refusing and naming the count.
-  seed: async (db) => {
+  seed: async function highUpRunsOverPlanWithoutProjectInsteadOfRefusingWithCount(db) {
     fixture.owner = await newUser(db, 'owner');
     fixture.project = await newProject(db, fixture.owner);
     fixture.plan = await db.id(planIn, [fixture.owner, fixture.project, 'Kept']);
@@ -51,9 +49,9 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a plan made or edited with no project, or a project deleted out from under its plans
-  // (the old SET NULL), or the plan losing its project through the up.
-  afterUp: async (db) => {
+  afterUp: async function highPlanWithoutProjectAcceptedOrProjectDeleteOrphansPlansOrUpLosesProject(
+    db,
+  ) {
     const { owner, project, plan } = fixture;
     expect(
       await db.rows(`SELECT "projectId"::int AS "projectId" FROM "boardPlans" WHERE "id" = $1`, [
@@ -75,9 +73,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: RESTRICT firing inside the user's own cascade (the user's projects deleted before
-  // its plans), so a user with a plan could no longer be deleted.
-  atLatest: async (db) => {
+  atLatest: async function highRestrictFiresInsideUserCascadeSoUserWithPlanCannotBeDeleted(db) {
     await db.probe(async (q) => {
       const user = await newUser(q, 'leaving');
       await q.rows(planIn, [user, await newProject(q, user), 'Gone with the user']);
@@ -88,9 +84,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that keeps the column NOT NULL, or the key refusing the delete, so the
-  // code before 93 (which nulls a deleted project's plans) fails.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackKeepsNotNullOrKeyRefusesDeleteSoOlderCodeFails(db) {
     const { project, plan } = fixture;
     await db.probe(async (q) => {
       expect(await q.refusal(`DELETE FROM "projects" WHERE "id" = $1`, [project])).toBeNull();

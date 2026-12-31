@@ -109,129 +109,131 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a grant with a time that becomes `none` (a limit dropped) or one with no time that
-  // becomes `hours`; a stored request that does not gain the same meaning in `until`, or loses its
-  // other fields, or a request of another kind that is touched; a row that names a card and a plan,
-  // a card with an `until` of hours, a card or plan of another user (the key must refuse it), an
-  // `until` outside the vocabulary; a card finished without ending the grant of it (the trigger),
-  // an unrelated card or an unchanged status that ends someone's access, a plan that does not end
-  // its grant; reopening that brings the access back.
-  afterUp: async (db) => {
-    const untilOf = async (id: number): Promise<unknown> =>
-      db.one(`SELECT "until", "taskId", "planId" FROM "sshAccess" WHERE "id" = $1`, [id]);
-    expect(await untilOf(fixture.hoursGrantId)).toEqual({
-      until: 'hours',
-      taskId: null,
-      planId: null,
-    });
-    expect(await untilOf(fixture.noLimitGrantId)).toEqual({
-      until: 'none',
-      taskId: null,
-      planId: null,
-    });
-    const proposedOf = async (id: number): Promise<unknown> =>
-      db.one(`SELECT "proposed" FROM "libraryChanges" WHERE "id" = $1`, [id]);
-    expect(await proposedOf(fixture.hoursRequestId)).toEqual({
-      proposed: storedRequest(4, { kind: 'hours', hours: 4 }),
-    });
-    expect(await proposedOf(fixture.noLimitRequestId)).toEqual({
-      proposed: storedRequest(null, { kind: 'none' }),
-    });
-    expect(await proposedOf(fixture.ruleId)).toEqual({ proposed: { name: 'Style' } });
+  afterUp:
+    async function highGrantTimeBecomesNoneOrHoursOrRequestLosesMeaningInUntilOrOtherKindTouched(
+      db,
+    ) {
+      const untilOf = async (id: number): Promise<unknown> =>
+        db.one(`SELECT "until", "taskId", "planId" FROM "sshAccess" WHERE "id" = $1`, [id]);
+      expect(await untilOf(fixture.hoursGrantId)).toEqual({
+        until: 'hours',
+        taskId: null,
+        planId: null,
+      });
+      expect(await untilOf(fixture.noLimitGrantId)).toEqual({
+        until: 'none',
+        taskId: null,
+        planId: null,
+      });
+      const proposedOf = async (id: number): Promise<unknown> =>
+        db.one(`SELECT "proposed" FROM "libraryChanges" WHERE "id" = $1`, [id]);
+      expect(await proposedOf(fixture.hoursRequestId)).toEqual({
+        proposed: storedRequest(4, { kind: 'hours', hours: 4 }),
+      });
+      expect(await proposedOf(fixture.noLimitRequestId)).toEqual({
+        proposed: storedRequest(null, { kind: 'none' }),
+      });
+      expect(await proposedOf(fixture.ruleId)).toEqual({ proposed: { name: 'Style' } });
 
-    fixture.project = await newProject(db, fixture.user, 'until-project');
-    fixture.planId = await db.id(
-      `INSERT INTO "boardPlans" ("userId", "projectId", "title") VALUES ($1, $2, 'plan')`,
-      [fixture.user, fixture.project],
-    );
-    fixture.taskId = await db.id(`INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'card')`, [
-      fixture.user,
-    ]);
-    fixture.otherTaskId = await db.id(
-      `INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'unrelated card')`,
-      [fixture.user],
-    );
-    const otherUsersTask = await db.id(
-      `INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'strangers card')`,
-      [fixture.other],
-    );
+      fixture.project = await newProject(db, fixture.user, 'until-project');
+      fixture.planId = await db.id(
+        `INSERT INTO "boardPlans" ("userId", "projectId", "title") VALUES ($1, $2, 'plan')`,
+        [fixture.user, fixture.project],
+      );
+      fixture.taskId = await db.id(`INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'card')`, [
+        fixture.user,
+      ]);
+      fixture.otherTaskId = await db.id(
+        `INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'unrelated card')`,
+        [fixture.user],
+      );
+      const otherUsersTask = await db.id(
+        `INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'strangers card')`,
+        [fixture.other],
+      );
 
-    await db.probe(async (queries) => {
-      expect(await grant(queries, { until: 'task', taskId: fixture.taskId })).toBeNull();
-      expect(await grant(queries, { until: 'plan', planId: fixture.planId })).toBeNull();
-      expect(await grant(queries, { until: 'none' })).toBeNull();
-      expect(
-        await grant(queries, {
-          until: 'hours',
-          hours: 1,
-          expiresAt: new Date(Date.now() + 3_600_000),
-        }),
-      ).toBeNull();
-      // each shape refused
-      expect(await grant(queries, { until: 'task' })).toBe('sshAccess_until_check');
-      expect(await grant(queries, { until: 'none', taskId: fixture.taskId })).toBe(
-        'sshAccess_until_check',
-      );
-      expect(
-        await grant(queries, { until: 'task', taskId: fixture.taskId, planId: fixture.planId }),
-      ).toBe('sshAccess_until_check');
-      expect(await grant(queries, { until: 'hours' })).toBe('sshAccess_until_check');
-      expect(
-        await grant(queries, {
-          until: 'task',
-          taskId: fixture.taskId,
-          expiresAt: new Date(Date.now() + 3_600_000),
-        }),
-      ).toBe('sshAccess_until_check');
-      expect(await grant(queries, { until: 'forever' })).toBe('sshAccess_until_check');
-      expect(await grant(queries, { until: 'task', taskId: otherUsersTask })).toBe(
-        'sshAccess_task_fkey',
-      );
-      expect(await grant(queries, { until: 'plan', planId: 999_999_999 })).toBe(
-        'sshAccess_plan_fkey',
-      );
-      await endAll(queries);
-      expect(
-        await queries.refusal(
-          `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level") VALUES ($1, $2, 'base', 'admin')`,
-          [fixture.user, fixture.agent],
-        ),
-      ).toContain('null value in column "until"');
-    });
+      await db.probe(async (queries) => {
+        expect(await grant(queries, { until: 'task', taskId: fixture.taskId })).toBeNull();
+        expect(await grant(queries, { until: 'plan', planId: fixture.planId })).toBeNull();
+        expect(await grant(queries, { until: 'none' })).toBeNull();
+        expect(
+          await grant(queries, {
+            until: 'hours',
+            hours: 1,
+            expiresAt: new Date(Date.now() + 3_600_000),
+          }),
+        ).toBeNull();
+        // each shape refused
+        expect(await grant(queries, { until: 'task' })).toBe('sshAccess_until_check');
+        expect(await grant(queries, { until: 'none', taskId: fixture.taskId })).toBe(
+          'sshAccess_until_check',
+        );
+        expect(
+          await grant(queries, { until: 'task', taskId: fixture.taskId, planId: fixture.planId }),
+        ).toBe('sshAccess_until_check');
+        expect(await grant(queries, { until: 'hours' })).toBe('sshAccess_until_check');
+        expect(
+          await grant(queries, {
+            until: 'task',
+            taskId: fixture.taskId,
+            expiresAt: new Date(Date.now() + 3_600_000),
+          }),
+        ).toBe('sshAccess_until_check');
+        expect(await grant(queries, { until: 'forever' })).toBe('sshAccess_until_check');
+        expect(await grant(queries, { until: 'task', taskId: otherUsersTask })).toBe(
+          'sshAccess_task_fkey',
+        );
+        expect(await grant(queries, { until: 'plan', planId: 999_999_999 })).toBe(
+          'sshAccess_plan_fkey',
+        );
+        await endAll(queries);
+        expect(
+          await queries.refusal(
+            `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level") VALUES ($1, $2, 'base', 'admin')`,
+            [fixture.user, fixture.agent],
+          ),
+        ).toContain('null value in column "until"');
+      });
 
-    // The access of a card or plan ends in the move itself, for good.
-    await endAll(db);
-    const liveCount = async (): Promise<number> =>
-      db.count(
-        `SELECT count(*)::int AS "n" FROM "sshAccess" WHERE "agentId" = $1 AND "revokedAt" IS NULL`,
-        [fixture.agent],
-      );
-    await db.rows(
-      `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level", "until", "taskId")
+      // The access of a card or plan ends in the move itself, for good.
+      await endAll(db);
+      const liveCount = async (): Promise<number> =>
+        db.count(
+          `SELECT count(*)::int AS "n" FROM "sshAccess" WHERE "agentId" = $1 AND "revokedAt" IS NULL`,
+          [fixture.agent],
+        );
+      await db.rows(
+        `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level", "until", "taskId")
        VALUES ($1, $2, 'base', 'admin', 'task', $3)`,
-      [fixture.user, fixture.agent, fixture.taskId],
-    );
-    await db.rows(
-      `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level", "until", "planId")
+        [fixture.user, fixture.agent, fixture.taskId],
+      );
+      await db.rows(
+        `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level", "until", "planId")
        VALUES ($1, $2, 'layer', 'admin', 'plan', $3)`,
-      [fixture.user, fixture.agent, fixture.planId],
-    );
-    expect(await liveCount()).toBe(2);
-    await db.rows(`UPDATE "tasks" SET "status" = 'inProgress' WHERE "id" = $1`, [fixture.taskId]);
-    await db.rows(`UPDATE "tasks" SET "status" = 'done' WHERE "id" = $1`, [fixture.otherTaskId]);
-    await db.rows(`UPDATE "tasks" SET "title" = 'card, renamed' WHERE "id" = $1`, [fixture.taskId]);
-    expect(await liveCount()).toBe(2);
-    await db.rows(`UPDATE "tasks" SET "status" = 'cancelled' WHERE "id" = $1`, [fixture.taskId]);
-    expect(await liveCount()).toBe(1);
-    await db.rows(`UPDATE "tasks" SET "status" = 'inProgress' WHERE "id" = $1`, [fixture.taskId]);
-    expect(await liveCount()).toBe(1);
-    await db.rows(`UPDATE "boardPlans" SET "status" = 'queued' WHERE "id" = $1`, [fixture.planId]);
-    expect(await liveCount()).toBe(1);
-    await db.rows(`UPDATE "boardPlans" SET "status" = 'done' WHERE "id" = $1`, [fixture.planId]);
-    expect(await liveCount()).toBe(0);
-    await db.rows(`UPDATE "boardPlans" SET "status" = 'backlog' WHERE "id" = $1`, [fixture.planId]);
-    expect(await liveCount()).toBe(0);
-  },
+        [fixture.user, fixture.agent, fixture.planId],
+      );
+      expect(await liveCount()).toBe(2);
+      await db.rows(`UPDATE "tasks" SET "status" = 'inProgress' WHERE "id" = $1`, [fixture.taskId]);
+      await db.rows(`UPDATE "tasks" SET "status" = 'done' WHERE "id" = $1`, [fixture.otherTaskId]);
+      await db.rows(`UPDATE "tasks" SET "title" = 'card, renamed' WHERE "id" = $1`, [
+        fixture.taskId,
+      ]);
+      expect(await liveCount()).toBe(2);
+      await db.rows(`UPDATE "tasks" SET "status" = 'cancelled' WHERE "id" = $1`, [fixture.taskId]);
+      expect(await liveCount()).toBe(1);
+      await db.rows(`UPDATE "tasks" SET "status" = 'inProgress' WHERE "id" = $1`, [fixture.taskId]);
+      expect(await liveCount()).toBe(1);
+      await db.rows(`UPDATE "boardPlans" SET "status" = 'queued' WHERE "id" = $1`, [
+        fixture.planId,
+      ]);
+      expect(await liveCount()).toBe(1);
+      await db.rows(`UPDATE "boardPlans" SET "status" = 'done' WHERE "id" = $1`, [fixture.planId]);
+      expect(await liveCount()).toBe(0);
+      await db.rows(`UPDATE "boardPlans" SET "status" = 'backlog' WHERE "id" = $1`, [
+        fixture.planId,
+      ]);
+      expect(await liveCount()).toBe(0);
+    },
 
   // a live grant of a card, and a waiting request for a plan, are there when the down runs
   beforeDown: async (db) => {
@@ -248,44 +250,44 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a rollback that leaves a live grant of a card as a grant with no limit (more than it
-  // gave); a waiting request for a plan left to be approved as no limit; a request that keeps
-  // `until`; a trigger, function or column left behind.
-  afterDown: async (db) => {
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "sshAccess" WHERE "agentId" = $1 AND "revokedAt" IS NULL`,
-        [fixture.agent],
-      ),
-    ).toBe(0);
-    expect(
-      await db.one(`SELECT "status" FROM "libraryChanges" WHERE "id" = $1`, [
-        fixture.hoursRequestId,
-      ]),
-    ).toEqual({ status: 'withdrawn' });
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "libraryChanges"
+  afterDown:
+    async function highRollbackWidensCardGrantToNoLimitOrPlanRequestLeftOrUntilKeptOrObjectsLeft(
+      db,
+    ) {
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "sshAccess" WHERE "agentId" = $1 AND "revokedAt" IS NULL`,
+          [fixture.agent],
+        ),
+      ).toBe(0);
+      expect(
+        await db.one(`SELECT "status" FROM "libraryChanges" WHERE "id" = $1`, [
+          fixture.hoursRequestId,
+        ]),
+      ).toEqual({ status: 'withdrawn' });
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "libraryChanges"
           WHERE "kind" = 'sshAccess' AND "proposed" ? 'until'`,
-      ),
-    ).toBe(0);
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "information_schema"."columns"
+        ),
+      ).toBe(0);
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "information_schema"."columns"
           WHERE "table_name" = 'sshAccess' AND "column_name" IN ('until', 'taskId', 'planId')`,
-      ),
-    ).toBe(0);
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "pg_trigger" WHERE "tgname" LIKE '%_end_ssh_access'`,
-      ),
-    ).toBe(0);
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "pg_proc" WHERE "proname" LIKE 'sshAccess_end_with_%'`,
-      ),
-    ).toBe(0);
-  },
+        ),
+      ).toBe(0);
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "pg_trigger" WHERE "tgname" LIKE '%_end_ssh_access'`,
+        ),
+      ).toBe(0);
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "pg_proc" WHERE "proname" LIKE 'sshAccess_end_with_%'`,
+        ),
+      ).toBe(0);
+    },
 };
 
 export default step;
