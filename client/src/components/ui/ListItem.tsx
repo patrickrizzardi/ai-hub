@@ -6,6 +6,7 @@ import { cx } from '@/lib/cx';
 
 import type { CheckState } from './Checkbox';
 import { CheckMark } from './Checkbox';
+import { Icon } from './Icon';
 import { ItemId } from './ItemId';
 import { meterWarnFrom } from './Meter';
 
@@ -29,6 +30,7 @@ interface ListBoxProps {
   readonly 'aria-label': string;
   /** Rows carry checkboxes and several can be picked at once. */
   readonly multiselectable?: boolean;
+  readonly scrolls?: boolean;
   readonly children: ReactNode;
   readonly className?: string;
 }
@@ -43,6 +45,7 @@ const moveKeys: Record<string, (index: number, last: number) => number> = {
 /** The scrolling list that holds ListItems and moves the keyboard highlight between them. */
 export const ListBox = ({
   multiselectable = false,
+  scrolls = true,
   children,
   className,
   ...rest
@@ -91,7 +94,8 @@ export const ListBox = ({
           }
         }}
         className={cx(
-          'group/listbox grid min-h-0 flex-1 content-start overflow-auto outline-none',
+          'group/listbox grid content-start outline-none',
+          scrolls && 'min-h-0 flex-1 overflow-auto',
           className,
         )}
       >
@@ -112,6 +116,7 @@ interface ListItemProps {
   readonly footer?: ReactNode;
   /** Before the title: a status dot, a trigger tag. Ignored when `checked` is set. */
   readonly leading?: ReactNode;
+  readonly leadingAfterBox?: boolean;
   /** After the title, right-aligned: a count, a time, a chip. */
   readonly trailing?: ReactNode;
   /** Marks the row the page is showing (single select), or a picked row (multi-select). */
@@ -124,6 +129,7 @@ interface ListItemProps {
   readonly progress?: number;
   /** Click, or Enter or Space while highlighted. In a multi-select list it flips the box. */
   readonly onSelect?: () => void;
+  readonly disabledReason?: ReactNode;
   /**
    * How deep the row nests in a tree, as with an agent and the agents it dispatched: 1 and 2
    * indent the row and draw a corner line back to its parent. Rows are listed parent first.
@@ -143,11 +149,16 @@ const treeCorner =
   "relative before:absolute before:-top-1 before:-left-2.5 before:h-[22px] before:w-2 before:rounded-bl-[3px] before:border-b before:border-l before:border-line-solid before:content-['']";
 
 /** A selected row is raised with a cyan edge; one an observer watches carries a teal wash. */
-const rowTint = (selected: boolean, watched: boolean): string => {
-  if (selected) {
-    return 'rounded-l-none bg-hover shadow-[inset_2px_0_0_var(--color-acc)]';
+const rowTint = (selected: boolean, watched: boolean, disabled: boolean): string => {
+  if (disabled) {
+    return 'cursor-not-allowed';
   }
-  return watched ? 'bg-lane-teal/8 hover:bg-lane-teal/12' : 'hover:bg-surface-2';
+  if (selected) {
+    return 'cursor-pointer rounded-l-none bg-hover shadow-[inset_2px_0_0_var(--color-acc)]';
+  }
+  return watched
+    ? 'cursor-pointer bg-lane-teal/8 hover:bg-lane-teal/12'
+    : 'cursor-pointer hover:bg-surface-2';
 };
 
 /** The row's bottom edge as a bar: a faint track with `share` percent lit, amber from 80%. */
@@ -202,6 +213,26 @@ const WatchDiamond = ({ watched }: { readonly watched: boolean }): ReactElement 
     />
   ) : null;
 
+const leadOf = (
+  checked: CheckState | undefined,
+  hatched: boolean,
+  leadingAfterBox: boolean,
+  leading: ReactNode,
+): ReactNode => {
+  if (checked === undefined) {
+    return leading;
+  }
+  const box = <CheckMark checked={checked} hatched={hatched} />;
+  return leadingAfterBox ? (
+    <span className="flex items-center gap-2">
+      {box}
+      {leading}
+    </span>
+  ) : (
+    box
+  );
+};
+
 /** One two-line row of a sidebar list, inside a ListBox. */
 export const ListItem = ({
   title,
@@ -209,19 +240,22 @@ export const ListItem = ({
   itemId,
   footer,
   leading,
+  leadingAfterBox = false,
   trailing,
   selected = false,
   checked,
   dimmed = false,
   progress,
   onSelect,
+  disabledReason,
   depth = 0,
   watchedBy,
 }: ListItemProps): ReactElement => {
   const id = useId();
   const listBox = useContext(ListBoxContext);
   const active = listBox?.activeId === id;
-  const lead = checked === undefined ? leading : <CheckMark checked={checked} />;
+  const disabled = disabledReason !== undefined;
+  const lead = leadOf(checked, disabled, leadingAfterBox, leading);
   const hasLead = lead !== undefined && lead !== null;
   const share = progress === undefined ? null : clamp(progress, 0, 100);
   return (
@@ -229,17 +263,20 @@ export const ListItem = ({
       id={id}
       role="option"
       aria-selected={checked === undefined ? selected : checked === true}
+      {...(disabled ? { 'aria-disabled': true } : {})}
       onClick={() => {
         listBox?.setActiveId(id);
-        onSelect?.();
+        if (!disabled) {
+          onSelect?.();
+        }
       }}
       style={share === null ? undefined : progressEdge(share)}
       {...(watchedBy === undefined ? {} : { title: `Watched by ${watchedBy}` })}
       className={cx(
-        'group/row relative mr-2 grid cursor-pointer items-center gap-x-2.5 gap-y-[5px] rounded-control px-2.5 pt-[9px]',
+        'group/row relative mr-2 grid items-center gap-x-2.5 gap-y-[5px] rounded-control px-2.5 pt-[9px]',
         hasLead ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]',
         share === null ? 'pb-[9px]' : 'rounded-b-none pb-2.5',
-        rowTint(selected, watchedBy !== undefined),
+        rowTint(selected, watchedBy !== undefined, disabled),
         depthClasses[depth],
         depth > 0 && treeCorner,
         dimmed && 'opacity-55',
@@ -252,6 +289,15 @@ export const ListItem = ({
       <span className="truncate text-body leading-[1.2] font-medium text-fg">{title}</span>
       <span className="justify-self-end font-mono text-meta leading-none text-dim">{trailing}</span>
       <MetaLine indented={hasLead} itemId={itemId} meta={meta} />
+      {disabled ? (
+        <SubLine
+          indented={hasLead}
+          className="flex items-start gap-1 text-small leading-[1.3] text-warn"
+        >
+          <Icon name="warn" size={12} className="mt-px flex-none" />
+          <span>{disabledReason}</span>
+        </SubLine>
+      ) : null}
       {footer === undefined ? null : (
         <SubLine indented={hasLead} className="font-mono text-meta leading-none text-faint">
           {footer}

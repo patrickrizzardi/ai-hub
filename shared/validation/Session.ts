@@ -577,6 +577,21 @@ export const SessionEditBodySchema = v.pipe(
 
 export type SessionEditBody = v.InferOutput<typeof SessionEditBodySchema>;
 
+export const SessionBulkRetireBodySchema = v.strictObject({
+  ids: v.pipe(
+    v.array(v.pipe(v.string('ids must be strings'), v.uuid('ids must be session ids'))),
+    v.minLength(1, 'Send at least one session id'),
+  ),
+  retired: v.boolean('retired must be true or false'),
+});
+
+export const SessionBulkRetireResultSchema = v.object({
+  changed: v.array(SessionViewSchema),
+  refused: v.array(v.object({ sessionId: v.string(), reason: v.string() })),
+});
+
+export type SessionBulkRetireResult = v.InferOutput<typeof SessionBulkRetireResultSchema>;
+
 export const HandoverReceiverSchema = v.object({
   sessionId: v.pipe(v.string(), v.uuid()),
   title: v.nullable(v.string()),

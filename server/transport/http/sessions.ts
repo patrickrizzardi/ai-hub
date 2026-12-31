@@ -11,6 +11,7 @@ import {
   takeBackSession,
 } from '../../modules/sessions/handover';
 import { requestHandOff } from '../../modules/sessions/handOff';
+import { bulkRetireSessions } from '../../modules/sessions/bulkRetire';
 import { editSession } from '../../modules/sessions/sessionEdit';
 import { pinSessionAccount } from '../../modules/sessions/sessionAccount';
 import { findSessionRequests } from '../../modules/sessions/requests';
@@ -23,6 +24,7 @@ import { registerSessionPullRoutes } from './sessionPulls';
 import type { ContextBreakdown } from '../../../shared/validation/ContextBreakdown';
 import type {
   HandoverReceivers,
+  SessionBulkRetireResult,
   SessionTreeEntry,
   SessionView,
 } from '../../../shared/validation/Session';
@@ -66,6 +68,10 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
 
   api.get('/sessions/:id', async (ctx: AuthedContext): Promise<SessionView> =>
     findSession(ctx.state.userId, stringParam(ctx)),
+  );
+
+  api.patch('/sessions', async (ctx: AuthedContext): Promise<SessionBulkRetireResult> =>
+    bulkRetireSessions(ctx.state.userId, ctx.request.body),
   );
 
   // rename and retire, the owner's own bookkeeping (modules/sessions/sessionEdit.ts)

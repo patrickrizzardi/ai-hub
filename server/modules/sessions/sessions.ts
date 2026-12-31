@@ -398,6 +398,17 @@ const whereOfSessionsQuery = async (
 export const findSession = async (userId: number, id: string): Promise<SessionView> =>
   oneView(viewsOf, await ownedSession(userId, id), notFound);
 
+export const findSessionViews = async (
+  userId: number,
+  ids: ReadonlyArray<string>,
+): Promise<Array<SessionView>> => {
+  if (ids.length === 0) return [];
+  const rows = await Session.findAll({ where: { userId, id: { [Op.in]: [...ids] } } });
+  const views = await viewsOf(rows);
+  const place = new Map(ids.map((id, index) => [id, index]));
+  return views.toSorted((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+};
+
 // The sessions this one dispatched, oldest first.
 export const findChildren = async (userId: number, id: string): Promise<Array<SessionView>> => {
   const session = await ownedSession(userId, id);

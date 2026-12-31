@@ -3931,7 +3931,7 @@
   },
   "client/src/features/sessions/testServer.tsx": {
     "local/no-prose-comments": {
-      "count": 59
+      "count": 58
     }
   },
   "client/src/features/sessions/useAttachments.ts": {

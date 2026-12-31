@@ -24,7 +24,11 @@ import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown'
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { SessionRequestsSchema } from '../../shared/validation/SessionRequest';
 import { SessionRunsSchema } from '../../shared/validation/Run';
-import { SessionTreeEntrySchema, SessionViewSchema } from '../../shared/validation/Session';
+import {
+  SessionBulkRetireResultSchema,
+  SessionTreeEntrySchema,
+  SessionViewSchema,
+} from '../../shared/validation/Session';
 import type { SessionView } from '../../shared/validation/Session';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
 import {
@@ -3182,6 +3186,140 @@ describe('retiring a session with sub-agents', () => {
     expect(await retiredOf(lead, child, grandchild)).toEqual([true, false, false]);
 
     held.get(grandchild)?.release();
+  });
+});
+
+describe('retiring many sessions in one request', () => {
+  let owner: { user: number; projectId: number; agentId: number };
+  let stranger: { user: number; projectId: number; agentId: number };
+  let socket: SocketClient;
+
+  beforeAll(async () => {
+    owner = await setUpUser();
+    stranger = await setUpUser();
+    socket = await opened(h.connect(owner.user));
+  });
+
+  afterAll(async () => {
+    await socket.close();
+  });
+
+  const retiredOf = async (...ids: Array<string>): Promise<Array<boolean>> =>
+    Promise.all(ids.map(async (id) => (await Session.findByPk(id))?.retired ?? false));
+
+  const dispatchedBelow = async (
+    parent: string,
+    grandchildText: string,
+  ): Promise<{ child: string; grandchild: string }> => {
+    const child = await startSession(socket, owner.agentId, owner.projectId);
+    await settleHubWork();
+    const before = calls.length;
+    socket.send({
+      type: 'send',
+      agentId: owner.agentId,
+      projectId: owner.projectId,
+      text: grandchildText,
+    });
+    let grandchild: string | undefined;
+    for (let i = 0; i < 1000 && grandchild === undefined; i += 1) {
+      grandchild = calls.slice(before).find((call) => call.prompt === grandchildText)?.session.id;
+      if (grandchild === undefined) await h.api(owner.user, 'GET', '/api/v1/health');
+    }
+    if (grandchild === undefined) throw new Error('the sub-agent never started');
+    await Session.update({ parentSessionId: parent }, { where: { id: child } });
+    await Session.update({ parentSessionId: child }, { where: { id: grandchild } });
+    return { child, grandchild };
+  };
+
+  const observerOf = async (chat: string, retired: boolean): Promise<string> => {
+    const { saveObserverSession } = await import('../modules/observers/store');
+    const chatRow = await Session.findByPk(chat);
+    if (chatRow === null) throw new Error('the chat is missing');
+    const observer = await Session.create({
+      id: crypto.randomUUID(),
+      userId: owner.user,
+      accountId: chatRow.accountId,
+      agentId: owner.agentId,
+      mode: 'observe',
+      retired,
+    });
+    await saveObserverSession(
+      { userId: owner.user, observerAgentId: owner.agentId, rootSessionId: chat },
+      observer.id,
+    );
+    return observer.id;
+  };
+
+  test("High: bulk retire answers every cascaded row, refuses by id without stopping the rest, and its undo revives only what it changed, never a self-retired observer or a stranger's session", async () => {
+    const lead = await startSession(socket, owner.agentId, owner.projectId);
+    const idleBelow = await dispatchedBelow(lead, 'bulk sub-agent that ends on its own');
+    const plain = await startSession(socket, owner.agentId, owner.projectId);
+    const observer = await observerOf(lead, false);
+    const alreadyRetiredObserver = await observerOf(plain, true);
+    const busyLead = await startSession(socket, owner.agentId, owner.projectId);
+    const busyBelow = (await dispatchedBelow(busyLead, `${HOLD} bulk sub-agent still working`))
+      .grandchild;
+    const strangerSocket = await opened(h.connect(stranger.user));
+    const strangerSession = await startSession(
+      strangerSocket,
+      stranger.agentId,
+      stranger.projectId,
+    );
+    await strangerSocket.close();
+    const missing = crypto.randomUUID();
+    const bulk = (retired: boolean, ids: Array<string>): ReturnType<typeof h.api> =>
+      h.api(owner.user, 'PATCH', '/api/v1/sessions', { ids, retired });
+    const idsOf = (rows: Array<{ id: string }>): Array<string> =>
+      rows.map(({ id }) => id).toSorted();
+
+    const single = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${busyLead}`, {
+      retired: true,
+    });
+    expect(single.status).toBe(409);
+
+    const retired = await bulk(true, [lead, plain, busyLead, strangerSession, missing, plain]);
+    expect(retired.status).toBe(200);
+    const result = v.parse(SessionBulkRetireResultSchema, retired.json);
+    expect(idsOf(result.changed)).toEqual(
+      [lead, plain, idleBelow.child, idleBelow.grandchild, observer].toSorted(),
+    );
+    expect(result.changed.every((row) => row.retired)).toBe(true);
+    expect(result.refused).toEqual([
+      { sessionId: busyLead, reason: single.json.error },
+      { sessionId: strangerSession, reason: 'No such session' },
+      { sessionId: missing, reason: 'No such session' },
+    ]);
+    expect(await retiredOf(busyLead, busyBelow, strangerSession)).toEqual([false, false, false]);
+
+    const again = v.parse(SessionBulkRetireResultSchema, (await bulk(true, [lead, plain])).json);
+    expect(again.changed).toEqual([]);
+
+    const undone = await bulk(false, idsOf(result.changed).concat([strangerSession]));
+    const undoneResult = v.parse(SessionBulkRetireResultSchema, undone.json);
+    expect(idsOf(undoneResult.changed)).toEqual(idsOf(result.changed));
+    expect(undoneResult.refused).toEqual([
+      { sessionId: strangerSession, reason: 'No such session' },
+    ]);
+    expect(
+      await retiredOf(
+        lead,
+        plain,
+        idleBelow.child,
+        idleBelow.grandchild,
+        observer,
+        alreadyRetiredObserver,
+      ),
+    ).toEqual([false, false, false, false, false, true]);
+
+    for (const body of [
+      {},
+      { ids: [], retired: true },
+      { ids: ['nope'], retired: true },
+      { ids: [lead] },
+    ]) {
+      expect((await h.api(owner.user, 'PATCH', '/api/v1/sessions', body)).status).toBe(400);
+    }
+    held.get(busyBelow)?.release();
   });
 });
 
