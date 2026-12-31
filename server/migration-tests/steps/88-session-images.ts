@@ -28,13 +28,7 @@ const step: Step = {
     fixture.session = await newSession(db, { accountId: account, userId: fixture.owner });
   },
 
-  // Bug caught: images made at migrate time, an image filed in a session under another user, a
-  // size that is not its bytes' length, an SVG or other type stored, a user's image with a path or
-  // an agent's without one, a position without a message or a message without a position (or a
-  // negative one), a chunk over 512 KiB, received past the size, an upload finished while bytes are
-  // missing, an image's delete that leaves the upload naming it, or a session's or upload's delete
-  // that leaves its images or chunks.
-  afterUp: async (db) => {
+  afterUp: async function highImageRulesBrokenOrMadeAtMigrateTimeOrCrossUserImage(db) {
     expect(await db.count('SELECT count(*)::int AS "n" FROM "sessionImages"')).toBe(0);
     const { owner, other, session } = fixture;
     const two = Buffer.from([1, 2]);
@@ -105,8 +99,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(
       await db.rows(
         `SELECT to_regclass('"sessionImages"') AS "a", to_regclass('"imageUploads"') AS "b",

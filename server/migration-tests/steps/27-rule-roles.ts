@@ -1,5 +1,5 @@
 import type { Step } from '../step';
-import { assertLinksStayWithinAUser, assertTableGone } from './25-roles';
+import { assertHighLinksStayWithinAUser, assertHighDownLeavesNoTable } from './25-roles';
 
 /*
  * Migration 27 (ruleRoles, the roles a rule is sent to). Runs over the rows migration 25's step seeded.
@@ -7,13 +7,13 @@ import { assertLinksStayWithinAUser, assertTableGone } from './25-roles';
 
 const step: Step = {
   afterUp: async (db) =>
-    assertLinksStayWithinAUser(db, {
+    assertHighLinksStayWithinAUser(db, {
       table: 'ruleRoles',
       left: 'ruleA',
       right: 'roleB',
       columns: '"ruleId", "roleId"',
     }),
-  afterDown: assertTableGone('ruleRoles'),
+  afterDown: assertHighDownLeavesNoTable('ruleRoles'),
 };
 
 export default step;

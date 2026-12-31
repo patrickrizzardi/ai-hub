@@ -36,15 +36,11 @@ const step: Step = {
     fixture.child = await insertSession(db, fixture.parent);
   },
 
-  // Bug caught: a column that is nullable or has no default, so a session from before it, or one
-  // written by an insert that names no hand-over, fails to read.
-  afterUp: async (db) => {
+  afterUp: async function highHandedOverColumnNullableOrWithoutDefault(db) {
     expect(await handedColumn(db)).toEqual([{ is_nullable: 'NO', column_default: 'false' }]);
   },
 
-  // Bug caught: a dispatched session read as handed to its dispatcher, a stored hand-over the view
-  // does not show, or the raw flag in the view.
-  atLatest: async (db) => {
+  atLatest: async function highDispatchedSessionReadAsHandedOverOrStoredHandOverHidden(db) {
     const sessions = await import('../../modules/sessions/sessions');
     fixture.handed = await insertSession(db, fixture.parent);
     await db.rows(`UPDATE "sessions" SET "handedOver" = true WHERE "id" = $1`, [fixture.handed]);
@@ -60,9 +56,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a rollback that leaves the column or loses a session, or an up after it that brings
-  // a hand-over back.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesSessionOrUpBringsHandOverBack(db) {
     expect(await handedColumn(db)).toEqual([]);
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "sessions" WHERE "userId" = $1`, [

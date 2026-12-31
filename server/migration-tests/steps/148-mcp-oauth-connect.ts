@@ -61,69 +61,69 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the server from before gaining settings or a result; settings or a result that are
-  // not an object (the code reads them as one); a flow with a state that is not
-  // a SHA-256, a state used twice, a flow for another user's server, or one that survives its server.
-  afterUp: async (db) => {
-    expect(
-      await db.one(
-        `SELECT "oauthSettings", "oauthConnectResult" FROM "mcpServers" WHERE "id" = $1`,
-        [fixture.server],
-      ),
-    ).toEqual({ oauthSettings: null, oauthConnectResult: null });
-    await db.probe(async (queries) => {
-      const plain = await queries.id(
-        `INSERT INTO "mcpServers" ("userId", "name", "url")
-         VALUES ($1, 'plain', 'https://mcp.example.com/mcp')`,
-        [fixture.user],
-      );
+  afterUp:
+    async function highServerLosesSettingsOrResultOrNonObjectOrBadStateOrCrossUserFlowOrOutlivesServer(
+      db,
+    ) {
       expect(
-        await queries.refusal(`UPDATE "mcpServers" SET "oauthSettings" = '{}' WHERE "id" = $1`, [
-          plain,
-        ]),
-      ).toBeNull();
-      expect(
-        await queries.refusal(
-          `UPDATE "mcpServers" SET "oauthConnectResult" = '"failed"' WHERE "id" = $1`,
-          [plain],
-        ),
-      ).toBe('mcpServers_oauthConnectResult_check');
-      expect(
-        await queries.refusal(`UPDATE "mcpServers" SET "oauthSettings" = '[]' WHERE "id" = $1`, [
-          fixture.server,
-        ]),
-      ).toBe('mcpServers_oauthSettings_check');
-      expect(
-        await queries.refusal(
-          `UPDATE "mcpServers" SET "oauthSettings" = '{"scope":"a"}' WHERE "id" = $1`,
+        await db.one(
+          `SELECT "oauthSettings", "oauthConnectResult" FROM "mcpServers" WHERE "id" = $1`,
           [fixture.server],
         ),
-      ).toBeNull();
-      const sharedHash = hashOf();
-      expect([
-        await insertFlow(queries, {}),
-        await insertFlow(queries, { stateHash: 'not-a-hash' }),
-        await insertFlow(queries, { stateHash: sharedHash }),
-        await insertFlow(queries, { stateHash: sharedHash }),
-        await insertFlow(queries, { mcpServerId: fixture.otherServer }),
-      ]).toEqual([
-        null,
-        'mcpOAuthFlows_stateHash_check',
-        null,
-        'mcpOAuthFlows_stateHash_key',
-        'mcpOAuthFlows_server_fkey',
-      ]);
-      expect(
-        await queries.refusal(`DELETE FROM "mcpServers" WHERE "id" = $1`, [fixture.server]),
-      ).toBeNull();
-      expect(
-        await queries.count(
-          `SELECT count(*)::int AS "n" FROM "mcpOAuthFlows" WHERE "userId" = $1`,
+      ).toEqual({ oauthSettings: null, oauthConnectResult: null });
+      await db.probe(async (queries) => {
+        const plain = await queries.id(
+          `INSERT INTO "mcpServers" ("userId", "name", "url")
+         VALUES ($1, 'plain', 'https://mcp.example.com/mcp')`,
           [fixture.user],
-        ),
-      ).toBe(0);
-    });
-  },
+        );
+        expect(
+          await queries.refusal(`UPDATE "mcpServers" SET "oauthSettings" = '{}' WHERE "id" = $1`, [
+            plain,
+          ]),
+        ).toBeNull();
+        expect(
+          await queries.refusal(
+            `UPDATE "mcpServers" SET "oauthConnectResult" = '"failed"' WHERE "id" = $1`,
+            [plain],
+          ),
+        ).toBe('mcpServers_oauthConnectResult_check');
+        expect(
+          await queries.refusal(`UPDATE "mcpServers" SET "oauthSettings" = '[]' WHERE "id" = $1`, [
+            fixture.server,
+          ]),
+        ).toBe('mcpServers_oauthSettings_check');
+        expect(
+          await queries.refusal(
+            `UPDATE "mcpServers" SET "oauthSettings" = '{"scope":"a"}' WHERE "id" = $1`,
+            [fixture.server],
+          ),
+        ).toBeNull();
+        const sharedHash = hashOf();
+        expect([
+          await insertFlow(queries, {}),
+          await insertFlow(queries, { stateHash: 'not-a-hash' }),
+          await insertFlow(queries, { stateHash: sharedHash }),
+          await insertFlow(queries, { stateHash: sharedHash }),
+          await insertFlow(queries, { mcpServerId: fixture.otherServer }),
+        ]).toEqual([
+          null,
+          'mcpOAuthFlows_stateHash_check',
+          null,
+          'mcpOAuthFlows_stateHash_key',
+          'mcpOAuthFlows_server_fkey',
+        ]);
+        expect(
+          await queries.refusal(`DELETE FROM "mcpServers" WHERE "id" = $1`, [fixture.server]),
+        ).toBeNull();
+        expect(
+          await queries.count(
+            `SELECT count(*)::int AS "n" FROM "mcpOAuthFlows" WHERE "userId" = $1`,
+            [fixture.user],
+          ),
+        ).toBe(0);
+      });
+    },
 
   // A down with a server that holds settings refuses with the count; with none it runs.
   beforeDown: async (db) => {
@@ -138,8 +138,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a down that leaves the table or column behind, or takes the server with them.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesTableOrColumnOrTakesServer(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

@@ -75,38 +75,40 @@ const step: Step = {
     );
   },
 
-  // Bug caught: an existing grant that is not admin afterwards (an agent that had the free ssh tool
-  // losing or narrowing it, or worse a column left null); a grant with no level, or one outside
-  // observe and admin; a default that lets a writer forget the level.
-  afterUp: async (db) => {
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "sshAccess" WHERE "id" IN ($1, $2) AND "level" = 'admin'`,
-        [fixture.baseId, fixture.layerId],
-      ),
-    ).toBe(2);
-    // a waiting request keeps its other fields and asks for admin; a request of another kind is untouched
-    expect(
-      await db.one(`SELECT "proposed" FROM "libraryChanges" WHERE "id" = $1`, [fixture.requestId]),
-    ).toEqual({ proposed: JSON.parse(requestOf('admin')) });
-    expect(
-      await db.one(`SELECT "proposed" FROM "libraryChanges" WHERE "id" = $1`, [fixture.ruleId]),
-    ).toEqual({ proposed: { name: 'Style' } });
-    await db.probe(async (queries) => {
-      await queries.rows(`UPDATE "sshAccess" SET "revokedAt" = now() WHERE "agentId" = $1`, [
-        fixture.agent,
-      ]);
-      expect(await grant(queries)).toBeNull();
-      expect(await grant(queries, { kind: 'layer', level: 'admin' })).toBeNull();
+  afterUp:
+    async function highExistingGrantNotAdminOrColumnNullOrBadLevelOrDefaultLetsWriterForgetLevel(
+      db,
+    ) {
       expect(
-        await queries.refusal(
-          `INSERT INTO "sshAccess" ("userId", "agentId", "kind") VALUES ($1, $2, 'base')`,
-          [fixture.user, fixture.agent],
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "sshAccess" WHERE "id" IN ($1, $2) AND "level" = 'admin'`,
+          [fixture.baseId, fixture.layerId],
         ),
-      ).toContain('null value in column "level"');
-      expect(await grant(queries, { level: 'root' })).toBe('sshAccess_level_check');
-    });
-  },
+      ).toBe(2);
+      // a waiting request keeps its other fields and asks for admin; a request of another kind is untouched
+      expect(
+        await db.one(`SELECT "proposed" FROM "libraryChanges" WHERE "id" = $1`, [
+          fixture.requestId,
+        ]),
+      ).toEqual({ proposed: JSON.parse(requestOf('admin')) });
+      expect(
+        await db.one(`SELECT "proposed" FROM "libraryChanges" WHERE "id" = $1`, [fixture.ruleId]),
+      ).toEqual({ proposed: { name: 'Style' } });
+      await db.probe(async (queries) => {
+        await queries.rows(`UPDATE "sshAccess" SET "revokedAt" = now() WHERE "agentId" = $1`, [
+          fixture.agent,
+        ]);
+        expect(await grant(queries)).toBeNull();
+        expect(await grant(queries, { kind: 'layer', level: 'admin' })).toBeNull();
+        expect(
+          await queries.refusal(
+            `INSERT INTO "sshAccess" ("userId", "agentId", "kind") VALUES ($1, $2, 'base')`,
+            [fixture.user, fixture.agent],
+          ),
+        ).toContain('null value in column "level"');
+        expect(await grant(queries, { level: 'root' })).toBe('sshAccess_level_check');
+      });
+    },
 
   // an observe grant is live when the down runs
   beforeDown: async (db) => {
@@ -119,9 +121,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a request that keeps level after the rollback; a rollback that turns a live observe grant into a live grant of the free ssh tool
-  // (the down must end it), or that leaves the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRequestKeepsLevelOrObserveGrantBecomesFreeSshToolOrColumnLeft(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "sshAccess" WHERE "agentId" = $1 AND "revokedAt" IS NULL`,

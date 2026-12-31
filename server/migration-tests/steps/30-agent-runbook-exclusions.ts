@@ -1,5 +1,5 @@
 import type { Step } from '../step';
-import { assertLinksStayWithinAUser, assertTableGone } from './25-roles';
+import { assertHighLinksStayWithinAUser, assertHighDownLeavesNoTable } from './25-roles';
 
 /*
  * Migration 30 (agentRunbookExclusions, the runbooks an agent opts out of). Runs over the rows migration 25's step seeded.
@@ -7,13 +7,13 @@ import { assertLinksStayWithinAUser, assertTableGone } from './25-roles';
 
 const step: Step = {
   afterUp: async (db) =>
-    assertLinksStayWithinAUser(db, {
+    assertHighLinksStayWithinAUser(db, {
       table: 'agentRunbookExclusions',
       left: 'agentB',
       right: 'runbookA',
       columns: '"agentId", "runbookId"',
     }),
-  afterDown: assertTableGone('agentRunbookExclusions'),
+  afterDown: assertHighDownLeavesNoTable('agentRunbookExclusions'),
 };
 
 export default step;

@@ -45,42 +45,37 @@ const step: Step = {
     expect(await setMode(db, 'accept')).toBe('sessions_mode_check');
   },
 
-  // Bug caught: a default that makes an old card read as briefed, or an old session as held for a
-  // first accept; a check that lets a string or
-  // an array in where the readers parse an object (or refuses the object they write); the widened
-  // mode check still refusing 'accept', or admitting a mode that is none of the four. The session
-  // stays in 'accept' for the down to meet.
-  afterUp: async (db) => {
-    expect(
-      await db.count(
-        `SELECT count(*)::int AS "n" FROM "tasks" WHERE "id" = $1 AND "backbrief" IS NULL`,
-        [fixture.card],
-      ),
-    ).toBe(1);
-    expect(
-      (await db.one(`SELECT "awaitsAccept" FROM "sessions" WHERE "id" = $1`, [fixture.session]))[
-        'awaitsAccept'
-      ],
-    ).toBe(false);
-    await db.probe(async (q) => {
-      const set = async (value: string): Promise<string | null> =>
-        q.refusal(`UPDATE "tasks" SET "backbrief" = $1::jsonb WHERE "id" = $2`, [
-          value,
-          fixture.card,
-        ]);
-      expect(await set('"text"')).toBe('tasks_backbrief_object');
-      expect(await set('[]')).toBe('tasks_backbrief_object');
-      expect(await set('{"confirmation": "x", "state": "logged"}')).toBeNull();
-    });
-    expect(await setMode(db, 'other')).toBe('sessions_mode_check');
-    expect(await setMode(db, 'accept')).toBeNull();
-    expect(await modeOf(db)).toBe('accept');
-  },
+  afterUp:
+    async function highDefaultMakesOldCardBriefedOrCheckAdmitsWrongShapeOrWidenedModeCheckWrong(
+      db,
+    ) {
+      expect(
+        await db.count(
+          `SELECT count(*)::int AS "n" FROM "tasks" WHERE "id" = $1 AND "backbrief" IS NULL`,
+          [fixture.card],
+        ),
+      ).toBe(1);
+      expect(
+        (await db.one(`SELECT "awaitsAccept" FROM "sessions" WHERE "id" = $1`, [fixture.session]))[
+          'awaitsAccept'
+        ],
+      ).toBe(false);
+      await db.probe(async (q) => {
+        const set = async (value: string): Promise<string | null> =>
+          q.refusal(`UPDATE "tasks" SET "backbrief" = $1::jsonb WHERE "id" = $2`, [
+            value,
+            fixture.card,
+          ]);
+        expect(await set('"text"')).toBe('tasks_backbrief_object');
+        expect(await set('[]')).toBe('tasks_backbrief_object');
+        expect(await set('{"confirmation": "x", "state": "logged"}')).toBeNull();
+      });
+      expect(await setMode(db, 'other')).toBe('sessions_mode_check');
+      expect(await setMode(db, 'accept')).toBeNull();
+      expect(await modeOf(db)).toBe('accept');
+    },
 
-  // Bug caught: a rollback that leaves either column or the backbrief check behind; a down that fails on an
-  // accept session (narrowing the check before rewriting the row), deletes it, or leaves 'accept'
-  // admitted.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnsOrCheckOrFailsOnAcceptSession(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

@@ -60,11 +60,9 @@ const step: Step = {
     await db.rows(`UPDATE "projects" SET "gitApproval" = 'auto' WHERE "id" = $1`, [fixture.auto]);
   },
 
-  // Bug caught: an 'ask' project coming out with any action running at once, or an 'auto' one with
-  // any waiting; a new project not on the default (push, pull request and issue at once, a merge
-  // and a removal that loses work waiting); the old column left behind; a shape the gate cannot
-  // read (a key missing, an extra key, a string for a boolean, a list) let in.
-  afterUp: async (db) => {
+  afterUp: async function highProjectSwitchesWrongOrNewProjectOffDefaultOrUnreadableShapeAccepted(
+    db,
+  ) {
     expect(await approvalsOf(db, fixture.ask)).toEqual(ALL_ON);
     expect(await approvalsOf(db, fixture.auto)).toEqual(ALL_OFF);
     expect(await columns(db)).toEqual(['gitApprovals']);
@@ -115,9 +113,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a project that waited for any action coming back on 'auto' (waiting for none), an
-  // all-off project not coming back on 'auto', or the new column left behind.
-  afterDown: async (db) => {
+  afterDown: async function highWaitingProjectNotBackOnAutoOrColumnLeftBehind(db) {
     expect([
       await switchOf(db, fixture.ask),
       await switchOf(db, fixture.auto),

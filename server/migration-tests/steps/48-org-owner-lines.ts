@@ -58,9 +58,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the migration touching an existing seat or line; an owner line accepted under one
-  // user for another user's seat (the key not carrying userId); or a second owner line to one seat.
-  afterUp: async (db) => {
+  afterUp: async function highSeatOrLineTouchedOrCrossUserOwnerLineOrSecondOwnerLine(db) {
     expect(await ownersChart(db)).toEqual(seededChart());
     await db.probe(async (q) => {
       const { owner, stranger, chief, lead, peer, theirs } = fixture;
@@ -72,9 +70,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: the chart view showing the charts differently after the migration, or a seat's or
-  // agent's delete leaving its owner line behind.
-  atLatest: async (db) => {
+  atLatest: async function highChartViewChangesOrDeleteLeavesOwnerLine(db) {
     const org = await import('../../modules/org/org');
     const chart = await org.findChart(fixture.owner);
     const shape: unknown = {
@@ -95,9 +91,7 @@ const step: Step = {
     expect(await ownerLineSeats()).toEqual([fixture.chief]);
   },
 
-  // Bug caught: a rollback that drops more than the new table or leaves it, or an up after it that
-  // does not start empty over the charts as they stood.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackDropsMoreThanTableOrLeavesItOrUpStartsNonEmpty(db) {
     expect(await tableExists(db)).toBe(false);
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "orgSeats" WHERE "userId" = ANY($1)`, [

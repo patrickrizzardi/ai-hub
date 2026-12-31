@@ -42,8 +42,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: an up that drops width or position with the columns, or loses a frame.
-  afterUp: async (db) => {
+  afterUp: async function highUpDropsWidthOrPositionWithColumnsOrLosesFrame(db) {
     expect(
       await db.rows(
         `SELECT "width", "position" FROM "artifactFrames" WHERE "artifactId" = $1 ORDER BY "position"`,
@@ -61,9 +60,9 @@ const step: Step = {
     ).toBe(0);
   },
 
-  // Bug caught: a down that leaves the columns nullable, unchecked or holding something but 0, or
-  // loses width or position.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesColumnsNullableOrUncheckedOrNonZeroOrLosesWidthOrPosition(
+    db,
+  ) {
     expect(
       await db.rows(
         `SELECT "x", "y", "width", "position" FROM "artifactFrames" WHERE "artifactId" = $1

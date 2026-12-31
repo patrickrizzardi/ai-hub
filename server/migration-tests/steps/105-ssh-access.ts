@@ -82,12 +82,9 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a logged command lost or rewritten beyond the stray ids; a stray id left in place
-  // (the key could not have been added) or a good server id nulled; a grant under another user's
-  // agent; a kind outside base and layer; two live grants of one kind for an agent (a second tool
-  // user's timer winning), while a base and a layer may both be live and a revoked one never blocks
-  // a new one; a grant that expires before it was made; a user's or agent's delete leaving grants.
-  afterUp: async (db) => {
+  afterUp: async function highLoggedCommandLostOrStrayIdKeptOrCrossUserGrantOrDuplicateLiveGrant(
+    db,
+  ) {
     expect(await db.count('SELECT count(*)::int AS "n" FROM "hostCommands"')).toBe(2);
     expect(
       await db.one(`SELECT "serverId", "grantId" FROM "hostCommands" WHERE "id" = $1`, [
@@ -209,10 +206,9 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a rollback that leaves the table, a key or the column behind, that loses a logged
-  // command, or that fails on a server whose pin was withdrawn (it must come back unpinned, not
-  // confirmed). The server goes after: migration 104's down refuses while one exists.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableKeyColumnOrLosesCommandOrConfirmsWithdrawnPin(
+    db,
+  ) {
     expect(
       await db.one(`SELECT "hostKey", "hostKeyConfirmedAt" FROM "servers" WHERE "id" = $1`, [
         fixture.server,

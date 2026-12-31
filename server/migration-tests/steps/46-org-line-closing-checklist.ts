@@ -39,16 +39,11 @@ const step: Step = {
     await insertLine(db, [fixture.lead, fixture.peer, 'consult', false]);
   },
 
-  // Bug caught: a column that is nullable or defaults to false, so a line from before it (or one
-  // written by an insert that names no switch) stops asking its dispatched agent for the closing
-  // checklist it was asked for until now.
-  afterUp: async (db) => {
+  afterUp: async function highChecklistColumnNullableOrDefaultedOffForOldLines(db) {
     expect(await checklistColumn(db)).toEqual([{ is_nullable: 'NO', column_default: 'true' }]);
   },
 
-  // Bug caught: a stored switch the chart view does not show, or the migration touching a line's
-  // other fields.
-  atLatest: async (db) => {
+  atLatest: async function highStoredSwitchHiddenByChartViewOrOtherLineFieldsTouched(db) {
     const org = await import('../../modules/org/org');
     await insertLine(db, [fixture.peer, fixture.chief, 'consult', false]);
     await db.rows(
@@ -67,9 +62,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a rollback that leaves the column or loses a line, or an up after it that brings a
-  // switched-off checklist back as off.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesLineOrUpBringsSwitchBackOn(db) {
     expect(await checklistColumn(db)).toEqual([]);
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "orgLines" WHERE "userId" = $1`, [

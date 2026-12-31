@@ -23,10 +23,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a default that makes an old card read as stamped or as finished with claims; a
-  // check that lets a short sha, an object or a string in where the readers parse a full sha and
-  // an array.
-  afterUp: async (db) => {
+  afterUp: async function highDefaultMakesOldCardStampedOrCheckAdmitsNonShaOrNonArray(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "tasks"
@@ -43,8 +40,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves either column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesEitherColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

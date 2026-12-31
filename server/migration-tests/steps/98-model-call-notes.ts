@@ -21,9 +21,7 @@ const step: Step = {
     );
   },
 
-  afterUp: async (db) => {
-    // Bug caught: a migration that rewrites or loses the existing usage rows, or gives them a
-    // note count other than the 0 they were.
+  afterUp: async function highMigrationRewritesOrLosesUsageRowsOrGivesNoteCountOtherThanZero(db) {
     expect(
       await db.one(
         `SELECT "ruleCount", "pickedRuleIds", "noteCount", "pickedNoteIds", "injectedNoteIds"
@@ -37,8 +35,7 @@ const step: Step = {
       pickedNoteIds: [],
       injectedNoteIds: [],
     });
-    await db.probe(async (q) => {
-      // Bug caught: a negative note count stored, which the summary would sum as fewer notes.
+    await db.probe(async function highNegativeNoteCountStored(q) {
       expect(
         await q.refusal(
           `INSERT INTO "modelCalls" ("purpose", "userId", "model", "outcome", "timeoutMs",
@@ -50,8 +47,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that fails, or that takes the usage row with the columns.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOrTakesUsageRowWithColumns(db) {
     expect(
       await db.rows(`SELECT "ruleCount", "pickedRuleIds" FROM "modelCalls" WHERE "userId" = $1`, [
         userId,

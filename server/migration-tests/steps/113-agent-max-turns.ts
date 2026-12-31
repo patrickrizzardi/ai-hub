@@ -14,9 +14,7 @@ const step: Step = {
     fixture.agent = await newAgent(db, await newUser(db, 'owner'), 'old');
   },
 
-  // Bug caught: a default that gives an old agent a cap (so it no longer runs with the default of
-  // 50), or a check that lets an unbounded or zero cap in, or refuses the ends 1 and 200.
-  afterUp: async (db) => {
+  afterUp: async function highDefaultGivesOldAgentCapOrCheckAdmitsUnboundedOrRefusesEnds(db) {
     expect(
       await db.rows(`SELECT "maxTurns" FROM "agents" WHERE "id" = $1`, [fixture.agent]),
     ).toEqual([{ maxTurns: null }]);
@@ -35,8 +33,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column or its check behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrCheckBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

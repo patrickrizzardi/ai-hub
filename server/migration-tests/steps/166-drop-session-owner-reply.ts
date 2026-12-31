@@ -31,8 +31,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: the column or its check left behind, or the session lost with them.
-  afterUp: async (db) => {
+  afterUp: async function highCapColumnOrCheckLeftBehindOrSessionLost(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns
@@ -44,9 +43,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a rollback that brings the column back with a value in old rows, or without the
-  // check on its values.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackRestoresValueInOldRowsOrDropsValueCheck(db) {
     expect(
       await db.rows(`SELECT "ownerReply" FROM "sessions" WHERE "id" = $1`, [fixture.session]),
     ).toEqual([{ ownerReply: null }]);

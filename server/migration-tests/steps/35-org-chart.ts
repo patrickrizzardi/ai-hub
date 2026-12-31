@@ -48,11 +48,7 @@ const step: Step = {
     fixture.stranger = await newUser(db, 'stranger');
   },
 
-  // Bug caught: a seat holding another user's agent, two seats for one agent, a cap of zero, a line
-  // to itself, a line across users, the same line twice, a second delegate parent (while a second
-  // consult line in stays legal), a back brief on a consult line, an unknown kind, or seats and
-  // lines outliving their agent.
-  afterUp: async (db) => {
+  afterUp: async function highSeatsAndLinesAcceptedAcrossUsersOrInvalidOrOutlivingAgent(db) {
     expect(await tablesExist(db)).toBe(true);
     await db.probe(async (q) => {
       const { owner, stranger } = fixture;
@@ -150,8 +146,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a table behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesTableBehind(db) {
     expect(await tablesExist(db)).toBe(false);
   },
 };

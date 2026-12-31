@@ -51,50 +51,49 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the server from before losing its key or reading as signed in with OAuth; a client
-  // ID with no secret or a secret with no client ID; an empty client ID; a server with a key and an
-  // OAuth sign-in; an OAuth secret that is another user's, not of kind mcp, or shared by two servers;
-  // the secret deletable while its server stands.
-  afterUp: async (db) => {
-    expect(
-      await db.one(
-        `SELECT "secretId", "oauthClientId", "oauthSecretId" FROM "mcpServers" WHERE "id" = $1`,
-        [fixture.server],
-      ),
-    ).toEqual({ secretId: fixture.keySecret, oauthClientId: null, oauthSecretId: null });
-    await db.probe(async (queries) => {
-      const mine = await secretOf(queries, fixture.user);
-      const theirs = await secretOf(queries, fixture.other);
-      const typed = await secretOf(queries, fixture.user, 'model');
-      const another = await secretOf(queries, fixture.user);
-      expect([
-        await insertServer(queries, { oauthClientId: 'id.1' }),
-        await insertServer(queries, { oauthSecretId: mine }),
-        await insertServer(queries, { oauthClientId: ' ', oauthSecretId: mine }),
-        await insertServer(queries, { oauthClientId: 'id.1', oauthSecretId: theirs }),
-        await insertServer(queries, { oauthClientId: 'id.1', oauthSecretId: typed }),
-        await insertServer(queries, {
-          oauthClientId: 'id.1',
-          oauthSecretId: another,
-          secretId: await secretOf(queries, fixture.user),
-        }),
-        await insertServer(queries, { oauthClientId: 'id.1', oauthSecretId: mine }),
-        await insertServer(queries, { oauthClientId: 'id.2', oauthSecretId: mine }),
-      ]).toEqual([
-        'mcpServers_oauth_check',
-        'mcpServers_oauth_check',
-        'mcpServers_oauth_check',
-        'mcpServers_oauthSecret_fkey',
-        'mcpServers_oauthSecret_fkey',
-        'mcpServers_one_auth_check',
-        null,
-        'mcpServers_oauthSecretId_key',
-      ]);
-      expect(await queries.refusal(`DELETE FROM "secrets" WHERE "id" = $1`, [mine])).toBe(
-        'mcpServers_oauthSecret_fkey',
-      );
-    });
-  },
+  afterUp:
+    async function highServerLosesKeyOrReadsSignedInOrClientIdSecretPairBrokenOrCrossUserSecret(
+      db,
+    ) {
+      expect(
+        await db.one(
+          `SELECT "secretId", "oauthClientId", "oauthSecretId" FROM "mcpServers" WHERE "id" = $1`,
+          [fixture.server],
+        ),
+      ).toEqual({ secretId: fixture.keySecret, oauthClientId: null, oauthSecretId: null });
+      await db.probe(async (queries) => {
+        const mine = await secretOf(queries, fixture.user);
+        const theirs = await secretOf(queries, fixture.other);
+        const typed = await secretOf(queries, fixture.user, 'model');
+        const another = await secretOf(queries, fixture.user);
+        expect([
+          await insertServer(queries, { oauthClientId: 'id.1' }),
+          await insertServer(queries, { oauthSecretId: mine }),
+          await insertServer(queries, { oauthClientId: ' ', oauthSecretId: mine }),
+          await insertServer(queries, { oauthClientId: 'id.1', oauthSecretId: theirs }),
+          await insertServer(queries, { oauthClientId: 'id.1', oauthSecretId: typed }),
+          await insertServer(queries, {
+            oauthClientId: 'id.1',
+            oauthSecretId: another,
+            secretId: await secretOf(queries, fixture.user),
+          }),
+          await insertServer(queries, { oauthClientId: 'id.1', oauthSecretId: mine }),
+          await insertServer(queries, { oauthClientId: 'id.2', oauthSecretId: mine }),
+        ]).toEqual([
+          'mcpServers_oauth_check',
+          'mcpServers_oauth_check',
+          'mcpServers_oauth_check',
+          'mcpServers_oauthSecret_fkey',
+          'mcpServers_oauthSecret_fkey',
+          'mcpServers_one_auth_check',
+          null,
+          'mcpServers_oauthSecretId_key',
+        ]);
+        expect(await queries.refusal(`DELETE FROM "secrets" WHERE "id" = $1`, [mine])).toBe(
+          'mcpServers_oauthSecret_fkey',
+        );
+      });
+    },
 
   // A down with a server that holds an OAuth sign-in refuses with the count; with none it runs.
   beforeDown: async (db) => {
@@ -111,8 +110,7 @@ const step: Step = {
     await db.rows(`DELETE FROM "secrets" WHERE "id" = $1`, [secret]);
   },
 
-  // Bug caught: a down that leaves the columns behind or takes the server and its key with them.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesColumnsOrTakesServerAndKey(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

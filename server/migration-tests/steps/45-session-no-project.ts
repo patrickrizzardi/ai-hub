@@ -25,15 +25,11 @@ const step: Step = {
     fixture.orphan = await newSession(db, { accountId: fixture.accountId, userId: fixture.owner });
   },
 
-  // Bug caught: a column that is nullable or has no default, so a session from before it, or one
-  // written by an insert that names no flag, fails to read.
-  afterUp: async (db) => {
+  afterUp: async function highNoProjectColumnNullableOrWithoutDefault(db) {
     expect(await noProjectColumn(db)).toEqual([{ is_nullable: 'NO', column_default: 'false' }]);
   },
 
-  // Bug caught: a session whose project was deleted before the migration read as a no-project one
-  // (which would then be resumed in a scratch folder), or a stored flag the view does not show.
-  atLatest: async (db) => {
+  atLatest: async function highDeletedProjectSessionReadAsNoProjectOrStoredFlagHidden(db) {
     const sessions = await import('../../modules/sessions/sessions');
     fixture.scratch = await newSession(db, { accountId: fixture.accountId, userId: fixture.owner });
     await db.rows(`UPDATE "sessions" SET "noProject" = true WHERE "id" = $1`, [fixture.scratch]);
@@ -48,9 +44,7 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a rollback that leaves the column or loses a session, or an up after it that brings
-  // the flag back.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesSessionOrUpBringsFlagBack(db) {
     expect(await noProjectColumn(db)).toEqual([]);
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "sessions" WHERE "userId" = $1`, [

@@ -32,9 +32,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: cards from before the column coming out flagged, so the hub queues cards nobody
-  // planned; the flag kept on a card that left the backlog.
-  afterUp: async (db) => {
+  afterUp: async function highOldCardsFlaggedQueueWhenReadyOrFlagKeptAfterLeavingBacklog(db) {
     await db.probe(async (q) => {
       expect(
         await q.rows(`SELECT "queueWhenReady" FROM "tasks" WHERE "id" IN ($1, $2)`, [
@@ -53,8 +51,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(await hasColumn(db)).toBe(false);
   },
 };

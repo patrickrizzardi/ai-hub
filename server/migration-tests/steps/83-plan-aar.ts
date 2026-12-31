@@ -19,9 +19,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a default that makes an old plan look reviewed (the wake would never fire for it) or
-  // a check that lets a bare string in as the stored review.
-  afterUp: async (db) => {
+  afterUp: async function highDefaultMakesOldPlanLookReviewedOrCheckAdmitsBareString(db) {
     expect(
       await db.rows(`SELECT "aarStartedAt", "aar" FROM "boardPlans" WHERE "id" = $1`, [
         fixture.plan,
@@ -39,8 +37,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves a column behind.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnBehind(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

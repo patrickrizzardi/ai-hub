@@ -213,19 +213,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: the project secret or the running instance from before changed; a service secret
-  // with no project, or with a variable name; an attachment whose service or version is not its
-  // instance's, a second one of one service and version in one project, a scope outside the two, a
-  // user named from anything but the project id, two attachments on one password; two databases of
-  // one name on one shared instance, or in one attachment; a database name with a capital or a
-  // dash; a variable name used twice in one project across two attachments, one in lowercase, an
-  // unknown value kind, a database entry with no database, or a host entry pointing at one; a
-  // database entry pointing at another attachment's database; a variable of another project than
-  // its attachment's, two defaults of one kind, a default with a label; an attachment of one
-  // project on another's own instance (its detach would remove that instance and its data), a
-  // password that is a typed secret or another project's, a version off the pattern; the deferred
-  // keys not refusing at commit; a project's delete leaving any of it, its instance included.
-  afterUp: async (db) => {
+  afterUp: async function highUpChangesExistingRowsOrAttachmentAndSecretRulesBroken(db) {
     expect(
       await db.one(`SELECT "kind", "envName" FROM "secrets" WHERE "id" = $1`, [
         fixture.secretBefore,
@@ -496,57 +484,53 @@ const step: Step = {
     ]).toEqual(['serviceAttachments_secret_fkey', 'serviceAttachments_instance_fkey']);
   },
 
-  // Bug caught: a down that drops an attachment, and with it the only copy of its password while
-  // its user and databases stay on the server, instead of refusing with how many; a down that
-  // narrows the kind check over a change log line of kind 'service' and fails half-way.
-  beforeDown: async (db) => {
-    const live = await db.count(`SELECT count(*)::int AS "n" FROM "serviceAttachments"`);
-    expect(live).toBeGreaterThan(0);
-    const refusal = await db.migrate('76-service-attachments', 'down').then(
-      () => null,
-      (error: unknown) => (error instanceof Error ? error.message : String(error)),
-    );
-    expect(refusal).toStartWith(`Cannot roll back migration 76: ${live} service attachment`);
-    const secrets = await db.rows(`DELETE FROM "serviceAttachments" RETURNING "secretId"`);
-    // with the project secret seeded here, which migration 69's down counts
-    await db.rows(`DELETE FROM "secrets" WHERE "id" = ANY($1)`, [
-      [...secrets.map((row) => row['secretId']), fixture.secretBefore],
-    ]);
-    await db.rows(
-      `INSERT INTO "secretEvents" ("userId", "secretId", "kind", "action", "name")
-       VALUES ($1, 1, 'service', 'deleted', 'gone')`,
-      [fixture.user],
-    );
-    catchWarnings();
-  },
-
-  // Bug caught: a rollback that leaves a table behind, keeps a change log line of the kind the older
-  // code cannot read, or leaves the kind checks wide; one that deletes change log lines without
-  // saying how many.
-  afterDown: async (db) => {
-    const printed = warned ?? [];
-    warned = null;
-    expect(printed).toEqual([
-      "Migration 76 down: if this rollback commits, 1 change log line of kind 'service' is gone.",
-    ]);
-    expect(
+  beforeDown:
+    async function highDownDropsAttachmentWithOnlyPasswordCopyOrFailsHalfwayOnServiceLogLine(db) {
+      const live = await db.count(`SELECT count(*)::int AS "n" FROM "serviceAttachments"`);
+      expect(live).toBeGreaterThan(0);
+      const refusal = await db.migrate('76-service-attachments', 'down').then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      expect(refusal).toStartWith(`Cannot roll back migration 76: ${live} service attachment`);
+      const secrets = await db.rows(`DELETE FROM "serviceAttachments" RETURNING "secretId"`);
+      // with the project secret seeded here, which migration 69's down counts
+      await db.rows(`DELETE FROM "secrets" WHERE "id" = ANY($1)`, [
+        [...secrets.map((row) => row['secretId']), fixture.secretBefore],
+      ]);
       await db.rows(
-        `SELECT to_regclass('"serviceAttachments"') AS "a", to_regclass('"serviceDatabases"') AS "b",
+        `INSERT INTO "secretEvents" ("userId", "secretId", "kind", "action", "name")
+       VALUES ($1, 1, 'service', 'deleted', 'gone')`,
+        [fixture.user],
+      );
+      catchWarnings();
+    },
+
+  afterDown:
+    async function highRollbackLeavesTableOrServiceLogLineOrWideChecksOrDeletesLinesSilently(db) {
+      const printed = warned ?? [];
+      warned = null;
+      expect(printed).toEqual([
+        "Migration 76 down: if this rollback commits, 1 change log line of kind 'service' is gone.",
+      ]);
+      expect(
+        await db.rows(
+          `SELECT to_regclass('"serviceAttachments"') AS "a", to_regclass('"serviceDatabases"') AS "b",
                 to_regclass('"serviceEnvEntries"') AS "c"`,
-      ),
-    ).toEqual([{ a: null, b: null, c: null }]);
-    expect(
-      await db.count(`SELECT count(*)::int AS "n" FROM "secretEvents" WHERE "kind" = 'service'`),
-    ).toBe(0);
-    expect(
-      await db.refusal(
-        `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
+        ),
+      ).toEqual([{ a: null, b: null, c: null }]);
+      expect(
+        await db.count(`SELECT count(*)::int AS "n" FROM "secretEvents" WHERE "kind" = 'service'`),
+      ).toBe(0);
+      expect(
+        await db.refusal(
+          `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
            "multiline", "projectId", "createdAt", "updatedAt")
          VALUES ($1, 'service', 'after the down', $2, $3, 1, false, $4, now(), now())`,
-        [fixture.user, Buffer.alloc(20, 2), NONCE, fixture.other],
-      ),
-    ).toBe('secrets_kind_check');
-  },
+          [fixture.user, Buffer.alloc(20, 2), NONCE, fixture.other],
+        ),
+      ).toBe('secrets_kind_check');
+    },
 };
 
 export default step;

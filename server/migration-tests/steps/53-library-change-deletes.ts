@@ -60,10 +60,9 @@ const step: Step = {
     await request(db, 'update');
   },
 
-  // Bug caught: the up leaving delete requests refused, letting a delete in with no base (its stale
-  // check would have nothing to compare), letting any other operation in, or touching an existing
-  // request. The delete requests written here stay, so the down below runs over them.
-  afterUp: async (db) => {
+  afterUp: async function highUpLeavesDeleteRequestsRefusedOrAdmitsBaselessDeleteOrOtherOperations(
+    db,
+  ) {
     const newer = await request(db, 'delete');
     const older = await request(db, 'delete');
     await db.rows(
@@ -76,9 +75,9 @@ const step: Step = {
     expect(await db.refusal(...insertOf('archive', RULE))).toBe('libraryChanges_operation_check');
   },
 
-  // Bug caught: a down that fails on the delete requests the narrow checks would refuse, deletes a
-  // request of another operation with them, or does not bring the narrow check back.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOnDeleteRequestsOrDeletesOtherOperationsOrKeepsWideCheck(
+    db,
+  ) {
     expect(await operations(db)).toEqual(['update pending']);
     expect(await db.refusal(...insertOf('delete', RULE))).toBe('libraryChanges_operation_check');
   },

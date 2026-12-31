@@ -25,21 +25,22 @@ const step: Step = {
     ];
   },
 
-  // Bug caught: an existing session given a link; a replaced session of another user accepted; a
-  // delete of the replaced session blocked or taking the new session with it.
-  afterUp: async (db) => {
-    const [replacement = '', replaced = '', foreign = ''] = fixture.sessions;
-    const link = `SELECT "replacesSessionId" AS "to" FROM "sessions" WHERE "id" = $1`;
-    expect(await db.one(link, [replacement])).toEqual({ to: null });
-    await db.probe(async (queries) => {
-      const point = `UPDATE "sessions" SET "replacesSessionId" = $1 WHERE "id" = $2`;
-      expect(await queries.refusal(point, [foreign, replacement])).toBe('sessions_replaces_fkey');
-      expect(await queries.refusal(point, [replaced, replacement])).toBeNull();
-      expect(await queries.one(link, [replacement])).toEqual({ to: replaced });
-      await queries.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [replaced]);
-      expect(await queries.one(link, [replacement])).toEqual({ to: null });
-    });
-  },
+  afterUp:
+    async function highExistingSessionGivenLinkOrCrossUserReplacedSessionOrDeleteBlockedOrTakesSession(
+      db,
+    ) {
+      const [replacement = '', replaced = '', foreign = ''] = fixture.sessions;
+      const link = `SELECT "replacesSessionId" AS "to" FROM "sessions" WHERE "id" = $1`;
+      expect(await db.one(link, [replacement])).toEqual({ to: null });
+      await db.probe(async (queries) => {
+        const point = `UPDATE "sessions" SET "replacesSessionId" = $1 WHERE "id" = $2`;
+        expect(await queries.refusal(point, [foreign, replacement])).toBe('sessions_replaces_fkey');
+        expect(await queries.refusal(point, [replaced, replacement])).toBeNull();
+        expect(await queries.one(link, [replacement])).toEqual({ to: replaced });
+        await queries.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [replaced]);
+        expect(await queries.one(link, [replacement])).toEqual({ to: null });
+      });
+    },
 
   afterDown: async (db) => {
     expect(

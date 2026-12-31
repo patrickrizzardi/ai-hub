@@ -12,17 +12,14 @@ const COLUMN_COUNT = `SELECT count(*)::int AS "n" FROM information_schema.column
   WHERE table_name = 'hubSettings' AND column_name = 'autoNameSessions'`;
 
 const step: Step = {
-  // Bug caught: the settings row lost, or the new setting reading as stored (true or false) instead
-  // of null, which would switch the paid feature on or pin it off for an owner who never chose.
-  afterUp: async (db) => {
+  afterUp: async function highSettingsRowLostOrNewSettingReadsAsStoredInsteadOfNull(db) {
     expect(await db.count(COLUMN_COUNT)).toBe(1);
     expect(await db.rows(`SELECT "autoNameSessions" FROM "hubSettings"`)).toEqual([
       { autoNameSessions: null },
     ]);
   },
 
-  // Bug caught: a rollback that leaves the column behind, or loses the settings row.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesSettingsRow(db) {
     expect(await db.count(COLUMN_COUNT)).toBe(0);
     expect(await db.count(`SELECT count(*)::int AS "n" FROM "hubSettings"`)).toBe(1);
   },

@@ -24,9 +24,9 @@ const step: Step = {
     await db.rows(insertCommand('detachedPending', 'NULL'), [userId]);
   },
 
-  // Bug caught: a migration that rewrites or loses the rows from before it, or gives them a job id;
-  // a job id on a command that is not detached, or one job id held by two rows.
-  afterUp: async (db) => {
+  afterUp: async function highMigrationRewritesRowsOrGivesJobIdOrJobIdOnNonDetachedOrDuplicateJobId(
+    db,
+  ) {
     expect(
       await db.rows(
         `SELECT "status", "jobId" FROM "hostCommands" WHERE "userId" = $1 ORDER BY "id"`,
@@ -56,9 +56,9 @@ const step: Step = {
     await db.rows(insertCommand('detachedPending', 'NULL', `, '${JOB}'`), [userId]);
   },
 
-  // Bug caught: a down that leaves a detached run pending with no job id to collect it by, or that
-  // changes a command that was not pending.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesDetachedRunPendingWithoutJobIdOrChangesNonPendingCommand(
+    db,
+  ) {
     expect(
       await db.rows(`SELECT "status" FROM "hostCommands" WHERE "userId" = $1 ORDER BY "id"`, [
         userId,

@@ -77,10 +77,7 @@ const step: Step = {
     await request(db, 'rule', RULE);
   },
 
-  // Bug caught: the up leaving org requests refused, letting a chart be created or deleted by
-  // request (a request edits the one chart there is), letting any other kind in, or touching an
-  // existing request. The org requests written here stay, so the down below runs over them.
-  afterUp: async (db) => {
+  afterUp: async function highUpLeavesOrgRequestsRefusedOrAdmitsCreateDeleteOrOtherKinds(db) {
     const newer = await request(db, 'org', SEATED);
     const older = await request(db, 'org', SEATED);
     await db.rows(
@@ -102,9 +99,7 @@ const step: Step = {
     ).toBe('libraryChanges_kind_check');
   },
 
-  // Bug caught: a down that fails on the org requests the narrow check would refuse, deletes a
-  // request of another kind with them, or does not bring the narrow check back.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOnOrgRequestsOrDeletesOtherKindsOrKeepsWideCheck(db) {
     expect(await kinds(db)).toEqual(['rule pending']);
     expect(await orgRefusal(db, 'update', fixture.user, CHART)).toBe('libraryChanges_kind_check');
   },

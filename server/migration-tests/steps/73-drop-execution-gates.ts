@@ -99,10 +99,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a table, column or check left behind; the accept session deleted, or the mode check
-  // narrowed before it was moved (the up fails), or 'accept' still admitted; the card, the session
-  // or the plan lost or rewritten with what was dropped from them.
-  afterUp: async (db) => {
+  afterUp: async function highUpLeavesGateObjectsOrBreaksAcceptSessionOrLosesCardSessionPlan(db) {
     expect([await exists(db, 'taskChecks'), await exists(db, 'checkRuns')]).toEqual([false, false]);
     expect([
       await columnsOf(db, 'tasks', TASK_COLUMNS),
@@ -124,57 +121,57 @@ const step: Step = {
     ).toEqual({ title: 'Planned', body: 'by hand' });
   },
 
-  // Bug caught: a rollback that leaves a table, column or check out, brings a column back with a
-  // default that makes an old card read as high-risk or an old session as held for an accept, or
-  // fails on the rows the up left (a NOT NULL column added with no default).
-  afterDown: async (db) => {
-    expect([await exists(db, 'taskChecks'), await exists(db, 'checkRuns')]).toEqual([true, true]);
-    expect([
-      await db.count(`SELECT count(*)::int AS "n" FROM "taskChecks"`),
-      await db.count(`SELECT count(*)::int AS "n" FROM "checkRuns"`),
-    ]).toEqual([0, 0]);
-    expect(
-      await db.one(
-        `SELECT "highRisk", "highRiskReason", "backbrief" FROM "tasks" WHERE "id" = $1`,
-        [fixture.card],
-      ),
-    ).toEqual({ highRisk: false, highRiskReason: null, backbrief: null });
-    expect(
-      await db.one(`SELECT "mode", "awaitsAccept" FROM "sessions" WHERE "id" = $1`, [
-        fixture.session,
-      ]),
-    ).toEqual({ mode: 'work', awaitsAccept: false });
-    expect(
-      await db.one(`SELECT "budgetMinutes", "budgetCostUsd" FROM "boardPlans" WHERE "id" = $1`, [
-        fixture.plan,
-      ]),
-    ).toEqual({ budgetMinutes: null, budgetCostUsd: null });
-    await db.probe(async (q) => {
+  afterDown:
+    async function highRollbackLeavesObjectsOutOrRestoresDefaultsThatMisreadOldRowsOrFailsOnUpRows(
+      db,
+    ) {
+      expect([await exists(db, 'taskChecks'), await exists(db, 'checkRuns')]).toEqual([true, true]);
       expect([
-        await q.refusal(`UPDATE "tasks" SET "highRiskReason" = 'why' WHERE "id" = $1`, [
-          fixture.card,
+        await db.count(`SELECT count(*)::int AS "n" FROM "taskChecks"`),
+        await db.count(`SELECT count(*)::int AS "n" FROM "checkRuns"`),
+      ]).toEqual([0, 0]);
+      expect(
+        await db.one(
+          `SELECT "highRisk", "highRiskReason", "backbrief" FROM "tasks" WHERE "id" = $1`,
+          [fixture.card],
+        ),
+      ).toEqual({ highRisk: false, highRiskReason: null, backbrief: null });
+      expect(
+        await db.one(`SELECT "mode", "awaitsAccept" FROM "sessions" WHERE "id" = $1`, [
+          fixture.session,
         ]),
-        await q.refusal(`UPDATE "tasks" SET "backbrief" = '[]'::jsonb WHERE "id" = $1`, [
-          fixture.card,
-        ]),
-        await q.refusal(`UPDATE "boardPlans" SET "budgetMinutes" = -1 WHERE "id" = $1`, [
+      ).toEqual({ mode: 'work', awaitsAccept: false });
+      expect(
+        await db.one(`SELECT "budgetMinutes", "budgetCostUsd" FROM "boardPlans" WHERE "id" = $1`, [
           fixture.plan,
         ]),
-        await q.refusal(
-          `INSERT INTO "taskChecks" ("userId", "taskId", "kind", "setByKind")
+      ).toEqual({ budgetMinutes: null, budgetCostUsd: null });
+      await db.probe(async (q) => {
+        expect([
+          await q.refusal(`UPDATE "tasks" SET "highRiskReason" = 'why' WHERE "id" = $1`, [
+            fixture.card,
+          ]),
+          await q.refusal(`UPDATE "tasks" SET "backbrief" = '[]'::jsonb WHERE "id" = $1`, [
+            fixture.card,
+          ]),
+          await q.refusal(`UPDATE "boardPlans" SET "budgetMinutes" = -1 WHERE "id" = $1`, [
+            fixture.plan,
+          ]),
+          await q.refusal(
+            `INSERT INTO "taskChecks" ("userId", "taskId", "kind", "setByKind")
            VALUES ($1, $2, 'command', 'owner')`,
-          [fixture.user, fixture.card],
-        ),
-        await setMode(q, 'accept'),
-      ]).toEqual([
-        'tasks_highRisk_reason',
-        'tasks_backbrief_object',
-        'boardPlans_budget_check',
-        'taskChecks_kind_fields',
-        null,
-      ]);
-    });
-  },
+            [fixture.user, fixture.card],
+          ),
+          await setMode(q, 'accept'),
+        ]).toEqual([
+          'tasks_highRisk_reason',
+          'tasks_backbrief_object',
+          'boardPlans_budget_check',
+          'taskChecks_kind_fields',
+          null,
+        ]);
+      });
+    },
 };
 
 export default step;

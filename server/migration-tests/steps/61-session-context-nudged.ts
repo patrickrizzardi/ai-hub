@@ -24,10 +24,7 @@ const step: Step = {
     fixture.session = await newSession(db, { accountId, userId: fixture.owner });
   },
 
-  // Bug caught: a NOT NULL column or one with a default, so a session from before it reads as
-  // already nudged and a large context is never asked to wrap up, or an insert that names no
-  // nudge time fails.
-  afterUp: async (db) => {
+  afterUp: async function highNudgedColumnNotNullOrDefaultedSoLargeContextNeverWrapsUp(db) {
     expect(await nudgedColumn(db)).toEqual([
       { is_nullable: 'YES', data_type: 'timestamp with time zone' },
     ]);
@@ -36,9 +33,7 @@ const step: Step = {
     ).toEqual([{ contextNudgedAt: null }]);
   },
 
-  // Bug caught: a rollback that leaves the column or loses the session, or an up after it that
-  // brings a nudge time back on a session that had none.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesSessionOrUpBringsNudgeTimeBack(db) {
     expect(await nudgedColumn(db)).toEqual([]);
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "sessions" WHERE "userId" = $1`, [

@@ -66,11 +66,7 @@ const step: Step = {
     }
   },
 
-  // Bug caught: existing rows not backfilled from updatedAt (every old session stale at once);
-  // editedAt stamped by a change outside the prompt (a model, tool or name change on an agent, a
-  // rule's description or trigger, a runbook's body) or by a count write; not stamped by a change to
-  // the agent's definition, a rule's name or content, or a runbook's name or description.
-  afterUp: async (db) => {
+  afterUp: async function highEditedAtBackfilledOrStampedWrong(db) {
     expect(
       await db.rows(
         `SELECT bool_and("editedAt" = "updatedAt") AS "same"
@@ -89,9 +85,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the column, or whose triggers still write the dropped column
-  // (failing every update) instead of only nulling a count when its text changes.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrTriggersWriteDroppedColumn(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns" WHERE "column_name" = 'editedAt'`,

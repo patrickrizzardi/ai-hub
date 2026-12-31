@@ -25,21 +25,24 @@ const step: Step = {
     ];
   },
 
-  // Bug caught: an existing session given a successor; a successor of another user accepted; a
-  // delete of the successor blocked or taking the old session with it.
-  afterUp: async (db) => {
-    const [oldSession = '', successor = '', foreign = ''] = fixture.sessions;
-    const pointer = `SELECT "replacedBySessionId" AS "to" FROM "sessions" WHERE "id" = $1`;
-    expect(await db.one(pointer, [oldSession])).toEqual({ to: null });
-    await db.probe(async (queries) => {
-      const point = `UPDATE "sessions" SET "replacedBySessionId" = $1 WHERE "id" = $2`;
-      expect(await queries.refusal(point, [foreign, oldSession])).toBe('sessions_replacedBy_fkey');
-      expect(await queries.refusal(point, [successor, oldSession])).toBeNull();
-      expect(await queries.one(pointer, [oldSession])).toEqual({ to: successor });
-      await queries.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [successor]);
-      expect(await queries.one(pointer, [oldSession])).toEqual({ to: null });
-    });
-  },
+  afterUp:
+    async function highExistingSessionGivenSuccessorOrCrossUserSuccessorOrDeleteBlockedOrTakesSession(
+      db,
+    ) {
+      const [oldSession = '', successor = '', foreign = ''] = fixture.sessions;
+      const pointer = `SELECT "replacedBySessionId" AS "to" FROM "sessions" WHERE "id" = $1`;
+      expect(await db.one(pointer, [oldSession])).toEqual({ to: null });
+      await db.probe(async (queries) => {
+        const point = `UPDATE "sessions" SET "replacedBySessionId" = $1 WHERE "id" = $2`;
+        expect(await queries.refusal(point, [foreign, oldSession])).toBe(
+          'sessions_replacedBy_fkey',
+        );
+        expect(await queries.refusal(point, [successor, oldSession])).toBeNull();
+        expect(await queries.one(pointer, [oldSession])).toEqual({ to: successor });
+        await queries.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [successor]);
+        expect(await queries.one(pointer, [oldSession])).toEqual({ to: null });
+      });
+    },
 
   afterDown: async (db) => {
     expect(

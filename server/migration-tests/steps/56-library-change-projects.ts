@@ -71,10 +71,7 @@ const step: Step = {
     await request(db, 'rule', RULE);
   },
 
-  // Bug caught: the up leaving project requests refused, letting a project be created or deleted by
-  // request (where it lives is the owner's alone), letting any other kind in, or touching an
-  // existing request. The project requests written here stay, so the down below runs over them.
-  afterUp: async (db) => {
+  afterUp: async function highUpLeavesProjectRequestsRefusedOrAdmitsCreateDeleteOrOtherKinds(db) {
     const newer = await request(db, 'project', DESCRIBED);
     const older = await request(db, 'project', JSON.stringify({ name: 'hub', description: 'Hub' }));
     await db.rows(
@@ -98,9 +95,7 @@ const step: Step = {
     ).toBe('libraryChanges_kind_check');
   },
 
-  // Bug caught: a down that fails on the project requests the narrow check would refuse, deletes a
-  // request of another kind with them, or does not bring the narrow check back.
-  afterDown: async (db) => {
+  afterDown: async function highDownFailsOnProjectRequestsOrDeletesOtherKindsOrKeepsWideCheck(db) {
     expect(await kinds(db)).toEqual(['rule pending']);
     expect(await projectRefusal(db, 'update', 1, PROJECT)).toBe('libraryChanges_kind_check');
   },

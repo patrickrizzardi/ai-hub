@@ -38,9 +38,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a project from before the migration counted as converted (its agent-written folder
-  // then trusted as the hub's checkout), or a NULL flag that the model's boolean refuses on read.
-  afterUp: async (db) => {
+  afterUp: async function highOldProjectCountedAsConvertedOrNullFlag(db) {
     expect(await flags(db)).toEqual([false, false]);
     expect(
       await db.refusal(`UPDATE "projects" SET "hubCheckout" = NULL WHERE "userId" = $1`, [
@@ -49,9 +47,7 @@ const step: Step = {
     ).not.toBeNull();
   },
 
-  // Bug caught: a rollback that drops the flag while folders are converted, so the older code
-  // treats the hub's read-only checkouts as agents' workspaces, instead of refusing with how many.
-  beforeDown: async (db) => {
+  beforeDown: async function highRollbackDropsFlagWhileFoldersConvertedInsteadOfRefusing(db) {
     fixture.converted = await db.id(
       `INSERT INTO "projects" ("userId", "name", "workspacePath", "hubCheckout", "createdAt", "updatedAt")
        VALUES ($1, 'converted', '/workspaces/converted', true, now(), now())`,
@@ -69,8 +65,7 @@ const step: Step = {
     await db.rows(`UPDATE "projects" SET "hubCheckout" = false WHERE "hubCheckout"`);
   },
 
-  // Bug caught: a rollback that leaves the column, or loses the projects with it.
-  afterDown: async (db) => {
+  afterDown: async function highRollbackLeavesColumnOrLosesProjects(db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

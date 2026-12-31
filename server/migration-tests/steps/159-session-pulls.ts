@@ -39,8 +39,7 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that leaves the table behind.
-  afterDown: async (db: Db) => {
+  afterDown: async function highDownLeavesTableBehind(db: Db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.tables WHERE table_name = 'sessionPulls'`,

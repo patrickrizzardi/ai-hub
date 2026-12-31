@@ -38,9 +38,7 @@ export const tableExists = async (q: Queries, table: string): Promise<boolean> =
 
 type FixtureKey = keyof typeof roleFixture | 'roleA' | 'roleB';
 
-// Bug caught: a link table whose foreign keys do not carry userId, which lets one user's agent hold
-// another user's role, rule or runbook with no error, invisible until someone reads it.
-export const assertLinksStayWithinAUser = async (
+export const assertHighLinksStayWithinAUser = async (
   db: Db,
   {
     table,
@@ -68,8 +66,7 @@ export const assertLinksStayWithinAUser = async (
   });
 };
 
-// Bug caught: a down migration that fails or leaves its table behind.
-export const assertTableGone =
+export const assertHighDownLeavesNoTable =
   (table: string) =>
   async (db: Db): Promise<void> => {
     expect(await tableExists(db, table)).toBe(false);
@@ -96,9 +93,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a unique index on the stored name rather than on lower(name), so "QA" and "qa"
-  // become two roles for one user, or on the name alone so two users cannot share a name.
-  afterUp: async (db) => {
+  afterUp: async function highRoleNameUniqueOnStoredNameOrAcrossUsers(db) {
     await db.probe(async (q) => {
       await insertRole(q, roleFixture.userA, 'Front end');
       const sql = `INSERT INTO "roles" ("userId", "name", "createdAt", "updatedAt") VALUES ($1, 'FRONT END', now(), now())`;
@@ -107,7 +102,7 @@ const step: Step = {
     });
   },
 
-  afterDown: assertTableGone('roles'),
+  afterDown: assertHighDownLeavesNoTable('roles'),
 };
 
 export default step;

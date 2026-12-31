@@ -47,11 +47,7 @@ const step: Step = {
     await db.rows(FILE, [fixture.existing, fixture.session, fixture.owner, two]);
   },
 
-  // Bug caught: a file from before that loses its bytes or reads as anything but an upload; an
-  // agent's file without a path, or a path on any other source; a forward without its sender's
-  // session and agent name, or a sender's tag on any other source; a source outside the three; an
-  // original's delete that deletes or fails on its copy instead of nulling the link.
-  afterUp: async (db) => {
+  afterUp: async function highFileLosesBytesOrReadsAsNonUploadOrSourceRulesBroken(db) {
     const { owner, session, existing } = fixture;
     expect(
       await db.rows(
@@ -148,9 +144,9 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a down that leaves a column or check behind, keeps an agent file (the old schema
-  // has no place for it), or deletes a forward copy or the owner's files (the old schema holds both).
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesColumnOrCheckOrKeepsAgentFileOrDeletesForwardOrOwnerFiles(
+    db,
+  ) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.columns

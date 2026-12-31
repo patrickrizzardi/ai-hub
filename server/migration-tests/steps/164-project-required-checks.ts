@@ -34,34 +34,33 @@ const step: Step = {
     fixture.otherProject = await newProject(db, fixture.other, 'required checks other project');
   },
 
-  // Bug caught (data integrity): a second attempt row for one project (the key that makes "once per
-  // manifest" hold), an outcome outside its set, an empty check set, another user's project, and
-  // rows that outlive their project.
-  afterUp: async (db: Db) => {
-    await db.probe(async (q) => {
-      expect(await insertAttempt(q)).toBeNull();
-      expect(await insertAttempt(q)).toBe('projectRequiredChecks_pkey');
-      expect(await insertAttempt(q, { projectId: fixture.otherProject })).toBe(
-        'projectRequiredChecks_project_fkey',
-      );
-      expect(await insertAttempt(q, { outcome: 'pending' })).toBe(
-        'projectRequiredChecks_outcome_check',
-      );
-      expect(await insertAttempt(q, { checkNames: '[]' })).toBe(
-        'projectRequiredChecks_checkNames_check',
-      );
-      await q.rows(`DELETE FROM "projects" WHERE "id" = $1`, [fixture.project]);
-      expect(
-        await q.count(
-          `SELECT count(*)::int AS "n" FROM "projectRequiredChecks" WHERE "userId" = $1`,
-          [fixture.user],
-        ),
-      ).toBe(0);
-    });
-  },
+  afterUp:
+    async function highDuplicateAttemptRowOrOutcomeOutsideSetOrEmptyCheckSetOrCrossUserProjectOrOutlivingRows(
+      db: Db,
+    ) {
+      await db.probe(async (q) => {
+        expect(await insertAttempt(q)).toBeNull();
+        expect(await insertAttempt(q)).toBe('projectRequiredChecks_pkey');
+        expect(await insertAttempt(q, { projectId: fixture.otherProject })).toBe(
+          'projectRequiredChecks_project_fkey',
+        );
+        expect(await insertAttempt(q, { outcome: 'pending' })).toBe(
+          'projectRequiredChecks_outcome_check',
+        );
+        expect(await insertAttempt(q, { checkNames: '[]' })).toBe(
+          'projectRequiredChecks_checkNames_check',
+        );
+        await q.rows(`DELETE FROM "projects" WHERE "id" = $1`, [fixture.project]);
+        expect(
+          await q.count(
+            `SELECT count(*)::int AS "n" FROM "projectRequiredChecks" WHERE "userId" = $1`,
+            [fixture.user],
+          ),
+        ).toBe(0);
+      });
+    },
 
-  // Bug caught: a down that leaves the table behind.
-  afterDown: async (db: Db) => {
+  afterDown: async function highDownLeavesTableBehind(db: Db) {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM information_schema.tables WHERE table_name = 'projectRequiredChecks'`,

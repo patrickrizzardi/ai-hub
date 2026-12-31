@@ -162,11 +162,7 @@ const step: Step = {
     }
   },
 
-  // Bug caught: a plan the rules move left as it was, a plan they do not move rewritten (an open
-  // plan finished, a plan the owner has not approved or rejected moved, a plan done by hand
-  // revived), a moved plan keeping its version, or a plan that is done or cancelled not marked as
-  // set by hand, so a later card revives it.
-  afterUp: async (db) => {
+  afterUp: async function highPlanStatusRulesMoveWrongPlansOrKeepVersionOrNotMarkedSetByHand(db) {
     for (const [name, one] of Object.entries(CASES)) {
       const row = await planOf(db, name);
       expect({ name, status: row['status'] }).toEqual({ name, status: one.afterUp });
@@ -192,10 +188,7 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a down that clobbers a status someone chose after the up. One moved plan is changed
-  // by hand here, and the down must leave it. The plan awaiting the owner is approved first: 94's
-  // down refuses while any plan awaits, and its step counts exactly its own.
-  beforeDown: async (db) => {
+  beforeDown: async function highDownClobbersStatusChosenAfterUp(db) {
     await db.rows(`UPDATE "boardPlans" SET "approval" = 'approved' WHERE "id" = $1`, [
       idOf('awaiting the owner, a done card'),
     ]);
@@ -204,9 +197,9 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a down that leaves a plan with the status the backfill gave it, restores one too
-  // many, or leaves the column or the record behind.
-  afterDown: async (db) => {
+  afterDown: async function highDownLeavesBackfilledStatusOrRestoresTooManyOrLeavesColumnOrRecord(
+    db,
+  ) {
     for (const [name, one] of Object.entries(CASES)) {
       const row = await planOf(db, name);
       const expected = name === MOVED_AFTER_UP ? 'inProgress' : one.status;
