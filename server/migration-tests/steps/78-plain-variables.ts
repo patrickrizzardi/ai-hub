@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -49,11 +49,7 @@ const step: Step = {
 
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
-    fixture.project = await db.id(
-      `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-       VALUES ($1, 'Storefront', $2, now(), now())`,
-      [fixture.owner, `/workspaces/${crypto.randomUUID()}`],
-    );
+    fixture.project = await newProject(db, fixture.owner, 'Storefront');
     fixture.git = await db.id(secretSql('git', 'GitHub token', null));
     fixture.variable = await db.id(secretSql('project', 'Database', 'DB_NAME'));
     await db.rows(eventSql('created'));

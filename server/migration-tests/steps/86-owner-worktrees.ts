@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newAccount, newSession, newUser } from '../seeds';
+import { newAccount, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -41,11 +41,7 @@ const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.project = await db.id(
-      `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-       VALUES ($1, 'Shop', $2, now(), now())`,
-      [fixture.user, `/workspaces/${crypto.randomUUID()}`],
-    );
+    fixture.project = await newProject(db, fixture.user, 'Shop');
     fixture.session = await newSession(db, {
       accountId: await newAccount(db, fixture.user),
       userId: fixture.user,

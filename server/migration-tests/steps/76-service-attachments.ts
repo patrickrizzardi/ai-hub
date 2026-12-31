@@ -1,6 +1,6 @@
 import { expect, onTestFinished, spyOn } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -45,13 +45,6 @@ const serviceSecret = async (
        "multiline", "projectId", "createdAt", "updatedAt")
      VALUES ($1, 'service', $2, $3, $4, 1, false, $5, now(), now())`,
     [userId, `svc ${crypto.randomUUID()}`, Buffer.alloc(20, 2), NONCE, projectId],
-  );
-
-const newProject = async (q: Queries, userId: number, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [userId, name, `/workspaces/${crypto.randomUUID()}`],
   );
 
 const attach = async (q: Queries, fields: Record<string, unknown>): Promise<string | null> => {

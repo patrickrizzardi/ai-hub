@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -41,13 +41,6 @@ const serviceSecret = async (q: Queries, projectId: number): Promise<number> =>
        "multiline", "projectId", "createdAt", "updatedAt")
      VALUES ($1, 'service', $2, $3, $4, 1, false, $5, now(), now())`,
     [fixture.user, `svc ${crypto.randomUUID()}`, Buffer.alloc(20, 2), NONCE, projectId],
-  );
-
-const newProject = async (q: Queries, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [fixture.user, name, `/workspaces/${crypto.randomUUID()}`],
   );
 
 const attachment = async (
@@ -111,8 +104,8 @@ const database = async (
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.project = await newProject(db, 'Shop');
-    fixture.other = await newProject(db, 'Blog');
+    fixture.project = await newProject(db, fixture.user, 'Shop');
+    fixture.other = await newProject(db, fixture.user, 'Blog');
     fixture.instance = await db.id(
       `INSERT INTO "serviceInstances" ("service", "version", "projectId", "port", "state")
        VALUES ('postgres', '18', $1, 21089, 'running')`,

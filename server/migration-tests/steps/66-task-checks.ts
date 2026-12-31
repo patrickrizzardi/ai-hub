@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
-import { newAccount, newAgent, newSession, newUser } from '../seeds';
+import { newAccount, newAgent, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -29,11 +29,7 @@ const newWorld = async (q: Queries, name: string): Promise<World> => {
   const agent = await newAgent(q, user, 'Worker');
   const session = await newSession(q, { accountId, userId: user });
   const task = await q.id(`INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'Card')`, [user]);
-  const project = await q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [user, `${name} project`, `/workspaces/${crypto.randomUUID()}`],
-  );
+  const project = await newProject(q, user, `${name} project`);
   return { user, agent, session, task, project };
 };
 

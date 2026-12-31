@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
-import type { Db, Queries } from '../db';
-import { newUser } from '../seeds';
+import type { Db } from '../db';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -11,13 +11,6 @@ import type { Step } from '../step';
  */
 
 const fixture = { user: 0, other: 0, project: 0, theirs: 0, rule: 0, runbook: 0 };
-
-const newProject = async (q: Queries, userId: number, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [userId, name, `/workspaces/${crypto.randomUUID()}`],
-  );
 
 const hasColumn = async (db: Db, table: string): Promise<boolean> =>
   (await db.count(

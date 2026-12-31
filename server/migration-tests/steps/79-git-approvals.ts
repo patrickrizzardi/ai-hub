@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -21,13 +21,6 @@ const ALL_OFF = {
   merge: false,
   worktreeRemove: false,
 };
-
-const newProject = async (q: Queries, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [fixture.owner, name, `/workspaces/${crypto.randomUUID()}`],
-  );
 
 const approvalsOf = async (db: Db, id: number): Promise<unknown> =>
   (await db.one(`SELECT "gitApprovals" FROM "projects" WHERE "id" = $1`, [id]))['gitApprovals'];
@@ -62,8 +55,8 @@ const step: Step = {
 
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
-    fixture.ask = await newProject(db, 'Asks');
-    fixture.auto = await newProject(db, 'Runs');
+    fixture.ask = await newProject(db, fixture.owner, 'Asks');
+    fixture.auto = await newProject(db, fixture.owner, 'Runs');
     await db.rows(`UPDATE "projects" SET "gitApproval" = 'auto' WHERE "id" = $1`, [fixture.auto]);
   },
 
@@ -76,7 +69,7 @@ const step: Step = {
     expect(await approvalsOf(db, fixture.auto)).toEqual(ALL_OFF);
     expect(await columns(db)).toEqual(['gitApprovals']);
     await db.probe(async (q) => {
-      const made = await newProject(q, 'New');
+      const made = await newProject(q, fixture.owner, 'New');
       expect(
         (await q.one(`SELECT "gitApprovals" FROM "projects" WHERE "id" = $1`, [made]))[
           'gitApprovals'
@@ -115,7 +108,7 @@ const step: Step = {
 
   // A project with a mixed set, as only the new code can make, so the down shows where it lands.
   beforeDown: async (db) => {
-    fixture.mixed = await newProject(db, 'Mixed');
+    fixture.mixed = await newProject(db, fixture.owner, 'Mixed');
     await db.rows(`UPDATE "projects" SET "gitApprovals" = $1::jsonb WHERE "id" = $2`, [
       JSON.stringify({ ...ALL_OFF, merge: true }),
       fixture.mixed,

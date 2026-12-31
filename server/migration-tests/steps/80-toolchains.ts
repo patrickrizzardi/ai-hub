@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -27,11 +27,7 @@ const pick = async (q: Queries, toolchain: string, value: string): Promise<strin
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.project = await db.id(
-      `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-       VALUES ($1, 'Shop', $2, now(), now())`,
-      [fixture.user, `/workspaces/${crypto.randomUUID()}`],
-    );
+    fixture.project = await newProject(db, fixture.user, 'Shop');
   },
 
   // Bug caught: a stored version that is not one path segment (`..`, a slash, a leading dot) or
