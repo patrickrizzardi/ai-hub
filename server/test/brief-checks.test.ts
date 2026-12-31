@@ -5,6 +5,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 import { textOf as messageText } from '../modules/claude/turnInput';
 
 const runs: Array<{ sessionId: string; prompt: string; options: RunOptions }> = [];
@@ -75,14 +76,8 @@ const toolsOf =
 
 const untilRun = async (
   find: (run: (typeof runs)[number]) => boolean,
-): Promise<(typeof runs)[number]> => {
-  for (let waited = 0; waited < 5000; waited += 5) {
-    const found = runs.find(find);
-    if (found !== undefined) return found;
-    await Bun.sleep(5);
-  }
-  throw new Error('the run did not start');
-};
+): Promise<(typeof runs)[number]> =>
+  untilFound(() => runs.find(find), { tries: 1000, intervalMs: 5, what: 'the run starting' });
 
 interface World {
   user: number;

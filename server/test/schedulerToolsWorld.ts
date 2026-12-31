@@ -3,6 +3,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf } from '../modules/claude/turnInput';
 import type { Harness } from './harness';
+import { untilFound } from './polling';
 
 export const SCHEDULER_TOOLS = [
   'mcp__hub__list_scheduled_jobs',
@@ -90,14 +91,12 @@ export const callerFrom =
     return result.content.map((part) => part.text).join('\n');
   };
 
-const waitForRun = async (prompt: string): Promise<Started> => {
-  for (let waited = 0; waited < 2000; waited += 5) {
-    const found = started.find((candidate) => candidate.prompt === prompt);
-    if (found !== undefined) return found;
-    await Bun.sleep(5);
-  }
-  throw new Error('waited for the stub in vain');
-};
+const waitForRun = async (prompt: string): Promise<Started> =>
+  untilFound(() => started.find((candidate) => candidate.prompt === prompt), {
+    tries: 400,
+    intervalMs: 5,
+    what: 'the stub recording the run',
+  });
 
 export const runOptionsOf = async (
   h: Harness,
