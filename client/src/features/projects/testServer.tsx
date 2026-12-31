@@ -35,10 +35,10 @@ import type { SecretsSeed } from '../secrets/testServer';
 import { secretsHub } from '../secrets/testServer';
 import { fireRetriesAfter } from '../library/api/fireRetries';
 import { ArtifactsPage } from '../artifacts/ArtifactsPage';
-import { fakeEditor, json } from './fakeEditor';
+import { fakeEditor } from './fakeEditor';
 import { pauseAllOf } from './fakePauseAll';
 import { ProjectsPage } from './ProjectsPage';
-import { heldGate, later, settle, testQueryClient } from '@/test/kit';
+import { heldGate, json, later, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Projects page's flow tests. The network is mocked at the HTTP

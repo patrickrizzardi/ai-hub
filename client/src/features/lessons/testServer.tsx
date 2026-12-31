@@ -19,7 +19,7 @@ import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { LessonsPage } from './LessonsPage';
 import { createReviewsHub } from './testHub';
-import { testQueryClient } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
@@ -38,9 +38,6 @@ export interface LessonsWorld {
   readonly org?: OrgChartView;
   readonly suggestions?: ReadonlyArray<HubSuggestionView>;
 }
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const emptyChart: OrgChartView = {
   seats: [],

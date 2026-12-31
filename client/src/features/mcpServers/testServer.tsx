@@ -23,7 +23,7 @@ import { LibraryPage } from '../library/LibraryPage';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import { useMcpServersSocket } from './api/useMcpServersSocket';
 import { McpServersPage } from './McpServersPage';
-import { fakeSocket, settle, testQueryClient } from '@/test/kit';
+import { fakeSocket, json, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the MCP servers flows, on top of the Library's fake hub (agents and
@@ -63,14 +63,6 @@ export const reachable: McpTestResult = {
     { name: 'retexture', description: '' },
   ],
 };
-
-const json = (body: unknown, status = 200): Response =>
-  status === 204
-    ? new Response(null, { status })
-    : new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
-      });
 
 const refusal = (path: string, message: string): Response =>
   json({ error: 'Invalid request', issues: [{ path, message }] }, 400);
