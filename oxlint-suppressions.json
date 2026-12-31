@@ -64,11 +64,6 @@
       "count": 10
     }
   },
-  "client/src/components/ui/AgentMessage.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
   "client/src/components/ui/AgentStatus.tsx": {
     "local/no-prose-comments": {
       "count": 9
