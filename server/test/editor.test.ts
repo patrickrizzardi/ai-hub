@@ -339,7 +339,11 @@ test("High: two editors' saves at once both reach the row (bug: a save that read
       );
       return (rows as Array<{ n: number }>)[0]?.n ?? 0;
     };
-    while ((await waiting()) < 2) await Bun.sleep(5);
+    await until(async () => (await waiting()) >= 2, {
+      unlimited: true,
+      intervalMs: 5,
+      what: 'both saves waiting on the held lock',
+    });
   });
   await saves;
   expect((await EditorSettings.findByPk(other))?.settings).toEqual({
