@@ -9,8 +9,6 @@ import {
   test,
 } from 'bun:test';
 import { SQL } from 'bun';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
 import { assertProperty } from '../../shared/utils/assertProperty';
@@ -36,6 +34,7 @@ import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 import { scratchName } from './template-database';
 import { until } from './polling';
+import { tempDirs } from './tempDir';
 
 /*
  * The services' instance lifecycle (modules/services/instances.ts, state.ts, keeper.ts,
@@ -1807,7 +1806,8 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
   // High tier. Bug caught: a daemon a moment slower to start than the hub (both start together)
   // taken as down at once, every running instance marked failed and its container left unmanaged.
   test('reconcile waits for a daemon that answers late', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'late-daemon-'));
+    const temp = tempDirs();
+    const dir = await temp.make('late-daemon-');
     const socket = join(dir, 'docker.sock');
     const instance = await make().findOrCreate(postgres18());
     await modules.model.update({ state: 'running' }, { where: { id: instance.id } });
@@ -1823,7 +1823,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     } finally {
       warn.mockRestore();
       await lateDaemon.stop();
-      await rm(dir, { recursive: true, force: true });
+      await temp.removeAll();
     }
   });
 });

@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import type { ServerResponse } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
@@ -15,6 +14,7 @@ import type { Harness } from './harness';
 import { animatedGifBytes, FIFTY_MEBIBYTES, mp4Bytes, webmBytes, zipBytes } from './mediaFixtures';
 import { chainOf, settleRuns, stubRunner, textOf, toolsOf } from './turnStub';
 import type { Run } from './turnStub';
+import { withTempDir } from './tempDir';
 
 /*
  * What an agent shares beyond images and documents (card 3516, 3515): an animated GIF, a video, a
@@ -73,15 +73,6 @@ const fetchMedia = async (
     headers: { 'x-test-user': String(user), origin: TEST_ORIGIN, ...headers },
   });
 
-const withFolder = async <Result>(work: (folder: string) => Promise<Result>): Promise<Result> => {
-  const folder = await mkdtemp(join(tmpdir(), 'share-media-'));
-  try {
-    return await work(folder);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-};
-
 const HEADS = ['x-content-type-options', 'content-security-policy', 'content-disposition'] as const;
 
 describe('a shared GIF, video, PDF and ZIP are stored and served as what their bytes are', () => {
@@ -95,7 +86,7 @@ describe('a shared GIF, video, PDF and ZIP are stored and served as what their b
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     const { shareImage } = await import('../modules/images/share');
-    await withFolder(async (cwd) => {
+    await withTempDir('share-media-', async (cwd) => {
       const gif = animatedGifBytes(3);
       const video = mp4Bytes({ format: 'avc1', totalBytes: 5000 });
       const pdf = new Uint8Array(pdfBytes(2));
@@ -198,7 +189,7 @@ describe('a shared GIF, video, PDF and ZIP are stored and served as what their b
   test('refuses bytes that are not the kind the name says, naming the reason', async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
-    await withFolder(async (cwd) => {
+    await withTempDir('share-media-', async (cwd) => {
       const files: Record<string, Uint8Array | string> = {
         'page.mp4': '<html><script>alert(1)</script></html>',
         'movie.webm': webmBytes({ docType: 'matroska' }),
@@ -246,7 +237,7 @@ describe('a video and a PDF are served in byte ranges, and every other kind whol
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     const { FILE_SLICE_BYTES } = await import('../modules/images/media');
-    await withFolder(async (cwd) => {
+    await withTempDir('share-media-', async (cwd) => {
       const video = mp4Bytes({ totalBytes: 5 * 1024 * 1024 });
       await writeFile(join(cwd, 'long.mp4'), video);
       await writeFile(join(cwd, 'fixtures.zip'), zipBytes());
@@ -292,7 +283,7 @@ describe('a media download the client abandons while the socket is full', () => 
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     const { streamFileBytes, FILE_SLICE_BYTES } = await import('../modules/images/media');
-    await withFolder(async (cwd) => {
+    await withTempDir('share-media-', async (cwd) => {
       await writeFile(join(cwd, 'long.mp4'), mp4Bytes({ totalBytes: 3 * FILE_SLICE_BYTES }));
       const stored = await shareFile({ userId: user, sessionId, cwd, path: 'long.mp4' });
 

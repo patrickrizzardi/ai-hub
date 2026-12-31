@@ -1,7 +1,4 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -13,6 +10,7 @@ import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
 import { loadSshdFixtures } from './sshdFixtures';
 import type { SshdFixtures } from './sshdFixtures';
+import { tempDirs } from './tempDir';
 
 /*
  * A work turn with a database entry attached (modules/mcp/database, mcp/turnServers.ts). The real
@@ -28,6 +26,7 @@ let db: ScratchDatabase;
 let fixtures: SshdFixtures;
 let run: typeof startTurn;
 let restoreEnv = (): void => undefined;
+const temp = tempDirs();
 let ownTemporaryFolder = '';
 let userId = 0;
 let serverId = 0;
@@ -103,7 +102,7 @@ beforeAll(async () => {
   const user = await User.create({ email: 'tunnel@test.local', password: 'unused', name: 'T' });
   userId = user.id;
   // the address policy lets only the hub admin reach the loopback sshd
-  ownTemporaryFolder = await mkdtemp(join(tmpdir(), 'tunnel-'));
+  ownTemporaryFolder = await temp.make('tunnel-');
   restoreEnv = setEnv({
     HUB_ADMIN_USER_ID: String(userId),
     HUB_SELF_ADDRESSES: '',
@@ -134,7 +133,7 @@ afterAll(async () => {
   const { closeAllServerConnections } = await import('../modules/hostAccess/serverConnector');
   await closeAllServerConnections();
   await db.stop();
-  await rm(ownTemporaryFolder, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 const PASSWORD = Bun.env['DB_ADMIN_PASSWORD'] ?? '';

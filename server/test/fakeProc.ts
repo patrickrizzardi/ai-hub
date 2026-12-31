@@ -1,7 +1,7 @@
 // cspell:words utime stime cutime cstime
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tempDirs } from './tempDir';
 
 /*
  * A stand-in for /proc in a folder of a test's own, laid out as Linux lays it out (a numbered folder
@@ -51,7 +51,8 @@ export const statLine = (process: FakeProcess): string => {
 };
 
 export const startFakeProc = async (): Promise<FakeProc> => {
-  const root = await mkdtemp(join(tmpdir(), 'fake-proc-'));
+  const temp = tempDirs();
+  const root = await temp.make('fake-proc-');
   return {
     root,
     set: async (process) => {
@@ -77,7 +78,7 @@ export const startFakeProc = async (): Promise<FakeProc> => {
       );
     },
     stop: async () => {
-      await rm(root, { recursive: true, force: true });
+      await temp.removeAll();
     },
   };
 };

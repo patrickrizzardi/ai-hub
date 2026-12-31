@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tempDirs, withTempDir } from './tempDir';
 
 /*
  * Two stand-ins for github.com that the worktree and GitHub tool tests run the hub against, both
@@ -83,7 +83,8 @@ const cgiResponse = (raw: Buffer): Response => {
 };
 
 export const startGitHost = async (token: string): Promise<GitHost> => {
-  const root = await mkdtemp(join(tmpdir(), 'git-host-'));
+  const temp = tempDirs();
+  const root = await temp.make('git-host-');
   const requests: Array<GitRequest> = [];
   let gate: { arrived: () => void; released: Promise<undefined> } | null = null;
   const server = Bun.serve({
@@ -121,18 +122,17 @@ export const startGitHost = async (token: string): Promise<GitHost> => {
       return cgiResponse(raw);
     },
   });
-  const repo: GitHost['repo'] = async (owner, name) => {
-    const work = await mkdtemp(join(tmpdir(), 'git-seed-'));
-    await git(work, ['init', '--quiet', '--initial-branch=main']);
-    await writeFile(join(work, 'README.md'), `# ${owner}/${name}\n`);
-    await git(work, ['add', 'README.md']);
-    await git(work, ['commit', '--quiet', '-m', 'fixture']);
-    const bare = join(root, owner, `${name}.git`);
-    await mkdir(join(root, owner), { recursive: true });
-    await git(root, ['clone', '--quiet', '--bare', work, bare]);
-    await rm(work, { recursive: true, force: true });
-    return bare;
-  };
+  const repo: GitHost['repo'] = async (owner, name) =>
+    withTempDir('git-seed-', async (work) => {
+      await git(work, ['init', '--quiet', '--initial-branch=main']);
+      await writeFile(join(work, 'README.md'), `# ${owner}/${name}\n`);
+      await git(work, ['add', 'README.md']);
+      await git(work, ['commit', '--quiet', '-m', 'fixture']);
+      const bare = join(root, owner, `${name}.git`);
+      await mkdir(join(root, owner), { recursive: true });
+      await git(root, ['clone', '--quiet', '--bare', work, bare]);
+      return bare;
+    });
   const tip: GitHost['tip'] = async (owner, name, branch) =>
     git(join(root, owner, `${name}.git`), [
       'rev-parse',
@@ -164,7 +164,7 @@ export const startGitHost = async (token: string): Promise<GitHost> => {
     },
     stop: async () => {
       await server.stop(true);
-      await rm(root, { recursive: true, force: true });
+      await temp.removeAll();
     },
   };
 };

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 import { seedSession } from './seeds';
+import { tempDirs } from './tempDir';
 
 /*
  * The usage recompute tool (modules/claude/usageRecompute.ts, run by scripts/recompute-usage.ts)
@@ -18,6 +18,7 @@ import { seedSession } from './seeds';
  * each case one edge of one contract that its table's comment names the bug for.
  */
 
+const temp = tempDirs();
 let db: ScratchDatabase;
 let accountId: number;
 let userId: number;
@@ -34,6 +35,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db.stop();
+  await temp.removeAll();
 });
 
 // cost in micros, cache-read and output tokens
@@ -251,7 +253,7 @@ describe('the usage recompute', () => {
     const before = await stored(sessionId);
     const noCheck = async () => undefined;
     await expect(applyRecompute({ sessionIds: [sessionId] }, noCheck)).rejects.toThrow('--backup');
-    const backupPath = join(await mkdtemp(join(tmpdir(), 'usage-')), 'backup.jsonl');
+    const backupPath = join(await temp.make('usage-'), 'backup.jsonl');
     await expect(applyRecompute({ backupPath, sessionIds: [sessionId] }, noCheck)).rejects.toThrow(
       '--plan',
     );
@@ -319,7 +321,7 @@ describe('the usage recompute', () => {
     // the call before the turn is spend no row holds: 2*2 + 100*4 + 90000*0.1 + 50*10 micros
     expect(session?.unrecorded).toEqual({ calls: 1, costMicros: 9_904 });
 
-    const backupPath = join(await mkdtemp(join(tmpdir(), 'usage-')), 'b.jsonl');
+    const backupPath = join(await temp.make('usage-'), 'b.jsonl');
     await applyHere(sessionId, backupPath);
     expect((await stored(sessionId)).map(([cost]) => cost)).toEqual([19_020, 12_210]);
     const again = await planRecompute([sessionId]);
@@ -415,7 +417,7 @@ describe('the usage recompute', () => {
     const last = plan.sessions[0]?.changed.at(-1);
     expect(plan.sessions[0]?.changed).toHaveLength(4);
     await Usage.update({ costMicros: 1 }, { where: { id: last?.id ?? 0 } });
-    const backupPath = join(await mkdtemp(join(tmpdir(), 'usage-')), 'race.jsonl');
+    const backupPath = join(await temp.make('usage-'), 'race.jsonl');
     await expect(applyPlan(plan, backupPath)).rejects.toThrow('changed since it was read');
     const after = await stored(sessionId);
     expect(after.slice(0, 6)).toEqual(before.slice(0, 6));
@@ -452,7 +454,7 @@ describe('the usage recompute', () => {
   test('apply refuses a plan that does not hash to the digest it was given, and writes nothing', async () => {
     const sessionId = await seedIncident();
     const before = await stored(sessionId);
-    const backupPath = join(await mkdtemp(join(tmpdir(), 'usage-')), 'never.jsonl');
+    const backupPath = join(await temp.make('usage-'), 'never.jsonl');
     await expect(applyHere(sessionId, backupPath, 'f'.repeat(64))).rejects.toThrow('hashes to');
     expect(await stored(sessionId)).toEqual(before);
     await expect(readFile(backupPath)).rejects.toThrow();

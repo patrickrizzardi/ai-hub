@@ -1,7 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { ToolchainDefinition } from '../modules/toolchains/definition';
 import { createGoDefinition } from '../modules/toolchains/definitions/go';
 import { createNodeDefinition } from '../modules/toolchains/definitions/node';
@@ -13,6 +10,7 @@ import { sha256Of, startFakeVendor, tarball } from './fakeVendor';
 import type { FakeVendor } from './fakeVendor';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
+import { tempDirs } from './tempDir';
 
 /*
  * The toolchains routes (transport/http/toolchains.ts) through the real HTTP layer and a real
@@ -78,6 +76,8 @@ const versionOf = (
   version: string,
 ): Record<string, unknown> | undefined => row.versions.find((one) => one['version'] === version);
 
+const temp = tempDirs();
+
 beforeAll(async () => {
   vendor = startFakeVendor();
   vendor.routes.set('/dist/index.json', () =>
@@ -100,7 +100,7 @@ beforeAll(async () => {
       createGoDefinition({ site: vendor.origin, downloads: vendor.origin }),
     ]),
     checker: createVersionChecker(),
-    installer: createInstaller({ root: mkdtempSync(join(tmpdir(), 'toolchains-http-')) }),
+    installer: createInstaller({ root: temp.makeSync('toolchains-http-') }),
   });
   ctx = toolchains();
   h = await startHarness();
@@ -115,6 +115,7 @@ afterAll(async () => {
   await Promise.all([watcher.close(), ownerSocket.close()]);
   await h.stop();
   await vendor.stop();
+  await temp.removeAll();
 });
 
 describe('the toolchain settings', () => {

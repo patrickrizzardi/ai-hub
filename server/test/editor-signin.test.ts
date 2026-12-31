@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { EditorView } from '../../shared/validation/Editor';
@@ -29,6 +27,7 @@ import { serveStandIn } from './editorStandIn';
 import { fakeClock } from './fakeClock';
 import { openSocket, startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { tempDirs } from './tempDir';
 
 /*
  * Signing a browser in to an editor (modules/editor/signIn.ts): the one-time ticket, its trade for
@@ -52,6 +51,7 @@ import type { ScratchDatabase } from './harness';
 const IDLE_MINUTES = 30;
 
 let db: ScratchDatabase;
+const temp = tempDirs();
 let dir = '';
 const standIns: Array<ReturnType<typeof Bun.serve>> = [];
 let proxy: Server;
@@ -94,7 +94,7 @@ beforeAll(async () => {
   otherUserId = await newUser();
   hubToken = await createSession(userId);
   hubSessionId = (await findSession(hubToken))?.id ?? 0;
-  dir = mkdtempSync(join(tmpdir(), 'editor-signin-'));
+  dir = temp.makeSync('editor-signin-');
   signIn = createEditorSignIn({
     clock,
     liveSession: async (id) => {
@@ -157,7 +157,7 @@ afterAll(async () => {
   proxy.closeAllConnections();
   await new Promise((closed) => proxy.close(closed));
   await Promise.all(standIns.map(async (standIn) => standIn.stop(true)));
-  rmSync(dir, { recursive: true, force: true });
+  await temp.removeAll();
   await db.stop();
 });
 

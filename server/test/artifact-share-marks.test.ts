@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   AUDIENCE,
@@ -28,6 +27,7 @@ import {
 } from '../../shared/validation/Artifact';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { tempDirs } from './tempDir';
 
 const ORIGIN = 'https://share.example.test';
 const api = '/api/v1';
@@ -35,6 +35,7 @@ const signing = newSigningKey('key-1');
 const PIN = { type: 'pin', points: [{ x: 12, y: 34 }] };
 
 let h: Harness;
+const temp = tempDirs();
 let dataDirectory = '';
 let inboxDirectory = '';
 let certs: CertsServer;
@@ -42,8 +43,8 @@ let serve: ReturnType<typeof createShareHandler>;
 let owner = 0;
 
 beforeAll(async () => {
-  dataDirectory = await mkdtemp(join(tmpdir(), 'share-marks-data-'));
-  inboxDirectory = await mkdtemp(join(tmpdir(), 'share-marks-inbox-'));
+  dataDirectory = await temp.make('share-marks-data-');
+  inboxDirectory = await temp.make('share-marks-inbox-');
   Bun.env['SHARE_DATA_ROOT'] = dataDirectory;
   Bun.env['SHARE_INBOX_ROOT'] = inboxDirectory;
   Bun.env['SHARE_PUBLIC_ORIGIN'] = ORIGIN;
@@ -64,8 +65,7 @@ beforeAll(async () => {
 afterAll(async () => {
   certs.stop();
   await h.stop();
-  await rm(dataDirectory, { recursive: true, force: true });
-  await rm(inboxDirectory, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 const makeArtifact = async (): Promise<string> => {

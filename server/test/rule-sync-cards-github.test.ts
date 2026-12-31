@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import Project from '../database/models/Project';
@@ -15,6 +15,7 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { withTempDir } from './tempDir';
 
 /*
  * The owner's fix of an unimportable rule file on a project on GitHub (rulesSync/unimportable.ts):
@@ -45,23 +46,23 @@ beforeAll(async () => {
   api = startFakeGithub();
   h = await startHarness({ githubApi: api.url, gitRemote: host.url });
   bare = await host.repo('octo', 'yinz');
-  const work = await mkdtemp(join(tmpdir(), 'git-fix-'));
-  await git(tmpdir(), ['clone', '--quiet', bare, work]);
-  await mkdir(dirname(join(work, PATH)), { recursive: true });
-  await writeFile(join(work, PATH), BROKEN);
-  await git(work, ['add', PATH]);
-  await git(work, [
-    '-c',
-    'user.name=T',
-    '-c',
-    'user.email=t@example.com',
-    'commit',
-    '--quiet',
-    '-m',
-    'rule',
-  ]);
-  await git(work, ['push', '--quiet', 'origin', 'main']);
-  await rm(work, { recursive: true, force: true });
+  await withTempDir('git-fix-', async (work) => {
+    await git(tmpdir(), ['clone', '--quiet', bare, work]);
+    await mkdir(dirname(join(work, PATH)), { recursive: true });
+    await writeFile(join(work, PATH), BROKEN);
+    await git(work, ['add', PATH]);
+    await git(work, [
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@example.com',
+      'commit',
+      '--quiet',
+      '-m',
+      'rule',
+    ]);
+    await git(work, ['push', '--quiet', 'origin', 'main']);
+  });
   owner = await h.newUser();
   await h.newGitToken(owner);
   const project = await Project.create({
