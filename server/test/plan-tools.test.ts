@@ -451,6 +451,55 @@ describe('routing a small job', () => {
   });
 });
 
+describe('an answer that already starts with "you can now"', () => {
+  const PREFIXED = {
+    deliverables: [
+      {
+        youCanNow: '  YOU CAN NOW: see each card the planner made',
+        exitTest: { who: 'the owner', does: 'opens the board and reads the new card' },
+      },
+    ],
+  };
+
+  test('Medium: the card title and notes say "You can now" once (bug: a planner answer that starts with "you can now" gave the card "You can now You can now ...")', async () => {
+    const session = await start();
+    await session.answer('R1', KIND);
+    await session.answer('R2', PREFIXED);
+    await session.answer('R3', { quote: OWNER_WORDS });
+    await session.answer('R4', SMALL);
+    await session.answer('R5', { none: true });
+    const done = await session.answer('R6', NO_UNKNOWNS);
+    const taskId = idIn(/card #(\d+) is in the backlog/, done);
+    const { default: Task } = await import('../database/models/Task');
+    const card = await Task.findByPk(taskId);
+    expect(card?.title).toBe('You can now see each card the planner made');
+    expect(card?.notes).toContain('**You can now** see each card the planner made\n');
+  });
+
+  test('Medium: the plan title and mission say "You can now" once (bug: the same answer gave the rapid plan the title "You can now You can now ..." and a doubled mission line)', async () => {
+    const session = await seedRapid(['R1', 'R2', 'R3', 'R4', 'R5', 'R6'], { R2: PREFIXED });
+    const filed = await session.answer('O1', {
+      calls: [{ planId: seededPlan, call: 'none' }],
+    });
+    const planId = idIn(/Plan #(\d+) is created/, filed);
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const plan = await BoardPlan.findByPk(planId);
+    expect(plan?.title).toBe('You can now see each card the planner made');
+    expect(plan?.paragraphs?.mission).toContain('**You can now** see each card');
+    await BoardPlan.update({ status: 'cancelled' }, { where: { id: planId } });
+  });
+
+  test('Medium: refuses an answer that is only "you can now" (bug: stripping the prefix leaves an empty deliverable that titles a card "You can now ")', async () => {
+    const session = await start();
+    await session.answer('R1', KIND);
+    expect(
+      await session.answer('R2', {
+        deliverables: [{ ...PREFIXED.deliverables[0], youCanNow: 'You can now' }],
+      }),
+    ).toContain('after "you can now"');
+  });
+});
+
 describe('the owner question bank in plan_status', () => {
   test('Medium: lists each unanswered bank question by key and text, one line each, while the session is open (bug: bank questions shown nowhere, so a planner answers QI1 and the rest by key blind (they are optional, so the current question never lists them))', async () => {
     const session = await start(planner, { brainstorm: true });

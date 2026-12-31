@@ -47,9 +47,17 @@ export const KindAnswerSchema = v.strictObject({ kind: v.picklist(workKinds) });
 
 export type KindAnswer = v.InferOutput<typeof KindAnswerSchema>;
 
+const LEADING_YOU_CAN_NOW = /^(?:you\s+can\s+now\b[\s,:;-]*)+/i;
+
+const YouCanNowText = v.pipe(
+  SentenceText,
+  v.transform((sentence) => sentence.replace(LEADING_YOU_CAN_NOW, '').trim()),
+  v.minLength(1, 'Name what someone can do, after "you can now"'),
+);
+
 const DeliverableSchema = v.strictObject({
   // what someone can do once the work lands, finishing the sentence "you can now ..."
-  youCanNow: SentenceText,
+  youCanNow: YouCanNowText,
   // who performs the exit test, and what they do and see
   exitTest: v.strictObject({ who: ShortText, does: Text }),
 });
