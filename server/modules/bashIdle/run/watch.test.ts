@@ -261,26 +261,27 @@ setInterval(() => {}, 1000);`,
     expect((await runHub('hub-run', ['--stop', '1'])).code).toBe(2);
   });
 
-  // Medium tier. Bug caught: the guard line changing what a command prints, its exit code or the
-  // directory the shell ends in (the CLI carries the directory into the next call from it).
   test.each([
     ['output and errors', 'echo out; echo err >&2'],
     ['a failing command', 'echo before; false'],
     ['an explicit exit code', 'echo x; exit 3'],
     ['cd', 'cd sub && pwd'],
-  ])('%s are as without the guard', async (_name, command) => {
-    const plain = startCall(command, false);
-    const guarded = startCall(command, true);
-    const [plainEnd, guardedEnd] = await Promise.all([
-      within('the plain call', plain.exited),
-      within('the guarded call', guarded.exited),
-    ]);
-    expect(guardedEnd).toEqual(plainEnd);
-    expect(guarded.output()).toBe(plain.output());
-    if (command.startsWith('cd')) {
-      expect(readFileSync(join(rigDir, `cwd-${call}`), 'utf8').trim()).toBe(join(rigDir, 'sub'));
-    }
-  });
+  ])(
+    'Medium: %s are as without the guard (bug: the guard line changing what a command prints, its exit code or the directory the shell ends in (the CLI carries the directory into the next call from it).)',
+    async (_name, command) => {
+      const plain = startCall(command, false);
+      const guarded = startCall(command, true);
+      const [plainEnd, guardedEnd] = await Promise.all([
+        within('the plain call', plain.exited),
+        within('the guarded call', guarded.exited),
+      ]);
+      expect(guardedEnd).toEqual(plainEnd);
+      expect(guarded.output()).toBe(plain.output());
+      if (command.startsWith('cd')) {
+        expect(readFileSync(join(rigDir, `cwd-${call}`), 'utf8').trim()).toBe(join(rigDir, 'sub'));
+      }
+    },
+  );
 });
 
 describe('hub-wait', () => {

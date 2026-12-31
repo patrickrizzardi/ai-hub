@@ -34,10 +34,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-// High tier. Bug caught: a planted setting that runs a program (a terminal profile, a tool's path, a
-// shell's arguments) or a value of the wrong shape reaching the row, and from it every other
-// project's editor; a cap or length limit off by one.
-test('filterSettings keeps only allowlisted names with plain values', () => {
+test("High: filterSettings keeps only allowlisted names with plain values (bug: a planted setting that runs a program (a terminal profile, a tool's path, a shell's arguments) or a value of the wrong shape reaching the row, and from it every other project's editor; a cap or length limit off by one.)", () => {
   const at = (length: number): string => 'x'.repeat(length);
   const many = Object.fromEntries(
     Array.from({ length: 300 }, (_, index) => [`junk.setting${index}`, index]),
@@ -95,10 +92,7 @@ test('filterSettings keeps only allowlisted names with plain values', () => {
   expect(Object.keys(filterSettings(many)).length).toBeLessThanOrEqual(MAX_KEYS);
 });
 
-// High tier. Bug caught: the hub following a link the sandbox planted (reading a file of the
-// hub's instead), hanging on a FIFO, reading an unbounded file, choking on VS Code's comments and
-// trailing commas, or treating a broken file as "every setting removed" and wiping the row.
-test('readSettingsFile reads JSONC and refuses what the sandbox could plant', async () => {
+test('High: readSettingsFile reads JSONC and refuses what the sandbox could plant (bug: the hub following a link the sandbox planted (reading a file of the hub\'s instead), hanging on a FIFO, reading an unbounded file, choking on VS Code\'s comments and trailing commas, or treating a broken file as "every setting removed" and wiping the row.)', async () => {
   const file = async (name: string, text: string): Promise<string> => {
     const path = join(dir, name);
     await writeFile(path, text);
@@ -137,10 +131,7 @@ test('readSettingsFile reads JSONC and refuses what the sandbox could plant', as
   expect(read).toEqual(Object.fromEntries(rows.map(([name, , want]) => [name, want])));
 });
 
-// High tier. Bug caught: a sync that replaces the row whole, so one editor's save undoes another's
-// change; a default stored, so a later change of the hub's default never reaches that user; a name
-// missing from the file (a sandbox wiping its file) removed from the row.
-test('a delta changes only the names it sets and stores no defaults', () => {
+test("High: a delta changes only the names it sets and stores no defaults (bug: a sync that replaces the row whole, so one editor's save undoes another's change; a default stored, so a later change of the hub's default never reaches that user; a name missing from the file (a sandbox wiping its file) removed from the row.)", () => {
   const theme = 'workbench.colorTheme';
   const seeded: Settings = { ...HUB_DEFAULTS, 'editor.fontSize': 16, 'editor.tabSize': 2 };
   const stored: Settings = { 'editor.fontSize': 16, 'editor.tabSize': 2 };
@@ -166,12 +157,7 @@ test('a delta changes only the names it sets and stores no defaults', () => {
   expect(applyDelta(light, back)).toEqual(stored);
 });
 
-// High tier. Bug caught: a sandbox storing a value the owner never chose into the row, and from it
-// every other project's editor: a theme name only an attacker published (the next editor offers to
-// install it from the marketplace), chat.disableAIFeatures turned off (the Chat panel and Copilot
-// sign-in come back), a number far outside what the settings editor accepts (an unusable zoom), a
-// value outside a setting's choices, or a font family that is a url().
-test('filterSettings keeps only values inside each setting schema', () => {
+test("High: filterSettings keeps only values inside each setting schema (bug: a sandbox storing a value the owner never chose into the row, and from it every other project's editor: a theme name only an attacker published (the next editor offers to install it from the marketplace), chat.disableAIFeatures turned off (the Chat panel and Copilot sign-in come back), a number far outside what the settings editor accepts (an unusable zoom), a value outside a setting's choices, or a font family that is a url().)", () => {
   const rows: Array<[string, Record<string, unknown>, Record<string, SettingValue>]> = [
     [
       'theme names',
@@ -242,10 +228,7 @@ test('filterSettings keeps only values inside each setting schema', () => {
   expect(kept).toEqual(Object.fromEntries(rows.map(([name, , want]) => [name, want])));
 });
 
-// High tier. Bug caught: a root's folder-open task running by itself in an editor with workspace
-// trust off (an agent's worktree planting one), because the seed lost the enforced setting, the
-// user's row overrode it, or a sandbox's write of it was read back into the row.
-test('the seed always turns automatic tasks off, and that setting is never read back', () => {
+test("High: the seed always turns automatic tasks off, and that setting is never read back (bug: a root's folder-open task running by itself in an editor with workspace trust off (an agent's worktree planting one), because the seed lost the enforced setting, the user's row overrode it, or a sandbox's write of it was read back into the row.)", () => {
   expect(HUB_ENFORCED).toEqual({ 'task.allowAutomaticTasks': 'off' });
   expect(seededSettings({})['task.allowAutomaticTasks']).toBe('off');
   expect(seededSettings({ 'task.allowAutomaticTasks': 'on', 'editor.tabSize': 2 })).toEqual({

@@ -51,9 +51,7 @@ describe('GithubUrlSchema', () => {
 });
 
 describe('ProjectInputSchema', () => {
-  // High tier. Bug caught: a union of two shapes (or a lenient first one) reports a bad address as
-  // a failure of the whole body, or drops it and creates an empty project the user did not ask for.
-  test('a bad githubUrl fails on the githubUrl field, and an absent one is an empty project', () => {
+  test('High: a bad githubUrl fails on the githubUrl field, and an absent one is an empty project (bug: a union of two shapes (or a lenient first one) reports a bad address as a failure of the whole body, or drops it and creates an empty project the user did not ask for.)', () => {
     const bad = v.safeParse(ProjectInputSchema, { name: 'x', githubUrl: 'file:///etc/passwd' });
     expect(bad.success).toBe(false);
     expect(bad.issues?.map((issue) => v.getDotPath(issue))).toEqual(['githubUrl']);

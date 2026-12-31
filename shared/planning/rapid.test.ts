@@ -426,12 +426,6 @@ describe('the commit', () => {
     ...changes,
   });
 
-  // High tier. Bug caught: a plan committed from answers that no longer agree with each other (one
-  // checked against answers that changed after it): a card with no done criterion, a dependency
-  // on a card that is not there (dropped, so the card starts early), a spike nothing waits on, a
-  // fired parked entry nobody takes on, an unknown with no spike, a card O12 never gave lenses to
-  // (it would be filed with no verifier decision); an O4 answered before the planner's reading was
-  // asked, which would commit a plan with no reading.
   test.each([
     ['answers that agree commit', standing(), null],
     [
@@ -486,14 +480,17 @@ describe('the commit', () => {
       standing({ O13: undefined }),
       ['O13', 'O13 has no answer that stands'],
     ],
-  ] as const)('%s', (_name, answered, refused) => {
-    const problem = commitProblem(answered);
-    if (refused === null) expect(problem).toBeNull();
-    else {
-      expect(problem?.key).toBe(refused[0]);
-      expect(problem?.why).toContain(refused[1]);
-    }
-  });
+  ] as const)(
+    "High: %s (bug: a plan committed from answers that no longer agree with each other (one checked against answers that changed after it): a card with no done criterion, a dependency on a card that is not there (dropped, so the card starts early), a spike nothing waits on, a fired parked entry nobody takes on, an unknown with no spike, a card O12 never gave lenses to (it would be filed with no verifier decision); an O4 answered before the planner's reading was asked, which would commit a plan with no reading.)",
+    (_name, answered, refused) => {
+      const problem = commitProblem(answered);
+      if (refused === null) expect(problem).toBeNull();
+      else {
+        expect(problem?.key).toBe(refused[0]);
+        expect(problem?.why).toContain(refused[1]);
+      }
+    },
+  );
 });
 
 describe('O13 documentation', () => {
@@ -503,9 +500,6 @@ describe('O13 documentation', () => {
     return shaped.success ? docsProblem(shaped.output) : shaped.issues[0].message;
   };
 
-  // High tier. Bug caught: a plan committing a docs card nobody owns, an empty or essay-sized docs
-  // list, a non-markdown file (code, or a citation with a line range) handed to the docs card, a
-  // doc named twice, or a "none" that leaves no reason for the plan to record.
   test.each([
     ['docs with an owner pass', { owner: 3, docs: [DOC] }, null],
     [
@@ -545,15 +539,15 @@ describe('O13 documentation', () => {
       { owner: 3, docs: [{ ...DOC, change: 'rewrite' }] },
       'Invalid',
     ],
-  ] as const)('%s', (_name, answer, refused) => {
-    const why = refusal(answer);
-    if (refused === null) expect(why).toBeNull();
-    else expect(why).toContain(refused);
-  });
+  ] as const)(
+    'High: %s (bug: a plan committing a docs card nobody owns, an empty or essay-sized docs list, a non-markdown file (code, or a citation with a line range) handed to the docs card, a doc named twice, or a "none" that leaves no reason for the plan to record.)',
+    (_name, answer, refused) => {
+      const why = refusal(answer);
+      if (refused === null) expect(why).toBeNull();
+      else expect(why).toContain(refused);
+    },
+  );
 
-  // High tier. Bug caught: a doc that cites a touched file left off the list, so its stale claim
-  // ships; a doc suggested for a longer name that merely starts with a touched path, a path inside
-  // another, a bare word in prose, or a code file that is not a doc, so the planner reads noise.
   test.each([
     [
       'a doc citing a touched file',
@@ -589,10 +583,13 @@ describe('O13 documentation', () => {
     ['a top-level folder with a slash is a mention', 'Under docs/ only.', ['docs'], ['docs']],
     ['a top-level file has no folder needle', 'The server is fast.', ['server/a.ts'], []],
     ['a system with no path is not searched', 'The task board.', [], []],
-  ] as const)('candidates: %s', (_name, text, touched, mentions) => {
-    const { candidates } = docCandidates([{ path: 'docs/x.md', text }], touched);
-    expect(candidates.flatMap((doc) => doc.mentions)).toEqual([...mentions]);
-  });
+  ] as const)(
+    'High: candidates: %s (bug: a doc that cites a touched file left off the list, so its stale claim ships; a doc suggested for a longer name that merely starts with a touched path, a path inside another, a bare word in prose, or a code file that is not a doc, so the planner reads noise.)',
+    (_name, text, touched, mentions) => {
+      const { candidates } = docCandidates([{ path: 'docs/x.md', text }], touched);
+      expect(candidates.flatMap((doc) => doc.mentions)).toEqual([...mentions]);
+    },
+  );
 
   test('candidates are docs only, the most mentions first', () => {
     const text = 'server/a.ts and server/b.ts';
@@ -634,9 +631,7 @@ describe('O13 documentation', () => {
   });
 });
 
-// Medium tier. Bug caught: youCanNow or a seam name cut at the old 300 characters, the new 500 not
-// enforced, or the 500 leaking to the title-sized fields that share SHORT_TEXT_MAX.
-describe('sentence-sized answer fields', () => {
+describe('Medium: sentence-sized answer fields (bug: youCanNow or a seam name cut at the old 300 characters, the new 500 not enforced, or the 500 leaking to the title-sized fields that share SHORT_TEXT_MAX.)', () => {
   const objective = (youCanNow: string) => ({
     deliverables: [{ youCanNow, exitTest: { who: 'owner', does: 'opens the board page' } }],
   });

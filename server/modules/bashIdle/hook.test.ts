@@ -3,11 +3,7 @@ import { bashIdleHook, decideBashCall, GUARD_LINE } from './hook';
 import { WAIT_LOOP_REFUSAL } from './refusal';
 
 describe('the Bash pre-call hook', () => {
-  // Medium tier. Bug caught: a normal command changed beyond the one guard line in front of it
-  // (its text, its other tool input), a wait loop let through, a background call guarded (the guard
-  // would return and kill a task the agent chose to leave running), or a malformed call crashing
-  // the hook instead of being left to the CLI.
-  test('a normal command keeps its text and other input, with the guard line in front', () => {
+  test('Medium: a normal command keeps its text and other input, with the guard line in front (bug: a normal command changed beyond the one guard line in front of it (its text, its other tool input), a wait loop let through, a background call guarded (the guard would return and kill a task the agent chose to leave running), or a malformed call crashing the hook instead of being left to the CLI.)', () => {
     const output = decideBashCall({
       command: 'cd sub && make test',
       description: 'run tests',

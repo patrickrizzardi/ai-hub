@@ -288,9 +288,7 @@ describe('websocket upgrade', () => {
     expect(head.toLowerCase()).not.toContain('set-cookie');
   });
 
-  // High tier. Bug caught: only the first head of an upgrade's answer filtered, so a 101 with a
-  // Set-Cookie sent after an interim 100 reaches the browser unfiltered.
-  test("an upgrade answered with an interim 100 first ends with nothing of the editor's sent on", async () => {
+  test("High: an upgrade answered with an interim 100 first ends with nothing of the editor's sent on (bug: only the first head of an upgrade's answer filtered, so a 101 with a Set-Cookie sent after an interim 100 reaches the browser unfiltered.)", async () => {
     const received = await answerHead(
       `/${INTERIM}/`,
       { ...signedIn(INTERIM), host: HOST, origin: ORIGIN },
