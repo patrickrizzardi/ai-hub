@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, jest, setSystemTime, test } from 'bun:test';
 
 import { fakeSchedulerServer, jobRow, SchedulerHarness } from './testServer';
+import { heldGate } from '@/test/kit';
 
 afterEach(() => {
   cleanup();
@@ -149,10 +150,7 @@ const tick = async (ms: number): Promise<void> => {
 test('a change is not optimistic: the row waits for the hub, says "Turning off…" after a second', async () => {
   jest.useFakeTimers();
   const server = fakeSchedulerServer([audit], []);
-  let answer: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
+  const { promise: held, release: answer } = heldGate();
   const slow = {
     ...server.transport,
     fetch: async (input: string, init?: RequestInit): Promise<Response> => {

@@ -5,16 +5,14 @@ import { expect, test } from 'bun:test';
 import { waitingCard } from '../testCards';
 import { inboxKeys } from './cache';
 import { applyPushedTask, loadWaiting, recordDecision } from './waitingCache';
+import { heldGate } from '@/test/kit';
 
 /** A list read the test answers by hand. */
 const heldRead = (): {
   read: (client: QueryClient) => Promise<Array<TaskView>>;
   answer: (rows: Array<TaskView>) => void;
 } => {
-  let answer: (rows: Array<TaskView>) => void = () => undefined;
-  const pending = new Promise<Array<TaskView>>((resolve) => {
-    answer = resolve;
-  });
+  const { promise: pending, release: answer } = heldGate<Array<TaskView>>();
   return {
     read: async (client) =>
       client.fetchQuery({

@@ -7,6 +7,7 @@ import { readRowUpdated } from '../../library/api/rowUpdated';
 import { aNote } from '../testFixtures';
 import { loadNotes, notesKeys, swapNote } from './cache';
 import type { Note } from './types';
+import { heldGate } from '@/test/kit';
 
 const frameOf = (note: Note): string =>
   JSON.stringify({ type: 'rowUpdated', kind: 'note', row: note });
@@ -48,11 +49,8 @@ test('a pushed note is laid over the list when newer, dropped when older, and re
 // before it and replaces it. Tier: High (the race the shared queue exists to close).
 test('a note pushed during a read is laid over that read’s answer', async () => {
   const client = new QueryClient();
-  let answer: (page: { notes: Array<Note>; nextBefore: null }) => void = () => undefined;
-  const request = (async () =>
-    new Promise<{ notes: Array<Note>; nextBefore: null }>((resolve) => {
-      answer = resolve;
-    })) as unknown as Request;
+  const { promise: page, release: answer } = heldGate<{ notes: Array<Note>; nextBefore: null }>();
+  const request = (async () => page) as unknown as Request;
   const reading = loadNotes(client, request);
   swapNote(client, aNote({ id: 1, version: 2, title: 'Pushed mid-read' }));
   answer({ notes: [aNote({ id: 1, version: 1, title: 'From the answer' })], nextBefore: null });

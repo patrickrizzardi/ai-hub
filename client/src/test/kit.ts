@@ -34,6 +34,20 @@ export const settle = async (): Promise<void> =>
     setTimeout(resolve, 0);
   });
 
+export const heldGate = <T = void>(): {
+  readonly promise: Promise<T>;
+  readonly release: (value: T) => void;
+  readonly fail: (error: unknown) => void;
+} => {
+  let resolveGate: (value: T) => void = () => undefined;
+  let rejectGate: (error: unknown) => void = () => undefined;
+  const promise = new Promise<T>((resolve, reject) => {
+    resolveGate = resolve;
+    rejectGate = reject;
+  });
+  return { promise, release: resolveGate, fail: rejectGate };
+};
+
 export const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toISOString();
 
 export const minutesAgo = (minutes: number, now = Date.now()): string =>

@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { expect, test } from 'bun:test';
 
 import { applyVersioned, createPushQueues } from './liveCache';
+import { heldGate } from '@/test/kit';
 
 interface Row {
   readonly id: number;
@@ -72,13 +73,8 @@ const held = <Data>(): {
   answer: (data: Data) => void;
   fail: () => void;
 } => {
-  let answer: (data: Data) => void = () => undefined;
-  let fail: () => void = () => undefined;
-  const pending = new Promise<Data>((resolve, reject) => {
-    answer = resolve;
-    fail = () => reject(new Error('down'));
-  });
-  return { promise: async () => pending, answer, fail };
+  const { promise: pending, release: answer, fail: rejectPending } = heldGate<Data>();
+  return { promise: async () => pending, answer, fail: () => rejectPending(new Error('down')) };
 };
 
 const append = (state: Array<string>, push: string): Array<string> => [...state, push];

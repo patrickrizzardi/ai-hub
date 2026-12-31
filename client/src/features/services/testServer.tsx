@@ -19,7 +19,7 @@ import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { useServicesSocket } from './api/useServicesSocket';
 import { ServicesPage } from './ServicesPage';
-import { json, testQueryClient } from '@/test/kit';
+import { heldGate, json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for Settings › Services' flow test. The network is mocked at the HTTP
@@ -280,23 +280,16 @@ export const fakeServicesServer = ({
   return {
     requests,
     holdAttachments: () => {
-      let release = (): void => undefined;
-      attachmentsHeld = new Promise((resolve) => {
-        release = resolve;
-      });
+      const { promise: attachmentsGate, release } = heldGate();
+      attachmentsHeld = attachmentsGate;
       return () => {
         attachmentsHeld = undefined;
         release();
       };
     },
     holdCheck: (version) => {
-      let release = (): void => undefined;
-      holds.set(
-        version,
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-      );
+      const { promise: hold, release } = heldGate();
+      holds.set(version, hold);
       return () => release();
     },
     push: (frame) => {

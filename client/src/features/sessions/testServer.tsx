@@ -31,7 +31,7 @@ import type { ReactionHub } from './reactionRoutes';
 import { reactionHub, reactionRoute } from './reactionRoutes';
 import { imageRoutes, rootId, stamp } from './testRoutes';
 import { recordedRoute } from './walkthroughRoutes';
-import { json, settle, testQueryClient } from '@/test/kit';
+import { heldGate, json, settle, testQueryClient } from '@/test/kit';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
 
@@ -650,11 +650,9 @@ export const fakeSessionsServer = (
     socket,
     requests,
     holdPin: () => {
-      let release = (): void => undefined;
-      pinGate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return release;
+      const pinHold = heldGate();
+      pinGate = pinHold.promise;
+      return pinHold.release;
     },
     refuseNextPin: (message) => {
       pinRefusal = message;

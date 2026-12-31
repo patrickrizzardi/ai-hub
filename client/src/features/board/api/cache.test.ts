@@ -7,15 +7,13 @@ import { makeTask } from '../fixtures';
 import { makeTodo } from '../fixtures';
 import type { BoardPush, BoardScope } from '../logic/state';
 import { applyBoardPush, boardKeys, loadBoard } from './cache';
+import { heldGate } from '@/test/kit';
 
 const scope: BoardScope = { kind: 'all' };
 
 /** A request whose answer the test holds back until it says so. */
 const heldRequest = (answer: BoardView): { request: Request; release: () => void } => {
-  let release: () => void = () => undefined;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: gate, release } = heldGate();
   const request = (async () => {
     await gate;
     return answer;
