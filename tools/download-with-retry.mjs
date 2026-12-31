@@ -1,3 +1,5 @@
+import { errorText } from '../shared/utils/errorText';
+
 const MAX_ATTEMPTS = 4;
 const BASE_DELAY_MILLISECONDS = 2000;
 
@@ -29,7 +31,7 @@ export const downloadWithRetry = async (
       }
       lastFailure = `HTTP ${response.status}`;
     } catch (error) {
-      lastFailure = `network error: ${error instanceof Error ? error.message : String(error)}`;
+      lastFailure = `network error: ${errorText(error)}`;
     }
   }
   return {

@@ -3,6 +3,7 @@ import Project from '../server/database/models/Project';
 import { computeDoorVerdict } from '../server/modules/doorVerdict/doorVerdict';
 import { githubApi } from '../server/modules/github/client';
 import { gitTokenOf, repoProjectFrom } from '../server/modules/worktrees/project';
+import { errorText } from '../shared/utils/errorText';
 
 /*
  * The door verdict's dry run over real pull requests (card #1725, server/modules/doorVerdict/):
@@ -111,7 +112,7 @@ for (const target of targets) {
   } catch (error) {
     counts.set('error', (counts.get('error') ?? 0) + 1);
     rows.push(
-      `| ${cell(target.name)} | ${target.slug}#${target.number} | | error | ${cell(error instanceof Error ? error.message : String(error))} |`,
+      `| ${cell(target.name)} | ${target.slug}#${target.number} | | error | ${cell(errorText(error))} |`,
     );
   }
 }

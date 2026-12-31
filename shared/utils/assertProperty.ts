@@ -1,4 +1,5 @@
 import fc from 'fast-check';
+import { errorText } from './errorText';
 
 const ROOT_CAUSE_GUIDANCE = [
   'A property test found an input that breaks the rule it guards.',
@@ -11,7 +12,7 @@ export const assertProperty = <Inputs>(property: fc.IProperty<Inputs>): void => 
   try {
     fc.assert(property);
   } catch (error) {
-    const failure = error instanceof Error ? error.message : String(error);
+    const failure = errorText(error);
     throw new Error(`${failure}\n\n${ROOT_CAUSE_GUIDANCE}`, { cause: error });
   }
 };

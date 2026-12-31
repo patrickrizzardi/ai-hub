@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Queries } from '../db';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 74 (projects."hubCheckout"), over a user with a local project and a GitHub one, and a
@@ -11,10 +12,7 @@ import type { Step } from '../step';
 const fixture = { user: 0, converted: 0 };
 
 const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
-  work.then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  work.then(() => null, errorText);
 
 const flags = async (q: Queries): Promise<Array<unknown>> =>
   (

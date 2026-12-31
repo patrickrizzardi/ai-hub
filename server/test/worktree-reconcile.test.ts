@@ -21,6 +21,7 @@ import type { Harness } from './harness';
 import { until as untilTrue } from './polling';
 import { storeConversationMarker } from './storingTranscript';
 import { deliverSigned, settleDeliveries, until } from './webhookDelivery';
+import { errorText } from '../../shared/utils/errorText';
 
 const OWNER = 'octo';
 const SLUG = `${OWNER}/shop`;
@@ -655,10 +656,7 @@ describe('round two: a removal that cannot ask GitHub', () => {
     await Secret.destroy({ where: { userId: world.user, kind: 'git' } });
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const refused = await removeWorktree(pushed.row, 'removed').then(
-        () => null,
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      );
+      const refused = await removeWorktree(pushed.row, 'removed').then(() => null, errorText);
       expect(refused).toContain('GitHub could not be asked');
       expect(existsSync(pushed.row.path)).toBe(true);
       expect((await removeWorktree(bare.row, 'removed')).status).toBe('removed');

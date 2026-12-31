@@ -4,6 +4,7 @@ import { DEFAULT_LIMITS } from '../server/modules/mcp/database/limits';
 import type { QueryLimits } from '../server/modules/mcp/database/limits';
 import { runDatabaseQuery } from '../server/modules/mcp/database/query';
 import type { DatabaseTarget } from '../server/modules/mcp/database/target';
+import { errorText } from '../shared/utils/errorText';
 
 const needed = (name: string): string => {
   const value = Bun.env[name];
@@ -267,7 +268,7 @@ try {
       console.log(`PASS ${name}`);
     } catch (error) {
       failures.push(name);
-      console.log(`FAIL ${name}: ${error instanceof Error ? error.message : String(error)}`);
+      console.log(`FAIL ${name}: ${errorText(error)}`);
     }
   }
 } finally {

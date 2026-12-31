@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Queries } from '../db';
 import { newSeat, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 49 (several leaders per seat), over two users' charts, one with a delegate line and two
@@ -40,10 +41,7 @@ const indexes = async (q: Queries): Promise<Array<unknown>> =>
   ).map((row) => row['indexname']);
 
 const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
-  work.then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  work.then(() => null, errorText);
 
 const secondLeader = (): [number, number, number] => [fixture.owner, fixture.game, fixture.tester];
 

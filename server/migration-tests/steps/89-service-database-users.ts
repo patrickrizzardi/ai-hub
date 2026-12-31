@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Queries } from '../db';
 import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 89 (a user and a sealed password per service database), over attachments from before
@@ -251,10 +252,9 @@ const step: Step = {
         secret,
         fixture.second,
       ]);
-      const refusal = await q.migrate('89-service-database-users', 'down').then(
-        () => null,
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      );
+      const refusal = await q
+        .migrate('89-service-database-users', 'down')
+        .then(() => null, errorText);
       expect(refusal).toStartWith(
         'Cannot roll back migration 89: 1 service database has its own user and password',
       );

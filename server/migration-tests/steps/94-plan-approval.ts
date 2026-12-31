@@ -1,6 +1,7 @@
 import { expect } from 'bun:test';
 import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 94 (the owner's approval of a committed plan), over plans from before it: one queued
@@ -86,10 +87,7 @@ const step: Step = {
         `UPDATE "boardPlans" SET "approval" = 'pending', "approvalTaskId" = $2 WHERE "id" = $1`,
         [fixture.queued, fixture.card],
       );
-      const refused = await q.migrate(MIGRATION, 'down').then(
-        () => null,
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      );
+      const refused = await q.migrate(MIGRATION, 'down').then(() => null, errorText);
       expect(refused).toContain("1 board plan(s) await the owner's approval");
       expect(
         await q.count(

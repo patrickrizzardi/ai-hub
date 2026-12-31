@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { YinzerFlow } from 'yinzerflow';
+import { errorText } from '../../shared/utils/errorText';
 
 const TCP_STATES: Record<string, string> = {
   '01': 'ESTABLISHED',
@@ -19,7 +20,7 @@ const readOrReason = async (path: string): Promise<string> => {
   try {
     return (await readFile(path, 'utf8')).trim();
   } catch (error) {
-    return `unreadable (${error instanceof Error ? error.message : String(error)})`;
+    return `unreadable (${errorText(error)})`;
   }
 };
 
@@ -41,7 +42,7 @@ export const listenWithEvidence = async (app: YinzerFlow): Promise<void> => {
   try {
     await app.listen();
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorText(error);
     const evidence = [
       `ephemeral port range: ${await readOrReason('/proc/sys/net/ipv4/ip_local_port_range')}`,
       `tcp sockets by state: ${await socketsByState()}`,

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { findFreePort } from './freePort.mjs';
+import { errorText } from '../../shared/utils/errorText';
 
 const HUB_READY_TIMEOUT_MILLISECONDS = 90_000;
 const READY_POLL_MILLISECONDS = 200;
@@ -137,6 +138,6 @@ try {
   await main();
 } catch (error) {
   stopAll();
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(errorText(error));
   process.exit(1);
 }

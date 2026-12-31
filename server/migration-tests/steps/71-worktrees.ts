@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
 import { newAccount, newAgent, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 71 (worktrees, projects.gitApproval, hubSettings.worktreeIdleDays, and git library
@@ -70,10 +71,7 @@ const gitRequest = async (q: Queries, operation: string, kind = 'git'): Promise<
   );
 
 const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
-  work.then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  work.then(() => null, errorText);
 
 const columnCount = async (db: Db): Promise<number> =>
   db.count(
