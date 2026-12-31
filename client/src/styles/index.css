@@ -421,6 +421,11 @@
     height: 100%;
   }
 
+  /* a phone's sessions page sets --visible-height while the on-screen keyboard is open */
+  #root {
+    height: var(--visible-height, 100%);
+  }
+
   body {
     margin: 0;
     background: var(--color-bg);

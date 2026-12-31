@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 
 import { Button, buttonClasses } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
+import { SheetRow } from '@/components/ui/SheetRow';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useNow } from '@/lib/clock';
@@ -28,6 +30,7 @@ interface HandOffControlProps {
   readonly request: HandOffRequest;
   /** The chip's wording: the header names the note, the narrow Agents panel keeps it short. */
   readonly chipText: string;
+  readonly row?: boolean;
 }
 
 /**
@@ -43,6 +46,7 @@ export const HandOffControl = ({
   agentsRunning,
   request,
   chipText,
+  row = false,
 }: HandOffControlProps): ReactElement => {
   const [open, setOpen] = useState(false);
   // after Hand off is confirmed focus returns to the button, whose tip would cover a refusal
@@ -81,15 +85,25 @@ export const HandOffControl = ({
         content={`Start a fresh ${agentName} session that carries on this work from a note this one writes. Its agents, questions, cards and worktree move over, and this session is retired.`}
       >
         <RadixPopover.Trigger asChild>
-          <Button
-            variant="secondary"
-            size="sm"
-            onBlur={endQuietTip}
-            onPointerLeave={endQuietTip}
-            {...(request.pending ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
-          >
-            Hand off
-          </Button>
+          {row ? (
+            <SheetRow
+              icon={<Icon name="send" size={18} />}
+              label="Hand off"
+              onBlur={endQuietTip}
+              onPointerLeave={endQuietTip}
+              {...(request.pending ? { 'aria-disabled': true } : {})}
+            />
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              onBlur={endQuietTip}
+              onPointerLeave={endQuietTip}
+              {...(request.pending ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
+            >
+              Hand off
+            </Button>
+          )}
         </RadixPopover.Trigger>
       </Tooltip>
       <RadixPopover.Portal>

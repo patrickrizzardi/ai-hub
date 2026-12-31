@@ -3496,7 +3496,7 @@
   },
   "client/src/features/sessions/SessionsPage.tsx": {
     "local/no-prose-comments": {
-      "count": 18
+      "count": 17
     }
   },
   "client/src/features/sessions/api/cache.ts": {
@@ -3561,7 +3561,7 @@
   },
   "client/src/features/sessions/components/Conversation.tsx": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 7
     }
   },
   "client/src/features/sessions/components/FileList.tsx": {

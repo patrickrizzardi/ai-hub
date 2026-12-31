@@ -3,6 +3,8 @@ import { useState } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
+import { SheetRow } from '@/components/ui/SheetRow';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import type { SessionView } from '../api/types';
@@ -24,6 +26,7 @@ interface HandoverControlsProps {
   readonly takingBack: boolean;
   /** A hand-off is on its way: giving the session to another agent waits for it. */
   readonly held?: boolean;
+  readonly row?: boolean;
 }
 
 /**
@@ -37,6 +40,7 @@ export const HandoverControls = ({
   onTakeBack,
   takingBack,
   held = false,
+  row = false,
 }: HandoverControlsProps): ReactElement | null => {
   const [open, setOpen] = useState(false);
   // a hand-over that lands closes the dialog: its row says so, whether or not a callback of the
@@ -50,25 +54,47 @@ export const HandoverControls = ({
         <Tooltip
           content={`${handedToName} can see, message, pause and stop this session, and its finished turns report to ${handedToName}.`}
         >
-          <Badge tone="accent" tabIndex={0}>
-            Handed to {handedToName}
-          </Badge>
+          {row ? (
+            <div
+              tabIndex={0}
+              className="flex min-h-12 items-center border-t border-line px-4 text-ui text-acc"
+            >
+              Handed to {handedToName}
+            </div>
+          ) : (
+            <Badge tone="accent" tabIndex={0}>
+              Handed to {handedToName}
+            </Badge>
+          )}
         </Tooltip>
         <Tooltip
           content={`Takes the session back. ${handedToName} loses it at once and is told. This session’s own work keeps running.`}
         >
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              if (!takingBack) {
-                onTakeBack();
-              }
-            }}
-            {...(takingBack ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
-          >
-            Take back
-          </Button>
+          {row ? (
+            <SheetRow
+              icon={<Icon name="restore" size={18} />}
+              label="Take back"
+              onClick={() => {
+                if (!takingBack) {
+                  onTakeBack();
+                }
+              }}
+              {...(takingBack ? { 'aria-disabled': true } : {})}
+            />
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                if (!takingBack) {
+                  onTakeBack();
+                }
+              }}
+              {...(takingBack ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
+            >
+              Take back
+            </Button>
+          )}
         </Tooltip>
       </>
     );
@@ -85,18 +111,31 @@ export const HandoverControls = ({
             : 'Give this session to an agent above it in the org chart. It reports to that agent from now on. You can take it back any time.'
         }
       >
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => {
-            if (!held) {
-              setOpen(true);
-            }
-          }}
-          {...(held ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
-        >
-          Hand to…
-        </Button>
+        {row ? (
+          <SheetRow
+            icon={<Icon name="user" size={18} />}
+            label="Hand to…"
+            onClick={() => {
+              if (!held) {
+                setOpen(true);
+              }
+            }}
+            {...(held ? { 'aria-disabled': true } : {})}
+          />
+        ) : (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              if (!held) {
+                setOpen(true);
+              }
+            }}
+            {...(held ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
+          >
+            Hand to…
+          </Button>
+        )}
       </Tooltip>
       {open ? <HandoverDialog session={session} onClose={() => setOpen(false)} /> : null}
     </>

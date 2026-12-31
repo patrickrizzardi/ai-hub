@@ -65,7 +65,8 @@ const OwnResume = ({
 
 /**
  * What a row shows at its right: its clock, or the chip of the messages it holds, with the row's
- * controls. A row with controls swaps its clock for them on hover and while it is selected.
+ * controls. A row with controls swaps its clock for them on hover and while it is selected; a
+ * phone has no hover, so it shows the clock and the controls side by side.
  */
 const trailingOf = (
   node: AgentNode,
@@ -77,11 +78,12 @@ const trailingOf = (
   if (node.waiting === undefined) {
     if (!hasControls) return node.elapsed;
     return (
-      <span className="relative grid justify-items-end">
+      <span className="relative grid justify-items-end max-sm:flex max-sm:items-center max-sm:gap-1">
         <span
           className={cx(
             'col-start-1 row-start-1',
             selected ? 'invisible' : 'group-hover/row:invisible',
+            'max-sm:visible',
           )}
         >
           {node.elapsed}
@@ -89,7 +91,7 @@ const trailingOf = (
         <span
           className={cx(
             'col-start-1 row-start-1 flex items-center',
-            selected ? '' : 'invisible group-hover/row:visible',
+            selected ? '' : 'invisible group-hover/row:visible max-sm:visible',
           )}
         >
           {controls}

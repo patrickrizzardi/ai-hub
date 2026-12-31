@@ -22,6 +22,7 @@ export const PaneFoot = ({
   draft,
   onDraftChange,
   onSend,
+  phone = false,
 }: {
   readonly session: SessionView;
   readonly agent: string;
@@ -30,6 +31,7 @@ export const PaneFoot = ({
   readonly draft: string;
   readonly onDraftChange: (draft: string) => void;
   readonly onSend: () => void;
+  readonly phone?: boolean;
 }): ReactElement => {
   const stuck = useStuckComposer(session.id);
   if (isRoot) {
@@ -39,6 +41,20 @@ export const PaneFoot = ({
   if (!active && session.pause === 'none') {
     return (
       <Note>{`${agent} has finished. Its session stays open: Open full to pick it up again.`}</Note>
+    );
+  }
+  if (phone) {
+    return (
+      <Composer
+        variant="phone"
+        label={`Message ${agent}`}
+        placeholder={`Message ${agent}`}
+        value={draft}
+        onValueChange={onDraftChange}
+        onSend={onSend}
+        attachments={stuck.slot(null)}
+        hasAttachments={stuck.active}
+      />
     );
   }
   return (

@@ -6,6 +6,7 @@ import { InlineNotice } from '@/components/ui/InlineNotice';
 import { useNow } from '@/lib/clock';
 import { formatUsdMicros } from '@/lib/duration';
 
+import { AgentVerbs } from '../../agentControls/components/AgentVerbs';
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import { useHandOffRequest } from '../handOffState';
 import type { QueuedItem } from '../logic/live';
@@ -40,6 +41,7 @@ interface AgentSessionPaneProps {
   readonly onDraftChange: (draft: string) => void;
   readonly onSend: () => void;
   readonly onForceSend: (sessionId: string, item: QueuedItem) => void;
+  readonly phone?: boolean;
 }
 
 /**
@@ -58,6 +60,7 @@ export const AgentSessionPane = ({
   onDraftChange,
   onSend,
   onForceSend,
+  phone = false,
 }: AgentSessionPaneProps): ReactElement => {
   const now = useNow();
   const live = useLiveSession(store, selected.id);
@@ -65,49 +68,78 @@ export const AgentSessionPane = ({
   const isRoot = selected.id === root.id;
   const path = pathTo(tree, selected.id);
   const context = contextOf(selected, live);
+  const active = selected.state !== 'idle' || live.open;
+  const showVerbs = active || selected.pause !== 'none';
+  const crumbs = phone ? (
+    <>
+      <div className="flex min-h-11 flex-none items-center gap-1 border-b border-line px-1 text-ui">
+        <button
+          type="button"
+          onClick={() => onSelectAgent(root.id)}
+          className="min-h-11 cursor-pointer border-0 bg-transparent px-2 text-acc"
+        >
+          ‹ All agents
+        </button>
+        <span aria-hidden="true" className="text-faint">
+          /
+        </span>
+        <b className="min-w-0 flex-1 truncate font-semibold">{agentName(selected)}</b>
+      </div>
+      {showVerbs && !isRoot ? (
+        <div className="flex flex-none flex-wrap gap-2 border-b border-line px-2 py-2">
+          <AgentVerbs session={selected} active={active} stretch />
+        </div>
+      ) : null}
+    </>
+  ) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="px-4 pt-3 pb-1.5">
-        <Breadcrumb
-          items={path.map((entry, index) => ({
-            label: agentName(entry),
-            ...(index < path.length - 1 ? { onSelect: () => onSelectAgent(entry.id) } : {}),
-          }))}
-          action={
-            isRoot ? undefined : (
-              <>
-                {selected.replacedBySessionId === null ? (
-                  <HandOffControl
-                    session={selected}
-                    agentName={agentName(selected)}
-                    contextText={context === null ? null : contextLabel(context)}
-                    agentsRunning={selected.agentsRunning}
-                    request={handOff}
-                    chipText="Handing off"
-                  />
-                ) : null}
-                <Button variant="ghost" size="sm" onClick={() => onOpenFull(selected.id)}>
-                  Open full ›
-                </Button>
-              </>
-            )
-          }
-        />
-      </div>
-      <div className="flex flex-none flex-wrap gap-x-4 gap-y-1 border-b border-line px-4 pb-3 font-mono text-small text-dim">
-        <span>{clockOf(selected, now)}</span>
-        {context === null ? null : (
-          <span>
-            context <b className="font-medium text-fg">{contextLabel(context)}</b>
-          </span>
-        )}
-        <span>
-          cost <b className="font-medium text-fg">{formatUsdMicros(selected.ownCostMicros)}</b>
-        </span>
-        <span>
-          runs <b className="font-medium text-fg">{selected.runCount}</b>
-        </span>
-      </div>
+      {crumbs}
+      {phone ? null : (
+        <>
+          <div className="px-4 pt-3 pb-1.5">
+            <Breadcrumb
+              items={path.map((entry, index) => ({
+                label: agentName(entry),
+                ...(index < path.length - 1 ? { onSelect: () => onSelectAgent(entry.id) } : {}),
+              }))}
+              action={
+                isRoot ? undefined : (
+                  <>
+                    {selected.replacedBySessionId === null ? (
+                      <HandOffControl
+                        session={selected}
+                        agentName={agentName(selected)}
+                        contextText={context === null ? null : contextLabel(context)}
+                        agentsRunning={selected.agentsRunning}
+                        request={handOff}
+                        chipText="Handing off"
+                      />
+                    ) : null}
+                    <Button variant="ghost" size="sm" onClick={() => onOpenFull(selected.id)}>
+                      Open full ›
+                    </Button>
+                  </>
+                )
+              }
+            />
+          </div>
+          <div className="flex flex-none flex-wrap gap-x-4 gap-y-1 border-b border-line px-4 pb-3 font-mono text-small text-dim">
+            <span>{clockOf(selected, now)}</span>
+            {context === null ? null : (
+              <span>
+                context <b className="font-medium text-fg">{contextLabel(context)}</b>
+              </span>
+            )}
+            <span>
+              cost <b className="font-medium text-fg">{formatUsdMicros(selected.ownCostMicros)}</b>
+            </span>
+            <span>
+              runs <b className="font-medium text-fg">{selected.runCount}</b>
+            </span>
+          </div>
+        </>
+      )}
       {handOff.refusal === null || isRoot ? null : (
         <div className="flex-none px-4 pt-3">
           <HandOffFailure refusal={handOff.refusal} onRetry={handOff.send} />
@@ -137,7 +169,8 @@ export const AgentSessionPane = ({
         session={selected}
         agent={agentName(selected)}
         isRoot={isRoot}
-        active={selected.state !== 'idle' || live.open}
+        active={active}
+        phone={phone}
         draft={draft}
         onDraftChange={onDraftChange}
         onSend={onSend}

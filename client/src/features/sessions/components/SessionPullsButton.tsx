@@ -84,7 +84,13 @@ const EmptyBody = ({
   </div>
 );
 
-export const SessionPullsButton = ({ sessionId }: { readonly sessionId: string }): ReactElement => {
+export const SessionPullsButton = ({
+  sessionId,
+  row = false,
+}: {
+  readonly sessionId: string;
+  readonly row?: boolean;
+}): ReactElement => {
   const query = useSessionPulls(sessionId);
   const now = new Date(useNow());
   const mergeOf = useMergeSettings();
@@ -152,7 +158,8 @@ export const SessionPullsButton = ({ sessionId }: { readonly sessionId: string }
       trigger={
         <HeaderCountButton
           icon="branch"
-          label="PRs"
+          label={row ? 'Pull requests' : 'PRs'}
+          row={row}
           count={loading ? '…' : counts.open}
           quiet={!loading && counts.open === 0}
           aria-label={

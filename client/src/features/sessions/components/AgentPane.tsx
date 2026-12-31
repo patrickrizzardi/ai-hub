@@ -39,6 +39,7 @@ interface AgentPaneProps {
   /** Sends `text` to the session; false when it could not be sent, so the draft stays. */
   readonly onSend: (sessionId: string, text: string) => boolean;
   readonly onForceSend: (sessionId: string, item: QueuedItem) => void;
+  readonly phone?: boolean;
 }
 
 /** The tree's share of the pane: half by default, and never so small either half disappears. */
@@ -125,6 +126,32 @@ const emptyFilterLines = {
   done: 'Nothing has finished yet. Choose All to see every agent.',
 } as const;
 
+const PaneStrip = ({
+  observer,
+  now,
+  onSelect,
+  onResume,
+}: {
+  readonly observer: ReturnType<typeof useObserverPanel>;
+  readonly now: number;
+  readonly onSelect: (id: string) => void;
+  readonly onResume: (sessionId: string) => void;
+}): ReactElement | null =>
+  observer.showStrip ? (
+    <ObserverStrip
+      observers={observer.observers}
+      namesOf={observer.namesOf}
+      now={now}
+      finished={observer.finished}
+      selectedSessionId={observer.open?.sessionId ?? null}
+      markingSessionId={observer.marking?.sessionId ?? null}
+      markedBelow={observer.markedBelow}
+      onSelect={onSelect}
+      onPreview={observer.preview}
+      onResume={onResume}
+    />
+  ) : null;
+
 /**
  * The right pane, split in two by a grip: the dispatch tree on top, and below it the selected
  * agent's work (its stream folded to one line per event) with that agent's own message box with
@@ -139,6 +166,7 @@ export const AgentPane = ({
   onSelect,
   onSend,
   onForceSend,
+  phone = false,
 }: AgentPaneProps): ReactElement => {
   const [, setParams] = useSearchParams();
   const now = useNow();
@@ -176,6 +204,95 @@ export const AgentPane = ({
   const openObserver = observer.open;
   const asking = tree.filter((entry) => entry.asking).length;
   const draft = drafts[selected.id] ?? '';
+  const filterBar = (
+    <div className="px-4 pb-2">
+      <SegmentedControl
+        aria-label="Show agents"
+        look="segments"
+        segments={filterSegments}
+        value={filter}
+        onValueChange={(next) => {
+          setFilter(next);
+          writeFilter(next);
+        }}
+      />
+    </div>
+  );
+  const strip = (
+    <PaneStrip
+      observer={observer}
+      now={now}
+      onSelect={onSelect}
+      onResume={(sessionId) => resume.mutate({ sessionId })}
+    />
+  );
+  const treeBody = (
+    <>
+      <AgentTree
+        nodes={observer.nodes}
+        selectedId={observer.open === undefined ? selected.id : ''}
+        onSelect={onSelect}
+        onResume={(id) => resume.mutate({ sessionId: id })}
+        controlsOf={(node) => {
+          const entry = tree.find((candidate) => candidate.id === node.id);
+          return entry === undefined ? null : (
+            <RowVerbs
+              session={entry}
+              active={entry.state !== 'idle' || (store.get()[entry.id]?.open ?? false)}
+              onOpen={rowDialog.open}
+            />
+          );
+        }}
+      />
+      {observer.hiddenWatched === 0 ? null : (
+        <HiddenWatchedLine
+          count={observer.hiddenWatched}
+          filterLabel={filterSegments.find((segment) => segment.value === filter)?.label ?? ''}
+          onShowAll={() => {
+            setFilter('all');
+            writeFilter('all');
+          }}
+        />
+      )}
+      {filter !== 'all' && !hasMatch(roles) ? (
+        <p className="px-4 py-3 text-ui text-dim">{emptyFilterLines[filter]}</p>
+      ) : null}
+    </>
+  );
+
+  if (phone && openObserver === undefined) {
+    return (
+      <>
+        {rowDialog.dialog}
+        {selected.id === root.id ? (
+          <>
+            {filterBar}
+            {strip}
+            <div className="relative min-h-0 flex-1 overflow-auto">{treeBody}</div>
+          </>
+        ) : (
+          <AgentSessionPane
+            phone
+            selected={selected}
+            root={root}
+            tree={tree}
+            store={store}
+            agentName={agentName}
+            onSelectAgent={onSelect}
+            onOpenFull={(id) => setParams({ id })}
+            draft={draft}
+            onDraftChange={(next) => setDrafts({ ...drafts, [selected.id]: next })}
+            onSend={() => {
+              if (onSend(selected.id, draft)) {
+                setDrafts({ ...drafts, [selected.id]: '' });
+              }
+            }}
+            onForceSend={onForceSend}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -192,63 +309,11 @@ export const AgentPane = ({
           </span>
         }
       />
-      <div className="px-4 pb-2">
-        <SegmentedControl
-          aria-label="Show agents"
-          look="segments"
-          segments={filterSegments}
-          value={filter}
-          onValueChange={(next) => {
-            setFilter(next);
-            writeFilter(next);
-          }}
-        />
-      </div>
-      {observer.showStrip ? (
-        <ObserverStrip
-          observers={observer.observers}
-          namesOf={observer.namesOf}
-          now={now}
-          finished={observer.finished}
-          selectedSessionId={observer.open?.sessionId ?? null}
-          markingSessionId={observer.marking?.sessionId ?? null}
-          markedBelow={observer.markedBelow}
-          onSelect={onSelect}
-          onPreview={observer.preview}
-          onResume={(sessionId) => resume.mutate({ sessionId })}
-        />
-      ) : null}
+      {filterBar}
+      {strip}
       <div ref={halves} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-none overflow-auto" style={{ flexBasis: `${split}%` }}>
-          <AgentTree
-            nodes={observer.nodes}
-            selectedId={observer.open === undefined ? selected.id : ''}
-            onSelect={onSelect}
-            onResume={(id) => resume.mutate({ sessionId: id })}
-            controlsOf={(node) => {
-              const entry = tree.find((candidate) => candidate.id === node.id);
-              return entry === undefined ? null : (
-                <RowVerbs
-                  session={entry}
-                  active={entry.state !== 'idle' || (store.get()[entry.id]?.open ?? false)}
-                  onOpen={rowDialog.open}
-                />
-              );
-            }}
-          />
-          {observer.hiddenWatched === 0 ? null : (
-            <HiddenWatchedLine
-              count={observer.hiddenWatched}
-              filterLabel={filterSegments.find((segment) => segment.value === filter)?.label ?? ''}
-              onShowAll={() => {
-                setFilter('all');
-                writeFilter('all');
-              }}
-            />
-          )}
-          {filter !== 'all' && !hasMatch(roles) ? (
-            <p className="px-4 py-3 text-ui text-dim">{emptyFilterLines[filter]}</p>
-          ) : null}
+          {treeBody}
         </div>
         <SplitGrip split={split} onSplit={setSplit} container={halves} />
         {openObserver === undefined ? (
