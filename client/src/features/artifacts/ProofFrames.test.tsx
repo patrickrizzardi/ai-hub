@@ -15,7 +15,7 @@ import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
-import { fakeHub, json, testQueryClient } from '@/test/kit';
+import { fakeHub, json, stubElementSize, testQueryClient } from '@/test/kit';
 
 /*
  * The viewer's proof frames through the real component tree, with the network mocked at the HTTP
@@ -116,12 +116,8 @@ const proofHub = (
 };
 
 beforeAll(() => {
-  for (const side of ['clientWidth', 'clientHeight'] as const) {
-    Object.defineProperty(HTMLElement.prototype, side, {
-      configurable: true,
-      get: () => (side === 'clientWidth' ? BOX.width : BOX.height),
-    });
-  }
+  stubElementSize('clientWidth', BOX.width);
+  stubElementSize('clientHeight', BOX.height);
   Object.defineProperty(globalThis, 'matchMedia', {
     configurable: true,
     value: (query: string) => ({
