@@ -8,7 +8,6 @@ import {
   spyOn,
   test,
 } from 'bun:test';
-import { QueryTypes } from 'sequelize';
 import { decryptChunks } from '../modules/backup/crypto';
 import { backupTimeOf } from '../modules/backup/objects';
 import { runBackup } from '../modules/backup/run';
@@ -18,6 +17,7 @@ import { startFakeS3 } from './fakeS3';
 import type { FakeS3 } from './fakeS3';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { exec, sql } from './sql';
 
 /*
  * The database backup (server/modules/backup/) through the real HTTP layer, a real database and a
@@ -35,11 +35,6 @@ let restoreEnv: () => void;
 
 const ACCESS_KEY_ID = 'AKIATESTACCESSKEYID1';
 const SECRET_ACCESS_KEY = 'tEsT/secret+access/key/value/0123456789';
-
-const sql = async <T extends object>(text: string, bind: unknown[] = []): Promise<T[]> => {
-  const { sequelize } = await import('../database/models');
-  return sequelize.query<T>(text, { bind, type: QueryTypes.SELECT });
-};
 
 beforeAll(async () => {
   h = await startHarness();
@@ -61,7 +56,7 @@ afterAll(async () => {
 });
 
 const resetSettings = async (): Promise<void> => {
-  await sql(`UPDATE "backupSettings" SET
+  await exec(`UPDATE "backupSettings" SET
       "endpointUrl" = NULL, "region" = NULL, "bucket" = NULL, "keyPrefix" = '',
       "runTime" = '03:00', "retentionDays" = 14,
       "accessKeyIdCiphertext" = NULL, "accessKeyIdNonce" = NULL, "accessKeyIdKeyVersion" = NULL,
@@ -251,7 +246,7 @@ describe('the settings', () => {
     });
 
     // copy the access key id's sealed value onto the secret's columns: it must not open there
-    await sql(
+    await exec(
       `UPDATE "backupSettings" SET "secretAccessKeyCiphertext" = "accessKeyIdCiphertext",
          "secretAccessKeyNonce" = "accessKeyIdNonce", "secretAccessKeyKeyVersion" = "accessKeyIdKeyVersion"`,
     );
@@ -308,7 +303,7 @@ describe('a run', () => {
   const configure = async (): Promise<void> => {
     await h.api(admin, 'PATCH', '/api/v1/backup', { ...FULL_SETTINGS, retentionDays: 14 });
     // the settings boundary takes https only; the stand-in server is http on loopback
-    await sql(`UPDATE "backupSettings" SET "endpointUrl" = $1`, [fake.endpoint]);
+    await exec(`UPDATE "backupSettings" SET "endpointUrl" = $1`, [fake.endpoint]);
   };
 
   const readBack = async (key: string): Promise<Buffer> => {
