@@ -4,6 +4,7 @@ import { TurnError } from '../modules/claude/runError';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 import { seedSession } from './seeds';
+import { exec, sql } from './sql';
 
 /*
  * The runs table's bookkeeping (modules/sessions/runLog.ts) as the hub's turns write it: the real
@@ -383,12 +384,6 @@ describe('the start-up close', () => {
 });
 
 describe('the tool-call capture', () => {
-  const sql = async (query: string, bind: Array<unknown> = []): Promise<Array<unknown>> => {
-    const { sequelize } = await import('../database/models');
-    const [rows] = await sequelize.query(query, { bind });
-    return rows;
-  };
-
   // A call and its result in the session's transcript, stored as the SDK mirrors them, now.
   const storeCall = async (sessionId: string, id: string): Promise<void> => {
     const { sessionStore } = await import('../modules/claude/sessionStore');
@@ -508,7 +503,7 @@ describe('the tool-call capture', () => {
     await runsWhen(sessionId, (rows) => rows.length === 1);
     await storeCall(sessionId, 'call-2');
     const logged = spyOn(console, 'error').mockImplementation(() => undefined);
-    await sql('ALTER TABLE "toolCalls" RENAME TO "toolCallsAway"');
+    await exec('ALTER TABLE "toolCalls" RENAME TO "toolCallsAway"');
     try {
       const announced = nextClose(sessionId);
       c.end(result({ blocks: [{ kind: 'answer', text: 'done' }] }));
@@ -523,7 +518,7 @@ describe('the tool-call capture', () => {
         ),
       ).toBe(true);
     } finally {
-      await sql('ALTER TABLE "toolCallsAway" RENAME TO "toolCalls"');
+      await exec('ALTER TABLE "toolCallsAway" RENAME TO "toolCalls"');
       logged.mockRestore();
     }
   });

@@ -8,6 +8,7 @@ import { textOf as messageText } from '../modules/claude/turnInput';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { untilFound } from './polling';
+import { exec } from './sql';
 
 /*
  * An agent's request for SSH access (ssh_access_request: claude/tools/sshAccessRequest.ts, the op in
@@ -322,11 +323,6 @@ const toldOf = async (sessionId: string, words: string): Promise<string> =>
     return undefined;
   });
 
-const sql = async (statement: string): Promise<void> => {
-  const { sequelize } = await import('../database/models');
-  await sequelize.query(statement);
-};
-
 const agentCaller = (w: World): { userId: number; sessionId: string; agentId: number } => ({
   userId: w.user,
   sessionId: w.sessionId,
@@ -570,7 +566,7 @@ describe('the layer', () => {
     const sub = await approvedOverBase();
     const { effectiveAccess } = await import('../modules/hostAccess/sshAccess');
     expect((await effectiveAccess(sub.user, sub.agent))?.kind).toBe('layer');
-    await sql(`UPDATE "sshAccess" SET ${ending} WHERE "id" = ${(await access(sub)).layer?.id}`);
+    await exec(`UPDATE "sshAccess" SET ${ending} WHERE "id" = ${(await access(sub)).layer?.id}`);
     expect((await effectiveAccess(sub.user, sub.agent))?.kind).toBe('base');
   });
 
@@ -578,7 +574,7 @@ describe('the layer', () => {
     const sub = await approvedOverBase();
     const { effectiveAccess } = await import('../modules/hostAccess/sshAccess');
     const state = await access(sub);
-    await sql(
+    await exec(
       `UPDATE "sshAccess" SET ${ending} WHERE "id" IN (${state.base?.id}, ${state.layer?.id})`,
     );
     expect(await effectiveAccess(sub.user, sub.agent)).toBeNull();
@@ -596,20 +592,20 @@ describe('an approval is checked again', () => {
     [
       'the agent is gone',
       false,
-      async (broken) => sql(`DELETE FROM "agents" WHERE "id" = ${broken.agent}`),
+      async (broken) => exec(`DELETE FROM "agents" WHERE "id" = ${broken.agent}`),
       'The agent no longer exists.',
     ],
     [
       'SSH is switched off',
       true,
       async (broken) =>
-        sql(`UPDATE "serverSettings" SET "sshEnabled" = false WHERE "userId" = ${broken.user}`),
+        exec(`UPDATE "serverSettings" SET "sshEnabled" = false WHERE "userId" = ${broken.user}`),
       'SSH is switched off for the user',
     ],
     [
       'the user has no server',
       true,
-      async (broken) => sql(`DELETE FROM "servers" WHERE "userId" = ${broken.user}`),
+      async (broken) => exec(`DELETE FROM "servers" WHERE "userId" = ${broken.user}`),
       'The user has added no server',
     ],
   ];
