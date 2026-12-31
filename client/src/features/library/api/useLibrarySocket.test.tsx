@@ -1,11 +1,12 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
-import type { ReactElement, ReactNode } from 'react';
+
+import { withProviders } from '@/test/kit';
 
 import { libraryKeys } from './cache';
 import type { SocketLike, Transport } from './http';
-import { TransportProvider } from './http';
+
 import { readRowUpdated } from './rowUpdated';
 import { useLibrarySocket } from './useLibrarySocket';
 
@@ -54,11 +55,7 @@ const mountSocket = (): { sockets: Array<SocketLike>; invalidated: Array<unknown
     invalidated.push(filters);
     return Promise.resolve();
   };
-  const wrapper = ({ children }: { readonly children: ReactNode }): ReactElement => (
-    <QueryClientProvider client={client}>
-      <TransportProvider transport={transport}>{children}</TransportProvider>
-    </QueryClientProvider>
-  );
+  const wrapper = withProviders({ client, transport });
   renderHook(() => useLibrarySocket(), { wrapper });
   return { sockets, invalidated };
 };

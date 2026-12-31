@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type {
   AgentUsageRow,
   UsageAccounts,
@@ -12,7 +13,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { AppShell } from '@/app/AppShell';
 import { TooltipProvider } from '@/components/ui/Tooltip';
-import { json, owner } from '@/test/kit';
+import { json, owner, testQueryClient } from '@/test/kit';
 
 import { SignedInAs } from '../auth/AuthGate';
 import type { SocketLike, Transport } from '../library/api/http';
@@ -170,9 +171,7 @@ export const Harness = ({
   readonly at?: string;
   readonly client?: QueryClient;
 }): ReactElement => {
-  const [ownClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-  );
+  const [ownClient] = useState(() => testQueryClient());
   const client = heldClient ?? ownClient;
   return (
     <QueryClientProvider client={client}>

@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
@@ -11,6 +11,7 @@ import { HandOffProvider } from './handOffState';
 import { createLiveStore } from './logic/liveStore';
 import type { SessionsServer } from './testServer';
 import { fakeSessionsServer, HubHarness, rootId, sessionEntry } from './testServer';
+import { testQueryClient } from '@/test/kit';
 
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
@@ -237,7 +238,7 @@ test('Medium: a new suggestion target blanks the texts already shown while its r
       return hub.transport.fetch(input, init);
     },
   };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = testQueryClient();
   render(<Pane transport={transport} client={client} />);
   const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
   await user.click(within(strip).getByRole('option', { name: /Security Reviewer/ }));

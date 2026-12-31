@@ -10,7 +10,7 @@ import type {
   SchedulePreview,
 } from '@shared/validation/Scheduler';
 import { PREVIEW_TIMES } from '@shared/validation/Scheduler';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -25,7 +25,7 @@ import { fakeServer } from '../library/testServer';
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { SchedulerPage } from './SchedulerPage';
-import { owner } from '@/test/kit';
+import { owner, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Scheduler's flow test: the network is mocked at the HTTP boundary
@@ -316,12 +316,7 @@ export const SchedulerHarness = ({
   readonly transport: Transport;
   readonly entry?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

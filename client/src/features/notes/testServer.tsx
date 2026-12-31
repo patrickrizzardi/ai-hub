@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import * as v from 'valibot';
 import type { HubSettingsView } from '@shared/validation/HubSettings';
 import {
@@ -19,7 +20,7 @@ import { NotesPage } from './NotesPage';
 import { appliesInProject, reaches } from './logic/notes';
 import { anAgent } from './testFixtures';
 import { fakeSettingsRoute } from '../settings/testServer';
-import { json } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Notes page's flow test. The network is mocked at the HTTP boundary
@@ -258,9 +259,7 @@ export const NotesHarness = ({
   readonly onClient?: (client: QueryClient) => void;
 }): ReactElement => {
   const [client] = useState(() => {
-    const made = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
+    const made = testQueryClient();
     onClient?.(made);
     return made;
   });

@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -27,7 +28,7 @@ import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { SettingsLayout } from '../settings/SettingsLayout';
 import { useSecretsSocket } from './api/useSecretsSocket';
 import { SecretsPage } from './SecretsPage';
-import { settle } from '@/test/kit';
+import { settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the secrets flows. The network is mocked at the HTTP boundary (the
@@ -606,13 +607,7 @@ export const SecretsHarness = ({
   /** The address the page opens at, `#hash` included. */
   readonly entry?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      given ??
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => given ?? testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
@@ -15,7 +15,7 @@ import type { Wire } from '../library/api/types';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import type { ArtifactShare } from './share/api';
-import { json } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 const ARTIFACT_ID = '0b0f1d6e-1111-4a11-8a11-000000000001';
 const FRAME_ID = '0b0f1d6e-2222-4a22-8a22-00000000000a';
@@ -241,13 +241,7 @@ afterAll(() => {
 afterEach(cleanup);
 
 const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => (
-  <QueryClientProvider
-    client={
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      })
-    }
-  >
+  <QueryClientProvider client={testQueryClient()}>
     <TransportProvider transport={transport}>
       <TooltipProvider>
         <MemoryRouter initialEntries={[`/artifacts/${ARTIFACT_ID}`]}>

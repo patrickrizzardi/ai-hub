@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type {
   BoardPlanView,
   TaskEventView,
@@ -22,7 +22,7 @@ import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { BoardPage } from './BoardPage';
 import { makeTask } from './fixtures';
-import { json, owner, settle } from '@/test/kit';
+import { json, owner, settle, testQueryClient } from '@/test/kit';
 
 // the signed-in user the shell's avatar names
 
@@ -344,12 +344,7 @@ export const BoardHarness = ({
   readonly path?: string;
   readonly element?: ReactElement;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

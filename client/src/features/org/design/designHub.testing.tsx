@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -10,7 +10,7 @@ import { makeLibrary } from '@/features/library/testServer';
 
 import type { OrgChart, OrgGroup, OrgLine, OrgOwnerLine, OrgSeat } from '../api/types';
 import { OrgPage } from '../OrgPage';
-import { json } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 export const stamp = '2026-10-29T12:00:00.000Z';
 
@@ -225,9 +225,7 @@ export const fakeHub = (
 };
 
 export const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = testQueryClient();
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

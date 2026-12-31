@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -30,7 +31,7 @@ import type { ReactionHub } from './reactionRoutes';
 import { reactionHub, reactionRoute } from './reactionRoutes';
 import { imageRoutes, rootId, stamp } from './testRoutes';
 import { recordedRoute } from './walkthroughRoutes';
-import { json, settle } from '@/test/kit';
+import { json, settle, testQueryClient } from '@/test/kit';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
 
@@ -674,13 +675,7 @@ export const HubHarness = ({
   /** A client the test holds, to seed or read the cache; a fresh one when left out. */
   readonly client?: QueryClient;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      given ??
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => given ?? testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

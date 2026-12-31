@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -22,6 +22,7 @@ import {
   toolResultEntry,
   toolUseEntry,
 } from './testServer';
+import { testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -609,9 +610,7 @@ test('hand a session over with a note, then take it back: the header swaps with 
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   // the receiver's tree is held, as when its session was open earlier
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = testQueryClient();
   client.setQueryData(sessionKeys.tree(receiverId), [receiverEntry()]);
   render(
     <SessionsHarness
