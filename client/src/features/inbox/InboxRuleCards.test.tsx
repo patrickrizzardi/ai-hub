@@ -10,12 +10,7 @@ afterEach(cleanup);
 
 const fits = 'Applies when cutting or naming a branch in Storefront';
 
-// Bug: an unimportable-rule card opens the generic Approve and Reject, whose buttons only move the card
-// and never fix or import anything; or Fix and import is pressable while a field is still refused;
-// or a description is cut for the owner; or the answer after a fix vanishes when the card leaves
-// the hub's list (it 404s once the fixed file lands). Tier: Medium (the Inbox's rule-card flow:
-// read the problem, correct the field, fix, and keep the answer).
-test('the owner shortens an over-long description, fixes and imports, and the answer stays', async () => {
+test("Medium: the owner shortens an over-long description, fixes and imports, and the answer stays (bug: an unimportable-rule card opens the generic Approve and Reject, whose buttons only move the card and never fix or import anything; or Fix and import is pressable while a field is still refused; or a description is cut for the owner; or the answer after a fix vanishes when the card leaves the hub's list (it 404s once the fixed file lands))", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([], [ruleSyncTask(), waitingCard()], [], [unimportableCard()]);
   render(<InboxHarness transport={server.transport} />);
@@ -63,9 +58,7 @@ test('the owner shortens an over-long description, fixes and imports, and the an
   expect(within(detail).queryByRole('button', { name: 'Fix and import' })).toBeNull();
 });
 
-// Bug: a name the hub refuses (a clash found at fix time) closes the card or loses what the owner
-// typed; or the live name check says nothing; or Dismiss claims an action it does not do.
-test('a name checked live, a refusal that keeps the fields, then Dismiss imports nothing', async () => {
+test('Medium: a name checked live, a refusal that keeps the fields, then Dismiss imports nothing (bug: a name the hub refuses (a clash found at fix time) closes the card or loses what the owner typed; or the live name check says nothing; or Dismiss claims an action it does not do)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer(
     [],

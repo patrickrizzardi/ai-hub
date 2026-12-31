@@ -14,8 +14,7 @@ const lastRequest = (
 ): unknown =>
   requests.filter((request) => request.method === method && request.path === path).at(-1)?.body;
 
-// Bug: the board admin switch is not part of the agent's draft, so toggling it leaves Save off or the save drops it, or the Tools tab does not show the tools it holds. Tier: Medium (user flow).
-test('the board admin switch starts off, marks the draft dirty, locks its tools on and saves', async () => {
+test("Medium: the board admin switch starts off, marks the draft dirty, locks its tools on and saves (bug: the board admin switch is not part of the agent's draft, so toggling it leaves Save off or the save drops it, or the Tools tab does not show the tools it holds)", async () => {
   const user = userEvent.setup();
   const server = fakeServer();
   render(

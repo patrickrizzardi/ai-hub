@@ -42,7 +42,6 @@ const session = (id: number, parent: number | null, title: string): SessionView 
   accountSource: 'default',
 });
 
-// Bug: a folded row's preview shows markdown's marks ("## Plan", "- **step**") or a blank first line, so the one line the pane shows reads as noise or nothing. Tier: High (a formatter).
 test.each([
   ['empty text', '', ''],
   ['only blank lines', '\n\n  \n', ''],
@@ -52,21 +51,25 @@ test.each([
   ['numbered item dropped', '12. Twelfth item', 'Twelfth item'],
   ['quote mark dropped', '> quoted', 'quoted'],
   ['a mark mid-line stays', 'C# and 3. are text here', 'C# and 3. are text here'],
-])('previewOf: %s', (_, text, preview) => {
-  expect(previewOf(text)).toBe(preview);
-});
+])(
+  'High: previewOf: %s (bug: a folded row\'s preview shows markdown\'s marks ("## Plan", "- **step**") or a blank first line, so the one line the pane shows reads as noise or nothing)',
+  (_, text, preview) => {
+    expect(previewOf(text)).toBe(preview);
+  },
+);
 
-// Bug: the context figure rounds the share wrongly or prints raw token counts, so the pane and the card disagree with the session list. Tier: High (a formatter).
 test.each([
   ['rounds the share', { percent: 61.6, used: 123_456, max: 200_000 }, '62% · 123k / 200k'],
   ['a window not yet filled', { percent: 0, used: 0, max: 1_000_000 }, '0% · 0 / 1000k'],
   ['a small count stays whole', { percent: 0.4, used: 812, max: 200_000 }, '0% · 812 / 200k'],
-])('contextLabel: %s', (_, fill, label) => {
-  expect(contextLabel(fill)).toBe(label);
-});
+])(
+  'High: contextLabel: %s (bug: the context figure rounds the share wrongly or prints raw token counts, so the pane and the card disagree with the session list)',
+  (_, fill, label) => {
+    expect(contextLabel(fill)).toBe(label);
+  },
+);
 
-// Bug: the tree arrives in creation order, so an agent dispatched late by an early agent was drawn under another agent's children, reading as that agent's dispatch. Tier: Medium (the sidebar's tree).
-test('treeNodes draws each agent under the one that dispatched it, whatever order the rows arrive in', () => {
+test("Medium: treeNodes draws each agent under the one that dispatched it, whatever order the rows arrive in (bug: the tree arrives in creation order, so an agent dispatched late by an early agent was drawn under another agent's children, reading as that agent's dispatch)", () => {
   const rows = [
     session(1, null, 'Software Architect'),
     session(2, 1, 'Library Architect'),
@@ -96,9 +99,7 @@ test('treeNodes draws each agent under the one that dispatched it, whatever orde
   ]);
 });
 
-// Tier: Low (what the Agents panel shows for a hand-off); the mockup draws both rows.
-// Bug: a hub verifier row read as an ordinary agent, so Chief could not tell the hub's checks of his card from the agents he dispatched. Tier: Low (a label).
-test('treeNodes names a hub verifier by its lens', () => {
+test("Low: treeNodes names a hub verifier by its lens (bug: a hub verifier row read as an ordinary agent, so Chief could not tell the hub's checks of his card from the agents he dispatched. Tier: Low (a label))", () => {
   const verifier: SessionView = {
     ...session(3, 2, 'Code Verifier'),
     state: 'running',
@@ -138,7 +139,6 @@ test('treeNodes shows a handing-off row, and a handed-off row with its successor
   ]);
 });
 
-// Bug: a paused session is idle with an outcome, so its step line read "Done · 6m ago" while it was only paused. Tier: High (a formatter the filter's rows rest on).
 test.each([
   ['paused reads Paused, not its outcome', { pause: 'paused' as const }, '⏸ Paused'],
   [
@@ -167,12 +167,14 @@ test.each([
     '▸ Working',
   ],
   ['not paused reads its outcome', { lastOutcome: 'stopped' as const }, 'Stopped'],
-  // Bug: a hand-off cancels the old run, which the row records as stopped, so the dispatch card read "Stopped" for a session that handed off. Tier: High (same formatter).
   [
-    'a handed-off session reads Handed off though its run was stopped',
+    'a handed-off session reads Handed off though its run was stopped (bug: a hand-off cancels the old run, which the row records as stopped, so the dispatch card read "Stopped" for a session that handed off)',
     { lastOutcome: 'stopped' as const, replacedBySessionId: uuid(2) },
     'Handed off',
   ],
-])('stepLine: %s', (_, change, line) => {
-  expect(stepLine({ ...session(1, null, 'Agent'), ...change }, 0, undefined, 0)).toBe(line);
-});
+])(
+  'High: stepLine: %s (bug: a paused session is idle with an outcome, so its step line read "Done · 6m ago" while it was only paused)',
+  (_, change, line) => {
+    expect(stepLine({ ...session(1, null, 'Agent'), ...change }, 0, undefined, 0)).toBe(line);
+  },
+);

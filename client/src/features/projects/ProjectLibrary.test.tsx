@@ -50,11 +50,7 @@ const projectSeed = (): Parameters<typeof fakeProjectsServer>[0] => ({
   },
 });
 
-// Medium tier (the project page's Library section). Catches: a Library section or tab count that
-// lists or counts global items or another project's, or the old per-agent reads coming back; what
-// agents get by role; a section lost when another project is picked in the rail; and an empty
-// project showing the last project's Library.
-test("the Library section lists only the project's own items", async () => {
+test("Medium: the Library section lists only the project's own items (bug: a Library section or tab count that lists or counts global items or another project's, or the old per-agent reads coming back; what agents get by role; a section lost when another project is picked in the rail; and an empty project showing the last project's Library)", async () => {
   const server = fakeProjectsServer(projectSeed());
   const user = userEvent.setup({ delay: null });
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/library" />);
@@ -98,9 +94,7 @@ test("the Library section lists only the project's own items", async () => {
   );
 });
 
-// Medium tier (New from a project's Library). Catches: a New that creates a global item instead of
-// one in this project (the POST without projectId, or with roles the server refuses).
-test('New in the Library section makes a rule in the project', async () => {
+test('Medium: New in the Library section makes a rule in the project (bug: a New that creates a global item instead of one in this project (the POST without projectId, or with roles the server refuses))', async () => {
   const server = fakeProjectsServer(projectSeed());
   const user = userEvent.setup({ delay: null });
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/library" />);
@@ -123,11 +117,7 @@ test('New in the Library section makes a rule in the project', async () => {
   expect(await within(list).findByText('release-notes')).toBeDefined();
 });
 
-// Medium tier (the project rules page). Catches: a rules page that does not tell the owner project
-// rules sync with the repo's .claude/rules folder (so a rules-sync pull request, or a conflict card
-// in the Inbox, comes as a surprise), on the list or on a project with no rules yet; and the text
-// leaking onto the runbooks list.
-test('the project rules page says rules sync with the repo, and the runbooks list does not', async () => {
+test("Medium: the project rules page says rules sync with the repo, and the runbooks list does not (bug: a rules page that does not tell the owner project rules sync with the repo's .claude/rules folder (so a rules-sync pull request, or a conflict card in the Inbox, comes as a surprise), on the list or on a project with no rules yet; and the text leaking onto the runbooks list)", async () => {
   const server = fakeProjectsServer(projectSeed());
   const user = userEvent.setup({ delay: null });
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/library" />);

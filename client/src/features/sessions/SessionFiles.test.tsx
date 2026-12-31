@@ -33,11 +33,7 @@ const openRoot = async (
   return { user, server, attach: async (...files) => user.upload(picker, files) };
 };
 
-// Bug: a non-image file is refused at the chip as if it were an image, never reaches the send (no
-// fileIds), or the sent message shows no row for it, or a PDF row downloads instead of opening in a
-// tab / an Office row opens a tab that cannot show it. Tier: Medium (the attach-and-send user flow,
-// through the page with the hub mocked at the transport).
-test('PDFs and Office files attach beside images, ride in the send, and open or download from your bubble', async () => {
+test('Medium: PDFs and Office files attach beside images, ride in the send, and open or download from your bubble (bug: a non-image file is refused at the chip as if it were an image, never reaches the send (no fileIds), or the sent message shows no row for it, or a PDF row downloads instead of opening in a tab / an Office row opens a tab that cannot show it)', async () => {
   const { user, server, attach } = await openRoot();
   await attach(
     new File([new Uint8Array(2_000)], 'board-desktop.png', { type: 'image/png' }),
@@ -90,9 +86,7 @@ test('PDFs and Office files attach beside images, ride in the send, and open or 
   ).toBe('onboarding-notes.docx');
 });
 
-// Bug: after a reload the files of a sent message are gone from its bubble (the transcript's `files`
-// are not read), or are listed in the wrong order. Tier: Medium (the reload half of the same flow).
-test('a reloaded message shows its files, in the order they were attached, with name, type and size', async () => {
+test("Medium: a reloaded message shows its files, in the order they were attached, with name, type and size (bug: after a reload the files of a sent message are gone from its bubble (the transcript's `files` are not read), or are listed in the wrong order)", async () => {
   const pdf = sessionFile(pdfId, { messageId: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001' });
   const sheet = sessionFile(docxId, {
     name: 'usage-export-nov.csv',
@@ -127,9 +121,7 @@ test('a reloaded message shows its files, in the order they were attached, with 
   ).toBe('_blank');
 });
 
-// Bug: the cap of eight counts images and files apart, so a ninth attachment goes up and the hub
-// refuses the whole send. Tier: Medium (the cap's user-visible notice).
-test('a ninth attachment is turned away with the notice, images and files counted together', async () => {
+test('Medium: a ninth attachment is turned away with the notice, images and files counted together (bug: the cap of eight counts images and files apart, so a ninth attachment goes up and the hub refuses the whole send)', async () => {
   const { attach } = await openRoot();
   await attach(
     ...Array.from({ length: 9 }, (_, at) =>
@@ -146,9 +138,7 @@ test('a ninth attachment is turned away with the notice, images and files counte
   ).toHaveLength(8);
 });
 
-// Bug: the files a refused send gave back are lost (only images are restored), so the owner must
-// pick and upload them again. Tier: Medium (the refused-send flow).
-test('a refused send gives its files back to the box', async () => {
+test('Medium: a refused send gives its files back to the box (bug: the files a refused send gave back are lost (only images are restored), so the owner must pick and upload them again)', async () => {
   const { user, server, attach } = await openRoot();
   await attach(new File([new Uint8Array(3_000)], 'runbook.md', { type: '' }));
   await screen.findByText('3 KB · ready');

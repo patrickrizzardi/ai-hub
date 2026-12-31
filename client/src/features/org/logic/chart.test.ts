@@ -97,20 +97,18 @@ const rows: Array<Row> = [
   ['a consult line to the owner', { from: 2, to: OWNER, kind: 'consult' }, 'Not an agent'],
 ];
 
-// Bug: a delegate loop, a line back up its own chain or a line onto a seat at the leader's level or
-// above is accepted by the editor and the server then refuses it after the drop; a second leader, or a
-// target beside or above its leader, is refused though the server takes it; or a line from the owner
-// is refused as a second leader, or accepted where it ends on the owner or is a consult. Tier: High
-// (state logic).
-test.each(rows)('checkLine: %s', (_name, candidate, expected, drawing = chart) => {
-  const verdict = checkLine(drawing, candidate);
-  if (expected === 'ok') {
-    expect(verdict.ok).toBe(true);
-  } else {
-    expect(verdict.ok).toBe(false);
-    expect(verdict.ok ? '' : verdict.title).toBe(expected);
-  }
-});
+test.each(rows)(
+  "High: checkLine: %s (bug: a delegate loop, a line back up its own chain or a line onto a seat at the leader's level or above is accepted by the editor and the server then refuses it after the drop; a second leader, or a target beside or above its leader, is refused though the server takes it; or a line from the owner is refused as a second leader, or accepted where it ends on the owner or is a consult)",
+  (_name, candidate, expected, drawing = chart) => {
+    const verdict = checkLine(drawing, candidate);
+    if (expected === 'ok') {
+      expect(verdict.ok).toBe(true);
+    } else {
+      expect(verdict.ok).toBe(false);
+      expect(verdict.ok ? '' : verdict.title).toBe(expected);
+    }
+  },
+);
 
 // seat 1 delegates to seat 2 below it, with a seat on each side of it at its own height: a seat
 // dropped just under seat 1 leaves the line no clean route, since the lane under seat 1 is walled
@@ -146,24 +144,20 @@ const dropRows: Array<DropRow> = [
   ['a drop that overlaps a seat of a walled-in line', walled, [[5, 160, 210]], 'would overlap'],
 ];
 
-// Bug: a seat dropped onto another is saved and the two overlap for good; and the reverse, a drop
-// that only makes a line go round the chart or across other lines is put back though routing is
-// never a reason to refuse where a seat is dragged. Tier: High (state logic).
-// A group is judged as one move, so two seats of a column moved together never refuse each other.
-test.each(dropRows)('dropRefusal: %s', (_name, drawing, moves, expected) => {
-  const at = new Map(moves.map(([id, x, y]) => [id, { x, y }]));
-  const refusal = dropRefusal(drawing, at);
-  if (expected === null) {
-    expect(refusal).toBeNull();
-  } else {
-    expect(refusal).toContain(expected);
-  }
-});
+test.each(dropRows)(
+  'High: dropRefusal: %s (bug: a seat dropped onto another is saved and the two overlap for good; and the reverse, a drop that only makes a line go round the chart or across other lines is put back though routing is never a reason to refuse where a seat is dragged. A group is judged as one move, so two seats of a column moved together never refuse each other)',
+  (_name, drawing, moves, expected) => {
+    const at = new Map(moves.map(([id, x, y]) => [id, { x, y }]));
+    const refusal = dropRefusal(drawing, at);
+    if (expected === null) {
+      expect(refusal).toBeNull();
+    } else {
+      expect(refusal).toContain(expected);
+    }
+  },
+);
 
-// Bug: the drag says a line onto a seat with a leader replaces the old one, though nothing is
-// replaced any more, and a delegate refused for its level leaves no way on, where a consult line
-// (any level, any direction) would do. Tier: Medium (feature).
-test('a delegate onto a seat with a leader promises nothing is lost, and a level refusal offers a consult', () => {
+test('Medium: a delegate onto a seat with a leader promises nothing is lost, and a level refusal offers a consult (bug: the drag says a line onto a seat with a leader replaces the old one, though nothing is replaced any more, and a delegate refused for its level leaves no way on, where a consult line (any level, any direction) would do)', () => {
   const second = checkLine(chart, { from: 4, to: 2, kind: 'delegate' });
   expect(second.ok ? second.message : '').toBe('Release to delegate to Seat 2.');
   const level = checkLine(twoTrees, { from: 3, to: 4, kind: 'delegate' });
@@ -180,11 +174,12 @@ const touchRows: Array<TouchRow> = [
   ['a rectangle over the owner', { x: ownerBox(chart.seats).x, y: 60, w: 10, h: 10 }, [], true],
 ];
 
-// Bug: a rectangle selects a seat it only grazes the edge of, misses one it covers only partly, or
-// never picks up the owner, so the group dragged is not the one drawn. Tier: High (geometry logic).
-test.each(touchRows)('touchedBy: %s', (_name, rect, seats, owner) => {
-  expect(touchedBy(chart, rect)).toEqual({ seats, owner });
-});
+test.each(touchRows)(
+  'High: touchedBy: %s (bug: a rectangle selects a seat it only grazes the edge of, misses one it covers only partly, or never picks up the owner, so the group dragged is not the one drawn)',
+  (_name, rect, seats, owner) => {
+    expect(touchedBy(chart, rect)).toEqual({ seats, owner });
+  },
+);
 
 type MoveRow = [string, { dx: number; dy: number; k: number }, Array<[number, number, number]>];
 
@@ -217,16 +212,15 @@ const moveRows: Array<MoveRow> = [
   ],
 ];
 
-// Bug: dragging a group snaps each seat to the grid on its own, so the group changes shape, or the
-// zoom is ignored and the group lags the pointer. Tier: High (geometry logic).
-test.each(moveRows)('movedGroup: %s', (_name, drag, expected) => {
-  const moved = movedGroup(offGrid, [1, 2], drag);
-  expect([...moved].map(([id, at]) => [id, at.x, at.y])).toEqual(expected);
-});
+test.each(moveRows)(
+  'High: movedGroup: %s (bug: dragging a group snaps each seat to the grid on its own, so the group changes shape, or the zoom is ignored and the group lags the pointer)',
+  (_name, drag, expected) => {
+    const moved = movedGroup(offGrid, [1, 2], drag);
+    expect([...moved].map(([id, at]) => [id, at.x, at.y])).toEqual(expected);
+  },
+);
 
-// Bug: an overlap is accepted because another pair already overlapped, or a pair that overlapped and
-// still does refuses every later edit. Tier: High (state logic).
-test('faultsAdded refuses a pair newly overlapping, and not one that already was', () => {
+test('High: faultsAdded refuses a pair newly overlapping, and not one that already was (bug: an overlap is accepted because another pair already overlapped, or a pair that overlapped and still does refuses every later edit)', () => {
   const overlap = (a: string, b: string): string =>
     `${a} and ${b} would overlap. Seats need a little room between them.`;
   const scene = (errors: Array<string>): DrawingScene => ({
@@ -255,9 +249,7 @@ const crowded: Drawing = {
   ],
 };
 
-// Bug: a line the shared checker (and so the server) accepts is refused in the editor, or shown
-// red, because the drawer found no clean route on a crowded chart. Tier: High (state logic).
-test('a valid line on a crowded chart is accepted and still drawn, whatever the router finds', () => {
+test('High: a valid line on a crowded chart is accepted and still drawn, whatever the router finds (bug: a line the shared checker (and so the server) accepts is refused in the editor, or shown red, because the drawer found no clean route on a crowded chart)', () => {
   const existing = sceneOf(crowded).scene.lines.find((line) => line.id === lineKey(10));
   expect(existing?.err).toBeDefined();
   expect(checkLine(crowded, { from: 1, to: 6, kind: 'delegate' }).ok).toBe(true);
@@ -273,17 +265,13 @@ test('a valid line on a crowded chart is accepted and still drawn, whatever the 
   expect(checkLine(withLine, { from: 1, to: 6, kind: 'delegate' }).ok).toBe(false);
 });
 
-// Bug: changing a line's kind or ends is refused for routing, where the shared checker would allow
-// it, or allowed where it refuses (a duplicate). Tier: High (state logic).
-test('lineChangeRefusal follows the shared rules, never the routing', () => {
+test("High: lineChangeRefusal follows the shared rules, never the routing (bug: changing a line's kind or ends is refused for routing, where the shared checker would allow it, or allowed where it refuses (a duplicate))", () => {
   expect(lineChangeRefusal(chart, 10, { kind: 'consult' })).toBeNull();
   expect(lineChangeRefusal(crowded, 10, { toSeatId: 6 })).toBeNull();
   expect(lineChangeRefusal(chart, 11, { fromSeatId: 1, toSeatId: 2 })).toContain('already has');
 });
 
-// Bug: seats made through the API have no position and stack at the origin, unreadable and
-// undraggable. Tier: High (layout logic the editor's first draw depends on).
-test('placeSeats lays unplaced seats out under their leader without overlap, a seat with two leaders under the lowest id', () => {
+test('High: placeSeats lays unplaced seats out under their leader without overlap, a seat with two leaders under the lowest id (bug: seats made through the API have no position and stack at the origin, unreadable and undraggable)', () => {
   const placed = placeSeats(
     [
       { id: 1, x: null, y: null },
@@ -312,10 +300,7 @@ test('placeSeats lays unplaced seats out under their leader without overlap, a s
   expect(shared.get(3)?.x).toBe(40);
 });
 
-// Bug: the header's "N levels deep" counts an unattached seat as zero levels, counts the owner as a
-// level, follows only one of a seat's several leaders (the short line, when it comes first), or never
-// finishes on a loop already in the data. Tier: Medium (feature).
-test('chartDepth counts the longest delegate chain in seats, an unattached seat as one level', () => {
+test('Medium: chartDepth counts the longest delegate chain in seats, an unattached seat as one level (bug: the header\'s "N levels deep" counts an unattached seat as zero levels, counts the owner as a level, follows only one of a seat\'s several leaders (the short line, when it comes first), or never finishes on a loop already in the data)', () => {
   const ids = chart.seats.map((row) => row.id);
   expect(chartDepth(ids, chart.lines)).toBe(3);
   expect(chartDepth([4, 5], [])).toBe(1);
@@ -358,17 +343,14 @@ const removeRows: Array<RemoveRow> = [
   ['a whole chain, leaving nobody behind', [1, 2, 3], []],
 ];
 
-// Bug: the Remove seat toast and dialog count every delegate of the removed seats as unattached,
-// though one with lines of its own stays attached, or count a seat that is itself being removed.
-// Tier: Medium (feature). And a seat counted unattached when it lost one of two leaders.
-test.each(removeRows)('unattachedByRemoving: %s', (_name, removed, loose, drawing = chart) => {
-  expect([...unattachedByRemoving(drawing, removed)].sort()).toEqual(loose);
-});
+test.each(removeRows)(
+  'Medium: unattachedByRemoving: %s (bug: the Remove seat toast and dialog count every delegate of the removed seats as unattached, though one with lines of its own stays attached, or count a seat that is itself being removed. And a seat counted unattached when it lost one of two leaders)',
+  (_name, removed, loose, drawing = chart) => {
+    expect([...unattachedByRemoving(drawing, removed)].sort()).toEqual(loose);
+  },
+);
 
-// Bug: a seat with a line from the owner is counted unattached (badge, header and toast) because
-// only delegate lines were read, or goes unattached when its delegator is removed. Tier: Medium
-// (feature).
-test('a line from the owner attaches a seat, including when its delegator is removed', () => {
+test('Medium: a line from the owner attaches a seat, including when its delegator is removed (bug: a seat with a line from the owner is counted unattached (badge, header and toast) because only delegate lines were read, or goes unattached when its delegator is removed)', () => {
   expect([...unattachedIds([4, 5], [], chart.ownerLines)]).toEqual([5]);
   const owned = { ...chart, ownerLines: [...chart.ownerLines, { id: 91, seatId: 3 }] };
   expect([...unattachedByRemoving(owned, [2])]).toEqual([1]);

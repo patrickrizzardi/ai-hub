@@ -62,15 +62,13 @@ const kinds = (items: ReadonlyArray<LiveItem>): Array<string> =>
 const texts = (items: ReadonlyArray<LiveItem>): Array<string> =>
   items.flatMap((item) => ('text' in item ? [item.text] : []));
 
-// Bug: answer deltas overwrite each other, or two blocks run together into one paragraph. Tier: High (event-to-transcript reducer, the page's only view of a running turn).
-test('answer deltas join within a block and a new block number starts a new item', () => {
+test('High: answer deltas join within a block and a new block number starts a new item (bug: answer deltas overwrite each other, or two blocks run together into one paragraph)', () => {
   const live = run(answer('Hel'), answer('lo'), answer('Next', 1));
   expect(texts(live.items)).toEqual(['Hello', 'Next']);
   expect(live.open).toBe(true);
 });
 
-// Bug: a working agent's tile counts quiet time from the start of the run, or from a clock the reducer read itself, so it shows an agent that is acting as long silent. Tier: High (reducer; every streamed event stamps the session with its own arrival time, and a reset forgets it).
-test('every event stamps the session with its arrival time, and a reset forgets it', () => {
+test("High: every event stamps the session with its arrival time, and a reset forgets it (bug: a working agent's tile counts quiet time from the start of the run, or from a clock the reducer read itself, so it shows an agent that is acting as long silent)", () => {
   expect(
     run(answer('Hel'), event({ type: 'cost', turnUsd: 0.5, totalUsd: 1 }, 2_500)).lastEventAt,
   ).toBe(2_500);
@@ -78,8 +76,7 @@ test('every event stamps the session with its arrival time, and a reset forgets 
   expect(run(answer('Hel'), { type: 'reset' }).lastEventAt).toBeNull();
 });
 
-// Bug: a message sent mid-turn shows as sent at once (no queued state), or a delivery pairs it with the wrong bubble when the hub hands the queue over out of send order. Tier: High (reducer; queued bubbles match deliveries by the id of the `sent` ack).
-test('a message sent while the agent works queues, and its delivery is matched by the acked id', () => {
+test('High: a message sent while the agent works queues, and its delivery is matched by the acked id (bug: a message sent mid-turn shows as sent at once (no queued state), or a delivery pairs it with the wrong bubble when the hub hands the queue over out of send order)', () => {
   const queued = run(
     sent('first'),
     ack('m1'),
@@ -112,8 +109,7 @@ test('a message sent while the agent works queues, and its delivery is matched b
   ).toHaveLength(1);
 });
 
-// Bug: a refused send takes the next send's ack, so that message's delivery is matched to the wrong bubble. Tier: High (reducer; acks pair with sends in order, and a refusal consumes its own).
-test('a refused send does not take the ack of the send after it', () => {
+test("High: a refused send does not take the ack of the send after it (bug: a refused send takes the next send's ack, so that message's delivery is matched to the wrong bubble)", () => {
   const live = run(
     sent('go'),
     ack('m1'),
@@ -131,8 +127,7 @@ test('a refused send does not take the ack of the send after it', () => {
   expect(live.queued).toEqual([]);
 });
 
-// Bug: an ack is stamped on the oldest awaiting send whatever send it answers, so a reply that does not come in send order (a refusal that takes no entry, a reply the page could not read) puts a message's id on another bubble and its delivery lands one bubble early. Tier: High (reducer; replies pair with sends by the clientId the hub echoes).
-test('an ack is stamped on the send whose clientId it carries, whatever order replies arrive in', () => {
+test("High: an ack is stamped on the send whose clientId it carries, whatever order replies arrive in (bug: an ack is stamped on the oldest awaiting send whatever send it answers, so a reply that does not come in send order (a refusal that takes no entry, a reply the page could not read) puts a message's id on another bubble and its delivery lands one bubble early)", () => {
   const live = run(
     sent('go'),
     ack('m1', 'c-go'),
@@ -148,8 +143,7 @@ test('an ack is stamped on the send whose clientId it carries, whatever order re
   expect(live.awaiting).toEqual([]);
 });
 
-// Bug: a refused idle send leaves the session "working" for good (no turn ever comes), so every later send queues. Tier: High (reducer; the refusal undoes the turn the send opened locally).
-test('a refused send that opened the turn marks its bubble undelivered and the session idle again', () => {
+test('High: a refused send that opened the turn marks its bubble undelivered and the session idle again (bug: a refused idle send leaves the session "working" for good (no turn ever comes), so every later send queues)', () => {
   const live = run(sent('hello'), refused('That agent is gone'));
   expect(live.open).toBe(false);
   expect(live.items).toMatchObject([
@@ -159,8 +153,7 @@ test('a refused send that opened the turn marks its bubble undelivered and the s
   expect(run(sent('hello'), refused('no'), sent('again')).queued).toEqual([]);
 });
 
-// Bug: a refused mid-turn send stays "queued" with a live Force send, which stops a step for a message the server never took. Tier: High (reducer; a refusal takes the bubble out of the queue).
-test('a refused mid-turn send leaves the queue and shows as not delivered, the turn still running', () => {
+test('High: a refused mid-turn send leaves the queue and shows as not delivered, the turn still running (bug: a refused mid-turn send stays "queued" with a live Force send, which stops a step for a message the server never took)', () => {
   const live = run(sent('go'), ack('m1'), sent('late', true), refused('Too long'));
   expect(live.queued).toEqual([]);
   expect(live.open).toBe(true);
@@ -171,8 +164,7 @@ test('a refused mid-turn send leaves the queue and shows as not delivered, the t
   ]);
 });
 
-// Bug: a message that starts a turn sits as "queued" for good, since no messageDelivered ever comes for it; or an ack for a session the page does not track creates empty state. Tier: High (reducer; turn-starting sends and the ack contract in Socket.ts).
-test('a send that starts a turn is never queued, and an ack for an untracked session is ignored', () => {
+test('High: a send that starts a turn is never queued, and an ack for an untracked session is ignored (bug: a message that starts a turn sits as "queued" for good, since no messageDelivered ever comes for it; or an ack for a session the page does not track creates empty state)', () => {
   const live = run(sent('hello'), ack('opening'));
   expect(live.queued).toEqual([]);
   expect(live.items).toMatchObject([{ kind: 'user', text: 'hello', id: 'opening' }]);
@@ -181,8 +173,7 @@ test('a send that starts a turn is never queued, and an ack for an untracked ses
   expect(liveReducer({}, stranger)).toEqual({});
 });
 
-// Bug: text the agent never saw (streamed before an interrupt) reads as part of the conversation, or vanishes from the screen when the transcript reloads. Tier: High (reducer, interrupt contract in Socket.ts).
-test('an interrupt marks the stopped turn’s streamed text discarded and settle keeps it', () => {
+test('High: an interrupt marks the stopped turn’s streamed text discarded and settle keeps it (bug: text the agent never saw (streamed before an interrupt) reads as part of the conversation, or vanishes from the screen when the transcript reloads)', () => {
   const live = run(answer('half a thou'), turnEnd(true), event({ type: 'turnInterrupted' }), {
     type: 'settle',
     sessionId: id,
@@ -195,8 +186,7 @@ test('an interrupt marks the stopped turn’s streamed text discarded and settle
   expect(live.turn).toBe(1);
 });
 
-// Bug: a failed turn leaves messages waiting forever, or its error is dropped when the transcript reloads. Tier: High (reducer; the hub drops a failed turn's pending messages).
-test('an error ends the turn, drops queued messages with a notice, and the notice survives settle', () => {
+test('High: an error ends the turn, drops queued messages with a notice, and the notice survives settle (bug: a failed turn leaves messages waiting forever, or its error is dropped when the transcript reloads)', () => {
   const live = run(
     sent('go'),
     sent('wait for me', true),
@@ -212,8 +202,7 @@ test('an error ends the turn, drops queued messages with a notice, and the notic
   ]);
 });
 
-// Bug: a turn that ends in an error stores nothing, and settle drops the user's sent message, so it vanishes with no sign it was never delivered. Tier: High (reducer; error persistence contract in SessionEvent.ts).
-test('a message sent into a turn that errors stays after settle, marked undelivered and anchored', () => {
+test("High: a message sent into a turn that errors stays after settle, marked undelivered and anchored (bug: a turn that ends in an error stores nothing, and settle drops the user's sent message, so it vanishes with no sign it was never delivered)", () => {
   const live = run(sent('go'), event({ type: 'error', message: 'boom' }), {
     type: 'settle',
     sessionId: id,
@@ -225,8 +214,7 @@ test('a message sent into a turn that errors stays after settle, marked undelive
   expect(user).toMatchObject({ text: 'go', undelivered: true, anchor: 4 });
 });
 
-// Bug: a settle still in flight when the socket reconnects lands against the restarted turn counter and wipes the new turn's streamed items. Tier: High (reducer; reset restarts the counter the settle compares against).
-test('a settle that started before a reset is ignored, one started after it applies', () => {
+test("High: a settle that started before a reset is ignored, one started after it applies (bug: a settle still in flight when the socket reconnects lands against the restarted turn counter and wipes the new turn's streamed items)", () => {
   const before = run(sent('one'), answer('first'), turnEnd()).generation;
   expect(before).toBe(0);
   const afterReset = [sent('one'), answer('first'), turnEnd(), { type: 'reset' } as LiveAction];
@@ -248,8 +236,7 @@ test('a settle that started before a reset is ignored, one started after it appl
   expect(texts(fresh.items)).toEqual([]);
 });
 
-// Bug: the nudge never reaches the screen, or a nudge the transcript already holds as a hub message shows twice after reload. Tier: Medium (live notice with a reload rule).
-test('a nudge shows as a notice that settle drops, a stop notice settle keeps', () => {
+test('Medium: a nudge shows as a notice that settle drops, a stop notice settle keeps (bug: the nudge never reaches the screen, or a nudge the transcript already holds as a hub message shows twice after reload)', () => {
   const live = run(
     event({ type: 'nudge', kind: 'context', text: 'Your context is large.' }),
     event({
@@ -272,8 +259,7 @@ test('a nudge shows as a notice that settle drops, a stop notice settle keeps', 
   expect(texts(settled?.items ?? [])).toEqual(['A safety check stopped a request.']);
 });
 
-// Bug: settling after turn 1's reload also wipes turn 2, already streaming, off the screen. Tier: High (reducer; settle races the next turn).
-test('settle drops only the turns the transcript holds', () => {
+test("High: settle drops only the turns the transcript holds (bug: settling after turn 1's reload also wipes turn 2, already streaming, off the screen)", () => {
   const live = run(sent('one'), answer('first answer'), turnEnd(), answer('second answer'), {
     type: 'settle',
     sessionId: id,
@@ -286,8 +272,7 @@ test('settle drops only the turns the transcript holds', () => {
   expect(texts(live.items)).toEqual(['second answer']);
 });
 
-// Bug: Force send leaves a second bubble for the same message, or Stop turn leaves waiting messages that will never arrive. Tier: Medium (page-level queue handling).
-test('force send keeps one bubble, and a user cancel drops the waiting messages with a notice', () => {
+test('Medium: force send keeps one bubble, and a user cancel drops the waiting messages with a notice (bug: Force send leaves a second bubble for the same message, or Stop turn leaves waiting messages that will never arrive)', () => {
   const queued = run(sent('go'), sent('now', true));
   const key = queued.queued[0]?.key ?? '';
   const interrupting = liveReducer(
@@ -326,8 +311,7 @@ const toolResult = (
     ...over,
   });
 
-// Bug: a result lands on the wrong call (or on none) so a finished call shows as running, or a result for an unknown call invents a row. Tier: High (reducer; toolUse and toolResult are paired by id).
-test('a tool result is folded into its call by id, in any order of arrival', () => {
+test('High: a tool result is folded into its call by id, in any order of arrival (bug: a result lands on the wrong call (or on none) so a finished call shows as running, or a result for an unknown call invents a row)', () => {
   const live = run(toolUse('a'), toolUse('b'), toolResult('b', { ok: false }), toolResult('zzz'));
   const calls = live.items.flatMap((item) => (item.kind === 'tool' ? [item.call] : []));
   expect(calls.map((call) => [call.id, call.result?.ok ?? null])).toEqual([
@@ -337,9 +321,7 @@ test('a tool result is folded into its call by id, in any order of arrival', () 
   expect(live.open).toBe(true);
 });
 
-// Bug: a call announced as the model begins writing it and again once it is whole shows as two rows,
-// or keeps the name-only step it was first announced with. Tier: High (reducer; one row per call id).
-test('a second announcement of a call names its row instead of adding one', () => {
+test('High: a second announcement of a call names its row instead of adding one (bug: a call announced as the model begins writing it and again once it is whole shows as two rows, or keeps the name-only step it was first announced with)', () => {
   const live = run(
     event({
       type: 'toolUse',
@@ -369,8 +351,7 @@ const typingOf = (live: LiveSession, toolId: string): string | undefined =>
     item.kind === 'tool' && item.call.id === toolId ? [item.call.typing] : [],
   )[0];
 
-// Bug: what the model is typing stays on a call after the call is whole or answered (a stopped call has only a result), or an event for a call this page never saw invents a row. Tier: Medium (reducer; the live tail of a tool call).
-test('a call shows what the model is typing until the whole call or its result arrives', () => {
+test('Medium: a call shows what the model is typing until the whole call or its result arrives (bug: what the model is typing stays on a call after the call is whole or answered (a stopped call has only a result), or an event for a call this page never saw invents a row)', () => {
   const typed = run(toolUse('a'), typing('a', 'first'), typing('a', 'first, then more'));
   expect(typingOf(typed, 'a')).toBe('first, then more');
   expect(typingOf(run(toolUse('a'), typing('a', 'x'), toolUse('a')), 'a')).toBeUndefined();
@@ -378,10 +359,7 @@ test('a call shows what the model is typing until the whole call or its result a
   expect(run(typing('ghost', 'x')).items).toEqual([]);
 });
 
-// Bug: a message another agent sent (a dispatch brief, a report) never shows until the turn ends and
-// the transcript is read again, or a turn's first message the page sent itself shows twice when its
-// delivery carries its words. Tier: High (reducer; deliveries the page did not send).
-test('a delivered message the page did not send shows with its sender, and one it sent is not doubled', () => {
+test("High: a delivered message the page did not send shows with its sender, and one it sent is not doubled (bug: a message another agent sent (a dispatch brief, a report) never shows until the turn ends and the transcript is read again, or a turn's first message the page sent itself shows twice when its delivery carries its words)", () => {
   const brief = event({
     type: 'messageDelivered',
     id: 'm1',
@@ -400,8 +378,7 @@ test('a delivered message the page did not send shows with its sender, and one i
   expect(texts(mine.items)).toEqual(['Fix it.']);
 });
 
-// Bug: the final answer's time and tokens vanish when the turn settles, or a stopped turn claims figures. Tier: High (reducer; the stats survive settle, anchored after the turn).
-test('a finished turn keeps its time and tokens through settle, and a stopped one has none', () => {
+test("High: a finished turn keeps its time and tokens through settle, and a stopped one has none (bug: the final answer's time and tokens vanish when the turn settles, or a stopped turn claims figures)", () => {
   const done = run(answer('Hi'), turnEnd());
   const settled = liveReducer(
     { [id]: done },
@@ -419,8 +396,7 @@ test('a finished turn keeps its time and tokens through settle, and a stopped on
   expect(run(answer('Hi'), turnEnd(true)).items.some((item) => item.kind === 'stats')).toBe(false);
 });
 
-// Bug: after a stop mid-call, the killed call (no result ever) keeps spinning and offers Force send once the next turn starts. Tier: High (reducer; "open" means unresolved and in the current turn).
-test('a call left unanswered by a stopped turn is never answered, and only a new call is open', () => {
+test('High: a call left unanswered by a stopped turn is never answered, and only a new call is open (bug: after a stop mid-call, the killed call (no result ever) keeps spinning and offers Force send once the next turn starts)', () => {
   const stopped = run(toolUse('t1'), turnEnd(true), answer('Continuing'));
   const calls = toolCalls([], stopped);
   expect(calls).toMatchObject([{ id: 't1', over: true, result: null }]);
@@ -430,8 +406,7 @@ test('a call left unanswered by a stopped turn is never answered, and only a new
   expect(openTool(toolCalls([], next), true)?.id).toBe('t2');
 });
 
-// Bug: a result for a call the live copy never held (opened mid-turn, or dropped by a reconnect) is discarded, so the transcript's result-less call spins for good. Tier: High (merge by id of the transcript and the live results).
-test('a live result resolves a call that came only from the transcript', () => {
+test("High: a live result resolves a call that came only from the transcript (bug: a result for a call the live copy never held (opened mid-turn, or dropped by a reconnect) is discarded, so the transcript's result-less call spins for good)", () => {
   const entries: Array<TranscriptEntry> = [
     {
       type: 'toolUse',

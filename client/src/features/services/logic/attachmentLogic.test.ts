@@ -62,10 +62,6 @@ const entry = (
   ...extra,
 });
 
-// Bug: a renamed or added variable that the Secrets lists keep showing under its old name (or not
-// at all) until a reload; another attachment's variables dropped by one attachment's save; a
-// removed variable left on the list; every row's "Updated" day moved by a save that changed only
-// one; a removed attachment's variables left behind. Tier: High (a reducer, frontend SOP).
 test.each<[string, ReadonlyArray<ServiceVariableView> | undefined, AttachmentView, Array<string>]>([
   ['nothing held yet', undefined, attachment(1, [entry(10, 'A')]), []],
   [
@@ -83,10 +79,13 @@ test.each<[string, ReadonlyArray<ServiceVariableView> | undefined, AttachmentVie
     attachment(1, [entry(10, 'A'), entry(11, 'B_NEW')], later),
     [`A@${stamp}`, `B_NEW@${later}`],
   ],
-])('merges %s', (_name, held, saved, rows) => {
-  const merged = mergeVariables(held, saved);
-  expect(merged?.map((row) => `${row.envName}@${row.updatedAt}`) ?? []).toEqual(rows);
-});
+])(
+  "High: merges %s (bug: a renamed or added variable that the Secrets lists keep showing under its old name (or not at all) until a reload; another attachment's variables dropped by one attachment's save; a removed variable left on the list; every row's \"Updated\" day moved by a save that changed only one; a removed attachment's variables left behind)",
+  (_name, held, saved, rows) => {
+    const merged = mergeVariables(held, saved);
+    expect(merged?.map((row) => `${row.envName}@${row.updatedAt}`) ?? []).toEqual(rows);
+  },
+);
 
 test('a removed attachment takes its variables with it', () => {
   const held = [
@@ -96,10 +95,6 @@ test('a removed attachment takes its variables with it', () => {
   expect(dropVariables(held, 1)?.map((row) => row.envName)).toEqual(['B']);
 });
 
-// Bug: a refusal of the whole attach (the service switched off) shown with no way to act on it; a
-// refused name not routed to its field; a code a newer hub sends that this client does not know
-// throwing instead of showing the hub's message; a dropped connection shown as a raw "Failed to
-// fetch". Tier: High (a pure mapping of the hub's refusals, frontend SOP).
 test.each<[string, unknown, { code: string | null; fields: Array<string>; link: string | null }]>([
   [
     'a whole refusal with its next step',
@@ -137,21 +132,20 @@ test.each<[string, unknown, { code: string | null; fields: Array<string>; link: 
     new TypeError('Failed to fetch'),
     { code: null, fields: [], link: null },
   ],
-])('reads %s', (_name, error, expected) => {
-  const refusal = readRefusal(error);
-  expect({
-    code: (refusal?.code ?? null) as string | null,
-    fields: [...(refusal?.fields.keys() ?? [])],
-    link: refusal?.link?.to ?? null,
-  }).toEqual(expected);
-  expect(refusal?.message).not.toBe('');
-  expect(refusal?.message).not.toContain('Failed to fetch');
-});
+])(
+  'High: reads %s (bug: a refusal of the whole attach (the service switched off) shown with no way to act on it; a refused name not routed to its field; a code a newer hub sends that this client does not know throwing instead of showing the hub\'s message; a dropped connection shown as a raw "Failed to fetch")',
+  (_name, error, expected) => {
+    const refusal = readRefusal(error);
+    expect({
+      code: (refusal?.code ?? null) as string | null,
+      fields: [...(refusal?.fields.keys() ?? [])],
+      link: refusal?.link?.to ?? null,
+    }).toEqual(expected);
+    expect(refusal?.message).not.toBe('');
+    expect(refusal?.message).not.toContain('Failed to fetch');
+  },
+);
 
-// Bug: the names the attach dialog fills when the defaults are taken are not the service's and then
-// the service's and version's (a third Postgres of a project gets names the second already holds),
-// or a version's dot reaches a variable name, which the hub refuses. Tier: High (a pure function
-// whose output is sent as the attachment's variable names).
 test.each([
   { service: 'mysql', version: '8.4', level: 0, host: 'MYSQL_HOST', url: 'MYSQL_DATABASE_URL' },
   {
@@ -168,7 +162,10 @@ test.each([
     host: 'MYSQL_8_4_HOST',
     url: 'MYSQL_8_4_DATABASE_URL',
   },
-])('names under prefix $level of $service $version', ({ service, version, level, host, url }) => {
-  const prefix = prefixesFor(service, version)[level] ?? '';
-  expect(namesUnder({ host: 'DB_HOST', url: 'DATABASE_URL' }, prefix)).toEqual({ host, url });
-});
+])(
+  "High: names under prefix $level of $service $version (bug: the names the attach dialog fills when the defaults are taken are not the service's and then the service's and version's (a third Postgres of a project gets names the second already holds), or a version's dot reaches a variable name, which the hub refuses)",
+  ({ service, version, level, host, url }) => {
+    const prefix = prefixesFor(service, version)[level] ?? '';
+    expect(namesUnder({ host: 'DB_HOST', url: 'DATABASE_URL' }, prefix)).toEqual({ host, url });
+  },
+);

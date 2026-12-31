@@ -13,9 +13,6 @@ const lightbox: ViewerState = {
   fromGrid: false,
 };
 
-// Bug: Escape closes the viewer from full screen or from a lightbox opened off the grid instead of going
-// back a level, the arrows step past the first or last image, or F turns the grid into a broken full
-// screen. Tier: High (state machine).
 test.each<{ name: string; from: ViewerState | null; action: ViewerAction; to: ViewerState | null }>(
   [
     {
@@ -85,9 +82,12 @@ test.each<{ name: string; from: ViewerState | null; action: ViewerAction; to: Vi
       to: { ...lightbox, index: 2 },
     },
   ],
-)('$name', ({ from, action, to }) => {
-  expect(viewerStep(from, action, 3)).toEqual(to);
-});
+)(
+  'High: $name (bug: Escape closes the viewer from full screen or from a lightbox opened off the grid instead of going back a level, the arrows step past the first or last image, or F turns the grid into a broken full screen)',
+  ({ from, action, to }) => {
+    expect(viewerStep(from, action, 3)).toEqual(to);
+  },
+);
 
 const image = (
   id: string,

@@ -24,8 +24,7 @@ const ada = {
 const descriptionOf = (input: HTMLElement): string | null =>
   document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent ?? null;
 
-// Bug: a signed-out visit renders the app (or loops), a refusal that names no field drops the cursor on the page's body, a wrong password names a field, keeps the password, leaves the cursor elsewhere or is not read with the password field, or a right one lands on the front page instead of where the visit was headed. Tier: Medium (the sign-in user flow).
-test('a signed-out visit goes to sign-in, a refusal shows in the banner, and the right password returns where it was headed', async () => {
+test("Medium: a signed-out visit goes to sign-in, a refusal shows in the banner, and the right password returns where it was headed (bug: a signed-out visit renders the app (or loops), a refusal that names no field drops the cursor on the page's body, a wrong password names a field, keeps the password, leaves the cursor elsewhere or is not read with the password field, or a right one lands on the front page instead of where the visit was headed)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeAuthServer([grace]);
   const { app, router } = renderAuthApp(server.transport, '/library?tab=rules');
@@ -86,8 +85,7 @@ test.each(['/login', '/sign-in'])(
   },
 );
 
-// Bug: the hub refuses sign-up, yet the client still offers it (a link on the sign-in page, or a /signup page that opens), so a visitor is led to a form that can only fail. Tier: Medium (the signed-out user flow).
-test('the sign-in page offers no sign-up, and no /signup page opens', async () => {
+test('Medium: the sign-in page offers no sign-up, and no /signup page opens (bug: the hub refuses sign-up, yet the client still offers it (a link on the sign-in page, or a /signup page that opens), so a visitor is led to a form that can only fail)', async () => {
   const server = fakeAuthServer([grace]);
   const { app, router } = renderAuthApp(server.transport, '/signin');
   render(app);
@@ -98,8 +96,7 @@ test('the sign-in page offers no sign-up, and no /signup page opens', async () =
   expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
 });
 
-// Bug: sign out leaves the last user's data in the cache, a sign-in leaves what was cached before it for the new user or keeps the typed password in the mutation cache, or the next sign-in returns to the Account page the last user signed out from instead of the front page. Tier: Medium (the sign-out and sign-in flows).
-test('sign out empties the cache, and signing in as someone else lands on the front page with nothing of before left', async () => {
+test("Medium: sign out empties the cache, and signing in as someone else lands on the front page with nothing of before left (bug: sign out leaves the last user's data in the cache, a sign-in leaves what was cached before it for the new user or keeps the typed password in the mutation cache, or the next sign-in returns to the Account page the last user signed out from instead of the front page)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeAuthServer([grace, ada], grace.email);
   const { app, client, router } = renderAuthApp(server.transport, '/settings/account');
@@ -131,8 +128,7 @@ test('sign out empties the cache, and signing in as someone else lands on the fr
   expect(client.getMutationCache().getAll()).toEqual([]);
 });
 
-// Bug: a re-ask of who is signed in that was out before a sign-in (a refetch on focus) lands after it with the stale "nobody" and bounces the user back to sign-in. Tier: Medium (the sign-in flow's one race).
-test('a re-ask still out when sign-in succeeds does not overwrite the new answer', async () => {
+test('Medium: a re-ask still out when sign-in succeeds does not overwrite the new answer (bug: a re-ask of who is signed in that was out before a sign-in (a refetch on focus) lands after it with the stale "nobody" and bounces the user back to sign-in)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeAuthServer([grace]);
   const { app, client } = renderAuthApp(server.transport, '/hub');
@@ -156,8 +152,7 @@ test('a re-ask still out when sign-in succeeds does not overwrite the new answer
   expect(client.getQueryData(meKey)).toEqual({ id: 1, name: grace.name, email: grace.email });
 });
 
-// Bug: a re-ask of who is signed in that names another user (a sign-in in another tab) keeps the first user's cached rows and shows their account. Tier: Medium (the error state every page shares).
-test('a re-ask that names another user empties the cache and shows the new user', async () => {
+test("Medium: a re-ask that names another user empties the cache and shows the new user (bug: a re-ask of who is signed in that names another user (a sign-in in another tab) keeps the first user's cached rows and shows their account)", async () => {
   const server = fakeAuthServer([grace, ada], grace.email);
   const { app, client } = renderAuthApp(server.transport, '/settings/account');
   render(app);
@@ -172,8 +167,7 @@ test('a re-ask that names another user empties the cache and shows the new user'
   expect(client.getQueryData(['probe'])).toBeUndefined();
 });
 
-// Bug: a session that ends while the app is open (a page read answering 401, or the hub closing the socket with 1008) leaves the user in a dead app. Tier: Medium (the error state every page shares).
-test('a session that ends under the open app lands on sign-in, from a page read or from the socket', async () => {
+test('Medium: a session that ends under the open app lands on sign-in, from a page read or from the socket (bug: a session that ends while the app is open (a page read answering 401, or the hub closing the socket with 1008) leaves the user in a dead app)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeAuthServer([grace], grace.email);
   const { app } = renderAuthApp(server.transport, '/hub');
@@ -196,8 +190,7 @@ test('a session that ends under the open app lands on sign-in, from a page read 
   expect(screen.queryByText(/Library page/)).toBeNull();
 });
 
-// Bug: the hub rate-limiting /auth/me (429) was shown as "Cannot reach the hub", though the hub is up and only throttling. Tier: Medium (the sign-in gate's unreachable state).
-test('a rate-limited /auth/me says the hub is busy, not that it cannot be reached, and Try again recovers', async () => {
+test('Medium: a rate-limited /auth/me says the hub is busy, not that it cannot be reached, and Try again recovers (bug: the hub rate-limiting /auth/me (429) was shown as "Cannot reach the hub", though the hub is up and only throttling)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeAuthServer([grace], grace.email);
   server.throttle('/auth/me');

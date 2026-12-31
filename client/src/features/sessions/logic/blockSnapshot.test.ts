@@ -28,9 +28,6 @@ const blocksOf = (live: LiveSession): Array<[string, string]> =>
     item.kind === 'thinking' || item.kind === 'answer' ? [[item.kind, item.text]] : [],
   );
 
-// Bug: a page opened mid-block shows only the text written after it subscribed, so the block
-// starts mid-sentence until the turn ends. Tier: High (reducer over snapshot, delta and reconnect
-// orderings; the snapshot replaces where a delta appends).
 interface LiveCase {
   name: string;
   actions: Array<LiveAction>;
@@ -114,13 +111,16 @@ const liveCases: Array<LiveCase> = [
     ],
   },
 ];
-test.each(liveCases)('$name', ({ actions, blocks, activity }) => {
-  const live = fold(actions);
-  expect(blocksOf(live)).toEqual(blocks);
-  if (activity !== undefined) {
-    expect(live.activity).toBe(activity);
-  }
-});
+test.each(liveCases)(
+  'High: $name (bug: a page opened mid-block shows only the text written after it subscribed, so the block starts mid-sentence until the turn ends)',
+  ({ actions, blocks, activity }) => {
+    const live = fold(actions);
+    expect(blocksOf(live)).toEqual(blocks);
+    if (activity !== undefined) {
+      expect(live.activity).toBe(activity);
+    }
+  },
+);
 
 const message = (
   index: number,
@@ -160,11 +160,6 @@ const shapeOf = (stored: Array<TranscriptEntry>, live: LiveSession): string =>
     )
     .join(' | ');
 
-// Bug: a block drawn twice, once from the transcript and once from the snapshot a page is sent on
-// joining (the CLI stores a block only some time after it ends, so the snapshot holds every block
-// of the turn and the transcript some of them, ahead of or behind it, and a message sent into the
-// turn splits the stored blocks). Tier: High (the merge of stored and live blocks is a pure
-// function). Each case shows both blocks once as one running turn.
 interface StoredCase {
   name: string;
   stored: Array<TranscriptEntry>;
@@ -249,6 +244,9 @@ const storedCases: Array<StoredCase> = [
     shape: 'user | thinking',
   },
 ];
-test.each(storedCases)('$name', ({ stored, actions, shape }) => {
-  expect(shapeOf(stored, fold(actions))).toBe(shape);
-});
+test.each(storedCases)(
+  'High: $name (bug: a block drawn twice, once from the transcript and once from the snapshot a page is sent on joining (the CLI stores a block only some time after it ends, so the snapshot holds every block of the turn and the transcript some of them, ahead of or behind it, and a message sent into the turn splits the stored blocks). Each case shows both blocks once as one running turn)',
+  ({ stored, actions, shape }) => {
+    expect(shapeOf(stored, fold(actions))).toBe(shape);
+  },
+);

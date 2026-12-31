@@ -6,8 +6,7 @@ import { gripKeyStep, TextArea } from './TextArea';
 
 afterEach(cleanup);
 
-// Bug: the grip grows the box past its maximum (the page then scrolls) or shrinks it below its start; a grip on the top edge grows it the wrong way. Tier: Medium (every prose editor and the composer grow through it).
-test('the grip grows and shrinks the box but never past its limits', async () => {
+test('Medium: the grip grows and shrinks the box but never past its limits (bug: the grip grows the box past its maximum (the page then scrolls) or shrinks it below its start; a grip on the top edge grows it the wrong way)', async () => {
   const user = userEvent.setup({ delay: null });
   render(<TextArea aria-label="Definition" minHeight={96} maxHeight={96 + gripKeyStep * 2} />);
   const grip = screen.getByRole('separator', { name: 'Resize text box' });

@@ -25,16 +25,17 @@ const entry = (kind: PresenceEntry['kind'], path: string, secondsAgo: number): P
 });
 const empty: LiveWorkSnapshot = { presence: [], worktrees: [], collisions: [] };
 
-// High tier (the clock rules of a marker). Catches: a ✎ left showing after its 15 s (or an ◎ after
-// 8 s), which tells the owner an agent is in a file it left, and one dropped a second early.
 test.each([
   ['editing', 14, true],
   ['editing', 15, false],
   ['reading', 7, true],
   ['reading', 8, false],
-] as const)('a %s entry %i s old is shown: %p', (kind, secondsAgo, shown) => {
-  expect(activePresence([entry(kind, 'a.ts', secondsAgo)], T0)).toHaveLength(shown ? 1 : 0);
-});
+] as const)(
+  'High: a %s entry %i s old is shown: %p (bug: a ✎ left showing after its 15 s (or an ◎ after 8 s), which tells the owner an agent is in a file it left, and one dropped a second early)',
+  (kind, secondsAgo, shown) => {
+    expect(activePresence([entry(kind, 'a.ts', secondsAgo)], T0)).toHaveLength(shown ? 1 : 0);
+  },
+);
 
 test('presence shows the newest editing entry before any reading one, and a push never goes back in time', () => {
   const reading = entry('reading', 'r.ts', 1);
@@ -50,9 +51,7 @@ test('presence shows the newest editing entry before any reading one, and a push
   expect(Date.parse(kept.presence[0]?.at ?? '')).toBe(T0 - 1_000);
 });
 
-// High tier (a reducer). Catches: a pushed row for a worktree the snapshot lacks (made after the GET)
-// being dropped, so its strip never appears until a reload.
-test('a pushed worktree row replaces its own and adds a new worktree', () => {
+test('High: a pushed worktree row replaces its own and adds a new worktree (bug: a pushed row for a worktree the snapshot lacks (made after the GET) being dropped, so its strip never appears until a reload)', () => {
   const row = (worktreeId: number, branch: string): WorktreeLive =>
     ({ worktreeId, branch }) as WorktreeLive;
   const first = swapWorktreeLive({ ...empty, worktrees: [row(1, 'a')] }, row(1, 'b'));
@@ -75,9 +74,7 @@ test('meter bars are a 2px tick for no writes, 2px more per file, and never tall
   expect(meterHeights([1, 1])).toHaveLength(10);
 });
 
-// High tier (what a strip names while the feed is down). Catches: a paused strip still reading the
-// agent as in a file after its hold ran out, or dropping the file it was last seen in.
-test('the last presence is the newest entry of that worktree whatever its age, or nothing', () => {
+test('High: the last presence is the newest entry of that worktree whatever its age, or nothing (bug: a paused strip still reading the agent as in a file after its hold ran out, or dropping the file it was last seen in)', () => {
   const entries = [
     entry('reading', 'old.ts', 600),
     entry('editing', 'newer.ts', 300),
@@ -88,10 +85,7 @@ test('the last presence is the newest entry of that worktree whatever its age, o
   expect(lastPresence(entries, 7)).toBeUndefined();
 });
 
-// High tier (the unlock confirm's "last write" clause). Catches: reading counted as a write, the
-// newest edit not winning over an older one, another worktree's edit used, an expired edit dropped
-// (the clause names the last write whatever its age), and a negative age from a skewed clock.
-test('lastWrite is the newest edit in the worktree, however old, and never a read', () => {
+test("High: lastWrite is the newest edit in the worktree, however old, and never a read (bug: reading counted as a write, the newest edit not winning over an older one, another worktree's edit used, an expired edit dropped (the clause names the last write whatever its age), and a negative age from a skewed clock)", () => {
   const entries = [
     entry('editing', 'old.ts', 300),
     entry('editing', 'new.ts', 40),

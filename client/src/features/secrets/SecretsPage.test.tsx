@@ -46,13 +46,7 @@ const rowOf = (text: string): HTMLElement => {
   return row;
 };
 
-// Bug: a new secret goes out with a variable that is not the one shown (or with none), or into
-// another project because the dialog opened on its Project select and the typed name picked one, the page
-// re-reads the list instead of swapping the answer in, a saved value shows anywhere on the page, is
-// still in the box when the dialog opens again, or stays in the page's mutation cache after the
-// dialog closes, or a secret due within 30 days is not flagged on its row and in the count line. Tier: Medium (the Secrets page's
-// main flow).
-test('a secret is added and replaced without its value coming back, and a near expiry is flagged', async () => {
+test("Medium: a secret is added and replaced without its value coming back, and a near expiry is flagged (bug: a new secret goes out with a variable that is not the one shown (or with none), or into another project because the dialog opened on its Project select and the typed name picked one, the page re-reads the list instead of swapping the answer in, a saved value shows anywhere on the page, is still in the box when the dialog opens again, or stays in the page's mutation cache after the dialog closes, or a secret due within 30 days is not flagged on its row and in the count line)", async () => {
   const user = userEvent.setup({ delay: null });
   const client = testQueryClient();
   const server = fakeSecretsServer(
@@ -139,11 +133,7 @@ test('a secret is added and replaced without its value coming back, and a near e
   });
 });
 
-// Bug: an edit sends fields that did not change (or cannot clear an expiry), the table stays
-// filtered to an Expiring chip that is gone once its last secret stops being due, and shows nothing,
-// or Replace leaves the expiry for Edit so the amber nudge finishes half the job. Tier: Medium (the
-// Edit and Replace dialogs' saves and the filter chips).
-test('an edit sends only what changed, and the table leaves the Expiring filter when nothing is due', async () => {
+test('Medium: an edit sends only what changed, and the table leaves the Expiring filter when nothing is due (bug: an edit sends fields that did not change (or cannot clear an expiry), the table stays filtered to an Expiring chip that is gone once its last secret stops being due, and shows nothing, or Replace leaves the expiry for Edit so the amber nudge finishes half the job)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     {
@@ -194,12 +184,7 @@ test('an edit sends only what changed, and the table leaves the Expiring filter 
   expect(within(rowOf('NPM_TOKEN')).getByText('1 Mar')).toBeDefined();
 });
 
-// Bug: a delete the hub refuses closes the dialog or says only "409", so the owner never learns
-// what still uses the token; the reasons show only in a tooltip a phone cannot open; focus is lost
-// to the page when the confirm replaces the Delete button; a delete the hub accepts leaves the row
-// until a reload; or a Test's answer never shows, or shows accepted for a refused token. Tier:
-// Medium (the refusal, the accepted delete and the one result a caller handles differently).
-test('a delete the hub refuses shows its reasons as text, one it accepts drops the row, and Test shows what the check answered', async () => {
+test('Medium: a delete the hub refuses shows its reasons as text, one it accepts drops the row, and Test shows what the check answered (bug: a delete the hub refuses closes the dialog or says only "409", so the owner never learns what still uses the token; the reasons show only in a tooltip a phone cannot open; focus is lost to the page when the confirm replaces the Delete button; a delete the hub accepts leaves the row until a reload; or a Test\'s answer never shows, or shows accepted for a refused token)', async () => {
   const user = userEvent.setup({ delay: null });
   const reason =
     'ai-hub clones and fetches with it. Replace the token instead, or delete those projects first.';
@@ -261,10 +246,7 @@ test('a delete the hub refuses shows its reasons as text, one it accepts drops t
   expect(within(card).getByRole('button', { name: 'Test again' })).toBeDefined();
 });
 
-// Bug: the GitHub token is saved under the wrong kind or never shows on its card, or a saved token
-// is still in the box when the dialog opens again. Tier: Medium (the GitHub token's add and replace
-// flow; a token is the secret that clones every repository).
-test('the GitHub token is added and replaced without its value coming back', async () => {
+test('Medium: the GitHub token is added and replaced without its value coming back (bug: the GitHub token is saved under the wrong kind or never shows on its card, or a saved token is still in the box when the dialog opens again)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     { accounts: [accountView(1, 'Claude · Personal', { isDefault: true })] },
@@ -296,11 +278,7 @@ test('the GitHub token is added and replaced without its value coming back', asy
   expect(document.body.textContent).not.toContain('ghp_');
 });
 
-// Bug: a pushed secret is dropped because the socket reads its string times as dates (its fresh
-// lastUsedAt never shows), a pushed account never reaches its card, an older copy of an account
-// overwrites a newer one, or a failed background re-read replaces the page with an error and
-// unmounts the dialog the owner is typing in. Tier: Medium (the page's live updates).
-test('a pushed secret and account land on the page, and a failed re-read leaves an open dialog alone', async () => {
+test('Medium: a pushed secret and account land on the page, and a failed re-read leaves an open dialog alone (bug: a pushed secret is dropped because the socket reads its string times as dates (its fresh lastUsedAt never shows), a pushed account never reaches its card, an older copy of an account overwrites a newer one, or a failed background re-read replaces the page with an error and unmounts the dialog the owner is typing in)', async () => {
   const user = userEvent.setup({ delay: null });
   const client = testQueryClient();
   const personal = accountView(1, 'Claude · Personal', {
@@ -377,10 +355,7 @@ test('a pushed secret and account land on the page, and a failed re-read leaves 
   expect(within(dialog).getByLabelText<HTMLInputElement>('Friendly name').value).toBe('Half typed');
 });
 
-// Bug: a link to /settings/secrets#git-access lands at the top because the page is a spinner while
-// its data loads and nothing looks at the hash afterwards. Tier: Medium (the link from a project's
-// Credentials section to the Git access group).
-test('a #hash in the address scrolls to its group once the page has loaded, not before', async () => {
+test('Medium: a #hash in the address scrolls to its group once the page has loaded, not before (bug: a link to /settings/secrets#git-access lands at the top because the page is a spinner while its data loads and nothing looks at the hash afterwards)', async () => {
   const scrolled: Array<string> = [];
   const original = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = function scrollIntoView(this: Element): void {
@@ -400,9 +375,7 @@ test('a #hash in the address scrolls to its group once the page has loaded, not 
   }
 });
 
-// Bug: Make default's button unmounts as it works, so focus drops to the page and a screen reader
-// hears nothing. Tier: Medium (the account card's one-click change of what every project follows).
-test('Make default moves focus to the card and says the account is the default', async () => {
+test("Medium: Make default moves focus to the card and says the account is the default (bug: Make default's button unmounts as it works, so focus drops to the page and a screen reader hears nothing)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer({
     accounts: [
@@ -429,10 +402,7 @@ test('Make default moves focus to the card and says the account is the default',
   expect(focusedTo).toContain('H4 Claude · Work');
 });
 
-// Bug: after a dialog's delete removes the row that opened it, focus drops to the document, so a
-// keyboard user starts again from the top. Tier: Low-risk glue with a keyboard cost, tested once
-// because the fallback is shared by every dialog (the Dialog atom).
-test('focus lands on the page heading when the row that opened a dialog is deleted', async () => {
+test("Low: focus lands on the page heading when the row that opened a dialog is deleted (bug: after a dialog's delete removes the row that opened it, focus drops to the document, so a keyboard user starts again from the top. -risk glue with a keyboard cost, tested once because the fallback is shared by every dialog (the Dialog atom))", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     { accounts: [accountView(1, 'Claude · Personal', { isDefault: true })], secrets: [npmToken] },
@@ -452,9 +422,7 @@ test('focus lands on the page heading when the row that opened a dialog is delet
   );
 });
 
-// Bug: a refusal that names a field the dialog does not show (the project of a new secret) is
-// swallowed, so Save does nothing visible. Tier: Medium (a refusal a caller handles differently).
-test('a refusal for a field the dialog does not show is worded in its foot', async () => {
+test('Medium: a refusal for a field the dialog does not show is worded in its foot (bug: a refusal that names a field the dialog does not show (the project of a new secret) is swallowed, so Save does nothing visible)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     { accounts: [accountView(1, 'Claude · Personal', { isDefault: true })], secrets: [npmToken] },
@@ -474,9 +442,7 @@ test('a refusal for a field the dialog does not show is worded in its foot', asy
   expect((await within(add).findByRole('alert')).textContent).toBe('That project no longer exists');
 });
 
-// Bug: the error page shows the moment one read fails while another is still loading, replacing a
-// page that was about to come up. Tier: Medium (the page's load states).
-test('the error page waits for every read to finish', async () => {
+test('Medium: the error page waits for every read to finish (bug: the error page shows the moment one read fails while another is still loading, replacing a page that was about to come up)', async () => {
   const server = fakeSecretsServer({ accounts: [accountView(1, 'Claude · Personal')] });
   server.failNext('GET', '/accounts', 500, { error: 'The hub is down' });
   const release = server.holdNext('GET', '/secrets');
@@ -488,12 +454,7 @@ test('the error page waits for every read to finish', async () => {
   expect(await screen.findByText('The secrets could not be loaded')).toBeDefined();
 });
 
-// Bug: a variable flipped to plain still shows no value (the row ignores the view's value), one
-// flipped back to secret keeps showing the value it had, the flip is sent with fields that did not
-// change, the dialog never says when the flip takes effect, or the GitHub token offers a plain
-// choice the hub would refuse. Tier: Medium (the flip is a page flow; what the hub scrubs is
-// server-side).
-test('the owner flips a variable to plain and sees its value, then back to a secret and it is gone', async () => {
+test("Medium: the owner flips a variable to plain and sees its value, then back to a secret and it is gone (bug: a variable flipped to plain still shows no value (the row ignores the view's value), one flipped back to secret keeps showing the value it had, the flip is sent with fields that did not change, the dialog never says when the flip takes effect, or the GitHub token offers a plain choice the hub would refuse)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSecretsServer(
     {

@@ -77,11 +77,7 @@ const current = (outline: HTMLElement): string | undefined =>
     .queryAllByRole('button')
     .find((entry) => entry.getAttribute('aria-current') === 'location')?.textContent ?? undefined;
 
-// Bug: the contents list is not the chat's points, a click does not take the chat to the row (a row the
-// window left out is never drawn), the current entry stays where it was while the reader scrolls, or the
-// menu's search finds nothing / its Enter does not jump.
-// Tier: Medium (the table of contents' user flow: outline, scroll-follow, menu).
-test('the outline lists your messages and headings, jumps the chat, and follows the reader; the menu searches and jumps', async () => {
+test("Medium: the outline lists your messages and headings, jumps the chat, and follows the reader; the menu searches and jumps (bug: the contents list is not the chat's points, a click does not take the chat to the row (a row the window left out is never drawn), the current entry stays where it was while the reader scrolls, or the menu's search finds nothing / its Enter does not jump)", async () => {
   const { scroller, outline } = await openChat();
   // opened at the end of the chat: the entry at the reader's place is a late one, and the early ones are listed
   await waitFor(() => expect(current(outline)).toMatch(/^(Question|Plan) 9\d$/));

@@ -303,11 +303,7 @@ const drawCircleAndSave = async (
   await user.click(screen.getByRole('button', { name: /^Save/ }));
 };
 
-// Bug: a mark drawn on one version is saved on another (the first frame, or the one last in view),
-// a mark drawn in a scaled column is saved at screen pixels instead of page pixels, a version's
-// unsent marks are not counted on its tab or attached to the chat, or Side by side leaves the chat
-// open, drops the column's identity or loses which version Tabs should open.
-test('versions open as tabs, a mark saves on its own version, and Side by side maps it through the column scale', async () => {
+test("Medium: versions open as tabs, a mark saves on its own version, and Side by side maps it through the column scale (bug: a mark drawn on one version is saved on another (the first frame, or the one last in view), a mark drawn in a scaled column is saved at screen pixels instead of page pixels, a version's unsent marks are not counted on its tab or attached to the chat, or Side by side leaves the chat open, drops the column's identity or loses which version Tabs should open)", async () => {
   const user = userEvent.setup({ delay: null });
   const hub = viewerHub();
   render(<Harness transport={hub.transport} />);

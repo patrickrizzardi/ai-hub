@@ -43,10 +43,7 @@ const toolchain = (name: string, versions: Array<ToolchainVersionView>): Toolcha
 const apiError = (code: string, message = 'the hub’s words'): Error =>
   Object.assign(new Error(message), { status: 409, body: { error: message, code }, issues: [] });
 
-// Bug: a size one step under a unit boundary reads "1024 MB" or "1024 KB", and one over it loses its
-// unit, so a 1.00 GB cache is listed as 1024 MB beside a sum that says 1.00 GB. Tier: High (a
-// formatter, per the Frontend SOP).
-describe('formatSize', () => {
+describe('High: formatSize (bug: a size one step under a unit boundary reads "1024 MB" or "1024 KB", and one over it loses its unit, so a 1.00 GB cache is listed as 1024 MB beside a sum that says 1.00 GB)', () => {
   test.each([
     [0, '0 B'],
     [1023, '1023 B'],
@@ -61,9 +58,7 @@ describe('formatSize', () => {
   });
 });
 
-// Bug: a time reads "0 hours ago" or "1 hours ago", or a row freshly failed reads "1 min ago".
-// Tier: High (a formatter).
-describe('agoWords', () => {
+describe('High: agoWords (bug: a time reads "0 hours ago" or "1 hours ago", or a row freshly failed reads "1 min ago")', () => {
   test.each([
     [10_000, 'just now'],
     [44_000, 'just now'],
@@ -89,9 +84,7 @@ describe('nameList', () => {
   });
 });
 
-// Bug: a refusal reads in the hub's log wording on a screen that has its own words, names the wrong
-// toolchain, or says "their" for one project. Tier: High (the table of codes the owner can reach).
-describe('refusalWords', () => {
+describe('High: refusalWords (bug: a refusal reads in the hub\'s log wording on a screen that has its own words, names the wrong toolchain, or says "their" for one project)', () => {
   const node = toolchain('node', [
     version('22.11.0', { usedBy: [{ projectId: 1, name: 'Storefront' }] }),
     version('20.18.1'),
@@ -156,10 +149,7 @@ describe('refusalWords', () => {
   });
 });
 
-// Bug: a failed install shows a bare "Failed" with no reason and no next step, or tells the owner
-// to retry a failure a retry cannot fix, or names no project that is left without the toolchain.
-// Tier: High (the table of install failures).
-describe('failureWords', () => {
+describe('High: failureWords (bug: a failed install shows a bare "Failed" with no reason and no next step, or tells the owner to retry a failure a retry cannot fix, or names no project that is left without the toolchain)', () => {
   const failure = (code: ToolchainFailure['code']): ToolchainFailure => ({
     code,
     message: 'details',
@@ -203,9 +193,7 @@ describe('failureWords', () => {
   });
 });
 
-// Bug: the Settings sidebar and the header count failures across switched-off toolchains wrongly,
-// or the header's link skips a failed version. Tier: Medium (the one count the owner navigates by).
-describe('toolchainCounts and failedAnchors', () => {
+describe("Medium: toolchainCounts and failedAnchors (bug: the Settings sidebar and the header count failures across switched-off toolchains wrongly, or the header's link skips a failed version)", () => {
   const rows = [
     toolchain('node', [
       version('22.11.0', { state: 'installed' }),
@@ -227,9 +215,7 @@ describe('toolchainCounts and failedAnchors', () => {
   });
 });
 
-// Bug: the Add version dialog sends a version the browser could already refuse, or lets the 21st
-// onto a full list. Tier: Medium (the dialog's own checks).
-describe('versionProblem', () => {
+describe('Medium: versionProblem (bug: the Add version dialog sends a version the browser could already refuse, or lets the 21st onto a full list)', () => {
   test.each([
     ['', 'Type a version number.'],
     ['22.11.0 ', '22.11.0 is already on the list.'],

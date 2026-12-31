@@ -90,10 +90,7 @@ const labels = (changes: ReadonlyArray<FieldChange>): Array<string> =>
 
 const names = (field: string, id: number): string => `${field}-${id}`;
 
-// Bug: the owner approves an agent that quietly gained a tool or a project, because the change
-// looked like a wording tweak: a tool added is not marked, or the "Permissions widened" box is
-// missing. Tier: High (permissions; a pure function behind the approval).
-test('tools added and removed are marked on the side they belong to, and only the added ones widen', () => {
+test('High: tools added and removed are marked on the side they belong to, and only the added ones widen (bug: the owner approves an agent that quietly gained a tool or a project, because the change looked like a wording tweak: a tool added is not marked, or the "Permissions widened" box is missing)', () => {
   const changes = changedFields(
     agentUpdate(
       agent({ tools: ['Read', 'WebSearch'] }),
@@ -114,19 +111,14 @@ test('tools added and removed are marked on the side they belong to, and only th
   expect(widenedBy(changes)).toEqual(['Bash', 'Edit']);
 });
 
-// Bug: a project handed to an agent (somewhere it can work) is shown as a plain id change, with
-// no warning and no project name. Tier: High (permissions).
-test('a project gained is named and widens, and a role gained does not', () => {
+test('High: a project gained is named and widens, and a role gained does not (bug: a project handed to an agent (somewhere it can work) is shown as a plain id change, with no warning and no project name)', () => {
   const base = agent();
   const changes = changedFields(agentUpdate(base, agent({ projectIds: [3], roleIds: [9] })), names);
   expect(labels(changes)).toEqual(['Roles', 'Projects']);
   expect(widenedBy(changes)).toEqual(['project projectIds-3']);
 });
 
-// Bug: write_agent's mcpServerIds is left out of the table, so the owner approves an agent gaining a
-// remote server (tools that act outside the hub) without seeing it, or sees bare ids. Tier: High
-// (permissions).
-test('an MCP server gained is named and widens, and one removed widens nothing', () => {
+test("High: an MCP server gained is named and widens, and one removed widens nothing (bug: write_agent's mcpServerIds is left out of the table, so the owner approves an agent gaining a remote server (tools that act outside the hub) without seeing it, or sees bare ids)", () => {
   const gained = changedFields(agentUpdate(agent(), agent({ mcpServerIds: [4] })), names);
   expect(labels(gained)).toEqual(['MCP servers']);
   expect(widenedBy(gained)).toEqual(['MCP server mcpServerIds-4']);
@@ -135,9 +127,7 @@ test('an MCP server gained is named and widens, and one removed widens nothing',
   expect(widenedBy(removed)).toEqual([]);
 });
 
-// Bug: taking permissions away is reported as widening them, which teaches the owner to ignore
-// the warning. Tier: High (permissions).
-test('a tool or project removed widens nothing', () => {
+test('High: a tool or project removed widens nothing (bug: taking permissions away is reported as widening them, which teaches the owner to ignore the warning)', () => {
   const changes = changedFields(
     agentUpdate(agent({ tools: ['Read', 'Bash'], projectIds: [3] }), agent({ tools: ['Read'] })),
   );
@@ -145,9 +135,7 @@ test('a tool or project removed widens nothing', () => {
   expect(widenedBy(changes)).toEqual([]);
 });
 
-// Bug: the table lists fields the proposal leaves alone, burying the one that changed; or a
-// field changed from set to empty (a description cleared) shows nothing. Tier: High (pure function).
-test('only fields that differ are listed, and a cleared description shows as a change', () => {
+test('High: only fields that differ are listed, and a cleared description shows as a change (bug: the table lists fields the proposal leaves alone, burying the one that changed; or a field changed from set to empty (a description cleared) shows nothing)', () => {
   const changes = changedFields(
     agentUpdate(agent({ definition: 'one' }), agent({ definition: 'two', description: null })),
   );
@@ -155,9 +143,7 @@ test('only fields that differ are listed, and a cleared description shows as a c
   expect(changes[0]).toMatchObject({ shape: 'text', before: 'Checks docs', after: null });
 });
 
-// Bug: a proposal widening an agent's boardScope shows nothing in the table, so the owner approves
-// a change he cannot see. Tier: High (permissions; a pure function).
-test('a changed default watch and board scope are listed as plain values', () => {
+test("High: a changed default watch and board scope are listed as plain values (bug: a proposal widening an agent's boardScope shows nothing in the table, so the owner approves a change he cannot see)", () => {
   const changes = changedFields(
     agentUpdate(agent(), agent({ defaultWatch: 'plan', boardScope: 'all' })),
   );
@@ -165,10 +151,7 @@ test('a changed default watch and board scope are listed as plain values', () =>
   expect(changes[1]).toMatchObject({ shape: 'text', before: 'reach', after: 'all' });
 });
 
-// Bug: a rule moved from always-on to glob-triggered shows only a trigger word, hiding the globs
-// that decide when it loads; or a rule's roles changed (which agents get it) not shown, or shown
-// as ids. Tier: High (pure function).
-test('a rule trigger change lists the trigger and its globs as two fields, and roles by name', () => {
+test("High: a rule trigger change lists the trigger and its globs as two fields, and roles by name (bug: a rule moved from always-on to glob-triggered shows only a trigger word, hiding the globs that decide when it loads; or a rule's roles changed (which agents get it) not shown, or shown as ids)", () => {
   const rule = (trigger: RuleChangeFields['trigger']): RuleChangeFields => ({
     name: 'Tests',
     description: 'd',
@@ -208,11 +191,7 @@ test('a rule trigger change lists the trigger and its globs as two fields, and r
   ]);
 });
 
-// Bug: a change that only moves a rule between projects, or between a project and global (which
-// changes every session that gets it), shows an empty table; or the move is shown as an id; or a
-// request filed before items had projects reads as a move. Tier: High (pure function behind an
-// approval).
-test('a move between projects, or to and from global, is a Project row by name', () => {
+test('High: a move between projects, or to and from global, is a Project row by name (bug: a change that only moves a rule between projects, or between a project and global (which changes every session that gets it), shows an empty table; or the move is shown as an id; or a request filed before items had projects reads as a move)', () => {
   const rule = (projectId?: number | null): RuleChangeFields => ({
     name: 'Tests',
     description: 'd',
@@ -246,11 +225,7 @@ test('a move between projects, or to and from global, is a Project row by name',
   expect(created(null)).toEqual(['Name']);
 });
 
-// Bug: a new runbook's table repeats empty fields, or its long text is missing from the diff
-// (a create must show all of its content as added); a role, which has no text, shown with an empty
-// diff or without its name; a project change listing its unchanged name as a changed field, or
-// shown with an empty diff. Tier: High (pure function).
-test('a create lists what the new item has, and its whole text as added', () => {
+test("High: a create lists what the new item has, and its whole text as added (bug: a new runbook's table repeats empty fields, or its long text is missing from the diff (a create must show all of its content as added); a role, which has no text, shown with an empty diff or without its name; a project change listing its unchanged name as a changed field, or shown with an empty diff)", () => {
   const detail = runbookCreate({
     name: 'Close out a plan',
     description: 'Finish a plan.',

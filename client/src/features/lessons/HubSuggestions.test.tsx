@@ -67,13 +67,7 @@ const counts = (filters: HTMLElement): Array<string | null> =>
     (name) => within(filters).getByRole('button', { name: new RegExp(name) }).textContent,
   );
 
-// Medium tier (the Hub suggestions tab's flow), the network mocked at the HTTP boundary. Catches:
-// the empty tab naming a tool name where plain words belong; an agent's pushed suggestion not
-// reaching the list or the tab's count; Make a card… not preselecting the project named ai-hub, or
-// sending a different project or version; a filed suggestion not leaving Open, or not linking its
-// card; Archive going out without the reason it needs; a reopened suggestion not returning to Open;
-// the agent's markup being rendered instead of shown as text.
-test('reading the suggestions, making a card from one, archiving another, and reopening it', async () => {
+test("Medium: reading the suggestions, making a card from one, archiving another, and reopening it (bug: the empty tab naming a tool name where plain words belong; an agent's pushed suggestion not reaching the list or the tab's count; Make a card… not preselecting the project named ai-hub, or sending a different project or version; a filed suggestion not leaving Open, or not linking its card; Archive going out without the reason it needs; a reopened suggestion not returning to Open; the agent's markup being rendered instead of shown as text)", async () => {
   const server = fakeLessonsServer([], [], { suggestions: [] });
   const user = userEvent.setup();
   render(<LessonsHarness transport={server.transport} entry="/lessons?tab=suggestions" />);
@@ -136,12 +130,7 @@ test('reading the suggestions, making a card from one, archiving another, and re
   expect(screen.getByRole('article', { name: 'Not wanted' })).toBeTruthy();
 });
 
-// Medium tier (the Hub suggestions tab's flow), the network mocked at the HTTP boundary. Catches:
-// two panels open at once (opening Archive… on another card must close the Make a card… panel);
-// a made or archived suggestion vanishing with no trace instead of a one-line receipt where its
-// card was, or a Filed receipt that does not link the card it became; the receipts outliving the
-// owner's visit to another tab.
-test('one panel is open at a time, and a made or archived card leaves a receipt until the tab is left', async () => {
+test("Medium: one panel is open at a time, and a made or archived card leaves a receipt until the tab is left (bug: two panels open at once (opening Archive… on another card must close the Make a card… panel); a made or archived suggestion vanishing with no trace instead of a one-line receipt where its card was, or a Filed receipt that does not link the card it became; the receipts outliving the owner's visit to another tab)", async () => {
   const server = fakeLessonsServer([], [], { suggestions: [] });
   const user = userEvent.setup();
   render(<LessonsHarness transport={server.transport} entry="/lessons?tab=suggestions" />);

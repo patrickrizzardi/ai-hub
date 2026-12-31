@@ -29,9 +29,7 @@ const names = (direction: 'asc' | 'desc'): Array<string> =>
     sort: { key: 'running', direction },
   }).map((row) => row.name);
 
-// Bug: the rail opens by name, so a project with a session working or waiting on you sits among
-// the idle ones; or its ties come out in the order the hub listed them. Tier: High (pure ordering).
-test('the Running rail lists projects working, then needing you, then the rest, ties by name', () => {
+test('High: the Running rail lists projects working, then needing you, then the rest, ties by name (bug: the rail opens by name, so a project with a session working or waiting on you sits among the idle ones; or its ties come out in the order the hub listed them)', () => {
   expect(railRows(projects, activityOf, initialRail).map((row) => row.name)).toEqual([
     'Mid',
     'zeta',
@@ -46,8 +44,7 @@ test('the reversed Running rail reverses the tiers and keeps ties by name', () =
   expect(names('asc')).toEqual(['gamma', 'omega', 'alpha', 'beta', 'Mid', 'zeta']);
 });
 
-// Bug: "N need you" replaced the running count, so a project with 6 working sessions showed only 1. Tier: Low.
-test('a row that needs you also shows how many are running', () => {
+test('Low: a row that needs you also shows how many are running (bug: "N need you" replaced the running count, so a project with 6 working sessions showed only 1)', () => {
   const ready = { id: 1, status: 'ready' } as Project;
   const both = { ...quietProject, state: 'need' as const, attention: 1, working: 3, sessions: 4 };
   expect(stateText(ready, both, false).text).toBe('1 need you · 3 running');

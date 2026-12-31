@@ -12,11 +12,7 @@ const conflict = (over: Partial<RuleConflictView> = {}): RuleConflictView => ({
   ...over,
 });
 
-// Bug: a conflict's diff reads hub to repository, so Approve (which writes the hub's text to the
-// repository) shows the opposite of what it does; or a deleted side is diffed as the string "null",
-// or goes unsaid. Tier: Low-presentation logic, kept because the direction and the null side are the
-// whole of what the owner judges Approve by.
-test('the diff runs from the repository version to the hub version, a deleted side as empty text', () => {
+test('Low: the diff runs from the repository version to the hub version, a deleted side as empty text (bug: a conflict\'s diff reads hub to repository, so Approve (which writes the hub\'s text to the repository) shows the opposite of what it does; or a deleted side is diffed as the string "null", or goes unsaid. -presentation logic, kept because the direction and the null side are the whole of what the owner judges Approve by)', () => {
   expect(conflictDiffInput(conflict())).toEqual({
     label: '.claude/rules/branching.md: repository version → hub version',
     before: 'repo\n',
@@ -34,9 +30,7 @@ test('the diff runs from the repository version to the hub version, a deleted si
   });
 });
 
-// Bug: an ordinary approval card gets a diff (or a conflict's diff goes onto the wrong card)
-// because cards are matched by something other than the conflict's own task id.
-test('a card is a conflict only when the hub lists one for its id', () => {
+test("Medium: a card is a conflict only when the hub lists one for its id (bug: an ordinary approval card gets a diff (or a conflict's diff goes onto the wrong card) because cards are matched by something other than the conflict's own task id)", () => {
   const listed = [conflict({ taskId: 901 }), conflict({ taskId: 902 })];
   expect(conflictOfCard(listed, 902)?.taskId).toBe(902);
   expect(conflictOfCard(listed, 903)).toBeUndefined();

@@ -15,10 +15,7 @@ const left = (id: number, version: number): TaskView =>
 
 const ids = (list: ReadonlyArray<TaskView>): Array<number> => list.map((row) => row.id);
 
-// Bug: the Inbox shows a card as waiting after it moved on (the owner approves a ghost), misses one
-// that just began waiting, or lists it twice; a late frame also puts an older version back over a
-// newer write. Tier: High (the cache reducer that decides what the owner is asked to answer).
-test('a card enters the waiting list newest first, replaces itself, and leaves when it stops waiting', () => {
+test('High: a card enters the waiting list newest first, replaces itself, and leaves when it stops waiting (bug: the Inbox shows a card as waiting after it moved on (the owner approves a ghost), misses one that just began waiting, or lists it twice; a late frame also puts an older version back over a newer write)', () => {
   const none: Array<TaskView> = [];
   const two = applyTask(applyTask(none, card(1, 1)), card(2, 1));
   expect(ids(two)).toEqual([2, 1]);
@@ -35,9 +32,7 @@ test('a card enters the waiting list newest first, replaces itself, and leaves w
   expect(ids(applyTask(two, left(9, 1)))).toEqual([2, 1]);
 });
 
-// Bug: a late frame puts an older question back over a newer write, or revives a card that was
-// already answered. Tier: High (the version rule that decides what the owner is asked to answer).
-test('a frame older than the card held is dropped, in either direction', () => {
+test('High: a frame older than the card held is dropped, in either direction (bug: a late frame puts an older question back over a newer write, or revives a card that was already answered)', () => {
   const held = [card(1, 5, { blockedReason: 'Newest.' })];
   expect(applyTask(held, card(1, 4, { blockedReason: 'Older.' }))[0]?.blockedReason).toBe(
     'Newest.',
@@ -46,10 +41,7 @@ test('a frame older than the card held is dropped, in either direction', () => {
   expect(ids(applyTask(held, left(1, 6)))).toEqual([]);
 });
 
-// Bug: a card answered on the board or in another window silently vanishes from the list while its
-// detail is open, leaving the owner a blank pane, or one the owner just rejected is also listed as
-// "moved". Tier: High (the cache reducer).
-test('a card that left without the owner answering it is kept as moved, and one that returns is not', () => {
+test('High: a card that left without the owner answering it is kept as moved, and one that returns is not (bug: a card answered on the board or in another window silently vanishes from the list while its detail is open, leaving the owner a blank pane, or one the owner just rejected is also listed as "moved")', () => {
   const state = { waiting: [card(1, 1)], answered: [] };
   const gone = applyToInbox(state, left(1, 2), at(30));
   expect(ids(gone.waiting)).toEqual([]);

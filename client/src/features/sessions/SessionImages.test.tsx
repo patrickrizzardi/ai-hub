@@ -51,10 +51,7 @@ const transcript: ReadonlyArray<TranscriptEntry> = [
   stored(5, 'assistant', 'Fixed. Before and after are above.'),
 ];
 
-// Bug: an attached image never reaches the agent (the send carries no imageIds), a refused file is sent
-// anyway or says nothing, or the sent message shows without its image. Tier: Medium (the attach-and-send
-// user flow, through the page with the hub mocked at the transport).
-test('an attached image uploads, rides in the send, and shows in your bubble; a refused file says why', async () => {
+test('Medium: an attached image uploads, rides in the send, and shows in your bubble; a refused file says why (bug: an attached image never reaches the agent (the send carries no imageIds), a refused file is sent anyway or says nothing, or the sent message shows without its image)', async () => {
   // a picker set to all files, or a drop, hands over what the accept list would hide
   const user = userEvent.setup({ applyAccept: false });
   const server = fakeSessionsServer();
@@ -258,10 +255,7 @@ const sendOneImage = async (): Promise<{
 };
 const sentImageId = '77777777-7777-4777-8777-000000000001';
 
-// Bug: the images a refused send gave back are put back in the box again every time the conversation
-// mounts (after the New session panel, say), so an image the user removed or resent comes back, and a
-// resent one is refused and returns forever. Tier: Medium (the refused-send flow across a remount).
-test('a refused send’s images come back to the box once, and not again when the conversation mounts again', async () => {
+test('Medium: a refused send’s images come back to the box once, and not again when the conversation mounts again (bug: the images a refused send gave back are put back in the box again every time the conversation mounts (after the New session panel, say), so an image the user removed or resent comes back, and a resent one is refused and returns forever)', async () => {
   const { user, server } = await sendOneImage();
   await server.socket.push({
     type: 'error',
@@ -282,10 +276,7 @@ test('a refused send’s images come back to the box once, and not again when th
   expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
 });
 
-// Bug: a refusal that comes after the message was handed over (its images went with it) puts them
-// back in the box, where sending them again is refused, since the hub never gave them back. Tier: Medium
-// (the refused-send flow).
-test('a refusal that names no freed images puts nothing back', async () => {
+test('Medium: a refusal that names no freed images puts nothing back (bug: a refusal that comes after the message was handed over (its images went with it) puts them back in the box, where sending them again is refused, since the hub never gave them back)', async () => {
   const { server } = await sendOneImage();
   await server.socket.push({ type: 'error', message: 'The turn failed to start.' });
   expect(await screen.findAllByText('The turn failed to start.')).not.toHaveLength(0);

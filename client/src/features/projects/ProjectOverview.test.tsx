@@ -17,12 +17,7 @@ const dispatchedLead = '99999999-9999-4999-8999-999999999999';
 const tab = (name: string): HTMLElement =>
   screen.getByRole('tab', { name: new RegExp(`^${name}`) });
 
-// Medium tier (the project page's Overview, HTTP). Catches: a picked plan that leaves the other
-// plans' cards on the board, or counts cancelled cards toward its total; a card that opens no panel,
-// or whose panel lacks the link to the session working it; and a dock tile whose Open in Sessions
-// lands on the global Sessions page or on no session instead of this project's tab with that
-// session open.
-test('picking a plan narrows the board, a card opens its panel with its session, and a dock tile opens that session in the Sessions tab', async () => {
+test("Medium: picking a plan narrows the board, a card opens its panel with its session, and a dock tile opens that session in the Sessions tab (bug: a picked plan that leaves the other plans' cards on the board, or counts cancelled cards toward its total; a card that opens no panel, or whose panel lacks the link to the session working it; and a dock tile whose Open in Sessions lands on the global Sessions page or on no session instead of this project's tab with that session open)", async () => {
   const user = userEvent.setup({ delay: null });
   const projects = fakeProjectsServer({
     plans: [
@@ -92,10 +87,7 @@ test('picking a plan narrows the board, a card opens its panel with its session,
   expect(await screen.findByRole('textbox', { name: 'Message planner' })).toBeDefined();
 });
 
-// Medium tier (the Overview's Activity dock, HTTP and the page's socket). Catches: the Activity tile
-// said Working for the whole run, because the Overview followed no session's stream, so the tool
-// call in progress never reached it and its clock counted from the start of the run.
-test('a working tile names the tool call its agent is on once the stream reports it', async () => {
+test("Medium: a working tile names the tool call its agent is on once the stream reports it (bug: the Activity tile said Working for the whole run, because the Overview followed no session's stream, so the tool call in progress never reached it and its clock counted from the start of the run)", async () => {
   const projects = fakeProjectsServer();
   render(
     <ProjectsHarness transport={joinHubs(projects, fakeSessionsServer())} entry="/projects/1" />,
@@ -128,12 +120,7 @@ test('a working tile names the tool call its agent is on once the stream reports
   expect(within(tile).getByTitle('Since its last activity')).toBeDefined();
 });
 
-// Medium tier (the project page's Sessions tab, HTTP). Catches: another project's session in this
-// project's list, a lead that an agent dispatched into the project missing from it (the tab read
-// only the sessions the owner started), a dispatch inside the project listed as a row of its own,
-// or a dispatched lead listed with no word on who dispatched it; and New session asking which project when it starts one here (so a session
-// starts in a project the tab does not show).
-test("the Sessions tab lists only this project's sessions and starts new ones in it", async () => {
+test("Medium: the Sessions tab lists only this project's sessions and starts new ones in it (bug: another project's session in this project's list, a lead that an agent dispatched into the project missing from it (the tab read only the sessions the owner started), a dispatch inside the project listed as a row of its own, or a dispatched lead listed with no word on who dispatched it; and New session asking which project when it starts one here (so a session starts in a project the tab does not show))", async () => {
   const user = userEvent.setup({ delay: null });
   const projects = fakeProjectsServer();
   const sessions = fakeSessionsServer(
@@ -172,10 +159,7 @@ test("the Sessions tab lists only this project's sessions and starts new ones in
   expect(within(start).queryByRole('combobox', { name: 'Project' })).toBeNull();
 });
 
-// Medium tier (the header's Talk to lead, HTTP). Catches: a button that opens no conversation or
-// another project's, leaves the Overview showing, or opens the lead without the cursor in its
-// message box (the owner types into nothing).
-test("Talk to lead opens the Sessions tab on the project's lead with the message box focused", async () => {
+test("Medium: Talk to lead opens the Sessions tab on the project's lead with the message box focused (bug: a button that opens no conversation or another project's, leaves the Overview showing, or opens the lead without the cursor in its message box (the owner types into nothing))", async () => {
   const user = userEvent.setup({ delay: null });
   const sessions = fakeSessionsServer();
   render(
@@ -189,9 +173,6 @@ test("Talk to lead opens the Sessions tab on the project's lead with the message
   expect(tab('Sessions').getAttribute('aria-selected')).toBe('true');
 });
 
-// Low tier (wording on the card panel's session link; the Overview test above covers the link
-// itself, not this branch). Catches: a failed or stalled session read as "asking you a question",
-// which tells the owner something is theirs to answer when it is not.
 test.each([
   ['run', false, 'is working on this card'],
   ['wait', false, 'is working on this card'],
@@ -199,6 +180,9 @@ test.each([
   ['run', true, 'is asking you a question on this card'],
   ['fail', false, 'failed on this card'],
   ['stall', false, 'stalled on this card'],
-] as const)('a %s session (card waiting on the owner: %p) reads "%s"', (state, waits, words) => {
-  expect(wordsOf(state, waits)).toBe(words);
-});
+] as const)(
+  'Low: a %s session (card waiting on the owner: %p) reads "%s" (bug: a failed or stalled session read as "asking you a question", which tells the owner something is theirs to answer when it is not)',
+  (state, waits, words) => {
+    expect(wordsOf(state, waits)).toBe(words);
+  },
+);

@@ -15,9 +15,6 @@ const row = (id: number, status: string, second: number): Row => ({
   updatedAt: at(second),
 });
 
-// High tier (data integrity). Catches: a save's response that lands after the push for the same
-// row (a project's 'cloning' POST answer after its clone's 'failed' push) putting the older row
-// back, so the page shows 'cloning' until a reload.
 test.each<[string, ReadonlyArray<Row>, Row, ReadonlyArray<Row>]>([
   [
     'a response older than the pushed row is dropped',
@@ -43,6 +40,9 @@ test.each<[string, ReadonlyArray<Row>, Row, ReadonlyArray<Row>]>([
     row(2, 'cloning', 1),
     [row(1, 'failed', 5), row(2, 'cloning', 1)],
   ],
-])('%s', (_name, list, incoming, expected) => {
-  expect(upsertLatestRow(list, incoming)).toEqual([...expected]);
-});
+])(
+  "High: %s (bug: a save's response that lands after the push for the same row (a project's 'cloning' POST answer after its clone's 'failed' push) putting the older row back, so the page shows 'cloning' until a reload)",
+  (_name, list, incoming, expected) => {
+    expect(upsertLatestRow(list, incoming)).toEqual([...expected]);
+  },
+);

@@ -25,9 +25,7 @@ const readiness = (overrides: Partial<AutoMergeReadiness>): AutoMergeReadiness =
   ...overrides,
 });
 
-// Medium: a Git tab line that names kinds one by one, hides a missing feature map, or lists every
-// kind of a project with no manifest instead of saying the manifest is missing.
-test('the missing items name the kinds together, the feature map when needed, and one line for a missing manifest', () => {
+test('Medium: the missing items name the kinds together, the feature map when needed, and one line for a missing manifest (bug: a Git tab line that names kinds one by one, hides a missing feature map, or lists every kind of a project with no manifest instead of saying the manifest is missing)', () => {
   expect(
     missingItemsOf(
       readiness({

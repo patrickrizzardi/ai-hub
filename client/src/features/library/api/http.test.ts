@@ -14,10 +14,7 @@ const droppingTransport: Transport = {
   },
 };
 
-// Bug: a dropped connection rejected with a bare TypeError, so a caller reading `error.issues` or
-// `error.status` crashed; an abort must stay the signal's own reason, not become a network error.
-// Tier: Medium (the contract every feature's request goes through).
-test('makeRequest turns a dropped connection into an ApiError and keeps an abort as its reason', async () => {
+test("Medium: makeRequest turns a dropped connection into an ApiError and keeps an abort as its reason (bug: a dropped connection rejected with a bare TypeError, so a caller reading `error.issues` or `error.status` crashed; an abort must stay the signal's own reason, not become a network error)", async () => {
   const request = makeRequest(droppingTransport);
 
   const dropped = await request('GET', '/anything').catch((error: unknown) => error);

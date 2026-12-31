@@ -6,8 +6,7 @@ import { fakeSessionsServer, rootId, sessionEntry, SessionsHarness } from './tes
 
 afterEach(cleanup);
 
-// Bug: a message sent while the agent waits on its agents (wait_for_agents) queues with no Force send, because the page found no running tool call for it, though the hub can stop the wait. Tier: Medium (the queued-message flow).
-test('a message sent while the agent waits on its agents can be forced through', async () => {
+test('Medium: a message sent while the agent waits on its agents can be forced through (bug: a message sent while the agent waits on its agents (wait_for_agents) queues with no Force send, because the page found no running tool call for it, though the hub can stop the wait)', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);

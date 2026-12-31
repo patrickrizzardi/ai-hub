@@ -120,9 +120,7 @@ const LiveList = (): ReactElement => {
 
 afterEach(cleanup);
 
-// Bug: a verdict the hub computed while nobody had the list open never reaches the open list, or a
-// push for a head the list does not hold is painted onto the row of another head.
-test('Medium: a pushed verdict appears on the open list, and one for a new head reads the list again instead of marking the old head', async () => {
+test('Medium: a pushed verdict appears on the open list, and one for a new head reads the list again instead of marking the old head (bug: a verdict the hub computed while nobody had the list open never reaches the open list, or a push for a head the list does not hold is painted onto the row of another head)', async () => {
   const hub = pullsHub([
     listOf(pullRow({})),
     listOf(

@@ -48,10 +48,7 @@ const leadWithAgents = (
   return layoutTrees(buildTrees(sessions));
 };
 
-// Bug: about 90 sessions under one lead stand in a single row thousands of pixels wide, unreadable
-// even at 25% zoom with Fit; or a session is dropped to make it fit, or a wrapped session's line has
-// no route. Tier: High (the layout is pure geometry the whole view stands on).
-test('a lead with 90 agents wraps them into rows of at most 8, keeps every one and draws a line to each', () => {
+test("High: a lead with 90 agents wraps them into rows of at most 8, keeps every one and draws a line to each (bug: about 90 sessions under one lead stand in a single row thousands of pixels wide, unreadable even at 25% zoom with Fit; or a session is dropped to make it fit, or a wrapped session's line has no route)", () => {
   const layout = leadWithAgents(90);
   const lead = layout.boxes[uuid(1)];
   const agents = Array.from({ length: 90 }, (_, i) => layout.boxes[uuid(i + 2)]);
@@ -125,11 +122,7 @@ const crosses = (
 const linesOf = (layout: ReturnType<typeof layoutTrees>): ReadonlyArray<RoutedLine> =>
   routeRunning(layout, () => 'a session').lines;
 
-// Bug: gutter routing sends two lines down one lane, a line through a card, a line round the
-// outside of the block, or a line that does not end on its own card's top, so a line cannot be
-// followed to its card. Tier: High (the router is pure geometry; a wrong lane is invisible in a
-// unit render). Agents 5 and 20 have grandchildren, agent 20 enough to wrap a block of its own.
-test('90 agents with grandchildren: every line ends on its own card, crosses no card, shares no segment, stays inside the block and keeps its gutter order', () => {
+test("High: 90 agents with grandchildren: every line ends on its own card, crosses no card, shares no segment, stays inside the block and keeps its gutter order (bug: gutter routing sends two lines down one lane, a line through a card, a line round the outside of the block, or a line that does not end on its own card's top, so a line cannot be followed to its card. Agents 5 and 20 have grandchildren, agent 20 enough to wrap a block of its own)", () => {
   const layout = leadWithAgents(90, { 5: 3, 20: 12 });
   const lines = linesOf(layout);
   const agentIds = Array.from({ length: 90 }, (_, i) => uuid(i + 2));
@@ -217,9 +210,7 @@ test('90 agents with grandchildren: every line ends on its own card, crosses no 
   expect(crossings).toEqual([]);
 });
 
-// Bug: the band under the parent takes a lane per line (about 90 lanes) instead of letting runs
-// that do not overlap in x share a y. Tier: High (a taller band pushes every row down).
-test('band lanes are shared by runs that do not overlap in x', () => {
+test('High: band lanes are shared by runs that do not overlap in x (bug: the band under the parent takes a lane per line (about 90 lanes) instead of letting runs that do not overlap in x share a y)', () => {
   const layout = leadWithAgents(90);
   const lead = layout.boxes[uuid(1)];
   const bandYs = new Set(

@@ -25,7 +25,6 @@ const draft = (ruleIds: Array<number>, excludedRuleIds: Array<number>): AgentDra
   verifierLens: '',
 });
 
-// Bug: unticking a role-linked rule detaches it instead of excluding it (the role brings it straight back), or leaves it both attached and excluded, which the server refuses. Tier: High (reducer behind every agent save).
 test.each<[string, GroupKind, AgentDraft, Pick<AgentDraft, 'ruleIds' | 'excludedRuleIds'>]>([
   ['via a role, untick: excluded', 'via', draft([], []), { ruleIds: [], excludedRuleIds: [5] }],
   [
@@ -53,15 +52,17 @@ test.each<[string, GroupKind, AgentDraft, Pick<AgentDraft, 'ruleIds' | 'excluded
     draft([], [5]),
     { ruleIds: [5], excludedRuleIds: [] },
   ],
-])('%s', (_case, group, before, after) => {
-  const next = toggleItem(before, 'rule', 5, group);
-  expect({ ruleIds: next.ruleIds, excludedRuleIds: next.excludedRuleIds }).toEqual(after);
-});
+])(
+  'High: %s (bug: unticking a role-linked rule detaches it instead of excluding it (the role brings it straight back), or leaves it both attached and excluded, which the server refuses)',
+  (_case, group, before, after) => {
+    const next = toggleItem(before, 'rule', 5, group);
+    expect({ ruleIds: next.ruleIds, excludedRuleIds: next.excludedRuleIds }).toEqual(after);
+  },
+);
 
 const savedAgent = (changes: Partial<AgentDraft>): Agent =>
   ({ id: 1, userId: 1, ...draft([], []), ...changes }) as unknown as Agent;
 
-// Bug: an open draft is a full snapshot and a save replaces every list, so a change made elsewhere (a bulk save) is written back over unless the draft is rebased. Tier: High (a save that silently reverts saved data).
 test.each<[string, Partial<AgentDraft>, Partial<AgentDraft>, Partial<AgentDraft>, string[]]>([
   [
     'an untouched field takes the saved value',
@@ -126,15 +127,18 @@ test.each<[string, Partial<AgentDraft>, Partial<AgentDraft>, Partial<AgentDraft>
     { boardScope: 'all', defaultWatch: 'plan' },
     [],
   ],
-])('rebasing: %s', (_case, mine, elsewhere, expected, dropped) => {
-  const base = draft([], []);
-  const rebased = rebaseEdit(
-    { base, draft: { ...base, ...mine }, dropped: [] },
-    savedAgent({ ...base, ...elsewhere }),
-  );
-  expect(rebased.draft).toEqual({
-    ...draftFromAgent(savedAgent({ ...base, ...elsewhere })),
-    ...expected,
-  });
-  expect(rebased.dropped).toEqual(dropped);
-});
+])(
+  'High: rebasing: %s (bug: an open draft is a full snapshot and a save replaces every list, so a change made elsewhere (a bulk save) is written back over unless the draft is rebased)',
+  (_case, mine, elsewhere, expected, dropped) => {
+    const base = draft([], []);
+    const rebased = rebaseEdit(
+      { base, draft: { ...base, ...mine }, dropped: [] },
+      savedAgent({ ...base, ...elsewhere }),
+    );
+    expect(rebased.draft).toEqual({
+      ...draftFromAgent(savedAgent({ ...base, ...elsewhere })),
+      ...expected,
+    });
+    expect(rebased.dropped).toEqual(dropped);
+  },
+);

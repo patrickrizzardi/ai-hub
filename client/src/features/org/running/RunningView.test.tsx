@@ -45,10 +45,7 @@ const openRunning = async (): Promise<{
   return { server, lead };
 };
 
-// Bug: a session the hub pushes after load never gets a node and a line on the chart, so the
-// chart stops showing who dispatched whom until a reload. Tier: Medium (the Running view's live
-// feed, HTTP and socket).
-test('a pushed session adds its node and line, with no refetch of the list', async () => {
+test('Medium: a pushed session adds its node and line, with no refetch of the list (bug: a session the hub pushes after load never gets a node and a line on the chart, so the chart stops showing who dispatched whom until a reload)', async () => {
   const { server, lead } = await openRunning();
 
   // the lead and the agent it dispatched, drawn from GET /sessions: one tree, one line, no chevron
@@ -68,9 +65,7 @@ test('a pushed session adds its node and line, with no refetch of the list', asy
   expect(screen.getAllByRole('img', { name: 'planner to recon' })).toHaveLength(2);
 });
 
-// Bug: a flow message animates the wrong line or the wrong way, so the chart shows the task
-// going up or the debrief going down. Tier: Medium (the Running view's live feed, socket).
-test('a flow message travels the right line: the task down in the delegate colour, the debrief up in green', async () => {
+test('Medium: a flow message travels the right line: the task down in the delegate colour, the debrief up in green (bug: a flow message animates the wrong line or the wrong way, so the chart shows the task going up or the debrief going down)', async () => {
   const { server } = await openRunning();
 
   await server.socket.open();
@@ -92,9 +87,7 @@ test('a flow message travels the right line: the task down in the delegate colou
   expect(screen.getByRole('img', { name: 'debrief, recon to planner' })).toBeDefined();
 });
 
-// Bug: a click on a node picks the wrong session, or offers no way to its conversation, so the
-// chart cannot lead to what an agent said. Tier: Medium (the Running view's side panel).
-test('a click picks the session and offers its conversation on the Sessions page, an observer one as observing', async () => {
+test('Medium: a click picks the session and offers its conversation on the Sessions page, an observer one as observing (bug: a click on a node picks the wrong session, or offers no way to its conversation, so the chart cannot lead to what an agent said)', async () => {
   const { server } = await openRunning();
 
   const node = screen.getByRole('button', { name: /^recon, Running$/ });
@@ -130,10 +123,7 @@ test('a click picks the session and offers its conversation on the Sessions page
   expect(screen.getByText('observer')).toBeDefined();
 });
 
-// Bug: a session with no project that started the lead is left off the top of its tree, or a run
-// with no project anywhere is left off the chart altogether (seen live). Tier: Medium (the Running
-// view's tree building from pushed rows).
-test('sessions with no project are nodes of their tree, above the lead or on their own', async () => {
+test('Medium: sessions with no project are nodes of their tree, above the lead or on their own (bug: a session with no project that started the lead is left off the top of its tree, or a run with no project anywhere is left off the chart altogether (seen live))', async () => {
   const { server } = await openRunning();
   await server.socket.open();
 

@@ -139,13 +139,7 @@ const makeRig = (): Rig => {
   };
 };
 
-// Medium tier (card #239's user flow), the network mocked at the HTTP boundary. Catches: Start that
-// sends the wrong agent or project, or leaves the button as it was once a session runs; the running
-// button that does not open the session; a proposal that does not reach the Inbox as one item
-// listing each archive, merge and narrowing; Approve that sends the wrong call or does not show the
-// decision; an approval's 409 that does not name the notes that changed or leaves them unchanged
-// claims; Reject that does not open the chat with the cleanup session.
-test('the owner starts a cleanup, reads the proposal in the Inbox, is refused once, approves, and rejects another', async () => {
+test("Medium: the owner starts a cleanup, reads the proposal in the Inbox, is refused once, approves, and rejects another (bug: Start that sends the wrong agent or project, or leaves the button as it was once a session runs; the running button that does not open the session; a proposal that does not reach the Inbox as one item listing each archive, merge and narrowing; Approve that sends the wrong call or does not show the decision; an approval's 409 that does not name the notes that changed or leaves them unchanged claims; Reject that does not open the chat with the cleanup session)", async () => {
   const rig = makeRig();
   await startFromBanner(rig);
   const detail = await readProposal(rig);
@@ -156,10 +150,7 @@ test('the owner starts a cleanup, reads the proposal in the Inbox, is refused on
   await rejectToChat(rig);
 });
 
-// Bug: after a reload the page does not know a session runs, and the second press starts another
-// one, or does nothing; the hub's `alreadyRunning` answer must open the session it names. Tier:
-// Medium.
-test('pressing Start while the hub already runs one opens that session', async () => {
+test("Medium: pressing Start while the hub already runs one opens that session (bug: after a reload the page does not know a session runs, and the second press starts another one, or does nothing; the hub's `alreadyRunning` answer must open the session it names)", async () => {
   const { user, hub } = makeRig();
   const running = hub.startRunning();
   render(<CleanupHarness transport={hub.transport} path="/notes" />);
@@ -167,11 +158,7 @@ test('pressing Start while the hub already runs one opens that session', async (
   expect(await screen.findByText(`Chat with session ${running.sessionId}`)).toBeDefined();
 });
 
-// Bug (shipped, fcb0eab): after a socket gap the page kept showing "Cleanup session running" for a
-// session whose end the socket missed, and no read clears it. Every open, the first included (a
-// session can end before the first socket opens), must forget the held sessions. Tier: Medium (live
-// sync of the Inbox and Notes banner).
-test('every socket open forgets the sessions held as running, the first and one after a gap', () => {
+test('Medium: every socket open forgets the sessions held as running, the first and one after a gap (bug: shipped, fcb0eab: after a socket gap the page kept showing "Cleanup session running" for a session whose end the socket missed, and no read clears it. Every open, the first included (a session can end before the first socket opens), must forget the held sessions)', () => {
   const sockets: Array<SocketLike> = [];
   const retries: Array<() => void> = [];
   const realSetTimeout = globalThis.setTimeout;

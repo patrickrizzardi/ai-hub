@@ -47,10 +47,7 @@ const storefrontHub = (): ReturnType<typeof fakeSecretsServer> =>
     (library) => library.projects.push(storefront),
   );
 
-// Bug: a variable that follows a service is missing from the project's list, is listed with the
-// attachment's own six variables, or looks like a typed secret (Replace, an expiry, a value to
-// type). Tier: Medium (the Secrets page's service variable list, through the real HTTP calls).
-test("a variable from a service is listed read-only with its source, ahead of the typed ones, without the attachment's own variables", async () => {
+test("Medium: a variable from a service is listed read-only with its source, ahead of the typed ones, without the attachment's own variables (bug: a variable that follows a service is missing from the project's list, is listed with the attachment's own six variables, or looks like a typed secret (Replace, an expiry, a value to type))", async () => {
   const server = storefrontHub();
   render(<SecretsHarness transport={server.transport} />);
 
@@ -84,9 +81,7 @@ const openFromService = async (user: ReturnType<typeof userEvent.setup>): Promis
   return add;
 };
 
-// Bug: the dialog's "From a service" previews another database than the one picked, or shows a
-// password's value. Tier: Medium (the secret dialog's service pick, through the real HTTP calls).
-test('a value from a service is picked and previewed, and a password is never shown', async () => {
+test('Medium: a value from a service is picked and previewed, and a password is never shown (bug: the dialog\'s "From a service" previews another database than the one picked, or shows a password\'s value)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = storefrontHub();
   render(<SecretsHarness transport={server.transport} />);
@@ -109,14 +104,7 @@ test('a value from a service is picked and previewed, and a password is never sh
   expect(within(add).queryByRole('combobox', { name: 'Of database' })).toBeNull();
 });
 
-// Bug: the dialog's "From a service" sends something other than the attachment, value and database
-// picked (a typed secret with no value; the attachment's first database for a variable the owner
-// pointed at its test database, so the agent's suite runs against the main one; a pick lost when the
-// value goes to Password and back), refuses a name the attachment already has with no message at the
-// name, or leaves the new variable out of the list until a reload, or its Edit opens the
-// typed-secret editor, or opens the attachment somewhere other than the variable clicked. Tier:
-// Medium (the secret dialog's service save, through the real HTTP calls).
-test('a value from a service is saved to its attachment, listed with its source, and its Edit opens on it', async () => {
+test("Medium: a value from a service is saved to its attachment, listed with its source, and its Edit opens on it (bug: the dialog's \"From a service\" sends something other than the attachment, value and database picked (a typed secret with no value; the attachment's first database for a variable the owner pointed at its test database, so the agent's suite runs against the main one; a pick lost when the value goes to Password and back), refuses a name the attachment already has with no message at the name, or leaves the new variable out of the list until a reload, or its Edit opens the typed-secret editor, or opens the attachment somewhere other than the variable clicked)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = storefrontHub();
   render(<SecretsHarness transport={server.transport} />);

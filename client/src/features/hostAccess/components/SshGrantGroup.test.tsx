@@ -102,8 +102,7 @@ const renderGroup = (transport: Transport): void => {
   );
 };
 
-// Bug: the tick sends only { until } and the hub answers 400 for a missing level; or a flip drops the timer, loses "no limit" or a card timer, or does not show the level the hub answered; or a card timer is not sent or its refusal is hidden. Tier: Medium (user flow over PUT /agents/:id/ssh-access).
-test('ticking grants observe, a flip sends the other level with the timer kept, and a card timer is picked, kept on a flip and refused in place', async () => {
+test('Medium: ticking grants observe, a flip sends the other level with the timer kept, and a card timer is picked, kept on a flip and refused in place (bug: the tick sends only { until } and the hub answers 400 for a missing level; or a flip drops the timer, loses "no limit" or a card timer, or does not show the level the hub answered; or a card timer is not sent or its refusal is hidden)', async () => {
   const { transport, puts } = sshHub();
   const user = userEvent.setup();
   renderGroup(transport);

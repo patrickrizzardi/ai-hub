@@ -33,11 +33,7 @@ const entryNamed = (attachment: AttachmentView, envName: string): number => {
   return found.id;
 };
 
-// Tier: High (it builds the request that drops a database and what the owner is told before it).
-// Bug: the edit sends a rename whose name did not change (a needless write and a refusal for the
-// name's own duplicate), sends a database for a variable that carries none, or leaves out what the
-// owner removed.
-test('the request holds only what the draft changed', () => {
+test("High: the request holds only what the draft changed (bug: the edit sends a rename whose name did not change (a needless write and a refusal for the name's own duplicate), sends a database for a variable that carries none, or leaves out what the owner removed)", () => {
   const attachment = attached();
   const host = entryNamed(attachment, 'DB_HOST');
   const unchanged: EditDraft = { ...emptyDraft, renames: { [host]: 'DB_HOST' } };
@@ -71,10 +67,6 @@ test('the request holds only what the draft changed', () => {
   expect(built.renamed).toEqual([host]);
 });
 
-// Tier: High (it decides whether Save may drop a database).
-// Bug: a database is dropped while a variable still carries it (the hub refuses it, after the
-// owner waited), a variable the same edit removes still blocks it, or a renamed one is named by its
-// old name.
 const extra = (attachment: AttachmentView): number => entryNamed(attachment, 'TEST_DATABASE_URL');
 const carrierCases: Array<{
   when: string;
@@ -126,7 +118,7 @@ const carrierCases: Array<{
   },
 ];
 test.each(carrierCases)(
-  'the carriers of a database when $when are $expected',
+  'High: the carriers of a database when $when are $expected (bug: a database is dropped while a variable still carries it (the hub refuses it, after the owner waited), a variable the same edit removes still blocks it, or a renamed one is named by its old name)',
   ({ draft, expected }) => {
     const attachment = attached();
     expect(carriersOf(attachment, draft(attachment), 'shop_test')).toEqual(expected);
@@ -142,9 +134,6 @@ test('the carried line says it in the singular and the plural', () => {
   );
 });
 
-// Tier: Medium (the value the dialogs preview before anything is saved).
-// Bug: the preview of a variable pointed at another database still reads the first one's name, the
-// session suffix is lost, or the password shows a value.
 test.each([
   {
     carries: 'url',
@@ -164,7 +153,7 @@ test.each([
   { carries: 'adminUser', database: 'no database', scope: 'project', expected: 'postgres' },
   { carries: 'adminPassword', database: 'no database', scope: 'project', expected: 'no value' },
 ] as const)(
-  'a $carries variable of $database in a $scope attachment reads $expected',
+  "Medium: a $carries variable of $database in a $scope attachment reads $expected (bug: the preview of a variable pointed at another database still reads the first one's name, the session suffix is lost, or the password shows a value)",
   ({ carries, database, scope, expected }) => {
     // the titles read the words; the call takes the null they stand for
     const asked = database === 'no database' ? null : database;
@@ -209,10 +198,7 @@ test('a service with no database adds no database or password-less kinds that it
   ]);
 });
 
-// Tier: High (it puts the hub's refusal at the control that caused it).
-// Bug: a refusal's path is read against the wrong list: a blank database row or a skipped rename
-// shifts the index, and the message lands on a different variable or database than it names.
-test('a refusal path lands on the control it came from, after blank rows are skipped', () => {
+test("High: a refusal path lands on the control it came from, after blank rows are skipped (bug: a refusal's path is read against the wrong list: a blank database row or a skipped rename shifts the index, and the message lands on a different variable or database than it names)", () => {
   const attachment = attached();
   const host = entryNamed(attachment, 'DB_HOST');
   const port = entryNamed(attachment, 'DB_PORT');

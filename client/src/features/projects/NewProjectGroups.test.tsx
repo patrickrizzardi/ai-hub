@@ -50,11 +50,7 @@ const createLocal = async (
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 };
 
-// Medium tier (authorization: who may launch in the project). Catches: a group box that does not
-// link its group, members left clickable under a linked group (the click would stack a direct link
-// the group already gives), an agent ticked directly losing that tick while its group is linked
-// (unlinking would then drop its project), and a create that never sends the group link.
-test('linking a group locks its members, keeps a direct tick under the lock, and is sent with the create', async () => {
+test('Medium: linking a group locks its members, keeps a direct tick under the lock, and is sent with the create (bug: a group box that does not link its group, members left clickable under a linked group (the click would stack a direct link the group already gives), an agent ticked directly losing that tick while its group is linked (unlinking would then drop its project), and a create that never sends the group link)', async () => {
   const server = engineeringServer();
   const user = userEvent.setup();
   render(<ProjectsHarness transport={server.transport} />);
@@ -102,9 +98,7 @@ test('linking a group locks its members, keeps a direct tick under the lock, and
   ]);
 });
 
-// Medium tier. Catches: a refused group link that is reported as the agents being left out, or whose
-// retry sends the agents' attach (already done) again instead of only the group's.
-test('a refused group link names the group and the retry sends only the group link', async () => {
+test("Medium: a refused group link names the group and the retry sends only the group link (bug: a refused group link that is reported as the agents being left out, or whose retry sends the agents' attach (already done) again instead of only the group's)", async () => {
   const server = engineeringServer();
   server.failNext('PUT', '/org/groups/projects', 409, {
     error: 'the chart is being edited elsewhere',

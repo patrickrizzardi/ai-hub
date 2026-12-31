@@ -13,10 +13,7 @@ afterEach(() => {
 
 const path = '.claude/rules/branching.md';
 
-// Bug: Chief approves a "Rule sync conflict" with only the one-line reason in front of him; or the
-// diff reads the wrong way round, or a side deleted in the repository or the hub is shown as the
-// text "null" or not said; or the layout toggle does nothing; or a decided conflict keeps its diff. Tier: Medium (the Inbox's conflict flow).
-test('a conflict card shows the repository version against the hub version, in either layout', async () => {
+test('Medium: a conflict card shows the repository version against the hub version, in either layout (bug: Chief approves a "Rule sync conflict" with only the one-line reason in front of him; or the diff reads the wrong way round, or a side deleted in the repository or the hub is shown as the text "null" or not said; or the layout toggle does nothing; or a decided conflict keeps its diff)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer(
     [],
@@ -73,10 +70,7 @@ test('a conflict card shows the repository version against the hub version, in e
   expect(within(detail).queryByRole('heading', { name: /repository version/ })).toBeNull();
 });
 
-// Bug: the conflicts read fails and the pane silently shows nothing, so Chief judges on the reason
-// alone without knowing there was more; or an ordinary approval card grows a diff section or an
-// error, or asks the hub for conflicts at all. Tier: Medium (the Inbox's conflict flow, error state).
-test('a failed read says so on the conflict card, and an ordinary card is left as it was', async () => {
+test('Medium: a failed read says so on the conflict card, and an ordinary card is left as it was (bug: the conflicts read fails and the pane silently shows nothing, so Chief judges on the reason alone without knowing there was more; or an ordinary approval card grows a diff section or an error, or asks the hub for conflicts at all)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([], [conflictTask(), waitingCard(), ruleSyncTask()]);
   server.ruleSync.conflictsRefusal = 'The rule sync store is down.';
@@ -98,10 +92,7 @@ test('a failed read says so on the conflict card, and an ordinary card is left a
   await waitFor(() => expect(server.reads('/rule-sync/conflicts')).toBe(1));
 });
 
-// Bug: a conflict card arrives while another is held in the Inbox, and until its own read lands the
-// pane shows neither a diff nor a loading line, so it reads as an ordinary card Chief can approve
-// unseen. Tier: Medium (the Inbox's conflict flow, loading state).
-test('a conflict card that arrives while the list is held shows a loading line until its diff lands', async () => {
+test('Medium: a conflict card that arrives while the list is held shows a loading line until its diff lands (bug: a conflict card arrives while another is held in the Inbox, and until its own read lands the pane shows neither a diff nor a loading line, so it reads as an ordinary card Chief can approve unseen)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([], [conflictTask()]);
   server.ruleSync.conflicts.set(901, {

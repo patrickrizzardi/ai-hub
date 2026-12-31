@@ -2,8 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { landingWords, readLanding } from './connectLanding';
 
-// Bug: a made-up query (a bad code, a text id) is trusted as the hub's answer.
-test('the callback’s query is read, and anything else is ignored', () => {
+test("High: the callback’s query is read, and anything else is ignored (bug: a made-up query (a bad code, a text id) is trusted as the hub's answer)", () => {
   expect(readLanding(new URLSearchParams('oauth=connected&server=7'))).toEqual({
     ok: true,
     serverId: 7,

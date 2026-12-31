@@ -18,8 +18,7 @@ const cellsOf = (row: HTMLElement): { inForce: HTMLElement; source: HTMLElement 
   return { inForce, source };
 };
 
-// Bug: a save sends every setting instead of the one edited (overwriting the others), or the row shows the new value before Save or keeps the old value and source after it until a reload, or Use default does not send null so the stored value stays. Tier: Medium (the one user flow of the settings page).
-test('an edit changes nothing until Save, then saves only that setting with no refetch, and Use default clears it', async () => {
+test('Medium: an edit changes nothing until Save, then saves only that setting with no refetch, and Use default clears it (bug: a save sends every setting instead of the one edited (overwriting the others), or the row shows the new value before Save or keeps the old value and source after it until a reload, or Use default does not send null so the stored value stays)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSettingsServer();
   render(<SettingsHarness transport={server.transport} />);
@@ -61,8 +60,7 @@ test('an edit changes nothing until Save, then saves only that setting with no r
   expect(gets(server)).toBe(1);
 });
 
-// Bug: a value the hub refuses (out of bounds) shows no reason, or the editor closes or snaps back so the owner cannot see or fix what they typed, or the row already shows the refused value as in force. Tier: Medium (the one refusal a caller handles differently).
-test("a refused value shows the hub's reason at the field, keeps what was typed and leaves the old value in force", async () => {
+test("Medium: a refused value shows the hub's reason at the field, keeps what was typed and leaves the old value in force (bug: a value the hub refuses (out of bounds) shows no reason, or the editor closes or snaps back so the owner cannot see or fix what they typed, or the row already shows the refused value as in force)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSettingsServer();
   render(<SettingsHarness transport={server.transport} />);
@@ -86,8 +84,7 @@ test("a refused value shows the hub's reason at the field, keeps what was typed 
   expect(within(row).getByRole('button', { name: 'Cancel' })).toBeDefined();
 });
 
-// Bug: Max turns is missing from the page or accepts a number outside 1 to 200 without the hub's reason, or its refusal closes the editor. Tier: Medium (a user flow with a refusal).
-test('Max turns shows its default 50 and a number out of range is refused at the field with the hub reason', async () => {
+test("Medium: Max turns shows its default 50 and a number out of range is refused at the field with the hub reason (bug: Max turns is missing from the page or accepts a number outside 1 to 200 without the hub's reason, or its refusal closes the editor)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSettingsServer();
   render(<SettingsHarness transport={server.transport} />);
@@ -117,8 +114,7 @@ test('Max turns shows its default 50 and a number out of range is refused at the
   expect(within(inForce).getByText('80')).toBeDefined();
 });
 
-// Bug: the refusal toggle saves on a click of On without Save, saves the wrong boolean, or the page counts omit it. Tier: Medium (a user flow that sets a hub-wide rule).
-test('the refuse-workers row is Off by default, picking On changes nothing until Save, and Save sends true', async () => {
+test('Medium: the refuse-workers row is Off by default, picking On changes nothing until Save, and Save sends true (bug: the refusal toggle saves on a click of On without Save, saves the wrong boolean, or the page counts omit it)', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeSettingsServer();
   render(<SettingsHarness transport={server.transport} />);

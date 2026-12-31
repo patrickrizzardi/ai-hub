@@ -54,11 +54,7 @@ const server = (): ReturnType<typeof fakeSecretsServer> =>
 
 const card = (name: string): HTMLElement => screen.getByRole('article', { name });
 
-// Bug: a project picked in the Combobox is not sent, or is sent without the ones already on the
-// account; an option hides which account the project runs on now; Make default does not send
-// makeDefault, or the old default keeps its badge (or the project it lost) until a reload because
-// the answer was not swapped in. Tier: Medium (the account dialog's save flow).
-test('the account dialog moves a project onto the account through the Combobox and makes it the default', async () => {
+test('Medium: the account dialog moves a project onto the account through the Combobox and makes it the default (bug: a project picked in the Combobox is not sent, or is sent without the ones already on the account; an option hides which account the project runs on now; Make default does not send makeDefault, or the old default keeps its badge (or the project it lost) until a reload because the answer was not swapped in)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = server();
   render(<SecretsHarness transport={hub.transport} />);
@@ -91,12 +87,7 @@ test('the account dialog moves a project onto the account through the Combobox a
   expect(hub.sent('GET', '/accounts')).toHaveLength(1);
 });
 
-// Bug: Remove token deletes the account or leaves the token, its confirm hides who is on the
-// account right now, the card keeps showing a sealed token afterwards, or a delete the hub refuses
-// closes the dialog without its reasons. Tier: Medium (the account's token and delete flows;
-// DELETE /accounts/:id/token is mocked here to the contract server/transport/http/accounts.ts
-// documents).
-test('removing the token keeps the account as needing one, and a refused delete shows the reasons', async () => {
+test('Medium: removing the token keeps the account as needing one, and a refused delete shows the reasons (bug: Remove token deletes the account or leaves the token, its confirm hides who is on the account right now, the card keeps showing a sealed token afterwards, or a delete the hub refuses closes the dialog without its reasons)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = server();
   const reason =
@@ -145,11 +136,7 @@ test('removing the token keeps the account as needing one, and a refused delete 
   expect(within(required).getByRole('button', { name: 'Add token' })).toBeDefined();
 });
 
-// Bug: Test asks about the saved token while a new one is being typed, so the old answer reads as a
-// verdict on the new one; a token typed and then hidden is still sent; a replaced token is still in
-// the box when the dialog opens again; or a Save sends fields that did not change. Tier: Medium
-// (the account dialog's token flow; the token is the secret that carries money).
-test('a new token is sent only while its field shows, and Test waits for it to be saved', async () => {
+test('Medium: a new token is sent only while its field shows, and Test waits for it to be saved (bug: Test asks about the saved token while a new one is being typed, so the old answer reads as a verdict on the new one; a token typed and then hidden is still sent; a replaced token is still in the box when the dialog opens again; or a Save sends fields that did not change)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = server();
   render(<SecretsHarness transport={hub.transport} />);
@@ -193,11 +180,7 @@ test('a new token is sent only while its field shows, and Test waits for it to b
   expect(document.body.textContent).not.toContain('sk-ant-oat01');
 });
 
-// Bug: a new account is saved without the token typed for it, or the Add dialog opens again with it
-// still in the box; a delete the hub accepts leaves the card until a reload; or, while the sessions
-// cannot be read, the dialog and the remove-token confirm claim "None running". Tier: Medium (the
-// account's create and delete flows, and the one state that must not claim an empty list).
-test('an account is added with its token, deleted without a reload, and no dialog claims none are running while the sessions cannot be read', async () => {
+test('Medium: an account is added with its token, deleted without a reload, and no dialog claims none are running while the sessions cannot be read (bug: a new account is saved without the token typed for it, or the Add dialog opens again with it still in the box; a delete the hub accepts leaves the card until a reload; or, while the sessions cannot be read, the dialog and the remove-token confirm claim "None running")', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = server();
   hub.failNext('GET', '/sessions', 500, { error: 'The hub could not list sessions' });
@@ -244,10 +227,7 @@ test('an account is added with its token, deleted without a reload, and no dialo
   expect(hub.sent('GET', '/accounts')).toHaveLength(1);
 });
 
-// Bug: a push that moves a project onto the account while its dialog is open makes a rename-only
-// Save send the old project list, which takes the project off again. Tier: High (a write that moves
-// projects between the accounts that decide which token every session runs on).
-test('a rename-only save sends no project list, even after a push moved one onto the account', async () => {
+test('High: a rename-only save sends no project list, even after a push moved one onto the account (bug: a push that moves a project onto the account while its dialog is open makes a rename-only Save send the old project list, which takes the project off again)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = server();
   render(<SecretsHarness transport={hub.transport} />);
@@ -269,10 +249,7 @@ test('a rename-only save sends no project list, even after a push moved one onto
   expect(hub.sent('PATCH', '/accounts/2')).toEqual([{ name: 'Claude · Lab' }]);
 });
 
-// Bug: while a token is being removed the dialog can still be saved, cancelled or deleted from, so
-// two writes race on one account. Tier: Medium (the account dialog's removal, a write that stops
-// every session on the account).
-test('while a token is being removed the dialog holds Cancel, Save and Delete', async () => {
+test('Medium: while a token is being removed the dialog holds Cancel, Save and Delete (bug: while a token is being removed the dialog can still be saved, cancelled or deleted from, so two writes race on one account)', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = server();
   render(<SecretsHarness transport={hub.transport} />);

@@ -18,9 +18,6 @@ const status = (over: Partial<WorktreePublishView>): WorktreePublishView => ({
   ...over,
 });
 
-// High tier (the state table of the git group). Catches: two solid buttons at once, Push offered
-// with nothing to push, Open PR offered for a branch GitHub does not hold at HEAD or that has a
-// pull request already.
 test.each<[string, WorktreePublishView, number, PublishLine]>([
   [
     'commits waiting and files uncommitted: Push is secondary',
@@ -64,9 +61,12 @@ test.each<[string, WorktreePublishView, number, PublishLine]>([
     0,
     { status: { kind: 'nothingToPush' }, action: null, solid: false },
   ],
-])('%s', (_name, publish, uncommitted, expected) => {
-  expect(publishLine(publish, uncommitted)).toEqual(expected);
-});
+])(
+  'High: %s (bug: two solid buttons at once, Push offered with nothing to push, Open PR offered for a branch GitHub does not hold at HEAD or that has a pull request already)',
+  (_name, publish, uncommitted, expected) => {
+    expect(publishLine(publish, uncommitted)).toEqual(expected);
+  },
+);
 
 test('a pull request goes into the base, or the default branch too when they differ', () => {
   expect(pullTargets('dev', 'main')).toEqual(['dev', 'main']);

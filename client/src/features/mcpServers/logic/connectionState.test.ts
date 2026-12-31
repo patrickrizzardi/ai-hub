@@ -40,8 +40,7 @@ const failedResult = {
 const okResult = { at: '2026-12-02T14:42:00.000Z', ok: true, reason: null, detail: null };
 const idle = { disconnect: false, waitEnded: null, landedFailure: false, now: NOW } as const;
 
-// Bug: a failed callback lands on a connected server's dialog, which says Connected and hides it.
-test('a dialog opened by a failed callback shows the failure over a working sign-in', () => {
+test("High: a dialog opened by a failed callback shows the failure over a working sign-in (bug: a failed callback lands on a connected server's dialog, which says Connected and hides it)", () => {
   const working = server({ auth: 'oauth', oauthConnectResult: failedResult });
   expect(connectionOf({ ...idle, server: working, attempt: null }).kind).toBe('connected');
   expect(connectionOf({ ...idle, server: working, attempt: null, landedFailure: true })).toEqual({
@@ -55,8 +54,7 @@ test('a dialog opened by a failed callback shows the failure over a working sign
   ).toBe('connected');
 });
 
-// Bug: the row says Connected for an unfinished Connect, or Waiting after the hub pushed its result.
-test('a Connect this dialog started waits until the server holds a newer result', () => {
+test('High: a Connect this dialog started waits until the server holds a newer result (bug: the row says Connected for an unfinished Connect, or Waiting after the hub pushed its result)', () => {
   const attempt = { resultAtStart: okResult.at, startedAt: NOW };
   const held = server({ auth: 'oauth', oauthConnectResult: okResult });
   expect(connectionOf({ ...idle, server: held, attempt }).kind).toBe('connecting');
@@ -73,8 +71,7 @@ test('a Connect this dialog started waits until the server holds a newer result'
   });
 });
 
-// Bug: a wait that ran out, or that the owner stopped, shows Waiting for ever.
-test('the wait ends as Failed on timeout and as the held state when stopped', () => {
+test('High: the wait ends as Failed on timeout and as the held state when stopped (bug: a wait that ran out, or that the owner stopped, shows Waiting for ever)', () => {
   const attempt = { resultAtStart: null, startedAt: NOW };
   expect(connectionOf({ ...idle, server: server(), attempt, waitEnded: 'timeout' })).toEqual({
     kind: 'failed',
@@ -86,8 +83,7 @@ test('the wait ends as Failed on timeout and as the held state when stopped', ()
   );
 });
 
-// Bug: an old failure hides a working sign-in, or a new one is hidden by it.
-test('an old failure shows only without a sign-in; this dialog’s own failure shows over one', () => {
+test('High: an old failure shows only without a sign-in; this dialog’s own failure shows over one (bug: an old failure hides a working sign-in, or a new one is hidden by it)', () => {
   const working = server({ auth: 'oauth', oauthConnectResult: failedResult });
   expect(connectionOf({ ...idle, server: working, attempt: null }).kind).toBe('connected');
   expect(
@@ -98,8 +94,7 @@ test('an old failure shows only without a sign-in; this dialog’s own failure s
   expect(connectionOf({ ...idle, server: working, attempt }).kind).toBe('failed');
 });
 
-// Bug: an access token that cannot be renewed reads Connected; one that can be renewed reads Expired.
-test('expired needs a past expiry and no renewal', () => {
+test('High: expired needs a past expiry and no renewal (bug: an access token that cannot be renewed reads Connected; one that can be renewed reads Expired)', () => {
   const past = '2026-11-30T09:12:00.000Z';
   const held = { auth: 'oauth' as const, oauthConnectResult: okResult };
   expect(
@@ -125,8 +120,7 @@ test('expired needs a past expiry and no renewal', () => {
   ).toBe('disconnecting');
 });
 
-// Bug: the card badge says "OAuth connected" for an expired or never-connected server.
-test('the card badge names the connection', () => {
+test('High: the card badge names the connection (bug: the card badge says "OAuth connected" for an expired or never-connected server)', () => {
   const held = { auth: 'oauth' as const };
   expect(authBadgeOf(server({ ...held }), NOW)).toEqual({ tone: 'ok', label: 'OAuth connected' });
   expect(

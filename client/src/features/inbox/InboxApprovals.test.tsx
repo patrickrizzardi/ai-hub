@@ -7,12 +7,7 @@ import { agentUpdate, fakeInboxServer, InboxHarness } from './testServer';
 
 afterEach(cleanup);
 
-// Bug: a card blocked on the owner never reaches the Inbox, or rejecting it sends no note (the agent
-// is told nothing) or a bare rejection, or answering it disturbs the library change listed beside
-// it, which must stay decidable. Tier: Medium (the Inbox's Approvals flow, beside the live
-// library-change flow). Lessons are not the Inbox's: an approved lesson the hub holds shows no row and no
-// filter chip (the Lessons page has every owner move), so the count and the list stay the two items.
-test('the owner rejects a waiting card with a note while a library change stays listed and decidable', async () => {
+test("Medium: the owner rejects a waiting card with a note while a library change stays listed and decidable (bug: a card blocked on the owner never reaches the Inbox, or rejecting it sends no note (the agent is told nothing) or a bare rejection, or answering it disturbs the library change listed beside it, which must stay decidable. Lessons are not the Inbox's: an approved lesson the hub holds shows no row and no filter chip (the Lessons page has every owner move), so the count and the list stay the two items)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([agentUpdate()], [waitingCard()], [approvedLesson()]);
   render(<InboxHarness transport={server.transport} />);
@@ -60,12 +55,7 @@ test('the owner rejects a waiting card with a note while a library change stays 
   expect(await within(detail).findByText('Agent Doc Reviewer is updated.')).toBeDefined();
 });
 
-// Bug: an approval is sent from a card the agent changed since the owner opened it and the owner is
-// never told, or a refused one (an open dependency) shows no reason, or the fresh card is not swapped
-// in so the owner decides on the old question; a card that starts waiting while the page is open
-// never appears; or an agent's markdown request shows as one wall of text with its raw `**` marks.
-// Tier: Medium (the Inbox's Approvals error states and live updates).
-test('a refused approval shows its message and the fresh card, and a card that starts waiting appears', async () => {
+test("Medium: a refused approval shows its message and the fresh card, and a card that starts waiting appears (bug: an approval is sent from a card the agent changed since the owner opened it and the owner is never told, or a refused one (an open dependency) shows no reason, or the fresh card is not swapped in so the owner decides on the old question; a card that starts waiting while the page is open never appears; or an agent's markdown request shows as one wall of text with its raw `**` marks)", async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([], [waitingCard()]);
   render(<InboxHarness transport={server.transport} />);

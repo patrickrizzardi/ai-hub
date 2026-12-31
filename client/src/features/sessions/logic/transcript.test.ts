@@ -49,8 +49,7 @@ const stored = [
   message(3, 'user', 'Report in', '2026-10-30T12:01:00Z', { fromHub: true, from: { kind: 'hub' } }),
 ];
 
-// Bug: every stored answer block renders as a full final answer, or the closing block is demoted to narration, or a hub report reads as something you typed. Tier: High (the transcript's interim-versus-final rule).
-test('the last block of a turn is its answer, earlier blocks narration, a hub report says so', () => {
+test('High: the last block of a turn is its answer, earlier blocks narration, a hub report says so (bug: every stored answer block renders as a full final answer, or the closing block is demoted to narration, or a hub report reads as something you typed)', () => {
   const entries = assembleTranscript({
     messages: stored,
     live: emptyLive,
@@ -62,8 +61,7 @@ test('the last block of a turn is its answer, earlier blocks narration, a hub re
   expect(shape(entries)).toEqual(['user:You', ['interim', 'final'], 'user:Hub']);
 });
 
-// Bug: a dispatch card lands at the bottom of the chat after a reload instead of where the dispatch happened. Tier: High (placement by creation time; the transcript has no dispatch events).
-test('a card with no live dispatch sits after the stored message written before its session', () => {
+test('High: a card with no live dispatch sits after the stored message written before its session (bug: a dispatch card lands at the bottom of the chat after a reload instead of where the dispatch happened)', () => {
   const entries = assembleTranscript({
     messages: stored,
     live: emptyLive,
@@ -79,8 +77,7 @@ test('a card with no live dispatch sits after the stored message written before 
   ).toEqual(['c1', 'c2']);
 });
 
-// Bug: a stop notice kept past the reload floats to the bottom, below messages from later turns. Tier: High (anchored live items slot between stored messages). B: the turn still streaming has no answer yet, so its text is narration.
-test('a kept notice sits before the message at its anchor, and the streaming block is narration', () => {
+test('High: a kept notice sits before the message at its anchor, and the streaming block is narration (bug: a stop notice kept past the reload floats to the bottom, below messages from later turns. B: the turn still streaming has no answer yet, so its text is narration)', () => {
   const live: LiveSession = {
     ...emptyLive,
     open: true,
@@ -132,8 +129,7 @@ const outcome = (index: number, id: string, childSessionId?: string): Transcript
   ...(childSessionId === undefined ? {} : { childSessionId }),
 });
 
-// Bug: a result stored on a later page than its call leaves the call "running" for good, or a dispatch call renders as a plain row beside a second, time-placed card for its session. Tier: High (pairing by id and card linking; the transcript is paged).
-test('a result pairs with its call across the entries held, and a dispatch result becomes its session card', () => {
+test('High: a result pairs with its call across the entries held, and a dispatch result becomes its session card (bug: a result stored on a later page than its call leaves the call "running" for good, or a dispatch call renders as a plain row beside a second, time-placed card for its session)', () => {
   const entries = assembleTranscript({
     messages: [
       message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
@@ -160,8 +156,7 @@ test('a result pairs with its call across the entries held, and a dispatch resul
   });
 });
 
-// Bug: a message from another agent is labelled with a guess (the dispatcher) instead of the sender the transcript names, or by the bare name, which does not say it is a message. Tier: High (the sender label is read from `from`).
-test('a user message is labelled by its sender: you, the hub, or a message from the sending session', () => {
+test('High: a user message is labelled by its sender: you, the hub, or a message from the sending session (bug: a message from another agent is labelled with a guess (the dispatcher) instead of the sender the transcript names, or by the bare name, which does not say it is a message)', () => {
   const entries = assembleTranscript({
     messages: [
       message(0, 'user', 'a', '2026-10-30T12:00:00Z', { from: { kind: 'user' } }),
@@ -187,8 +182,7 @@ test('a user message is labelled by its sender: you, the hub, or a message from 
   ]);
 });
 
-// Bug: a session continued by a later dispatch gets a second card, or a turn's time and tokens land on another turn's answer. Tier: High (card linking by first call; stats bind to the answer they were measured for).
-test('a child session keeps one card, and turn figures go only to their own answer', () => {
+test("High: a child session keeps one card, and turn figures go only to their own answer (bug: a session continued by a later dispatch gets a second card, or a turn's time and tokens land on another turn's answer)", () => {
   const entries = assembleTranscript({
     messages: [
       message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
@@ -250,8 +244,7 @@ const streamed = (event: Record<string, unknown>, at: number): LiveAction => ({
   at,
 });
 
-// Bug: stored thinking is dropped from a reload or a finished agent's pane, gets a made-up time, or shows twice when the turn that streamed it is settled and the transcript re-read. Tier: High (the transcript's merge of stored and live entries).
-test('stored thinking is a thinking part with no time, and thinking seen live shows once after settle', () => {
+test("High: stored thinking is a thinking part with no time, and thinking seen live shows once after settle (bug: stored thinking is dropped from a reload or a finished agent's pane, gets a made-up time, or shows twice when the turn that streamed it is settled and the transcript re-read)", () => {
   const answered = [
     message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
     thought(1, 'Plan the split.'),
@@ -304,9 +297,7 @@ test('stored thinking is a thinking part with no time, and thinking seen live sh
   expect(shape(settled)).toEqual(['user:You', ['thinking', 'final']]);
 });
 
-// Bug: a forwarded image shows under its hub message only after the page reloads, since the live
-// message carries no images. Tier: Medium (assembly of live items with the session's images).
-test('a live hub message takes the forwarded images whose messageId is its id', () => {
+test('Medium: a live hub message takes the forwarded images whose messageId is its id (bug: a forwarded image shows under its hub message only after the page reloads, since the live message carries no images)', () => {
   const forward = {
     id: '11111111-1111-4111-8111-111111111111',
     sessionId: 's1',
@@ -352,7 +343,6 @@ test('a live hub message takes the forwarded images whose messageId is its id', 
   ]);
 });
 
-// Bug: after a reload of a finished turn, the answer shows as dim unformatted narration under its Thinking row when a card the page placed by time (a child session no dispatch call names, such as a consultant, a verifier or a continued session, created after the answer) lands after it, while the child is still running or once it has finished. Tier: High (which block of a turn is its answer).
 test.each([
   {
     name: 'a child no call names, created after the answer, still running',
@@ -369,24 +359,27 @@ test.each([
     childAt: '2026-10-30T11:00:00Z',
     expected: ['dispatch', 'thinking', 'tool', 'thinking', 'final'],
   },
-])('a time-placed card never takes the answer’s place: $name', ({ childAt, expected }) => {
-  const [turn] = assembleTranscript({
-    messages: [
-      message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
-      thought(1, 'Plan it.'),
-      call(2, 'c1'),
-      outcome(3, 'c1'),
-      { type: 'thinking', index: 4, text: 'Write it up.', timestamp: '2026-10-30T12:00:20Z' },
-      message(5, 'assistant', 'All **done**.', '2026-10-30T12:00:30Z'),
-    ],
-    live: emptyLive,
-    children: [child('kid', childAt)],
-    questions: [],
-    active: false,
-    senderName,
-  }).slice(1);
-  expect(turn?.kind === 'agent' && turn.parts.map((part) => part.kind)).toEqual([...expected]);
-});
+])(
+  'High: a time-placed card never takes the answer’s place: $name (bug: after a reload of a finished turn, the answer shows as dim unformatted narration under its Thinking row when a card the page placed by time (a child session no dispatch call names, such as a consultant, a verifier or a continued session, created after the answer) lands after it, while the child is still running or once it has finished)',
+  ({ childAt, expected }) => {
+    const [turn] = assembleTranscript({
+      messages: [
+        message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+        thought(1, 'Plan it.'),
+        call(2, 'c1'),
+        outcome(3, 'c1'),
+        { type: 'thinking', index: 4, text: 'Write it up.', timestamp: '2026-10-30T12:00:20Z' },
+        message(5, 'assistant', 'All **done**.', '2026-10-30T12:00:30Z'),
+      ],
+      live: emptyLive,
+      children: [child('kid', childAt)],
+      questions: [],
+      active: false,
+      senderName,
+    }).slice(1);
+    expect(turn?.kind === 'agent' && turn.parts.map((part) => part.kind)).toEqual([...expected]);
+  },
+);
 
 const hubCall = (index: number, id: string): TranscriptEntry => ({
   type: 'toolUse',
@@ -416,7 +409,6 @@ const partKinds = (messages: Array<TranscriptEntry>, live: LiveSession, active: 
   return turn?.kind === 'agent' ? turn.parts.map((part) => part.kind) : [];
 };
 
-// Bug: an answer that was formatted turns into dim plain narration under its Thinking row once the agent calls a tool after it in the same turn (a hub tool such as update_task), on a reload as well as live. Tier: High (which block of a turn is its answer).
 test.each([
   {
     name: 'a reload before the call is stored',
@@ -443,9 +435,12 @@ test.each([
     tail: [hubCall(3, 'u1'), outcome(4, 'u1'), answerWords(5, 'Done.')],
     expected: ['thinking', 'interim', 'tool', 'final'],
   },
-])('the turn’s last text stays its answer when calls follow it: $name', ({ tail, expected }) => {
-  expect(partKinds(hubTurn(tail), emptyLive, false)).toEqual([...expected]);
-});
+])(
+  'High: the turn’s last text stays its answer when calls follow it: $name (bug: an answer that was formatted turns into dim plain narration under its Thinking row once the agent calls a tool after it in the same turn (a hub tool such as update_task), on a reload as well as live)',
+  ({ tail, expected }) => {
+    expect(partKinds(hubTurn(tail), emptyLive, false)).toEqual([...expected]);
+  },
+);
 
 const turnEnd = streamed(
   {
@@ -462,8 +457,7 @@ const turnEnd = streamed(
   6_000,
 );
 
-// Bug: live, the text drawn as the answer flips to plain narration when a call or later text arrives, and the footer shows on a block that is not the answer. Tier: High (which block of a turn is its answer, over the socket's event order). B: nothing is the answer while the turn runs; the last text becomes it at turn end, and an earlier text never flips.
-test('live, no text switches while the turn runs, and the last text becomes the answer at its end', () => {
+test('High: live, no text switches while the turn runs, and the last text becomes the answer at its end (bug: live, the text drawn as the answer flips to plain narration when a call or later text arrives, and the footer shows on a block that is not the answer. B: nothing is the answer while the turn runs; the last text becomes it at turn end, and an earlier text never flips)', () => {
   const sent: LiveAction = {
     type: 'sent',
     sessionId: 's1',
@@ -503,8 +497,7 @@ test('live, no text switches while the turn runs, and the last text becomes the 
   expect(kindsAfter(4, true)).toEqual(['thinking', 'final', 'tool']);
 });
 
-// Bug: a turn's own call or a named dispatch card after its words must not hide them from being the answer when nothing follows. Tier: High (which block of a turn is its answer).
-test('words before a named dispatch card are the turn’s answer when no text follows', () => {
+test("High: words before a named dispatch card are the turn’s answer when no text follows (bug: a turn's own call or a named dispatch card after its words must not hide them from being the answer when nothing follows)", () => {
   expect(
     partKinds(
       [
@@ -527,7 +520,6 @@ const twoTurns = (tail: ReadonlyArray<TranscriptEntry>): Array<TranscriptEntry> 
   ...tail,
 ];
 
-// Bug: the answer is chosen from position alone, so a turn still running shows a formatted answer with a footer that then turns into narration, a reload of a running turn disagrees with the live view, or finishing a turn leaves it without an answer. Tier: High (the final-versus-narration choice, a reducer over the stored transcript, the live stream and whether the turn runs).
 test.each([
   {
     name: 'a reload of a running turn: all text is narration',
@@ -571,31 +563,35 @@ test.each([
     active: false,
     expected: ['thinking', 'final'],
   },
-])('the answer is chosen at turn end: $name', ({ messages, live, active, expected }) => {
-  expect(partKinds(messages, live, active)).toEqual([...expected]);
-});
+])(
+  'High: the answer is chosen at turn end: $name (bug: the answer is chosen from position alone, so a turn still running shows a formatted answer with a footer that then turns into narration, a reload of a running turn disagrees with the live view, or finishing a turn leaves it without an answer)',
+  ({ messages, live, active, expected }) => {
+    expect(partKinds(messages, live, active)).toEqual([...expected]);
+  },
+);
 
-// Bug: while the second turn runs, the first turn's closing text loses its answer and footer (only the running turn, the last, may go without one). Tier: High (the choice is per turn).
 test.each([
   { name: 'the second turn has written text', tail: [answerWords(4, 'Thinking **aloud**')] },
   { name: 'the second turn has only a call so far', tail: [hubCall(4, 'u1')] },
   { name: 'the second turn has nothing yet', tail: [] },
-])('an earlier turn keeps its answer while a later turn runs: $name', ({ tail }) => {
-  const entries = assembleTranscript({
-    messages: twoTurns(tail),
-    live: emptyLive,
-    children: [],
-    questions: [],
-    active: true,
-    senderName,
-  });
-  expect(shape(entries)[1]).toEqual(['interim', 'final']);
-  const second = shape(entries)[3];
-  expect(Array.isArray(second) && second.includes('final')).toBe(false);
-});
+])(
+  "High: an earlier turn keeps its answer while a later turn runs: $name (bug: while the second turn runs, the first turn's closing text loses its answer and footer (only the running turn, the last, may go without one))",
+  ({ tail }) => {
+    const entries = assembleTranscript({
+      messages: twoTurns(tail),
+      live: emptyLive,
+      children: [],
+      questions: [],
+      active: true,
+      senderName,
+    });
+    expect(shape(entries)[1]).toEqual(['interim', 'final']);
+    const second = shape(entries)[3];
+    expect(Array.isArray(second) && second.includes('final')).toBe(false);
+  },
+);
 
-// Bug: a turn's time and tokens are lost or land on the wrong text when the turn ends after its text was drawn as narration. Tier: High (stats bind to the answer they were measured for).
-test('live, the turn’s figures go to the answer once the turn has ended, and not before', () => {
+test("High: live, the turn’s figures go to the answer once the turn has ended, and not before (bug: a turn's time and tokens are lost or land on the wrong text when the turn ends after its text was drawn as narration)", () => {
   const sent: LiveAction = {
     type: 'sent',
     sessionId: 's1',
@@ -623,8 +619,7 @@ test('live, the turn’s figures go to the answer once the turn has ended, and n
   ]);
 });
 
-// Bug: an answer a run closed turns back into quoted narration while the agent resumes the same turn with a new call or text (no message of yours between), and stays narration once more text follows. Tier: High (which block of a turn is its answer, over runs the stored transcript cannot tell apart).
-test('live, an answer a finished run closed stays the answer when the agent resumes the turn', () => {
+test('High: live, an answer a finished run closed stays the answer when the agent resumes the turn (bug: an answer a run closed turns back into quoted narration while the agent resumes the same turn with a new call or text (no message of yours between), and stays narration once more text follows)', () => {
   const sent: LiveAction = {
     type: 'sent',
     sessionId: 's1',
@@ -681,8 +676,7 @@ test('live, an answer a finished run closed stays the answer when the agent resu
   ).toEqual(['interim', 'final', 'tool', 'interim']);
 });
 
-// Bug: the frame's streaming caret is missing, or it stays on text a call has already followed, or on an ended turn. Tier: Low (look), kept small: which block of a running turn is still being written.
-test('only the text a running turn is still writing is marked for the caret', () => {
+test("Low: only the text a running turn is still writing is marked for the caret (bug: the frame's streaming caret is missing, or it stays on text a call has already followed, or on an ended turn. , kept small: which block of a running turn is still being written)", () => {
   const written = (live: LiveSession, active: boolean): Array<boolean> =>
     assembleTranscript({
       messages: [message(0, 'user', 'Go', '2026-10-30T12:00:00Z')],
@@ -707,11 +701,7 @@ test('only the text a running turn is still writing is marked for the caret', ()
   expect(written({ ...typing, open: false, activity: null }, false)).toEqual([]);
 });
 
-// Bug: a file attached to a message this page did not send (one shown live from the socket, its file
-// announced by `fileAdded`) shows under its message only after a reload, since the live message
-// carries no files; or a file shows under another message. Tier: Medium (assembly of live items with
-// the session's files).
-test('a live message takes the session files whose messageId is its id, and its own files win', () => {
+test('Medium: a live message takes the session files whose messageId is its id, and its own files win (bug: a file attached to a message this page did not send (one shown live from the socket, its file announced by `fileAdded`) shows under its message only after a reload, since the live message carries no files; or a file shows under another message)', () => {
   const attached = sessionFile('88888888-8888-4888-8888-0000000000a1', { messageId: 'm-hub' });
   const own = sessionFile('88888888-8888-4888-8888-0000000000a2', { messageId: 'm-mine' });
   const elsewhere = sessionFile('88888888-8888-4888-8888-0000000000a3', { messageId: 'm-other' });
@@ -737,9 +727,7 @@ test('a live message takes the session files whose messageId is its id, and its 
   ).toEqual([[attached.id], [attached.id], []]);
 });
 
-// Bug: a file the agent shared (share_file) is dropped, shows inside a message, or shows twice (live
-// and stored). Tier: Medium (assembly of a stored file entry and a live fileAdded under its call).
-test('an agent-shared file shows as a files part right after its call, stored or live, never in a message', () => {
+test('Medium: an agent-shared file shows as a files part right after its call, stored or live, never in a message (bug: a file the agent shared (share_file) is dropped, shows inside a message, or shows twice (live and stored))', () => {
   const shared = sessionFile('88888888-8888-4888-8888-0000000000b1', {
     source: 'agent',
     path: '/tmp/report.pdf',
@@ -835,8 +823,7 @@ const openRowKeys = (
     },
   ).map((row) => row.key);
 
-// Bug: a hub-started turn's row changes key when its message moves from the live stream to the stored transcript (a stop settles it), so the row remounts, its open state is lost, and the jump arrow counts a "new" row that was already there. Tier: Medium (the key is what the stream's row identity, fold state and new-count stand on).
-test('a hub message keeps its row key from the live stream to the stored transcript', () => {
+test('Medium: a hub message keeps its row key from the live stream to the stored transcript (bug: a hub-started turn\'s row changes key when its message moves from the live stream to the stored transcript (a stop settles it), so the row remounts, its open state is lost, and the jump arrow counts a "new" row that was already there)', () => {
   const messageId = '22222222-2222-4222-8222-222222222222';
   const delivered = liveReducer(
     {},
@@ -881,8 +868,7 @@ test('a hub message keeps its row key from the live stream to the stored transcr
   expect(afterStop).toEqual(whileRunning);
 });
 
-// Bug: the parts and head of an open hub turn change keys when their blocks move from the live stream to the stored transcript (a stop settles it), so every inner row of the open turn remounts. Tier: Medium (the key is the stream's row identity).
-test('the rows inside an open hub turn keep their keys from the live stream to the stored transcript', () => {
+test('Medium: the rows inside an open hub turn keep their keys from the live stream to the stored transcript (bug: the parts and head of an open hub turn change keys when their blocks move from the live stream to the stored transcript (a stop settles it), so every inner row of the open turn remounts)', () => {
   const messageId = '33333333-3333-4333-8333-333333333333';
   const live = liveAfter(
     streamed(
@@ -931,7 +917,6 @@ test('the rows inside an open hub turn keep their keys from the live stream to t
   expect(afterStop).toEqual(whileRunning);
 });
 
-// Bug: a hub message the CLI began as a turn of its own after the run's result (a message pushed in the turn's last moments) folds into the running turn live but is stored as a turn start, so a reload splits it into its own hub turn. Tier: Medium (the grouping a hub turn's collapsed row stands on).
 test.each([
   { name: 'taken in at a tool boundary', startsTurn: false, kinds: ['owner'] as Array<string> },
   {
@@ -939,48 +924,50 @@ test.each([
     startsTurn: true,
     kinds: ['owner', 'hub'] as Array<string>,
   },
-])('a hub message groups the same live and after a reload: $name', ({ startsTurn, kinds }) => {
-  const messageId = '44444444-4444-4444-8444-444444444444';
-  const live = liveAfter(
-    streamed({ type: 'answer', block: 0, text: 'Working on it' }, 1_000),
-    streamed(
-      {
-        type: 'messageDelivered',
-        id: messageId,
-        text: 'CI finished on PR 4',
+])(
+  "Medium: a hub message groups the same live and after a reload: $name (bug: a hub message the CLI began as a turn of its own after the run's result (a message pushed in the turn's last moments) folds into the running turn live but is stored as a turn start, so a reload splits it into its own hub turn)",
+  ({ startsTurn, kinds }) => {
+    const messageId = '44444444-4444-4444-8444-444444444444';
+    const live = liveAfter(
+      streamed({ type: 'answer', block: 0, text: 'Working on it' }, 1_000),
+      streamed(
+        {
+          type: 'messageDelivered',
+          id: messageId,
+          text: 'CI finished on PR 4',
+          from: { kind: 'hub' },
+          ...(startsTurn ? { startsTurn: true } : {}),
+        },
+        2_000,
+      ),
+    );
+    const segmentKinds = (messages: Array<TranscriptEntry>, from: LiveSession): Array<string> =>
+      segmentsOf(
+        assembleTranscript({
+          messages,
+          live: from,
+          children: [],
+          questions: [],
+          active: true,
+          senderName,
+        }),
+      ).map((segment) => segment.kind);
+    const stored = [
+      message(0, 'user', 'Start', '2026-10-30T12:00:00Z'),
+      message(1, 'assistant', 'Working on it', '2026-10-30T12:00:05Z'),
+      message(2, 'user', 'CI finished on PR 4', '2026-10-30T12:01:00Z', {
+        fromHub: true,
         from: { kind: 'hub' },
-        ...(startsTurn ? { startsTurn: true } : {}),
-      },
-      2_000,
-    ),
-  );
-  const segmentKinds = (messages: Array<TranscriptEntry>, from: LiveSession): Array<string> =>
-    segmentsOf(
-      assembleTranscript({
-        messages,
-        live: from,
-        children: [],
-        questions: [],
-        active: true,
-        senderName,
+        id: messageId,
+        midTurn: !startsTurn,
       }),
-    ).map((segment) => segment.kind);
-  const stored = [
-    message(0, 'user', 'Start', '2026-10-30T12:00:00Z'),
-    message(1, 'assistant', 'Working on it', '2026-10-30T12:00:05Z'),
-    message(2, 'user', 'CI finished on PR 4', '2026-10-30T12:01:00Z', {
-      fromHub: true,
-      from: { kind: 'hub' },
-      id: messageId,
-      midTurn: !startsTurn,
-    }),
-  ];
-  expect(segmentKinds([stored[0] as TranscriptEntry], live)).toEqual(kinds);
-  expect(segmentKinds(stored, emptyLive)).toEqual(kinds);
-});
+    ];
+    expect(segmentKinds([stored[0] as TranscriptEntry], live)).toEqual(kinds);
+    expect(segmentKinds(stored, emptyLive)).toEqual(kinds);
+  },
+);
 
-// Bug: a hub turn stopped with the Stop button reads as done: the stop's turnInterrupted turns the cut answer from stopped to discarded, which the collapsed row did not count as a stop. Tier: Medium (the state a collapsed turn row shows).
-test('a hub turn stopped with the Stop button reads as stopped in its collapsed row', () => {
+test("Medium: a hub turn stopped with the Stop button reads as stopped in its collapsed row (bug: a hub turn stopped with the Stop button reads as done: the stop's turnInterrupted turns the cut answer from stopped to discarded, which the collapsed row did not count as a stop)", () => {
   const live = liveAfter(
     streamed(
       {

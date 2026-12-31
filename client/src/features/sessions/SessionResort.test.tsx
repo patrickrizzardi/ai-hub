@@ -6,10 +6,7 @@ import { fakeSessionsServer, rootId, sessionEntry, SessionsHarness } from './tes
 
 afterEach(cleanup);
 
-// Bug: with no session picked in the address, the open session was whichever row sorted first, so a
-// message to another session re-sorted the list, switched the open conversation under the owner's
-// half-typed text, and Send went to the wrong agent. Tier: Medium (which session the owner is in).
-test('a re-sort from other sessions getting activity leaves the open session, its draft and Send on it', async () => {
+test("Medium: a re-sort from other sessions getting activity leaves the open session, its draft and Send on it (bug: with no session picked in the address, the open session was whichever row sorted first, so a message to another session re-sorted the list, switched the open conversation under the owner's half-typed text, and Send went to the wrong agent)", async () => {
   const user = userEvent.setup();
   const executorId = '44444444-4444-4444-8444-444444444444';
   const reviewerId = '55555555-5555-4555-8555-555555555555';

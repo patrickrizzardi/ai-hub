@@ -21,10 +21,7 @@ const filled = {
   body: 'Do this.',
 };
 
-// Bug: the fixed "Read when" prefix is doubled by a paste or lost on open, the 300-character
-// counter leaves the two prefix words out (the hub then refuses a line the form allowed), or a bare
-// "Read when" passes the client. Tier: High (validator and the contract with the hub's schema).
-describe('the Read when line', () => {
+describe('High: the Read when line (bug: the fixed "Read when" prefix is doubled by a paste or lost on open, the 300-character counter leaves the two prefix words out (the hub then refuses a line the form allowed), or a bare "Read when" passes the client)', () => {
   test('the stored line opens without its prefix and is sent back with it', () => {
     expect(readWhenTextOf('Read when a page flashes blank')).toBe('a page flashes blank');
     expect(readWhenLine({ readWhenText: ' a page flashes blank ' })).toBe(
@@ -56,10 +53,7 @@ describe('the Read when line', () => {
   });
 });
 
-// Bug: a form sends what the hub would refuse, or sends more than it should (a role list on a
-// private note, an expiry moved to another time of the same day on every save). Tier: High
-// (validation and the request contract).
-describe('validating and preparing a draft', () => {
+describe('High: validating and preparing a draft (bug: a form sends what the hub would refuse, or sends more than it should (a role list on a private note, an expiry moved to another time of the same day on every save))', () => {
   test('create needs an agent, a title of 1 to 80 characters, a Read when line and a body', () => {
     const errors = validateDraft(emptyDraft(), 'create');
     expect(Object.keys(errors).sort()).toEqual(['agentId', 'body', 'readWhen', 'title']);

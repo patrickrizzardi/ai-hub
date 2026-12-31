@@ -47,10 +47,7 @@ const verifiersHub = (): { transport: Transport; puts: Array<unknown> } => {
   return { transport, puts };
 };
 
-// Bug: an add or a remove on the Org page's Verifiers view sends only the agent it changed, or a
-// list without the ones already allowed, and since the PUT replaces the whole list the org loses
-// its other verifiers. Tier: Medium (the view's user flow over GET and PUT /org/verifiers).
-test('adding and removing a verifier each saves the whole list at once', async () => {
+test("Medium: adding and removing a verifier each saves the whole list at once (bug: an add or a remove on the Org page's Verifiers view sends only the agent it changed, or a list without the ones already allowed, and since the PUT replaces the whole list the org loses its other verifiers)", async () => {
   const { transport, puts } = verifiersHub();
   const user = userEvent.setup();
   render(

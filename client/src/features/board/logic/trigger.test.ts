@@ -7,10 +7,6 @@ import { buildTrigger } from './trigger';
 const blank: TriggerForm = { kind: 'text', text: '', cardId: '', at: '', path: '' };
 const noon = new Date(2026, 10, 2, 12, 0).getTime();
 
-// Bug: a trigger is sent that the hub reads as another moment or another path (a date sent without
-// the owner's offset lands hours off; a blank or padded path is stored as typed), or a form with
-// nothing in it parks the card anyway. Tier: High (a validator that builds what the hub stores and
-// acts on).
 test.each([
   ['text', { ...blank, text: '  Next quarter ' }, { kind: 'text', text: 'Next quarter' }],
   ['card', { ...blank, kind: 'card', cardId: '7' }, { kind: 'cardDone', taskId: 7 }],
@@ -19,9 +15,12 @@ test.each([
     { ...blank, kind: 'file', path: ' server/modules/board/** ' },
     { kind: 'fileChange', path: 'server/modules/board/**' },
   ],
-] as const)('buildTrigger: a %s form becomes its trigger', (_name, form, trigger) => {
-  expect(buildTrigger(form, 3, noon)).toEqual({ trigger, problem: null });
-});
+] as const)(
+  "High: buildTrigger: a %s form becomes its trigger (bug: a trigger is sent that the hub reads as another moment or another path (a date sent without the owner's offset lands hours off; a blank or padded path is stored as typed), or a form with nothing in it parks the card anyway)",
+  (_name, form, trigger) => {
+    expect(buildTrigger(form, 3, noon)).toEqual({ trigger, problem: null });
+  },
+);
 
 test.each([
   ['empty text', { ...blank, text: '   ' }, 'Say what should bring it back', 2],
@@ -56,9 +55,7 @@ test('buildTrigger: a date after now is sent as the moment typed, with the owner
   expect(Date.parse(at)).toBe(new Date(2026, 10, 9, 9, 0).getTime());
 });
 
-// Bug: the offset is dropped or its sign flipped, so an owner east or west of UTC parks a card for
-// the wrong hour; or editing a trigger reopens it showing UTC. Tier: High (date handling).
-test('local time round-trips through the ISO the hub stores', () => {
+test('High: local time round-trips through the ISO the hub stores (bug: the offset is dropped or its sign flipped, so an owner east or west of UTC parks a card for the wrong hour; or editing a trigger reopens it showing UTC)', () => {
   expect(localIso('nonsense')).toBeNull();
   const iso = localIso('2026-11-09T09:30') ?? '';
   expect(Date.parse(iso)).toBe(new Date(2026, 10, 9, 9, 30).getTime());
@@ -66,9 +63,7 @@ test('local time round-trips through the ISO the hub stores', () => {
   expect(localInputValue('nonsense')).toBe('');
 });
 
-// Bug: a date trigger reads as a bare ISO string or the wrong weekday and hour on the card. Tier:
-// Medium (what a parked card says brings it back).
-test('a trigger moment reads as weekday, month day and time in local time', () => {
+test('Medium: a trigger moment reads as weekday, month day and time in local time (bug: a date trigger reads as a bare ISO string or the wrong weekday and hour on the card)', () => {
   const label = momentLabel(new Date(2026, 10, 9, 9, 0).toISOString());
   expect(label.replace(/\s/g, ' ')).toBe('Mon, Nov 9, 9:00 AM');
 });

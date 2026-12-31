@@ -9,10 +9,7 @@ afterEach(cleanup);
 
 const railList = (): HTMLElement | null => screen.queryByRole('list', { name: 'Projects' });
 
-// Medium tier (a user flow). Catches: the Editor opening with the project rail taking 248px it
-// does not need; the tab not opening it again; the choice lost on the next visit; and another
-// project tab losing its always-open rail.
-test('the Editor opens with the rail closed behind its tab, the tab opens it, and the choice is kept', async () => {
+test('Medium: the Editor opens with the rail closed behind its tab, the tab opens it, and the choice is kept (bug: the Editor opening with the project rail taking 248px it does not need; the tab not opening it again; the choice lost on the next visit; and another project tab losing its always-open rail)', async () => {
   const server = fakeProjectsServer();
   const user = userEvent.setup({ delay: null });
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/editor" />);
