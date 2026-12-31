@@ -12,7 +12,7 @@ import { onBoardChanges } from '../board/write';
 import type { BoardChange } from '../board/write';
 import { heldPlanners } from '../planning/lookups';
 import { escapePromptText } from '../notes/promptText';
-import { sendHubMessage } from './dispatch';
+import { sendHubMessage, tellInBackground, tellOrLog } from './dispatch';
 import {
   aarWakeMessage,
   boardAnswerMessage,
@@ -117,8 +117,11 @@ const gate = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow): v
   }
   const [first] = toAsk;
   if (first === undefined) return;
-  sendHubMessage(first.userId, sessionId, endOfTaskMessage(toAsk), null).catch(
-    failed(`Asking session ${sessionId} to set its card's status failed`),
+  tellInBackground(
+    first.userId,
+    sessionId,
+    { text: endOfTaskMessage(toAsk) },
+    `Asking session ${sessionId} to set its card's status failed`,
   );
 };
 
@@ -233,8 +236,11 @@ const wake = async (userId: number, changes: ReadonlyArray<BoardChange>): Promis
   ];
   await Promise.all(
     sending.map(async ({ sessionId, text }) =>
-      sendHubMessage(userId, sessionId, text, null).catch(
-        failed(`Waking session ${sessionId} with a board change failed`),
+      tellOrLog(
+        userId,
+        sessionId,
+        { text },
+        `Waking session ${sessionId} with a board change failed`,
       ),
     ),
   );
@@ -258,8 +264,11 @@ const wakePlanWatchers = async (userId: number, plan: FinishedPlan): Promise<voi
   ]);
   await Promise.all(
     [...texts].map(async ([sessionId, text]) =>
-      sendHubMessage(userId, sessionId, text, null).catch(
-        failed(`Waking session ${sessionId} with plan ${plan.id} finishing failed`),
+      tellOrLog(
+        userId,
+        sessionId,
+        { text },
+        `Waking session ${sessionId} with plan ${plan.id} finishing failed`,
       ),
     ),
   );
