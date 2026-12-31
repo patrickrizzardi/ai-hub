@@ -169,11 +169,6 @@
       "count": 4
     }
   },
-  "client/src/components/ui/Field.tsx": {
-    "local/no-prose-comments": {
-      "count": 7
-    }
-  },
   "client/src/components/ui/FieldTable.tsx": {
     "local/no-prose-comments": {
       "count": 8
