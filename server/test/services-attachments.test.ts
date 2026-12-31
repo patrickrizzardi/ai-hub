@@ -18,6 +18,7 @@ import { daemonTime, startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
+import { until } from './polling';
 
 /*
  * Service attachments (modules/services/attachments.ts, attachmentPlan.ts, attachmentEdit.ts,
@@ -779,9 +780,8 @@ const allocationSeen = (): Promise<void> => {
   return seen.promise;
 };
 
-const untilTrue = async (check: () => Promise<boolean>): Promise<void> => {
-  while (!(await check())) await Bun.sleep(2);
-};
+const untilTrue = (check: () => Promise<boolean>): Promise<void> =>
+  until(check, { unlimited: true, intervalMs: 2 });
 
 // What another operation on the project does while a start is held: it runs, or it stalls.
 const otherProjectOperation = async (

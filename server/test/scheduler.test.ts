@@ -5,6 +5,7 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { hubRun, newSession, sql, spend } from './usageWorld';
 import type { World } from './usageWorld';
+import { until } from './polling';
 
 /*
  * Scheduled agent starts (card #451; modules/scheduler, transport/http/scheduler.ts): the real app,
@@ -131,13 +132,8 @@ const sweep = async (now: Date): Promise<void> => {
 const minutes = (count: number): number => count * 60_000;
 
 // Polls for a condition the app reaches in the background (a run's close is written after the run).
-const until = async (check: () => Promise<boolean>): Promise<void> => {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    if (await check()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error('the condition was not reached');
-};
+const awaitCondition = (check: () => Promise<boolean>): Promise<void> =>
+  until(check, { tries: 300, intervalMs: 5 });
 
 // An agent that allows one running session at a time, and a hold on the stub's runs.
 const oneAtATime = async (name: string): Promise<{ agentId: number; release: () => void }> => {
@@ -357,7 +353,7 @@ describe('deleting a job', () => {
     expect(waiting).toHaveLength(0);
 
     release();
-    await until(async () => closedRuns(firstRun.sessionId));
+    await awaitCondition(async () => closedRuns(firstRun.sessionId));
     await sweep(now);
     expect(started.length).toBe(before + 1);
   });
@@ -514,7 +510,7 @@ describe('the sweep', () => {
     );
 
     release();
-    await until(async () => closedRuns(firstRun.sessionId));
+    await awaitCondition(async () => closedRuns(firstRun.sessionId));
     await sweep(now);
     expect(started.length).toBe(before + 2);
     expect((await runsOf(second.id))[0].phase).toBe('running');
@@ -559,7 +555,7 @@ describe('the sweep', () => {
     expect(refused.json.error).toContain('allows at once');
     expect(await runsOf(idle.id)).toHaveLength(0);
     release();
-    await until(async () => closedRuns((await runsOf(busy.id))[0].sessionId));
+    await awaitCondition(async () => closedRuns((await runsOf(busy.id))[0].sessionId));
   });
 });
 
