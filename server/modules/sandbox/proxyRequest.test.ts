@@ -12,8 +12,6 @@ import type { ProxyRequest } from './proxyRequest';
 const head = (...lines: Array<string>): string => lines.join('\r\n');
 
 describe('parseProxyRequest', () => {
-  // Bug caught: a CONNECT target read with the wrong host or port, a port of 0 or past 65535
-  // accepted, or a malformed authority taken for one.
   test.each<[string, ProxyRequest]>([
     [
       'CONNECT api.anthropic.com:443 HTTP/1.1',
@@ -30,15 +28,14 @@ describe('parseProxyRequest', () => {
     ['CONNECT example.com:65536 HTTP/1.1', { kind: 'bad', reason: 'CONNECT needs host:port' }],
     ['CONNECT example.com:+443 HTTP/1.1', { kind: 'bad', reason: 'CONNECT needs host:port' }],
     ['CONNECT example.com:443/x HTTP/1.1', { kind: 'bad', reason: 'CONNECT needs host:port' }],
-  ])('%s', (line, expected) => {
-    expect(parseProxyRequest(head(line, 'Host: whatever'))).toEqual(expected);
-  });
+  ])(
+    'High: %s (bug: a CONNECT target read with the wrong host or port, a port of 0 or past 65535 accepted, or a malformed authority taken for one)',
+    (line, expected) => {
+      expect(parseProxyRequest(head(line, 'Host: whatever'))).toEqual(expected);
+    },
+  );
 
-  // Bug caught: a plain HTTP request forwarded with the client's own Host header (so the upstream
-  // serves a host that was never checked), with the proxy's hop headers or keep-alive (so a
-  // second request on the connection reaches a host nobody checked), or with userinfo, a
-  // non-http scheme or an origin-form target accepted.
-  test('an absolute-form request is rewritten to origin form for the checked host', () => {
+  test("High: an absolute-form request is rewritten to origin form for the checked host (bug: a plain HTTP request forwarded with the client's own Host header (so the upstream serves a host that was never checked), with the proxy's hop headers or keep-alive (so a second request on the connection reaches a host nobody checked), or with userinfo, a non-http scheme or an origin-form target accepted)", () => {
     expect(
       parseProxyRequest(
         head(
@@ -114,17 +111,16 @@ describe('parseProxyRequest', () => {
     );
   });
 
-  // Bug caught: a folded or malformed header line passed on, which an upstream may read as a
-  // second request or header (request smuggling through the proxy); a `Host :` with a space before
-  // its colon, which an upstream may take for Host though the proxy's hop-header filter does not,
-  // forwarded beside the checked one.
   test.each([
     ['folded', head('GET http://example.com/ HTTP/1.1', 'X-A: 1', ' continued')],
     ['no colon', head('GET http://example.com/ HTTP/1.1', 'Not a header')],
     ['bare line feed', head('GET http://example.com/ HTTP/1.1', 'X-A: 1\nHost: 127.0.0.1')],
     ['empty name', head('CONNECT example.com:443 HTTP/1.1', ': x')],
     ['spaced', head('GET http://example.com/ HTTP/1.1', 'Host : 127.0.0.1')],
-  ])('a %s header is refused', (_, text) => {
-    expect(parseProxyRequest(text)).toEqual({ kind: 'bad', reason: 'A malformed header line' });
-  });
+  ])(
+    "High: a %s header is refused (bug: a folded or malformed header line passed on, which an upstream may read as a second request or header (request smuggling through the proxy); a `Host :` with a space before its colon, which an upstream may take for Host though the proxy's hop-header filter does not, forwarded beside the checked one)",
+    (_, text) => {
+      expect(parseProxyRequest(text)).toEqual({ kind: 'bad', reason: 'A malformed header line' });
+    },
+  );
 });

@@ -78,11 +78,8 @@ describe('the door verdict line of a pull request with a one-way door, by the pr
       .split('\n')
       .find((line) => line.startsWith('**Door verdict:')) ?? '';
 
-  // High tier (the label agents read to decide whether a merge needs the owner). Bug caught: the
-  // label for a project that holds one-way doors changing, or a project that merges itself still
-  // being called "Needs Chief".
   test.each(['always', 'gated'] as const)(
-    'stays "Needs Chief, a one-way door" under %s',
+    'High: stays "Needs Chief, a one-way door" under %s (bug: the label for a project that holds one-way doors changing, or a project that merges itself still being called "Needs Chief")',
     (merge) => {
       expect(verdictLine(merge)).toBe(
         `**Door verdict: Needs Chief, a one-way door** at head \`${'a'.repeat(40)}\``,

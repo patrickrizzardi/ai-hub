@@ -7,7 +7,6 @@ import { parseAddedDeleted, parsePatch, unquoteGitPath } from './diffParse';
  * git 2.x printed for real changes.
  */
 
-// Catches: escapes decoded wrong (octal bytes make UTF-8 characters), a bare path altered.
 test.each([
   ['plain/path.ts', 'plain/path.ts'],
   ['"we\\"ird\\tname.txt"', 'we"ird\tname.txt'],
@@ -15,9 +14,12 @@ test.each([
   ['"caf\\303\\251.txt"', 'café.txt'],
   ['"line\\nbreak"', 'line\nbreak'],
   ['"', '"'],
-])('the path %s reads as %j', (written, path) => {
-  expect(unquoteGitPath(written)).toBe(path);
-});
+])(
+  'High: the path %s reads as %j (bug: escapes decoded wrong (octal bytes make UTF-8 characters), a bare path altered)',
+  (written, path) => {
+    expect(unquoteGitPath(written)).toBe(path);
+  },
+);
 
 const PATCH = `diff --git a/bin.dat b/bin.dat
 index d9d9845..7761df4 100644
@@ -63,10 +65,7 @@ index 1..2 100644
 \\ No newline at end of file
 `;
 
-// Catches: counts taken from the file and not the hunks, a second hunk dropped, a renamed file named
-// by its old path, a quoted or spaced path mangled, a binary file given counts, a mode-only change
-// dropped, and the "no newline" marker read as a line.
-test('a -U0 patch reads each file with its counts and base ranges', () => {
+test('High: a -U0 patch reads each file with its counts and base ranges (bug: counts taken from the file and not the hunks, a second hunk dropped, a renamed file named by its old path, a quoted or spaced path mangled, a binary file given counts, a mode-only change dropped, and the "no newline" marker read as a line)', () => {
   expect(parsePatch(PATCH)).toEqual([
     {
       path: 'bin.dat',
@@ -122,9 +121,7 @@ test('a -U0 patch reads each file with its counts and base ranges', () => {
   ]);
 });
 
-// Catches: a content line that looks like a header ("+@@ -1 +1 @@", "-diff --git ...") starting a
-// new file or hunk.
-test('content lines that look like headers are content', () => {
+test('High: content lines that look like headers are content (bug: a content line that looks like a header ("+@@ -1 +1 @@", "-diff --git ...") starting a new file or hunk)', () => {
   const patch = [
     'diff --git a/doc.md b/doc.md',
     '--- a/doc.md',
@@ -173,10 +170,7 @@ const ADDED_DELETED = [
   '',
 ].join(NUL);
 
-// Catches: added and deleted told apart by their counts (an empty file has none), a deleted file's
-// whole-file range missing or off by one, a binary one given counts, and a path with a tab cut short
-// (the numstat path is the rest of the record).
-test('added and deleted files are read from the raw and numstat records', () => {
+test("High: added and deleted files are read from the raw and numstat records (bug: added and deleted told apart by their counts (an empty file has none), a deleted file's whole-file range missing or off by one, a binary one given counts, and a path with a tab cut short (the numstat path is the rest of the record))", () => {
   expect(parseAddedDeleted(ADDED_DELETED)).toEqual([
     {
       path: 'added.txt',

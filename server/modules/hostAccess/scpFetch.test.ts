@@ -75,9 +75,7 @@ const fetchFile = async (remotePath: string, name: string) => {
 };
 
 describe('copyFrom', () => {
-  // bug caught: a copy that goes through text (a shell, base64, a line ending change) corrupts a
-  // binary file, such as a screenshot, which then cannot be viewed
-  test('copies a binary file byte for byte', async () => {
+  test('High: copies a binary file byte for byte (bug: a copy that goes through text (a shell, base64, a line ending change) corrupts a binary file, such as a screenshot, which then cannot be viewed)', async () => {
     const remote = `${remoteFolder}/shot.bin`;
     await onServer(
       `mkdir -p ${remoteFolder} && head -c 300000 /dev/urandom > ${remote} && printf '\\032\\r\\n\\000' >> ${remote}`,
@@ -92,8 +90,7 @@ describe('copyFrom', () => {
     expect(local).toBe(expected as string);
   });
 
-  // bug caught: scp has no size limit, so a file past the cap would fill the hub's disk
-  test('ends the copy once the file passes the cap, and says so', async () => {
+  test("High: ends the copy once the file passes the cap, and says so (bug: scp has no size limit, so a file past the cap would fill the hub's disk)", async () => {
     const remote = `${remoteFolder}/huge.bin`;
     await onServer(`truncate -s ${HUGE_BYTES} ${remote}`);
     const { copied, localPath } = await fetchFile(remote, 'huge.bin');
@@ -103,29 +100,31 @@ describe('copyFrom', () => {
     expect(kept).toBeLessThan(HUGE_BYTES / 4);
   });
 
-  // bug caught: an off-by-one at the cap, which refuses a file of exactly the cap or keeps one a byte
-  // past it
   const boundaries = [
     { name: 'exactly the cap', bytes: CAP_BYTES, overCap: false },
     { name: 'one byte past the cap', bytes: CAP_BYTES + 1, overCap: true },
   ];
-  test.each(boundaries)('treats a file of $name as over the cap: $overCap', async (boundary) => {
-    const remote = `${remoteFolder}/edge-${boundary.bytes}.bin`;
-    await onServer(`mkdir -p ${remoteFolder} && truncate -s ${boundary.bytes} ${remote}`);
-    const { copied } = await fetchFile(remote, `edge-${boundary.bytes}.bin`);
-    expect(copied.ok && copied.value.overCap).toBe(boundary.overCap);
-    expect(copied.ok && copied.value.bytes).toBe(boundary.bytes);
-  });
+  test.each(boundaries)(
+    'High: treats a file of $name as over the cap: $overCap (bug: an off-by-one at the cap, which refuses a file of exactly the cap or keeps one a byte past it)',
+    async (boundary) => {
+      const remote = `${remoteFolder}/edge-${boundary.bytes}.bin`;
+      await onServer(`mkdir -p ${remoteFolder} && truncate -s ${boundary.bytes} ${remote}`);
+      const { copied } = await fetchFile(remote, `edge-${boundary.bytes}.bin`);
+      expect(copied.ok && copied.value.overCap).toBe(boundary.overCap);
+      expect(copied.ok && copied.value.bytes).toBe(boundary.bytes);
+    },
+  );
 
-  // bug caught: a refusal that does not tell a missing file from a directory sends the agent
-  // looking in the wrong place
   const refusals: Array<{ name: string; path: () => string; says: RegExp }> = [
     { name: 'a missing file', path: () => `${remoteFolder}/nope.png`, says: /no such file/i },
     { name: 'a directory', path: () => remoteFolder, says: /not a regular file/i },
   ];
-  test.each(refusals)("reports $name by scp's own words", async ({ path, says }) => {
-    const { copied } = await fetchFile(path(), 'refused.bin');
-    expect(copied.ok && copied.value.exitCode).not.toBe(0);
-    expect(copied.ok && copied.value.stderr).toMatch(says);
-  });
+  test.each(refusals)(
+    "High: reports $name by scp's own words (bug: a refusal that does not tell a missing file from a directory sends the agent looking in the wrong place)",
+    async ({ path, says }) => {
+      const { copied } = await fetchFile(path(), 'refused.bin');
+      expect(copied.ok && copied.value.exitCode).not.toBe(0);
+      expect(copied.ok && copied.value.stderr).toMatch(says);
+    },
+  );
 });

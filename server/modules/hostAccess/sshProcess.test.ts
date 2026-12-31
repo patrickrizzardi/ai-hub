@@ -28,11 +28,7 @@ const heard = async (
   return { pieces, kept: done.bytes.toString('utf8'), overflowed: done.overflowed };
 };
 
-// High tier (untrusted input, a cap). Bugs caught: live output that goes on past the 64 KiB cap
-// the stored output stops at (the owner would see text the log never holds), a piece cut at the
-// cap that is not the same bytes the read kept, and a character split across two reads shown as
-// two replacement characters.
-test('live pieces are exactly what the read kept: in order, stopping at the cap, characters whole', async () => {
+test('High: live pieces are exactly what the read kept: in order, stopping at the cap, characters whole (bug: live output that goes on past the 64 KiB cap the stored output stops at (the owner would see text the log never holds), a piece cut at the cap that is not the same bytes the read kept, and a character split across two reads shown as two replacement characters)', async () => {
   const euro = encode('€');
   const split = await heard([encode('a'), euro.subarray(0, 1), euro.subarray(1), encode('b')], 100);
   expect(split.pieces.join('')).toBe('a€b');

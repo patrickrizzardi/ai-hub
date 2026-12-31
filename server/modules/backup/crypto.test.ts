@@ -36,11 +36,8 @@ const text = (length: number): Buffer =>
   Buffer.from(Array.from({ length }, (_, i) => (i * 7 + 1) % 251));
 
 describe('sealing and opening a backup', () => {
-  // Bug caught: a chunk-boundary off-by-one that loses, repeats or mis-sizes the last chunk: empty
-  // input, one byte, one short of a chunk, exactly a chunk, one over, a whole number of chunks and
-  // one over that, each fed whole and in 3-byte pieces that straddle chunks.
   test.each([0, 1, CHUNK - 1, CHUNK, CHUNK + 1, 3 * CHUNK, 3 * CHUNK + 1])(
-    'a plaintext of %i bytes comes back whole',
+    'High: a plaintext of %i bytes comes back whole (bug: a chunk-boundary off-by-one that loses, repeats or mis-sizes the last chunk: empty input, one byte, one short of a chunk, exactly a chunk, one over, a whole number of chunks and one over that, each fed whole and in 3-byte pieces that straddle chunks)',
     async (length) => {
       const plain = text(length);
       expect(await open(await seal(plain))).toEqual(plain);
@@ -48,15 +45,11 @@ describe('sealing and opening a backup', () => {
     },
   );
 
-  // Bug caught: a nonce or key reused across files, which would leak the XOR of two plaintexts.
-  test('the same plaintext sealed twice gives different files', async () => {
+  test('High: the same plaintext sealed twice gives different files (bug: a nonce or key reused across files, which would leak the XOR of two plaintexts)', async () => {
     const plain = text(20);
     expect((await seal(plain)).equals(await seal(plain))).toBe(false);
   });
 
-  // Bug caught: a tampered, reordered, spliced or truncated file that opens: a changed byte in the
-  // header, in a chunk and in a tag; two chunks swapped; a chunk repeated; the file cut at a chunk
-  // boundary, mid-chunk and with the last chunk gone; bytes added at the end.
   test.each([
     ['a changed header byte', (file: Buffer) => flip(file, 10)],
     ['a changed ciphertext byte', (file: Buffer) => flip(file, 32 + 3)],
@@ -67,13 +60,15 @@ describe('sealing and opening a backup', () => {
     ['the file cut mid-chunk', (file: Buffer) => file.subarray(0, file.length - 5)],
     ['the last chunk removed', (file: Buffer) => file.subarray(0, file.length - (CHUNK + 16))],
     ['bytes added at the end', (file: Buffer) => Buffer.concat([file, Buffer.from([1, 2, 3])])],
-  ])('%s is refused', async (_name, damage) => {
-    const file = await seal(text(3 * CHUNK + 2));
-    await expect(open(damage(file))).rejects.toBeInstanceOf(BackupCryptoError);
-  });
+  ])(
+    'High: %s is refused (bug: a tampered, reordered, spliced or truncated file that opens: a changed byte in the header, in a chunk and in a tag; two chunks swapped; a chunk repeated; the file cut at a chunk boundary, mid-chunk and with the last chunk gone; bytes added at the end)',
+    async (_name, damage) => {
+      const file = await seal(text(3 * CHUNK + 2));
+      await expect(open(damage(file))).rejects.toBeInstanceOf(BackupCryptoError);
+    },
+  );
 
-  // Bug caught: a wrong key that opens, or an unknown key version that falls back to another key.
-  test('a wrong key, an unknown key version and a file that is not a backup are refused', async () => {
+  test('High: a wrong key, an unknown key version and a file that is not a backup are refused (bug: a wrong key that opens, or an unknown key version that falls back to another key)', async () => {
     const file = await seal(text(20));
     await expect(open(file, () => otherKey)).rejects.toThrow('could not be decrypted');
     await expect(open(file, () => undefined)).rejects.toThrow('key version 1');
@@ -83,15 +78,13 @@ describe('sealing and opening a backup', () => {
     await expect(open(Buffer.alloc(5))).rejects.toThrow('too short');
   });
 
-  // Bug caught: a header that makes the reader allocate without bound (chunk size 4 GiB).
-  test('a header announcing an oversized chunk is refused before any allocation', async () => {
+  test('High: a header announcing an oversized chunk is refused before any allocation (bug: a header that makes the reader allocate without bound (chunk size 4 GiB))', async () => {
     const file = Buffer.from(await seal(text(4)));
     file.writeUInt32BE(0xffffffff, 8 + 4 + 16);
     await expect(open(file)).rejects.toThrow('chunk size is out of range');
   });
 
-  // Bug caught: a source that fails halfway (pg_dump killed) still producing a file that opens.
-  test('a source that throws leaves a file that cannot be opened', async () => {
+  test('High: a source that throws leaves a file that cannot be opened (bug: a source that fails halfway (pg_dump killed) still producing a file that opens)', async () => {
     const failing = (async function* generate() {
       yield text(3 * CHUNK);
       throw new Error('dump failed');

@@ -34,22 +34,12 @@ import {
   positioningProblem,
 } from './strategic';
 
-/*
- * The routing answers' pure checks and the route rule (High tier: validators an agent's lazy answer
- * must not pass, and the rule that decides whether work gets a plan at all). The checks that read
- * the owner's messages or a workspace are tested through the tools (server/test/plan-tools.test.ts).
- */
-
-describe('checks', () => {
+describe('High: checks', () => {
   const exit = (does: string) => ({
     youCanNow: 'read the board',
     exitTest: { who: 'the owner', does },
   });
 
-  // Bug caught: an unknown with nothing searched passing, so a spike is planned for an answer that
-  // already exists; "none" passing with no evidence that nothing is unknown (the decoy run let a real
-  // unknown through that way); a statement passing as a question; an exit test with no action passing; an
-  // answer with both or neither of its alternatives passing.
   test.each([
     [
       'an unknown with a search passes',
@@ -101,10 +91,13 @@ describe('checks', () => {
       'does not name an action',
     ],
     ['an objective with neither field is refused', objectiveProblem({}), 'exactly one'],
-  ] as const)('%s', (_name, problem, expected) => {
-    if (expected === null) expect(problem).toBeNull();
-    else expect(problem).toContain(expected);
-  });
+  ] as const)(
+    'High: %s (bug: an unknown with nothing searched passing, so a spike is planned for an answer that already exists; "none" passing with no evidence that nothing is unknown (the decoy run let a real unknown through that way); a statement passing as a question; an exit test with no action passing; an answer with both or neither of its alternatives passing)',
+    (_name, problem, expected) => {
+      if (expected === null) expect(problem).toBeNull();
+      else expect(problem).toContain(expected);
+    },
+  );
 });
 
 describe('the route', () => {
@@ -123,10 +116,6 @@ describe('the route', () => {
     agents: 1,
   });
 
-  // Bug caught: work that needs a plan routed to a bare card (an unknown, a second area or agent,
-  // anything hard to undo); small work forced through a plan; large hard-to-undo work, several
-  // deliverables or an unclear problem not routed to the styles the decisions doc names; a
-  // non-build kind planned as a build.
   test.each([
     ['one area, one agent, nothing open: a card', {}, 'card', true],
     ['an unknown: rapid', { R6: unknown }, 'rapid', true],
@@ -142,11 +131,12 @@ describe('the route', () => {
       'research',
       false,
     ],
-    // Bug caught (the goal route's regression guard): adding the goal kind moved an existing kind
-    // or the decoy jobs off the routes they took before it. Decoy A, "overhaul every page for
-    // mobile", is a build with one spiked unknown over a few areas; decoy B, "add createdAt and
-    // updatedAt to every table", is additive (R5 none) across many areas.
-    ['decoy A, mobile overhaul: rapid', { R4: areas(3), R6: unknown }, 'rapid', true],
+    [
+      'decoy A, mobile overhaul: rapid (bug: the goal route\'s regression guard: adding the goal kind moved an existing kind or the decoy jobs off the routes they took before it. Decoy A, "overhaul every page for mobile", is a build with one spiked unknown over a few areas; decoy B, "add createdAt and updatedAt to every table", is additive (R5 none) across many areas)',
+      { R4: areas(3), R6: unknown },
+      'rapid',
+      true,
+    ],
     ['decoy B, additive columns everywhere: rapid', { R4: areas(12) }, 'rapid', true],
     ['a campaign: marketing', { R1: { kind: 'campaign' }, R6: unknown }, 'marketing', false],
     ['a simulation: simulation', { R1: { kind: 'simulate' }, R6: unknown }, 'simulation', false],
@@ -157,21 +147,19 @@ describe('the route', () => {
       'goal',
       true,
     ],
-  ] as const)('%s', (_name, change, route, built) => {
-    expect(routeOf({ ...base, ...change })).toMatchObject({ route, built });
-  });
+  ] as const)(
+    'High: %s (bug: work that needs a plan routed to a bare card (an unknown, a second area or agent, anything hard to undo); small work forced through a plan; large hard-to-undo work, several deliverables or an unclear problem not routed to the styles the decisions doc names; a non-build kind planned as a build)',
+    (_name, change, route, built) => {
+      expect(routeOf({ ...base, ...change })).toMatchObject({ route, built });
+    },
+  );
 
   test('a missing routing answer routes nowhere yet', () => {
     expect(routeOf({ ...base, R6: undefined })).toBeNull();
   });
 });
 
-/*
- * The strategic and experiment answers' pure checks (High tier: money against the cap the owner gave
- * the plan, dates, and the order a round's cards run in, where a miss spends past the cap or runs a
- * cell before its measurement or approvals).
- */
-describe('the spend cap a strategic plan states (S2)', () => {
+describe('High: the spend cap a strategic plan states (S2)', () => {
   const answer = (cap: object, extra: object = {}) =>
     v.parse(ConstraintsAnswerSchema, {
       spendCap: {
@@ -186,10 +174,6 @@ describe('the spend cap a strategic plan states (S2)', () => {
       pauseAuthority: { who: 'the owner', within: '1 hour' },
       ...extra,
     });
-  // Bug caught: a cap the planner set itself, with neither the owner's words nor a proposal for
-  // their approval, or with both; no paid spend made hard to say (currency and period demanded for
-  // 0); a cap above 0 with no currency, so a round's cost is compared with nothing; committed spend
-  // over the cap let through, at 1/100 precision.
   test.each([
     ['quoted', answer({}), null],
     ['proposed', answer({ quote: undefined, proposal: 'a month of email tests' }), null],
@@ -221,21 +205,25 @@ describe('the spend cap a strategic plan states (S2)', () => {
       ),
       'scope copy',
     ],
-  ] as const)('%s', (_name, given, why) => {
-    const problem = constraintsProblem(given);
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    "High: %s (bug: a cap the planner set itself, with neither the owner's words nor a proposal for their approval, or with both; no paid spend made hard to say (currency and period demanded for 0); a cap above 0 with no currency, so a round's cost is compared with nothing; committed spend over the cap let through, at 1/100 precision)",
+    (_name, given, why) => {
+      const problem = constraintsProblem(given);
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 
-  // Bug caught: an amount with a third decimal, or a negative one, stored as the cap.
-  test.each([[-1], [0.001], [MONEY_MAX + 1]])('the shape refuses %p', (amount) => {
-    expect(v.safeParse(Money, amount).success).toBe(false);
-  });
+  test.each([[-1], [0.001], [MONEY_MAX + 1]])(
+    'High: the shape refuses %p (bug: an amount with a third decimal, or a negative one, stored as the cap)',
+    (amount) => {
+      expect(v.safeParse(Money, amount).success).toBe(false);
+    },
+  );
 });
 
 describe('the strategic answers (S1, S3 to S7)', () => {
   const today = '2026-11-10';
-  // Bug caught: a goal dated today or earlier accepted; both a quote and a proposal accepted.
   test.each([
     [
       {
@@ -252,11 +240,14 @@ describe('the strategic answers (S1, S3 to S7)', () => {
       { quote: 'a b c', proposal: 'x', target: { number: 1, unit: 'u', by: '2027-01-01' } },
       'exactly one',
     ],
-  ] as const)('S1 %j', (given, why) => {
-    const problem = goalIntentProblem(v.parse(GoalIntentAnswerSchema, given), today);
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    'High: S1 %j (bug: a goal dated today or earlier accepted; both a quote and a proposal accepted)',
+    (given, why) => {
+      const problem = goalIntentProblem(v.parse(GoalIntentAnswerSchema, given), today);
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 
   const evidence = (extra: object = {}) =>
     v.parse(EvidenceAnswerSchema, {
@@ -271,9 +262,6 @@ describe('the strategic answers (S1, S3 to S7)', () => {
     confidence: 'high',
     expires: '2027-02-01',
   };
-  // Bug caught: own data claimed with no reference (or a reference for none), a reference from the
-  // future or expiring before it was taken, a fact sheet that is both or neither, a shown lesson
-  // left unmarked or one marked that was never shown.
   test.each([
     ['none, no lessons', evidence(), [], null],
     ['partial with its ref', evidence({ ownData: { status: 'partial', ref } }), [], null],
@@ -310,13 +298,15 @@ describe('the strategic answers (S1, S3 to S7)', () => {
       [4],
       null,
     ],
-  ] as const)('S3 %s', (_name, given, shown, why) => {
-    const problem = evidenceProblem(given, shown, today);
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    'High: S3 %s (bug: own data claimed with no reference (or a reference for none), a reference from the future or expiring before it was taken, a fact sheet that is both or neither, a shown lesson left unmarked or one marked that was never shown)',
+    (_name, given, shown, why) => {
+      const problem = evidenceProblem(given, shown, today);
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 
-  // Bug caught: a drive that names an unknown with no question, or a constraint with none given.
   test.each([
     [{ drive: 'unknown', unknown: 'Which channel converts?' }, null],
     [{ drive: 'unknown', unknown: 'Which channel converts' }, 'question mark'],
@@ -325,11 +315,14 @@ describe('the strategic answers (S1, S3 to S7)', () => {
       { drive: 'constraint', constraint: { area: 'activation', why: 'w' }, unknown: 'x?' },
       'takes no unknown',
     ],
-  ] as const)('S4 %j', (given, why) => {
-    const problem = driversProblem(v.parse(DriversAnswerSchema, given));
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    'High: S4 %j (bug: a drive that names an unknown with no question, or a constraint with none given)',
+    (given, why) => {
+      const problem = driversProblem(v.parse(DriversAnswerSchema, given));
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 
   const objective = (extra: object = {}, measure: object = {}) =>
     v.parse(ObjectiveMeasuresAnswerSchema, {
@@ -349,8 +342,6 @@ describe('the strategic answers (S1, S3 to S7)', () => {
       ...extra,
     });
   const facts = { drive: 'unknown' as const, goalBy: '2027-03-31', today };
-  // Bug caught: an objective that does not follow S4, a plan with no guardrail or no measure of
-  // either kind, a range upside down, a measure dated past the goal or in the past.
   test.each([
     ['learning an unknown', objective(), facts, null],
     [
@@ -382,14 +373,16 @@ describe('the strategic answers (S1, S3 to S7)', () => {
       facts,
       'baseline',
     ],
-  ] as const)('S5 %s', (_name, given, context, why) => {
-    const problem = goalObjectiveProblem(given, context);
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    'High: S5 %s (bug: an objective that does not follow S4, a plan with no guardrail or no measure of either kind, a range upside down, a measure dated past the goal or in the past)',
+    (_name, given, context, why) => {
+      const problem = goalObjectiveProblem(given, context);
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 
-  // Bug caught: published words passed inline as a copy id; a proof citing evidence S3 never named.
-  test('S6 takes copy by id only, and traces each proof to S3', () => {
+  test('High: S6 takes copy by id only, and traces each proof to S3 (bug: published words passed inline as a copy id; a proof citing evidence S3 never named)', () => {
     expect(v.safeParse(CopyId, 'Sign up today and save').success).toBe(false);
     const positioning = v.parse(PositioningAnswerSchema, {
       statement: 's',
@@ -417,8 +410,6 @@ describe('the strategic answers (S1, S3 to S7)', () => {
   const lines = (given: Array<object>, reviewBy = '2027-01-01') =>
     v.parse(LinesAnswerSchema, { lines: given, notYet: [], reviewBy });
   const context = { childTypes: ['rapid', 'experiment'], today };
-  // Bug caught: a child type the hub cannot plan, lines that loop through their after lists (so no
-  // child can ever start), a line after one that does not exist, a review date already past.
   test.each([
     ['parallel lines', lines([line('L1'), line('L2')]), null],
     ['one after another', lines([line('L1'), line('L2', ['L1'])]), null],
@@ -426,11 +417,14 @@ describe('the strategic answers (S1, S3 to S7)', () => {
     ['a loop', lines([line('L1', ['L2']), line('L2', ['L1'])]), 'loop'],
     ['after a missing line', lines([line('L1', ['L9'])]), 'not a line'],
     ['reviewed today', lines([line('L1')], today), 'review date'],
-  ] as const)('S7 %s', (_name, given, why) => {
-    const problem = linesProblem(given, context);
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    'High: S7 %s (bug: a child type the hub cannot plan, lines that loop through their after lists (so no child can ever start), a line after one that does not exist, a review date already past)',
+    (_name, given, why) => {
+      const problem = linesProblem(given, context);
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 });
 
 describe('an experiment round (E2, E4 to E6)', () => {
@@ -451,8 +445,6 @@ describe('an experiment round (E2, E4 to E6)', () => {
     channel,
   });
 
-  // Bug caught: a cell on a channel the parent never allowed, or a segment it never positioned; two
-  // identical cells; a sample both minimum and directional.
   test.each([
     [{ cells: [cell('A'), cell('B', 'search')], windowDays: 14, sample: { min: 100 } }, null],
     [{ cells: [cell('A', 'tv')], windowDays: 14, sample: { directional: true } }, 'channel'],
@@ -465,11 +457,14 @@ describe('an experiment round (E2, E4 to E6)', () => {
       'same segment',
     ],
     [{ cells: [cell('A')], windowDays: 14, sample: { min: 1, directional: true } }, 'exactly one'],
-  ] as const)('E2 %j', (given, why) => {
-    const problem = cellsProblem(v.parse(CellsAnswerSchema, given), parent);
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    'High: E2 %j (bug: a cell on a channel the parent never allowed, or a segment it never positioned; two identical cells; a sample both minimum and directional)',
+    (given, why) => {
+      const problem = cellsProblem(v.parse(CellsAnswerSchema, given), parent);
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 
   const rule = (amount: number, currency = 'USD') =>
     v.parse(DecisionRuleAnswerSchema, {
@@ -480,9 +475,6 @@ describe('an experiment round (E2, E4 to E6)', () => {
       cost: { amount, currency },
     });
   const noSpend: ParentFacts = { ...parent, cap: { amount: 0, currency: null }, committed: 0 };
-  // Bug caught: a round whose cost, with what the parent committed, passes the parent's cap; a
-  // round exactly at the cap refused; a cost in another currency summed as if it were the cap's; a
-  // paid round under a parent with no paid spend, or a free one refused there for its currency.
   test.each([
     ['under the cap', rule(150), parent, null],
     ['exactly at the cap', rule(200), parent, null],
@@ -490,36 +482,42 @@ describe('an experiment round (E2, E4 to E6)', () => {
     ['another currency', rule(1, 'EUR'), parent, 'currency'],
     ['free under no paid spend', rule(0, 'EUR'), noSpend, null],
     ['one cent under no paid spend', rule(0.01), noSpend, 'no paid spend'],
-  ] as const)('E4 cost %s', (_name, given, facts, why) => {
-    const problem = costProblem(given, facts);
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    "High: E4 cost %s (bug: a round whose cost, with what the parent committed, passes the parent's cap; a round exactly at the cap refused; a cost in another currency summed as if it were the cap's; a paid round under a parent with no paid spend, or a free one refused there for its currency)",
+    (_name, given, facts, why) => {
+      const problem = costProblem(given, facts);
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 
-  // Bug caught: the round cap's edge off by one, so the owner is asked a round early or a round late.
   test.each([
     [1, 1, false],
     [3, 3, false],
     [4, 3, true],
-  ] as const)('round %i of a cap of %i waits on the owner: %p', (round, cap, past) => {
-    expect(pastRoundCap(round, cap)).toBe(past);
-  });
+  ] as const)(
+    "High: round %i of a cap of %i waits on the owner: %p (bug: the round cap's edge off by one, so the owner is asked a round early or a round late)",
+    (round, cap, past) => {
+      expect(pastRoundCap(round, cap)).toBe(past);
+    },
+  );
 
   const approvals = [{ key: 'AP1', scope: 'copy', cells: ['A', 'B'], owner: 1 }];
-  // Bug caught: a cell left with no copy approval, so it publishes before the parent's gate; an
-  // approval for a gate the parent does not have.
   test.each([
     [approvals, null],
     [[{ ...approvals[0], cells: ['A'] }], 'Cell B has no copy approval'],
     [[...approvals, { key: 'AP2', scope: 'legal', cells: ['A'], owner: 1 }], 'not a gate'],
-  ] as const)('E5 %j', (given, why) => {
-    const problem = approvalsProblem(v.parse(ApprovalsAnswerSchema, { approvals: given }), {
-      cells: ['A', 'B'],
-      parent,
-    });
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    "High: E5 %j (bug: a cell left with no copy approval, so it publishes before the parent's gate; an approval for a gate the parent does not have)",
+    (given, why) => {
+      const problem = approvalsProblem(v.parse(ApprovalsAnswerSchema, { approvals: given }), {
+        cells: ['A', 'B'],
+        parent,
+      });
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 
   const card = (key: string, role: string, dependsOn: Array<string>, extra: object = {}) => ({
     key,
@@ -540,9 +538,6 @@ describe('an experiment round (E2, E4 to E6)', () => {
         card('D', 'decision', overrides['D'] ?? ['R']),
       ],
     });
-  // Bug caught: a cell card that runs before its measurement-setup card or its approvals, a readout
-  // that misses a cell, a decision that does not follow the readout, cells that wait on each other
-  // in a loop; each would run the round out of order.
   test.each([
     ['in order', round(), null],
     ['a cell before its setup', round({ CA: ['AP1'] }), 'does not wait on the setup card'],
@@ -551,9 +546,12 @@ describe('an experiment round (E2, E4 to E6)', () => {
     ['a readout missing a cell', round({ R: ['CA'] }), 'reads every cell'],
     ['a decision before the readout', round({ D: [] }), 'follows the readout'],
     ['cells in a loop', round({ CA: ['M', 'AP1', 'CB'], CB: ['M', 'AP1', 'CA'] }), 'loop'],
-  ] as const)('E6 %s', (_name, given, why) => {
-    const problem = roundCardsProblem(given, { cells: ['A', 'B'], approvals });
-    if (why === null) expect(problem).toBeNull();
-    else expect(problem).toContain(why);
-  });
+  ] as const)(
+    'High: E6 %s (bug: a cell card that runs before its measurement-setup card or its approvals, a readout that misses a cell, a decision that does not follow the readout, cells that wait on each other in a loop; each would run the round out of order)',
+    (_name, given, why) => {
+      const problem = roundCardsProblem(given, { cells: ['A', 'B'], approvals });
+      if (why === null) expect(problem).toBeNull();
+      else expect(problem).toContain(why);
+    },
+  );
 });

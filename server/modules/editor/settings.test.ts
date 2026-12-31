@@ -34,7 +34,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-test("High: filterSettings keeps only allowlisted names with plain values (bug: a planted setting that runs a program (a terminal profile, a tool's path, a shell's arguments) or a value of the wrong shape reaching the row, and from it every other project's editor; a cap or length limit off by one.)", () => {
+test("High: filterSettings keeps only allowlisted names with plain values (bug: a planted setting that runs a program (a terminal profile, a tool's path, a shell's arguments) or a value of the wrong shape reaching the row, and from it every other project's editor; a cap or length limit off by one; a NUL or a lone surrogate passing the filter, which jsonb refuses, so that editor's save then fails every minute until it stops.)", () => {
   const at = (length: number): string => 'x'.repeat(length);
   const many = Object.fromEntries(
     Array.from({ length: 300 }, (_, index) => [`junk.setting${index}`, index]),
@@ -71,8 +71,6 @@ test("High: filterSettings keeps only allowlisted names with plain values (bug: 
       { 'editor.fontFamily': at(200), 'terminal.integrated.fontFamily': at(201) },
       { 'editor.fontFamily': at(200) },
     ],
-    // the bug: a NUL or a lone surrogate passes the filter, jsonb refuses it, and that editor's
-    // save then fails every minute until it stops
     [
       'strings jsonb refuses',
       {

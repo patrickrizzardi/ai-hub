@@ -11,9 +11,6 @@ const base = {
 };
 const full = { ...base, roleIds: [], ruleIds: [], runbookIds: [], projectIds: [] };
 
-// High tier (data integrity). Bug caught: an agent saved with an item both attached and excluded
-// (the library tab could not say whether it is in), or an update that omits a list and silently
-// clears roles or exclusions. Ids are stored as one canonical list.
 const inputCases: Array<[name: string, body: Record<string, unknown>, ok: boolean]> = [
   ['no roles or exclusions: every existing agent', base, true],
   ['roles and exclusions', { ...base, roleIds: [2, 1], excludedRuleIds: [5] }, true],
@@ -29,7 +26,7 @@ const inputCases: Array<[name: string, body: Record<string, unknown>, ok: boolea
   ['501 roles', { ...base, roleIds: Array.from({ length: 501 }, (_, i) => i + 1) }, false],
 ];
 
-describe('AgentInputSchema roles and exclusions', () => {
+describe('High: AgentInputSchema roles and exclusions (bug: an agent saved with an item both attached and excluded (the library tab could not say whether it is in), or an update that omits a list and silently clears roles or exclusions. Ids are stored as one canonical list)', () => {
   test.each(inputCases)('%s', (_name, body, ok) => {
     expect(v.safeParse(AgentInputSchema, body).success).toBe(ok);
   });

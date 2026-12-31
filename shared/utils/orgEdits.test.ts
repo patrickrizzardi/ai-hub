@@ -44,12 +44,6 @@ const line = (
   kind: OrgLineKind = 'delegate',
 ): OrgEdit => ({ op, from, to, kind });
 
-// Bug caught, one row each: a plan the Design page's own checks refuse reaching the owner's Inbox
-// (an agent not the owner's, a second seat, a seat or line or line from the owner that is not there
-// to remove, a line to an agent with no seat, to itself, a duplicate, up the chain, a loop, a level
-// broken, a kind change the rules refuse, a second line from the owner, an edit that changes
-// nothing, a request whose edits undo each other); a refusal not naming its edit or not saying what
-// to do; an edit judged against the chart before the batch instead of after the edits before it.
 const refusals: Array<[string, Array<OrgEdit>, string]> = [
   [
     'a group name taken, ignoring case',
@@ -176,17 +170,15 @@ const refusals: Array<[string, Array<OrgEdit>, string]> = [
   ],
 ];
 
-test.each(refusals)('refuses %s, naming the edit', (_what, edits, refusal) => {
-  const result = applyChartEdits(chart, edits, agents);
-  expect('refusal' in result ? result.refusal : null).toBe(refusal);
-});
+test.each(refusals)(
+  "High: refuses %s, naming the edit (bug: a plan the Design page's own checks refuse reaching the owner's Inbox (an agent not the owner's, a second seat, a seat or line or line from the owner that is not there to remove, a line to an agent with no seat, to itself, a duplicate, up the chain, a loop, a level broken, a kind change the rules refuse, a second line from the owner, an edit that changes nothing, a request whose edits undo each other); a refusal not naming its edit or not saying what to do; an edit judged against the chart before the batch instead of after the edits before it)",
+  (_what, edits, refusal) => {
+    const result = applyChartEdits(chart, edits, agents);
+    expect('refusal' in result ? result.refusal : null).toBe(refusal);
+  },
+);
 
-// Bug caught: edits applied out of order or one of them dropped; a consult line named in the other
-// direction not found; and what the owner reads before approving wrong: a dispatch gained or lost
-// left out (the widening the amber box warns of), a seat left with no leader or attached to nothing
-// not named, or the hub tools each agent gains or loses through its lines not the ones the grant
-// rule (toolsGrantedByLines) hands out.
-test('applies the edits in order, and says what the change does', () => {
+test('High: applies the edits in order, and says what the change does (bug: edits applied out of order or one of them dropped; a consult line named in the other direction not found; and what the owner reads before approving wrong: a dispatch gained or lost left out (the widening the amber box warns of), a seat left with no leader or attached to nothing not named, or the hub tools each agent gains or loses through its lines not the ones the grant rule (toolsGrantedByLines) hands out)', () => {
   const withConsult: OrgShape = {
     ...chart,
     lines: [...chart.lines, { from: LONE, to: PLANNER, kind: 'consult' }],
@@ -233,9 +225,7 @@ test('applies the edits in order, and says what the change does', () => {
   });
 });
 
-// Bug caught: a seat left in two groups, or in a group it was moved out of; a removed seat or group
-// leaving a member or a name behind; a group edit judged against the chart before the batch.
-test('walks group edits: add, assign moves a seat, rename, remove ungroups, a removed seat leaves', () => {
+test('High: walks group edits: add, assign moves a seat, rename, remove ungroups, a removed seat leaves (bug: a seat left in two groups, or in a group it was moved out of; a removed seat or group leaving a member or a name behind; a group edit judged against the chart before the batch)', () => {
   const result = applyChartEdits(
     chart,
     [
@@ -267,8 +257,7 @@ test('walks group edits: add, assign moves a seat, rename, remove ungroups, a re
   ).toMatchObject({ shape: { groups: [{ name: 'Core', agentIds: [] }] } });
 });
 
-// Bug caught: a group changing what an agent is told or may do, through the effect the owner reads.
-test('a group edit has no effect on dispatch, consult, tools or attachment', () => {
+test('High: a group edit has no effect on dispatch, consult, tools or attachment (bug: a group changing what an agent is told or may do, through the effect the owner reads)', () => {
   const grouped = applyChartEdits(
     chart,
     [

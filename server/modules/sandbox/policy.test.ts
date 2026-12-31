@@ -21,9 +21,6 @@ import type { AddressClass } from './policy';
 const LOCAL = new Set(['8.8.4.4', canonicalAddress('2606:4700::1') ?? '']);
 
 describe('classifyAddress', () => {
-  // Bug caught: a private, loopback, link-local, CGNAT, reserved or multicast IPv4 address, or one
-  // at the edge of its range, judged public (so the agent reaches the hub, the compose services or
-  // the metadata address), or a public one just outside a range refused.
   test.each<[string, AddressClass]>([
     ['0.0.0.0', 'unspecified'],
     ['0.255.255.255', 'unspecified'],
@@ -80,13 +77,13 @@ describe('classifyAddress', () => {
     ['255.255.255.255', 'reserved'],
     ['8.8.8.8', 'public'],
     ['8.8.4.4', 'container'],
-  ])('%s is %s', (address, expected) => {
-    expect(classifyAddress(address, LOCAL)).toBe(expected);
-  });
+  ])(
+    'High: %s is %s (bug: a private, loopback, link-local, CGNAT, reserved or multicast IPv4 address, or one at the edge of its range, judged public (so the agent reaches the hub, the compose services or the metadata address), or a public one just outside a range refused)',
+    (address, expected) => {
+      expect(classifyAddress(address, LOCAL)).toBe(expected);
+    },
+  );
 
-  // Bug caught: IPv6 loopback, unique-local, link-local, multicast, NAT64 or a tunnelling range
-  // judged public; an IPv4-mapped or IPv4-compatible address that wraps a private IPv4 address let
-  // through because it is spelled as IPv6; a zone-scoped or malformed address taken for an address.
   test.each<[string, AddressClass]>([
     ['::', 'unspecified'],
     ['::1', 'loopback'],
@@ -130,16 +127,15 @@ describe('classifyAddress', () => {
     ['010.0.0.1', 'invalid'],
     ['', 'invalid'],
     ['example.com', 'invalid'],
-  ])('%s is %s', (address, expected) => {
-    expect(classifyAddress(address, LOCAL)).toBe(expected);
-  });
+  ])(
+    'High: %s is %s (bug: IPv6 loopback, unique-local, link-local, multicast, NAT64 or a tunnelling range judged public; an IPv4-mapped or IPv4-compatible address that wraps a private IPv4 address let through because it is spelled as IPv6; a zone-scoped or malformed address taken for an address)',
+    (address, expected) => {
+      expect(classifyAddress(address, LOCAL)).toBe(expected);
+    },
+  );
 });
 
 describe('hostRefusal', () => {
-  // Bug caught: an address in a spelling that is not dotted decimal (decimal, octal, hex, short
-  // forms, bracketed or bare IPv6, a trailing dot) taken for a name and handed to a resolver that
-  // reads it as 127.0.0.1; a userinfo or port trick passing as a host; a single-label or localhost
-  // name allowed; or an ordinary public name refused.
   test.each<[string, string | null]>([
     ['api.anthropic.com', null],
     ['API.Anthropic.COM', null],
@@ -177,15 +173,15 @@ describe('hostRefusal', () => {
     ['postgres', 'not a fully qualified host name'],
     ['', 'no host name'],
     ['.', 'no host name'],
-  ])('%p', (host, expected) => {
-    expect(hostRefusal(host)).toBe(expected);
-  });
+  ])(
+    'High: %p (bug: an address in a spelling that is not dotted decimal (decimal, octal, hex, short forms, bracketed or bare IPv6, a trailing dot) taken for a name and handed to a resolver that reads it as 127.0.0.1; a userinfo or port trick passing as a host; a single-label or localhost name allowed; or an ordinary public name refused)',
+    (host, expected) => {
+      expect(hostRefusal(host)).toBe(expected);
+    },
+  );
 });
 
 describe('portRefusal', () => {
-  // High tier (the sandbox's boundary). Bug caught: a CONNECT or a plain-HTTP request to a port
-  // other than the web's let through, which tunnels raw TCP (ssh, SMTP, a database) to any public
-  // host; or 443 or 80 refused.
   test.each<[number, boolean]>([
     [443, true],
     [80, true],
@@ -195,15 +191,15 @@ describe('portRefusal', () => {
     [8443, false],
     [0, false],
     [65_535, false],
-  ])('%p allowed: %p', (port, allowed) => {
-    expect(portRefusal(port) === null).toBe(allowed);
-  });
+  ])(
+    "High: %p allowed: %p (bug: a CONNECT or a plain-HTTP request to a port other than the web's let through, which tunnels raw TCP (ssh, SMTP, a database) to any public host; or 443 or 80 refused)",
+    (port, allowed) => {
+      expect(portRefusal(port) === null).toBe(allowed);
+    },
+  );
 });
 
 describe('chooseDestination', () => {
-  // Bug caught: a name with one private address among public ones (a rebinding setup) allowed; a
-  // name with no address allowed; the verdict naming an address other than one that was checked;
-  // an IPv6 address chosen when an IPv4 one was checked too.
   test.each<[string, ReadonlyArray<string>, string]>([
     ['example.com', ['93.184.215.14'], 'allowed 93.184.215.14'],
     [
@@ -235,8 +231,11 @@ describe('chooseDestination', () => {
     ['example.com', [], 'the name has no address'],
     ['127.0.0.1', ['127.0.0.1'], 'an address, not a host name'],
     ['8.8.8.8', ['8.8.8.8'], 'an address, not a host name'],
-  ])('%s at %p', (host, addresses, expected) => {
-    const verdict = chooseDestination(host, addresses, LOCAL);
-    expect(verdict.allowed ? `allowed ${verdict.address}` : verdict.reason).toBe(expected);
-  });
+  ])(
+    'High: %s at %p (bug: a name with one private address among public ones (a rebinding setup) allowed; a name with no address allowed; the verdict naming an address other than one that was checked; an IPv6 address chosen when an IPv4 one was checked too)',
+    (host, addresses, expected) => {
+      const verdict = chooseDestination(host, addresses, LOCAL);
+      expect(verdict.allowed ? `allowed ${verdict.address}` : verdict.reason).toBe(expected);
+    },
+  );
 });

@@ -26,14 +26,15 @@ const sent = (stream: Array<Event>): Array<SessionEventBody> => {
   return events;
 };
 
-// Bug caught: a block's end with nothing held, or a thinking block that carried only its
-// signature, sent as an empty event when the user has nothing to scrub.
 test.each([
   [
     'a signature-only thinking block',
     [start('thinking'), delta({ type: 'signature_delta', signature: 'sig' }), stop],
   ],
   ['a text block with no deltas', [start('text'), stop]],
-])('%s sends nothing', (_case, stream) => {
-  expect(sent(stream)).toEqual([]);
-});
+])(
+  "Medium: %s sends nothing (bug: a block's end with nothing held, or a thinking block that carried only its signature, sent as an empty event when the user has nothing to scrub)",
+  (_case, stream) => {
+    expect(sent(stream)).toEqual([]);
+  },
+);

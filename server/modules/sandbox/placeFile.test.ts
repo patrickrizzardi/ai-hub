@@ -22,9 +22,7 @@ afterEach(async () => {
   await rm(join(root, '..'), { recursive: true, force: true });
 });
 
-// High tier (untrusted input: the agent writes the folder). Bug caught: a hub write that follows a
-// symlink the agent planted, landing outside its sandbox with the hub's rights.
-describe('placeNewFile', () => {
+describe("High: placeNewFile (bug: a hub write that follows a symlink the agent planted, landing outside its sandbox with the hub's rights)", () => {
   test('writes a new file, making the folders', async () => {
     await placeNewFile(root, ['ssh-fetch', 'id'], 'shot.png', BYTES);
     expect(await readFile(join(root, 'ssh-fetch', 'id', 'shot.png'), 'utf8')).toBe('fetched');

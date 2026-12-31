@@ -21,8 +21,7 @@ const file = (
   ...more,
 });
 
-// Catches: a collision reported for a path only one worktree changed, or for two different paths.
-test('a path changed in one worktree is no collision', () => {
+test('High: a path changed in one worktree is no collision (bug: a collision reported for a path only one worktree changed, or for two different paths)', () => {
   expect(
     collisionsOf([
       { worktreeId: 1, files: [file('a.ts', [[1, 2]])] },
@@ -31,9 +30,7 @@ test('a path changed in one worktree is no collision', () => {
   ).toEqual([]);
 });
 
-// Catches: overlap judged on the file and not the lines, so two agents in different parts of a file
-// read as a conflict (or the reverse).
-test('the same path on different lines is differentLines, and on a shared line sameLines', () => {
+test('High: the same path on different lines is differentLines, and on a shared line sameLines (bug: overlap judged on the file and not the lines, so two agents in different parts of a file read as a conflict (or the reverse))', () => {
   expect(
     collisionsOf([
       { worktreeId: 1, files: [file('a.ts', [[1, 3]])] },
@@ -48,8 +45,7 @@ test('the same path on different lines is differentLines, and on a shared line s
   ).toEqual([{ path: 'a.ts', worktreeIds: [1, 2], overlap: 'sameLines' }]);
 });
 
-// Catches: ranges that only touch (3-4 and 5-6) read as shared.
-test('ranges that touch without sharing a line are differentLines', () => {
+test('High: ranges that touch without sharing a line are differentLines (bug: ranges that only touch (3-4 and 5-6) read as shared)', () => {
   expect(
     collisionsOf([
       { worktreeId: 1, files: [file('a.ts', [[3, 4]])] },
@@ -58,23 +54,23 @@ test('ranges that touch without sharing a line are differentLines', () => {
   ).toBe('differentLines');
 });
 
-// Catches: an add/add conflict (a path absent from the base that two worktrees both made) reported
-// as different lines because an added file has no base lines.
 test.each([
   ['both added', 'added', 'added'],
   ['one added', 'added', 'modified'],
   ['the other added', 'modified', 'added'],
-] as const)('%s is sameLines whatever the ranges', (_name, first, second) => {
-  expect(
-    collisionsOf([
-      { worktreeId: 1, files: [file('n.ts', [[1, 1]], { status: first })] },
-      { worktreeId: 2, files: [file('n.ts', [[9, 9]], { status: second })] },
-    ]),
-  ).toEqual([{ path: 'n.ts', worktreeIds: [1, 2], overlap: 'sameLines' }]);
-});
+] as const)(
+  'High: %s is sameLines whatever the ranges (bug: an add/add conflict (a path absent from the base that two worktrees both made) reported as different lines because an added file has no base lines)',
+  (_name, first, second) => {
+    expect(
+      collisionsOf([
+        { worktreeId: 1, files: [file('n.ts', [[1, 1]], { status: first })] },
+        { worktreeId: 2, files: [file('n.ts', [[9, 9]], { status: second })] },
+      ]),
+    ).toEqual([{ path: 'n.ts', worktreeIds: [1, 2], overlap: 'sameLines' }]);
+  },
+);
 
-// Catches: a binary file, which has no ranges, reading as different lines though git cannot merge it.
-test('a binary file changed on either side is sameLines', () => {
+test('High: a binary file changed on either side is sameLines (bug: a binary file, which has no ranges, reading as different lines though git cannot merge it)', () => {
   expect(
     collisionsOf([
       { worktreeId: 1, files: [file('i.png', [], { binary: true })] },
@@ -83,8 +79,7 @@ test('a binary file changed on either side is sameLines', () => {
   ).toBe('sameLines');
 });
 
-// Catches: a deleted file, whose range is the whole base file, not meeting an edit inside it.
-test('a deleted file collides on the lines the other worktree edited', () => {
+test('High: a deleted file collides on the lines the other worktree edited (bug: a deleted file, whose range is the whole base file, not meeting an edit inside it)', () => {
   expect(
     collisionsOf([
       { worktreeId: 1, files: [file('d.ts', [[1, 40]], { status: 'deleted' })] },
@@ -93,9 +88,7 @@ test('a deleted file collides on the lines the other worktree edited', () => {
   ).toBe('sameLines');
 });
 
-// Catches: three worktrees judged by the first pair only (the overlap is between the second and the
-// third), ids left unsorted, paths left unsorted.
-test('three worktrees: any overlapping pair makes sameLines, ids ascending, paths sorted', () => {
+test('High: three worktrees: any overlapping pair makes sameLines, ids ascending, paths sorted (bug: three worktrees judged by the first pair only (the overlap is between the second and the third), ids left unsorted, paths left unsorted)', () => {
   const collisions = collisionsOf([
     { worktreeId: 9, files: [file('z.ts', [[50, 60]]), file('b.ts', [[1, 2]])] },
     { worktreeId: 3, files: [file('z.ts', [[1, 2]]), file('b.ts', [[5, 6]])] },
@@ -108,8 +101,7 @@ test('three worktrees: any overlapping pair makes sameLines, ids ascending, path
   ]);
 });
 
-// Catches: ranges given unsorted or overlapping (the contract only promises hunks) breaking the walk.
-test('unsorted ranges are still compared correctly', () => {
+test('High: unsorted ranges are still compared correctly (bug: ranges given unsorted or overlapping (the contract only promises hunks) breaking the walk)', () => {
   expect(
     collisionsOf([
       {

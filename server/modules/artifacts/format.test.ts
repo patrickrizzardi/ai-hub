@@ -54,9 +54,7 @@ const markOf = (fields: Partial<ArtifactMarkView>): ArtifactMarkView => ({
 });
 
 describe('artifactIdOf', () => {
-  // High tier (parser). Bug caught: a link the owner pastes (path, with a host, with a query or
-  // fragment, upper case) not read back to its id, or text that merely contains an id read as one.
-  test('reads a bare id, a path and a full link, and nothing else', () => {
+  test('High: reads a bare id, a path and a full link, and nothing else (bug: a link the owner pastes (path, with a host, with a query or fragment, upper case) not read back to its id, or text that merely contains an id read as one)', () => {
     expect(artifactIdOf(ID)).toBe(ID);
     expect(artifactIdOf(` ${ID.toUpperCase()} `)).toBe(ID);
     expect(artifactIdOf(artifactLink(ID))).toBe(ID);
@@ -69,9 +67,7 @@ describe('artifactIdOf', () => {
     expect(artifactIdOf('')).toBeNull();
   });
 
-  // Bug caught: a board link from before the reshape (the board's id is its artifact's id now) read
-  // as nothing, so an agent handed an old link could not open it.
-  test('reads an old board link as the artifact the board became', () => {
+  test("High: reads an old board link as the artifact the board became (bug: a board link from before the reshape (the board's id is its artifact's id now) read as nothing, so an agent handed an old link could not open it)", () => {
     expect(artifactIdOf(`/artifacts/boards/${ID}`)).toBe(ID);
     expect(artifactIdOf(`https://hub.example/artifacts/boards/${ID.toUpperCase()}?x=1#y`)).toBe(ID);
     expect(artifactIdOf(`/artifacts/boards/${ID}x`)).toBeNull();
@@ -81,12 +77,7 @@ describe('artifactIdOf', () => {
 describe('formatMarks', () => {
   const artifact = { id: ID, title: 'Pricing "v2"', latestVersion: 4 };
 
-  // High tier (the text an agent acts on). Bug caught: a circle's box taken from the first and
-  // last points instead of every point, a field shown when it is empty, a quote in the title or
-  // snippet breaking the line, a comment's second line escaping its entry, no block for no marks
-  // being anything but empty, marks of two frames mixed in one list, groups out of tab order,
-  // or a frame shown under a label it did not have when the mark was drawn.
-  test('formats one block with a group per frame and an entry per mark', () => {
+  test("High: formats one block with a group per frame and an entry per mark (bug: a circle's box taken from the first and last points instead of every point, a field shown when it is empty, a quote in the title or snippet breaking the line, a comment's second line escaping its entry, no block for no marks being anything but empty, marks of two frames mixed in one list, groups out of tab order, or a frame shown under a label it did not have when the mark was drawn)", () => {
     const text = formatMarks(
       artifact,
       [

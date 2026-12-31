@@ -22,8 +22,7 @@ const refusalOf = (name: string, args?: unknown): string => {
 };
 
 describe('the registry', () => {
-  // Bug caught: a probe that builds another command than the one it is named for.
-  test('each probe builds its command', () => {
+  test('High: each probe builds its command (bug: a probe that builds another command than the one it is named for)', () => {
     expect(argvOf('ports')).toEqual(['ss', '-tlnp']);
     expect(argvOf('services')).toEqual(['systemctl', 'list-units', '--type=service', '--no-pager']);
     expect(argvOf('service-status', { unit: 'nginx.service' })).toEqual([
@@ -52,8 +51,7 @@ describe('the registry', () => {
     expect(argvOf('processes')).toEqual(['ps', 'aux']);
   });
 
-  // Bug caught: a missing line count that reads the whole journal, or the cap not holding.
-  test('a line count defaults and is capped', () => {
+  test('High: a line count defaults and is capped (bug: a missing line count that reads the whole journal, or the cap not holding)', () => {
     expect(argvOf('unit-logs', { unit: 'a.service' }).slice(-1)).toEqual(['100']);
     expect(argvOf('unit-logs', { unit: 'a.service', lines: PROBE_MAX_LINES }).slice(-1)).toEqual([
       String(PROBE_MAX_LINES),
@@ -65,16 +63,13 @@ describe('the registry', () => {
 });
 
 describe('refusals', () => {
-  // Bug caught: an unknown probe name running something, or its refusal not saying what exists.
-  test('an unknown probe is refused naming the probes there are', () => {
+  test('High: an unknown probe is refused naming the probes there are (bug: an unknown probe name running something, or its refusal not saying what exists)', () => {
     const message = refusalOf('shell', { command: 'id' });
     expect(message).toContain('"shell"');
     expect(message).toContain('ports, services');
   });
 
-  // Bug caught: an argument that is shell syntax or an option of the program, a missing required
-  // argument, or an argument the probe does not take.
-  test('bad arguments are refused naming the argument', () => {
+  test('High: bad arguments are refused naming the argument (bug: an argument that is shell syntax or an option of the program, a missing required argument, or an argument the probe does not take)', () => {
     const hostile = [
       '-x',
       '--all',
@@ -101,8 +96,7 @@ describe('refusals', () => {
     expect(refusalOf('disk', 'df -h')).toContain('disk');
   });
 
-  // Bug caught: a value that passes the pattern but still reaches the shell as syntax.
-  test('accepted arguments stay one quoted word each', () => {
+  test('High: accepted arguments stay one quoted word each (bug: a value that passes the pattern but still reaches the shell as syntax)', () => {
     const line = quoteArgv(argvOf('container-logs', { container: 'web_1.v2-x', lines: 7 }));
     expect(line).toBe("'docker' 'logs' '--tail' '7' 'web_1.v2-x'");
   });

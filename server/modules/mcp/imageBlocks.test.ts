@@ -119,9 +119,7 @@ describe('liftImages', () => {
     expect(liftImages(result)).toBe(result);
   });
 
-  // bug caught: base64 the text writes with escaped slashes cannot be cut out of the original
-  // text, and is then left in it rather than the text being re-serialized
-  test('leaves an image whose text spells the data with escapes', () => {
+  test('High: leaves an image whose text spells the data with escapes (bug: base64 the text writes with escaped slashes cannot be cut out of the original text, and is then left in it rather than the text being re-serialized)', () => {
     const slashy = Buffer.from(Array.from({ length: 300 }, () => 0xff)).toString('base64');
     expect(slashy).toContain('/');
     const result = textResult(

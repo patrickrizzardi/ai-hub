@@ -4,9 +4,6 @@ import { weeklyWindowStartMs } from './weeklyWindow';
 
 const at = (iso: string): number => Date.parse(iso);
 
-// Bug: after the weekly reset a page left open (or a report not yet refreshed) puts a moment in last
-// week's window, so figures built from the window disagree with the server's. Tier: High (the
-// window rule every weekly figure is placed by).
 test.each<[string, string | null, string, string]>([
   [
     'the window the reset closes',
@@ -44,6 +41,9 @@ test.each<[string, string | null, string, string]>([
     '2026-11-12T02:00:00.000Z',
     '2026-11-05T02:00:00.000Z',
   ],
-])('%s', (_name, reset, now, start) => {
-  expect(weeklyWindowStartMs(reset === null ? null : at(reset), at(now))).toBe(at(start));
-});
+])(
+  "High: %s (bug: after the weekly reset a page left open (or a report not yet refreshed) puts a moment in last week's window, so figures built from the window disagree with the server's)",
+  (_name, reset, now, start) => {
+    expect(weeklyWindowStartMs(reset === null ? null : at(reset), at(now))).toBe(at(start));
+  },
+);

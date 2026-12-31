@@ -10,10 +10,6 @@ import {
   waitsForOwner,
 } from './Project';
 
-// High tier (untrusted input). Bug caught: an address that is not a plain github.com repository
-// reaching `git clone` (a file:// or ext:: address reads local files or runs a command, a leading
-// dash is read as an option, userinfo or a lookalike host sends the token somewhere else).
-// null means rejected; a string is the canonical form that gets stored.
 const cases: Array<[name: string, input: string, expected: string | null]> = [
   ['plain repository', 'https://github.com/acme/widget', 'https://github.com/acme/widget'],
   [
@@ -43,7 +39,7 @@ const cases: Array<[name: string, input: string, expected: string | null]> = [
   ['empty', '', null],
 ];
 
-describe('GithubUrlSchema', () => {
+describe('High: GithubUrlSchema (bug: an address that is not a plain github.com repository reaching `git clone` (a file:// or ext:: address reads local files or runs a command, a leading dash is read as an option, userinfo or a lookalike host sends the token somewhere else). null means rejected; a string is the canonical form that gets stored)', () => {
   test.each(cases)('%s', (_name, input, expected) => {
     const result = v.safeParse(GithubUrlSchema, input);
     expect(result.success ? result.output : null).toBe(expected);
@@ -76,11 +72,6 @@ const only = (key: GitApprovalKey, wait: boolean): GitApprovals => ({
   [key]: key === 'merge' ? (wait ? 'always' : 'never') : wait,
 });
 
-// High tier (whether an agent's git action reaches GitHub or throws work away without the owner).
-// Bug caught: an action reading another action's switch (a merge running at once because pushes
-// do), a first publish of the default branch to an empty repository running at once under any
-// switches (the one push that lands on main without a pull request), git_merge of a local project
-// not following the merge switch, or an attach of a GitHub repository ever running at once.
 const gateCases: Array<
   [name: string, action: GitAction, base: string | null, key: GitApprovalKey | 'always']
 > = [
@@ -95,7 +86,7 @@ const gateCases: Array<
   ['git_attach_github', 'attachGithub', null, 'always'],
 ];
 
-describe('waitsForOwner', () => {
+describe("High: waitsForOwner (bug: an action reading another action's switch (a merge running at once because pushes do), a first publish of the default branch to an empty repository running at once under any switches (the one push that lands on main without a pull request), git_merge of a local project not following the merge switch, or an attach of a GitHub repository ever running at once)", () => {
   test.each(gateCases)('%s', (_name, action, base, key) => {
     const fields = { action, base };
     if (key === 'always') {
@@ -111,9 +102,7 @@ describe('waitsForOwner', () => {
     ]).toEqual([true, false]);
   });
 
-  // Bug caught: a new project whose pushes, pull requests or issues wait (the owner asked for them
-  // to run at once), or whose merges or work-losing removals run at once.
-  test("a new project's switches", () => {
+  test("High: a new project's switches (bug: a new project whose pushes, pull requests or issues wait (the owner asked for them to run at once), or whose merges or work-losing removals run at once)", () => {
     expect(
       gateCases
         .filter(([, , , key]) => key !== 'always')
@@ -147,10 +136,7 @@ describe('High: a gated merge switch running a git_merge at once (no verdict to 
   });
 });
 
-// High tier (untrusted input deciding the gate). Bug caught: a body that changes nothing taken as
-// a save, a misspelt switch silently ignored (the owner believes merges wait when they do not), or
-// a value other than a boolean stored where the gate reads one.
-describe('GitApprovalsUpdateSchema', () => {
+describe('High: GitApprovalsUpdateSchema (bug: a body that changes nothing taken as a save, a misspelt switch silently ignored (the owner believes merges wait when they do not), or a value other than a boolean stored where the gate reads one)', () => {
   test.each([
     ['one switch', { merge: 'never' }, true],
     ['the gated state', { merge: 'gated' }, true],

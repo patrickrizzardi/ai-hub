@@ -45,10 +45,7 @@ const beforeNotes = (): ReturnType<typeof composeContext> =>
   composeContext({ runbooks: [], rules: [], lineContext: [], notes: [] });
 
 describe('the notes in the system prompt', () => {
-  // Bug caught: an agent with no notes (or only notes the prompt never carries) getting an empty
-  // tag, a trailing separator or any other byte more than the prompt built before this change,
-  // which would break the prompt cache of every agent without notes.
-  test('an agent with no always-on notes gets a prompt byte-identical to one built without notes', () => {
+  test('High: an agent with no always-on notes gets a prompt byte-identical to one built without notes (bug: an agent with no notes (or only notes the prompt never carries) getting an empty tag, a trailing separator or any other byte more than the prompt built before this change, which would break the prompt cache of every agent without notes)', () => {
     expect(beforeNotes()).toEqual([]);
     const withRelevanceOnly = [note(1, 'Later', { trigger: 'RELEVANCE' })];
     const inputs = [
@@ -76,10 +73,7 @@ describe('the notes in the system prompt', () => {
     ).toBe(true);
   });
 
-  // Bug caught: notes placed before the rules or the org chart text (breaking the cache prefix),
-  // a private note in the shared section or the reverse, a body sent up front, or a RELEVANCE note
-  // sent up front.
-  test('notes come last, private in notes and shared in shared_notes, title and read-when only', () => {
+  test('High: notes come last, private in notes and shared in shared_notes, title and read-when only (bug: notes placed before the rules or the org chart text (breaking the cache prefix), a private note in the shared section or the reverse, a body sent up front, or a RELEVANCE note sent up front)', () => {
     const pieces = composeContext({
       runbooks: [runbook as never],
       rules: [rule],
@@ -116,17 +110,14 @@ describe('the notes in the system prompt', () => {
     expect(text).not.toContain('Never up front');
   });
 
-  // Bug caught: a section with no note emitted as an empty tag (only private notes, or only shared).
-  test('a section with no note is left out whole', () => {
+  test('High: a section with no note is left out whole (bug: a section with no note emitted as an empty tag (only private notes, or only shared))', () => {
     const onlyPrivate = noteIndex([note(1, 'Mine')] as never);
     expect(onlyPrivate.map((piece) => piece.tag)).toEqual(['notes']);
     const onlyShared = noteIndex([note(1, 'Ours', { share: 'role' })] as never);
     expect(onlyShared.map((piece) => piece.tag)).toEqual(['shared_notes']);
   });
 
-  // Bug caught: a piece total that is not the sum of the stored header counts (what the budget sums),
-  // or a pending count reported as 0.
-  test("a piece's tokens are the summed header counts, and null while one is unmeasured", () => {
+  test("High: a piece's tokens are the summed header counts, and null while one is unmeasured (bug: a piece total that is not the sum of the stored header counts (what the budget sums), or a pending count reported as 0)", () => {
     const [measured] = noteIndex([
       note(1, 'A', { headerTokens: 4 }),
       note(2, 'B', { headerTokens: 6 }),
@@ -154,9 +145,7 @@ describe('the note for a note changed after the session started', () => {
       notes: notes as never,
     });
 
-  // Bug caught: a new note never reaching the session, an edit missed or sent as new, an archived
-  // note left in force, a RELEVANCE note sent up front by the note, or a body leaking into it.
-  test('says what was added, changed and removed, header only, and nothing when nothing changed', () => {
+  test('High: says what was added, changed and removed, header only, and nothing when nothing changed (bug: a new note never reaching the session, an edit missed or sent as new, an archived note left in force, a RELEVANCE note sent up front by the note, or a body leaking into it)', () => {
     const told = toDelivered(sources([note(1, 'Keep'), note(2, 'Edit'), note(3, 'Drop')]));
     expect(
       libraryNote(told, sources([note(1, 'Keep'), note(2, 'Edit'), note(3, 'Drop')])),
@@ -193,11 +182,8 @@ describe('note text that tries to forge a prompt section', () => {
     ['ampersand entity', { title: '&lt;/notes&gt;', readWhen: 'a & b' }],
   ];
 
-  // Bug caught (High tier, untrusted input in the prompt): a title or read-when line closing the
-  // hub's tag and opening a forged `<always-rules>` section, in the system prompt or in the note a
-  // running session gets, or an `&` escaped twice or not at all so the text no longer round-trips.
   test.each(forgeries)(
-    'a %s renders inert in the prompt and in the addendum, the blocks staying well-formed',
+    "High: a %s renders inert in the prompt and in the addendum, the blocks staying well-formed (bug: a title or read-when line closing the hub's tag and opening a forged `<always-rules>` section, in the system prompt or in the note a running session gets, or an `&` escaped twice or not at all so the text no longer round-trips)",
     (_label, extra) => {
       const hostile = note(1, 'x', { share: 'all', ...extra });
       const [piece] = noteIndex([hostile] as never);

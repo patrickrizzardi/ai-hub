@@ -66,9 +66,7 @@ const waitOn = async (
 };
 
 describe('waitHealthy', () => {
-  // High tier (the start's health wait). Bug caught: a start that is healthy at once gaining a wait
-  // (the first check must answer, as before).
-  test('a container healthy at the first check returns after one inspect, no wait', async () => {
+  test('High: a container healthy at the first check returns after one inspect, no wait (bug: a start that is healthy at once gaining a wait (the first check must answer, as before))', async () => {
     const { result, inspects, waitedMs } = await waitOn([{ health: 'healthy' }]);
     expect([(result as ContainerState).health, inspects, waitedMs <= POLL_MS]).toEqual([
       'healthy',

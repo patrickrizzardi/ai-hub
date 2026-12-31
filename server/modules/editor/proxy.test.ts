@@ -215,9 +215,7 @@ describe('HTTP', () => {
     expect(statusOf(head)).toBe(status);
   });
 
-  // High tier (sign-in). Bug caught: a failed session lookup answered as signed in or as a
-  // hanging request, or one that takes the listener down so the next request goes unanswered.
-  test('a session lookup that fails is 500, and the next request is still served', async () => {
+  test('High: a session lookup that fails is 500, and the next request is still served (bug: a failed session lookup answered as signed in or as a hanging request, or one that takes the listener down so the next request goes unanswered)', async () => {
     // past the cached read, so the next request looks the hub session up
     clock.advance(HUB_SESSION_CACHE_MS);
     lookupFails = true;

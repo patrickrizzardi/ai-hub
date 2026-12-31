@@ -209,12 +209,7 @@ const matchesSchedule = (schedule: Schedule, found: number, timeZone: string): b
   }
 };
 
-// Bug: a preview or the sweep walking forward from a due time landing on the same time again (a job
-// run twice in a row), a due time that is not the schedule's own in the job's zone (a weekday read in
-// UTC, a day the month lacks, an every-N-hours job drifting through a daylight saving change), or a
-// due time skipped over because the answer is later than the first one. Tier: High (a wrong time
-// runs an agent at the wrong moment, or never).
-test('High: a next due time not after now, not on the schedule in the job’s zone, or later than the first one', () => {
+test("High: a next due time not after now, not on the schedule in the job’s zone, or later than the first one (bug: a preview or the sweep walking forward from a due time landing on the same time again (a job run twice in a row), a due time that is not the schedule's own in the job's zone (a weekday read in UTC, a day the month lacks, an every-N-hours job drifting through a daylight saving change), or a due time skipped over because the answer is later than the first one)", () => {
   assertProperty(
     fc.property(schedules, zone, instant, (schedule, timeZone, after) => {
       const found = nextDue(schedule, timeZone, new Date(after));
@@ -231,7 +226,6 @@ test('High: a next due time not after now, not on the schedule in the job’s zo
   );
 });
 
-// Bug: a cron expression the picker accepts and the server then refuses (or the reverse).
 test.each<[string, string | null]>([
   ['0 9 * * 1-5', null],
   ['*/15 * * * *', null],
@@ -240,6 +234,9 @@ test.each<[string, string | null]>([
   ['0 0 9 * * *', 'Use five fields: minute, hour, day of month, month, day of week'],
   ['', 'Use five fields: minute, hour, day of month, month, day of week'],
   ['99 * * * *', 'Invalid value for minute: 99'],
-])('cronProblem(%j)', (expression, problem) => {
-  expect(cronProblem(expression)).toBe(problem);
-});
+])(
+  'High: cronProblem(%j) (bug: a cron expression the picker accepts and the server then refuses (or the reverse))',
+  (expression, problem) => {
+    expect(cronProblem(expression)).toBe(problem);
+  },
+);

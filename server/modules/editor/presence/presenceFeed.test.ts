@@ -27,8 +27,7 @@ const feedWith = (
     debounceMs: DEBOUNCE_MS,
   });
 
-// Medium tier.
-test('prepare writes at once, a burst of changes is one write, and a change during a write is written after it', async () => {
+test('Medium: prepare writes at once, a burst of changes is one write, and a change during a write is written after it', async () => {
   const writes: Array<number> = [];
   let blocked: Promise<void> | null = null;
   const feed = feedWith(async (projectId) => {
@@ -58,8 +57,7 @@ test('prepare writes at once, a burst of changes is one write, and a change duri
   expect(writes.length).toBe(4);
 });
 
-// Medium tier.
-test('a stopped editor is not written again, and one with no feed ignores presence', async () => {
+test('Medium: a stopped editor is not written again, and one with no feed ignores presence', async () => {
   const writes: Array<number> = [];
   const feed = feedWith(async (projectId) => {
     writes.push(projectId);
@@ -75,8 +73,7 @@ test('a stopped editor is not written again, and one with no feed ignores presen
   expect(writes).toEqual([5]);
 });
 
-// Medium tier.
-test('a root change rewrites the file, and a launch whose file cannot be written is refused', async () => {
+test('Medium: a root change rewrites the file, and a launch whose file cannot be written is refused', async () => {
   let writes = 0;
   const feed = feedWith(async () => {
     writes += 1;
