@@ -12,12 +12,15 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { AppShell } from '@/app/AppShell';
 import { TooltipProvider } from '@/components/ui/Tooltip';
+import { json, owner } from '@/test/kit';
 
 import { SignedInAs } from '../auth/AuthGate';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { UsagePage } from './UsagePage';
+
+export { json, owner };
 
 export const accounts: UsageAccounts = {
   accounts: [
@@ -68,11 +71,6 @@ export const agentsLens = (rows: Array<AgentUsageRow>): UsageRows => ({
   noAgent: { runs: 0, tokens: 0, secs: 0, costMicros: 0 },
   rows,
 });
-
-export const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
-
-export const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const vpmLimits = {
   fiveHour: { percent: 0, resetsAt: null },

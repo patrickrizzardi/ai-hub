@@ -10,6 +10,7 @@ import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import { makeLibrary } from '../../library/testServer';
 import { OrgPage } from '../OrgPage';
+import { json } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -25,8 +26,6 @@ const fakeHub = (): { transport: Transport; puts: Array<unknown> } => {
   }));
   let stored = { verifierAgentIds: [1, 2], updatedAt: '2026-11-07T12:00:00.000Z' };
   const puts: Array<unknown> = [];
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const transport: Transport = {
     openSocket: null,
     fetch: async (input, init) => {

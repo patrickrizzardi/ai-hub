@@ -27,6 +27,7 @@ import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { SettingsLayout } from '../settings/SettingsLayout';
 import { useSecretsSocket } from './api/useSecretsSocket';
 import { SecretsPage } from './SecretsPage';
+import { settle } from '@/test/kit';
 
 /*
  * A small in-memory hub for the secrets flows. The network is mocked at the HTTP boundary (the
@@ -524,10 +525,6 @@ export interface SecretsServer extends SecretsHub {
 }
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 /** The secrets hub in front of the Library's fake hub, which answers the projects and the rest. */
 export const fakeSecretsServer = (

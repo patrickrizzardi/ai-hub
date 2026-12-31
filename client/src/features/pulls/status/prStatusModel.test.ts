@@ -13,6 +13,7 @@ import {
   updatedTextOf,
 } from './prStatusModel';
 import type { HubChipKind } from './prStatusModel';
+import { minutesAgo } from '@/test/kit';
 
 const HEAD = 'a'.repeat(40);
 
@@ -208,23 +209,27 @@ test('Medium: a pull request that touches screens reading Proof n/a before its v
 
 test('High: a stale or failing sync shown as fresh, or a quiet repo shown as stale: the oldest good sync decides, 15 minutes is the line', () => {
   const now = new Date('2026-12-24T12:00:00.000Z');
-  const minutesAgo = (minutes: number): string =>
-    new Date(now.getTime() - minutes * 60_000).toISOString();
-  expect(syncCueOf([{ syncedAt: minutesAgo(15), syncFailing: false }], now).kind).toBe('fresh');
-  expect(syncCueOf([{ syncedAt: minutesAgo(16), syncFailing: false }], now)).toMatchObject({
+  expect(
+    syncCueOf([{ syncedAt: minutesAgo(15, now.getTime()), syncFailing: false }], now).kind,
+  ).toBe('fresh');
+  expect(
+    syncCueOf([{ syncedAt: minutesAgo(16, now.getTime()), syncFailing: false }], now),
+  ).toMatchObject({
     kind: 'stale',
     minutes: 16,
   });
   expect(
     syncCueOf(
       [
-        { syncedAt: minutesAgo(1), syncFailing: false },
-        { syncedAt: minutesAgo(40), syncFailing: false },
+        { syncedAt: minutesAgo(1, now.getTime()), syncFailing: false },
+        { syncedAt: minutesAgo(40, now.getTime()), syncFailing: false },
       ],
       now,
     ),
   ).toMatchObject({ kind: 'stale', minutes: 40 });
-  expect(syncCueOf([{ syncedAt: minutesAgo(1), syncFailing: true }], now).kind).toBe('failing');
+  expect(syncCueOf([{ syncedAt: minutesAgo(1, now.getTime()), syncFailing: true }], now).kind).toBe(
+    'failing',
+  );
   expect(syncCueOf([{ syncedAt: null, syncFailing: false }], now).kind).toBe('none');
 });
 

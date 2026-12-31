@@ -38,6 +38,7 @@ import { ArtifactsPage } from '../artifacts/ArtifactsPage';
 import { fakeEditor, json } from './fakeEditor';
 import { pauseAllOf } from './fakePauseAll';
 import { ProjectsPage } from './ProjectsPage';
+import { later, settle } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Projects page's flow tests. The network is mocked at the HTTP
@@ -162,12 +163,6 @@ interface Hold {
 }
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
-
-const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toISOString();
 
 /** What the Plan section can change of a seeded plan: its own verifier list, and the version. */
 interface PlanEdits {

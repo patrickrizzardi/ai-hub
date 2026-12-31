@@ -24,6 +24,7 @@ import {
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { SettingsPage } from './SettingsPage';
+import { json } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Settings page's flow test. The network is mocked at the HTTP
@@ -37,12 +38,6 @@ export interface Recorded {
   readonly path: string;
   readonly body: unknown;
 }
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
 
 const fresh = (): HubSettingsView => {
   const numeric = Object.fromEntries(

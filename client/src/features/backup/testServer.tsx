@@ -14,6 +14,7 @@ import { useBackupSocket } from './api/useBackupSocket';
 import { BackupBanner } from './banner/BackupBanner';
 import { useBackupBanner } from './banner/useBackupBanner';
 import { BackupPage } from './BackupPage';
+import { json } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Backups page's flow tests. The network is mocked at the HTTP
@@ -49,9 +50,6 @@ export const backupView = (over: Partial<BackupView> = {}): BackupView => ({
   updatedAt: '2026-11-30T12:00:00.000Z',
   ...over,
 });
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 export interface FakeBackupHub {
   readonly transport: Transport;

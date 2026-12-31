@@ -17,6 +17,7 @@ import {
   envValueKinds,
 } from '@shared/validation/ServiceAttachment';
 import type { ServiceInstanceView, ServicesView } from '@shared/validation/Services';
+import { json } from '@/test/kit';
 
 /*
  * The hub's service attachment routes for the flow tests (server/transport/http/services.ts), kept
@@ -27,9 +28,6 @@ import type { ServiceInstanceView, ServicesView } from '@shared/validation/Servi
  */
 
 const stamp = '2026-10-21T12:00:00.000Z';
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const refuse = (
   status: number,

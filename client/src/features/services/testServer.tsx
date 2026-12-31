@@ -19,6 +19,7 @@ import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { useServicesSocket } from './api/useServicesSocket';
 import { ServicesPage } from './ServicesPage';
+import { json } from '@/test/kit';
 
 /*
  * A small in-memory hub for Settings › Services' flow test. The network is mocked at the HTTP
@@ -36,9 +37,6 @@ export interface Recorded {
 
 // the image tag rule of server/modules/services/registry.ts, which the hub applies to a check
 const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const stamp = '2026-11-01T12:00:00.000Z';
 

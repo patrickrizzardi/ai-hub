@@ -30,9 +30,9 @@ import type { RuleSyncFake } from './ruleSyncFake';
 import { fakeSocketHub } from './fakeSocketHub';
 import type { FakeSocketHub } from './fakeSocketHub';
 import { fakeRuleSync } from './ruleSyncFake';
+import { json, owner } from '@/test/kit';
 
 // the signed-in user the shell's avatar names
-const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 /*
  * A small in-memory hub for the Inbox's flow test: the network is mocked at the HTTP boundary (the
@@ -407,9 +407,6 @@ export interface InboxServer {
   readonly dropSockets: FakeSocketHub['dropSockets'];
   readonly failSocketAttempts: FakeSocketHub['failSocketAttempts'];
 }
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /**
  * The hub holding `initial` requests and `waiting` cards, with an Agent Author whose session the
