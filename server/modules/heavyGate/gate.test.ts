@@ -50,6 +50,14 @@ const startHolder = (
 const until = (condition: () => boolean, what: string): Promise<void> =>
   pollUntil(condition, { timeoutMs: 8000, intervalMs: 25, what });
 
+const collectStderr = (proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>): (() => string) => {
+  let text = '';
+  void (async () => {
+    for await (const chunk of proc.stderr) text += new TextDecoder().decode(chunk);
+  })();
+  return () => text;
+};
+
 const coresOf = (slots: ReadonlyArray<number>): string =>
   slots.map((slot) => coresOfSlot(slot).join(',')).join(',');
 
@@ -188,7 +196,11 @@ describe('heavy core slots (gate.sh)', () => {
         join(work, `${name}.release`),
       ]);
       queued.push({ name, proc });
-      await Bun.sleep(350);
+      const stderrText = collectStderr(proc);
+      await until(
+        () => stderrText().includes('waiting in line'),
+        `run ${name} to say it waits in line`,
+      );
     }
     await Bun.sleep(3500);
     expect(existsSync(orderLog)).toBe(false);
