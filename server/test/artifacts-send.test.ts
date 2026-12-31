@@ -4,9 +4,7 @@ import type { Harness } from './harness';
 
 /*
  * The owner's chat send that carries an artifact (modules/artifacts/send.ts withArtifactMarks) on a
- * real database. High tier: it moves marks between unsent and sent. Bug caught: marks not grouped
- * by frame label, a mark leaving the version it was drawn on after a frame update, a mark sent
- * twice, marks lost when the message is refused, another user's marks taken.
+ * real database: it moves marks between unsent and sent.
  */
 
 let h: Harness;
@@ -66,7 +64,7 @@ const setup = async () => {
 };
 
 describe('withArtifactMarks', () => {
-  test('attaches the unsent marks grouped by frame label, once', async () => {
+  test('High: attaches the unsent marks grouped by frame label, once (bug: marks not grouped by frame label, or a mark sent twice)', async () => {
     const world = await setup();
     await world.mark(world.second?.id, 1, 'wider');
     await world.mark(world.first?.id, 1, 'smaller');
@@ -88,7 +86,7 @@ describe('withArtifactMarks', () => {
     expect(again.text).toBe('Anything else');
   });
 
-  test('a frame update keeps old marks on their version, and the label shown is the marked one', async () => {
+  test('High: a frame update keeps old marks on their version, and the label shown is the marked one (bug: a mark leaving the version it was drawn on after a frame update)', async () => {
     const world = await setup();
     const old = await world.mark(world.first?.id, 1, 'old note');
     const updated = await world.update({
@@ -105,7 +103,7 @@ describe('withArtifactMarks', () => {
     expect(sent.text.startsWith('[Artifact marks')).toBe(true);
   });
 
-  test('giveBack returns the marks to the next send, and another user gets nothing', async () => {
+  test("High: giveBack returns the marks to the next send, and another user gets nothing (bug: marks lost when the message is refused, or another user's marks taken)", async () => {
     const world = await setup();
     await world.mark(world.first?.id, 1, 'keep me');
     const sessionId = await world.newSession();
@@ -129,7 +127,7 @@ describe('withArtifactMarks deltas', () => {
     return { world, marked, kept };
   };
 
-  test('a changed mark goes as CHANGED with was and now, an untouched one is not repeated', async () => {
+  test('High: a changed mark goes as CHANGED with was and now, an untouched one is not repeated', async () => {
     const { world, marked } = await afterFirstSend();
     const { editMark } = await import('../modules/artifacts/markEdits');
     const edited = await editMark(world.userId, world.id, marked.id, { comment: 'smaller' });
@@ -141,7 +139,7 @@ describe('withArtifactMarks deltas', () => {
     expect(sent.text).not.toContain('untouched');
   });
 
-  test('an edit back to the sent text sends nothing', async () => {
+  test('High: an edit back to the sent text sends nothing', async () => {
     const { world, marked } = await afterFirstSend();
     const { editMark } = await import('../modules/artifacts/markEdits');
     await editMark(world.userId, world.id, marked.id, { comment: 'smaller' });
@@ -150,7 +148,7 @@ describe('withArtifactMarks deltas', () => {
     expect(sent.text).toBe('two');
   });
 
-  test('a deleted mark goes once as DELETED with the old text and Drop it, a never-sent one never', async () => {
+  test('High: a deleted mark goes once as DELETED with the old text and Drop it, a never-sent one never (bug: a mark sent twice)', async () => {
     const { world, marked } = await afterFirstSend();
     const { deleteMark } = await import('../modules/artifacts/markEdits');
     const neverSent = await world.mark(world.first?.id, 1, 'drawn and dropped');
@@ -165,7 +163,7 @@ describe('withArtifactMarks deltas', () => {
     expect(again.text).toBe('three');
   });
 
-  test('giveBack restores the change to be sent with the next message', async () => {
+  test('High: giveBack restores the change to be sent with the next message (bug: marks lost when the message is refused)', async () => {
     const { world, marked } = await afterFirstSend();
     const { editMark } = await import('../modules/artifacts/markEdits');
     await editMark(world.userId, world.id, marked.id, { comment: 'smaller' });

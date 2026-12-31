@@ -4,11 +4,7 @@ import type { Harness } from './harness';
 
 /*
  * The artifact flow through the real HTTP layer and a real database (transport/http/artifacts.ts,
- * modules/artifacts/). Medium tier: one flow test, since each step reads what the one before wrote.
- * Bug caught: a multi-frame artifact listed with the wrong frame count or read with its frames in
- * the wrong order, a mark accepted on a
- * frame that is not the artifact's or did not exist at the mark's version, an archived artifact
- * shown in the list or refused by id, and another user's artifact readable.
+ * modules/artifacts/). One flow test, since each step reads what the one before wrote.
  */
 
 let h: Harness;
@@ -25,7 +21,7 @@ afterAll(async () => {
 const shape = { type: 'pin', points: [{ x: 5, y: 6 }] };
 
 describe('the artifact flow', () => {
-  test('create, read, mark a frame, and hide an archived artifact', async () => {
+  test("Medium: create, read, mark a frame, and hide an archived artifact (bug: a multi-frame artifact listed with the wrong frame count or read with its frames in the wrong order, a mark accepted on a frame that is not the artifact's or did not exist at the mark's version, an archived artifact shown in the list or refused by id, and another user's artifact readable)", async () => {
     const [{ createArtifact, updateArtifact }, { default: Artifact }] = await Promise.all([
       import('../modules/artifacts/artifacts'),
       import('../database/models/Artifact'),

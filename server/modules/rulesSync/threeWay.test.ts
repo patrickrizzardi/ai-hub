@@ -3,9 +3,8 @@ import { threeWay } from './threeWay';
 import type { Outcome, PathTexts } from './threeWay';
 
 /*
- * High tier (a state machine that decides what is written to a repository and what is deleted from
- * the hub). Bug caught: a case that sends the hub's text over a repository change, or imports over
- * a hub change, or drops a path that still has a side; each row is one cell of the table.
+ * A state machine that decides what is written to a repository and what is deleted from the hub;
+ * each row is one cell of the table.
  */
 
 const A = 'a';
@@ -31,7 +30,10 @@ const cases: Array<[string, PathTexts, Outcome]> = [
 ];
 
 describe('threeWay', () => {
-  test.each(cases)('%s', (_name, texts, outcome) => {
-    expect(threeWay(texts)).toBe(outcome);
-  });
+  test.each(cases)(
+    "High: %s (bug: a case that sends the hub's text over a repository change, or imports over a hub change, or drops a path that still has a side)",
+    (_name, texts, outcome) => {
+      expect(threeWay(texts)).toBe(outcome);
+    },
+  );
 });

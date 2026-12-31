@@ -13,9 +13,7 @@ import type { RunFailure } from '../modules/claude/runError';
  * error results the agent returns into the kind and the one-line detail stored on the run and shown
  * to the owner and to the dispatching agent.
  *
- * High tier (it turns untrusted error shapes into stored, shown data). Bug caught: every failure
- * reading "The run failed" again (a shape no longer mapped to its kind), or a database error's SQL,
- * a file path or the agent's stderr reaching the stored detail. Every case below carries the SECRET
+ * It turns untrusted error shapes into stored, shown data. Every case below carries the SECRET
  * text in the place its error shape holds free text, and the test fails any detail that repeats it
  * or runs past DETAIL_MAX_LENGTH. Twenty tests, past the usual eight, because each is a separate
  * shape a different producer emits (a hub error, the SDK's three error classes, an HTTP status, the
@@ -161,7 +159,7 @@ describe('classifyRunError', () => {
       { kind: 'unknown', detail: 'the run ended with an error (error_during_execution)' },
     ],
   ] as Array<[string, Parameters<typeof classifyRunError>[0], RunFailure]>)(
-    '%s',
+    "High: %s (bug: every failure reading 'The run failed' again (a shape no longer mapped to its kind), or a database error's SQL, a file path or the agent's stderr reaching the stored detail)",
     (_case, source, expected) => {
       const failure = classifyRunError(source);
       expect(failure).toEqual(expected);
@@ -172,7 +170,7 @@ describe('classifyRunError', () => {
   );
 
   // A hub error's message is shown as written, so a long one is the one detail that is cut.
-  test('a long hub message is cut to the detail limit', () => {
+  test('High: a long hub message is cut to the detail limit', () => {
     const failure = classifyRunError({
       thrown: new TurnError('é'.repeat(DETAIL_MAX_LENGTH * 3), { kind: 'unknown' }),
     });

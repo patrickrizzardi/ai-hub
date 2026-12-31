@@ -8,9 +8,7 @@ import { connectPinned, EditorSocketRefused } from './socket';
 
 /*
  * The pinned connect to an editor's socket (socket.ts), against real files in a scratch folder.
- * High tier (the boundary between an editor's sandbox and the hub). Bug caught: a connect that
- * follows a symlink planted in place of the editor's socket, which reached the services daemon in
- * the spike, or one that takes anything but a socket.
+ * The boundary between an editor's sandbox and the hub.
  */
 
 let dir = '';
@@ -42,18 +40,21 @@ test.each([
   ['a symlink to a socket not there yet', 'dangling.sock', 'not a socket (it is a symlink)'],
   ['a regular file', 'file.sock', 'not a socket'],
   ['a folder', 'folder.sock', 'not a socket'],
-])('%s is refused before any connect', (_, name, says) => {
-  let thrown: unknown = null;
-  try {
-    connectPinned(join(dir, name)).destroy();
-  } catch (error) {
-    thrown = error;
-  }
-  expect(thrown).toBeInstanceOf(EditorSocketRefused);
-  expect((thrown as Error).message).toEndWith(says);
-});
+])(
+  "High: %s is refused before any connect (bug: a connect that follows a symlink planted in place of the editor's socket, which reached the services daemon in the spike, or one that takes anything but a socket)",
+  (_, name, says) => {
+    let thrown: unknown = null;
+    try {
+      connectPinned(join(dir, name)).destroy();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(EditorSocketRefused);
+    expect((thrown as Error).message).toEndWith(says);
+  },
+);
 
-test('the real socket connects and carries bytes', async () => {
+test('High: the real socket connects and carries bytes', async () => {
   const socket = connectPinned(real);
   const answer = await new Promise<string>((resolve, reject) => {
     let text = '';

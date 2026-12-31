@@ -1105,9 +1105,6 @@ describe('reassigning a card that is being worked', () => {
 });
 
 describe('what an agent sees', () => {
-  // Bug caught: the reach scope leaking a card outside its own, its dependencies, its reports', its
-  // grants' and its own creations, `all` hiding one, or a hidden card answering differently from a
-  // missing one (which would let an agent probe the board).
   const seen: Record<
     'dependency' | 'own' | 'reports' | 'unrelated' | 'made' | 'backlogged',
     number
@@ -1126,25 +1123,25 @@ describe('what an agent sees', () => {
   const idsOf = async (agent: Seated) =>
     (await reads.readBoardAs(w.user, agent.id, {})).tasks.map((task) => task.id);
 
-  test('reach shows an agent its own cards and their dependencies, not an unrelated one', async () => {
+  test("High: reach shows an agent its own cards and their dependencies, not an unrelated one (bug: the reach scope leaking a card outside its own, its dependencies, its reports', its grants' and its own creations)", async () => {
     const workerSees = await idsOf(w.worker);
     expect(workerSees).toContain(seen.own);
     expect(workerSees).toContain(seen.dependency);
     expect(workerSees).not.toContain(seen.unrelated);
   });
 
-  test('reach shows a lead its reports cards and its own creations, not an unrelated one', async () => {
+  test("High: reach shows a lead its reports cards and its own creations, not an unrelated one (bug: the reach scope leaking a card outside its own, its dependencies, its reports', its grants' and its own creations)", async () => {
     const leadSees = await idsOf(w.lead);
     expect(leadSees).toContain(seen.reports);
     expect(leadSees).toContain(seen.made);
     expect(leadSees).not.toContain(seen.unrelated);
   });
 
-  test('reach shows a grant holder the cards at its granted status', async () => {
+  test("High: reach shows a grant holder the cards at its granted status (bug: the reach scope leaking a card outside its own, its dependencies, its reports', its grants' and its own creations)", async () => {
     expect(await idsOf(w.triage)).toContain(seen.backlogged);
   });
 
-  test('the all scope shows an agent everything', async () => {
+  test('High: the all scope shows an agent everything (bug: the "all" scope hiding a card)', async () => {
     await Agent.update({ boardScope: 'all' }, { where: { id: w.stranger.id } });
     try {
       expect(await idsOf(w.stranger)).toEqual(
@@ -1155,7 +1152,7 @@ describe('what an agent sees', () => {
     }
   });
 
-  test('a hidden card answers as a missing one', async () => {
+  test('High: a hidden card answers as a missing one (bug: a hidden card answering differently from a missing one, which would let an agent probe the board)', async () => {
     const hidden = await reads
       .readTaskAs(w.user, w.worker.id, seen.unrelated)
       .catch((error) => error);
@@ -1166,7 +1163,7 @@ describe('what an agent sees', () => {
     expect(hidden).toMatchObject({ kind: 'notFound', message: missing.message });
   });
 
-  test('a card read carries its dependencies with their status', async () => {
+  test('Medium: a card read carries its dependencies with their status', async () => {
     const detail = await reads.readTaskAs(w.user, w.worker.id, seen.own);
     expect(detail.dependencies).toEqual([
       { id: seen.dependency, status: 'inReview', title: 'card' },
@@ -1388,8 +1385,6 @@ describe("a board admin and a plan held for the owner's approval", () => {
 });
 
 describe('another user', () => {
-  // Bug caught: an agent of user A reading, moving or editing a card of user B (an IDOR), even with
-  // boardScope all.
   let theirs: TaskView;
 
   beforeAll(async () => {
@@ -1402,17 +1397,17 @@ describe('another user', () => {
     await Agent.update({ boardScope: 'reach' }, { where: { id: w.worker.id } });
   });
 
-  test("user A's agent cannot read user B's card", async () => {
+  test("High: user A's agent cannot read user B's card (bug: an agent of user A reading a card of user B (an IDOR), even with boardScope all)", async () => {
     expect(await attempt(reads.readTaskAs(w.user, w.worker.id, theirs.id))).toBe('notFound');
   });
 
-  test("user A's agent cannot move user B's card", async () => {
+  test("High: user A's agent cannot move user B's card (bug: an agent of user A moving a card of user B (an IDOR), even with boardScope all)", async () => {
     const moved = moves.moveTask(w.user, actorOf(w.worker), theirs.id, { to: 'cancelled' });
     expect(await attempt(moved)).toBe('notFound');
     expect(await statusOf(theirs.id)).toBe('queued');
   });
 
-  test("user A's agent cannot edit user B's card", async () => {
+  test("High: user A's agent cannot edit user B's card (bug: an agent of user A editing a card of user B (an IDOR), even with boardScope all)", async () => {
     const edited = tasks.updateTaskAsAgent(w.user, actorOf(w.worker), theirs.id, {
       fields: { title: 'mine' },
       todos: {},
@@ -1422,10 +1417,6 @@ describe('another user', () => {
 });
 
 describe('a session sent for a card', () => {
-  // High tier (authorization). Bug caught: a worker dispatched for a card its lead holds finding
-  // "Card not found" (visibility was per agent, never per session); the grant reaching more than the
-  // one card (its dependency, a sibling card of the same assignee), another session of the same agent,
-  // or another user's card.
   const sentCard: { id: number; sibling: number; dependency: number } = {
     id: 0,
     sibling: 0,
@@ -1456,7 +1447,7 @@ describe('a session sent for a card', () => {
   const readAs = async (cardId: number, session: string | undefined) =>
     attempt(reads.readTaskAs(w.user, w.stranger.id, cardId, session));
 
-  test('the session reads its card; without the session the same agent finds nothing', async () => {
+  test('High: the session reads its card; without the session the same agent finds nothing (bug: a worker dispatched for a card its lead holds finding "Card not found" (visibility was per agent, never per session), or the grant reaching another session of the same agent)', async () => {
     expect(await readAs(sentCard.id, sentSession)).toBe('allowed');
     expect(await readAs(sentCard.id, undefined)).toBe('notFound');
     expect(await readAs(sentCard.id, otherSession)).toBe('notFound');
@@ -1464,7 +1455,7 @@ describe('a session sent for a card', () => {
     expect(board.tasks.map((task) => task.id)).toContain(sentCard.id);
   });
 
-  test('it sees that card only: not its dependency, its sibling or their titles', async () => {
+  test('High: it sees that card only: not its dependency, its sibling or their titles (bug: the grant reaching more than the one card (its dependency, a sibling card of the same assignee))', async () => {
     expect(await readAs(sentCard.sibling, sentSession)).toBe('notFound');
     expect(await readAs(sentCard.dependency, sentSession)).toBe('notFound');
     const detail = await reads.readTaskAs(w.user, w.stranger.id, sentCard.id, sentSession);
@@ -1473,7 +1464,7 @@ describe('a session sent for a card', () => {
     ]);
   });
 
-  test('it still cannot move the card it sees', async () => {
+  test('High: it still cannot move the card it sees', async () => {
     const moved = moves.moveTask(w.user, actorOf(w.stranger), sentCard.id, { to: 'cancelled' });
     expect(await attempt(moved)).toBe('refused');
     const accepted = moves.acceptTask(w.user, actorOf(w.stranger), sentCard.id);
@@ -1495,7 +1486,7 @@ describe('a session sent for a card', () => {
     expect(sights.get(otherSession)?.has(sentCard.id)).toBe(false);
   });
 
-  test("another user's card never reaches a session: the database refuses the link", async () => {
+  test("High: another user's card never reaches a session: the database refuses the link (bug: the grant reaching another user's card)", async () => {
     const { default: Session } = await import('../database/models/Session');
     const other = await h.newUser();
     const theirs = await tasks.createTask(other, owner, { title: 'theirs' });

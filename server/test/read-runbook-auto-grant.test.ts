@@ -6,11 +6,8 @@ import { unwrapNote } from '../modules/notes/errors';
 /*
  * read_runbook follows the runbooks a session receives (org/reach.ts grantedHubTools): an agent
  * with no read_runbook tick is served the tool exactly when a runbook reaches the session, by a
- * role, by hand or from the session's project. High tier (authorization: which session may read
- * the owner's runbook texts), through a real database. Bug caught: a session shown runbook names
- * it cannot open (the tool missing), or an agent with no runbook (or only an excluded one) handed a library read it was
- * never given, or the per-call check (hubGrant.ts stillGranted) refusing the tool the session was
- * served because it ignores the session's project.
+ * role, by hand or from the session's project: authorization of which session may read the
+ * owner's runbook texts, through a real database.
  */
 
 let h: Harness;
@@ -86,7 +83,7 @@ const served = async (
 };
 
 describe('read_runbook is granted by receiving a runbook', () => {
-  test('a session gets the tool by a role, by hand or from its project, and otherwise does not', async () => {
+  test('High: a session gets the tool by a role, by hand or from its project, and otherwise does not (bug: a session shown runbook names it cannot open (the tool missing), or an agent with no runbook (or only an excluded one) handed a library read it was never given)', async () => {
     const w = await world();
     expect(await served(w.user, w.viaRole, null)).toContain(readRunbook);
     expect(await served(w.user, w.byHand, null)).toContain(readRunbook);
@@ -99,7 +96,7 @@ describe('read_runbook is granted by receiving a runbook', () => {
     expect(await served(w.user, w.excluded, null)).not.toContain(readRunbook);
   });
 
-  test('the per-call check accepts it for the session whose project brings the runbook', async () => {
+  test("High: the per-call check accepts it for the session whose project brings the runbook (bug: the per-call check (hubGrant.ts stillGranted) refusing the tool the session was served because it ignores the session's project)", async () => {
     const w = await world();
     const { default: Session } = await import('../database/models/Session');
     const { stillGranted } = await import('../modules/sessions/hubGrant');

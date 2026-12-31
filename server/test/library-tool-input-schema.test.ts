@@ -157,11 +157,8 @@ const cleanCases: Array<Case> = [
   },
 ];
 
-// High tier (untrusted input at the tool boundary). Bug caught: the tool's zod schema refusing or accepting a length, count or
-// whitespace-padded value the hub's own validator (shared/validation) decides the other way, so
-// the agent is refused where the server would have stored the input, or the input reaches the
-// server and fails there with a different message. The tool schema is the first boundary an agent's
-// input crosses; the server validator stays the one source of truth these tests compare it with.
+// The tool schema is the first boundary an agent's input crosses (untrusted input); the server
+// validator (shared/validation) stays the one source of truth these tests compare it with.
 describe('High: the library tools accept exactly the input the server validator accepts', () => {
   const agree = (
     toolName: string,
@@ -169,14 +166,17 @@ describe('High: the library tools accept exactly the input the server validator 
     valid: Record<string, unknown>,
     cases: Array<Case>,
   ): void => {
-    test(`${toolName} takes the valid input`, () => {
+    test(`High: ${toolName} takes the valid input (bug: the tool's zod schema refusing or accepting a length, count or whitespace-padded value the hub's own validator decides the other way, so the agent is refused where the server would have stored the input, or the input reaches the server and fails there with a different message)`, () => {
       expect(toolSchema(toolName).safeParse(valid).success).toBe(true);
       expect(serverAccepts(valid)).toBe(true);
     });
-    test.each(cases)(`${toolName}: $name`, ({ change }) => {
-      const input = change(valid);
-      expect(toolSchema(toolName).safeParse(input).success).toBe(serverAccepts(input));
-    });
+    test.each(cases)(
+      `High: ${toolName}: $name (bug: the tool's zod schema refusing or accepting a length, count or whitespace-padded value the hub's own validator decides the other way, so the agent is refused where the server would have stored the input, or the input reaches the server and fails there with a different message)`,
+      ({ change }) => {
+        const input = change(valid);
+        expect(toolSchema(toolName).safeParse(input).success).toBe(serverAccepts(input));
+      },
+    );
   };
 
   const troubledAccepts = (input: Record<string, unknown>): boolean =>
@@ -197,24 +197,33 @@ describe('High: the library tools accept exactly the input the server validator 
     suggestionCases,
   );
 
-  test.each(reviewCases)('review_lesson: $name', ({ change }) => {
-    const input = change({ status: 'archived', reason: 'why' });
-    expect(toolSchema('review_lesson').safeParse({ lessonId: 1, ...input }).success).toBe(
-      v.safeParse(LessonReviewSchema, input).success,
-    );
-  });
+  test.each(reviewCases)(
+    "High: review_lesson: $name (bug: the tool's zod schema refusing or accepting a length, count or whitespace-padded value the hub's own validator decides the other way, so the agent is refused where the server would have stored the input, or the input reaches the server and fails there with a different message)",
+    ({ change }) => {
+      const input = change({ status: 'archived', reason: 'why' });
+      expect(toolSchema('review_lesson').safeParse({ lessonId: 1, ...input }).success).toBe(
+        v.safeParse(LessonReviewSchema, input).success,
+      );
+    },
+  );
 
-  test.each(troubledCases)('submit_aar troubled answers: $name', ({ change }) => {
-    const answers = change(troubledValid);
-    expect(toolSchema('submit_aar').safeParse({ planId: 1, answers }).success).toBe(
-      troubledAccepts(answers),
-    );
-  });
+  test.each(troubledCases)(
+    "High: submit_aar troubled answers: $name (bug: the tool's zod schema refusing or accepting a length, count or whitespace-padded value the hub's own validator decides the other way, so the agent is refused where the server would have stored the input, or the input reaches the server and fails there with a different message)",
+    ({ change }) => {
+      const answers = change(troubledValid);
+      expect(toolSchema('submit_aar').safeParse({ planId: 1, answers }).success).toBe(
+        troubledAccepts(answers),
+      );
+    },
+  );
 
-  test.each(cleanCases)('submit_aar clean answers: $name', ({ change }) => {
-    const answers = change(cleanValid);
-    expect(toolSchema('submit_aar').safeParse({ planId: 1, answers }).success).toBe(
-      cleanAccepts(answers),
-    );
-  });
+  test.each(cleanCases)(
+    "High: submit_aar clean answers: $name (bug: the tool's zod schema refusing or accepting a length, count or whitespace-padded value the hub's own validator decides the other way, so the agent is refused where the server would have stored the input, or the input reaches the server and fails there with a different message)",
+    ({ change }) => {
+      const answers = change(cleanValid);
+      expect(toolSchema('submit_aar').safeParse({ planId: 1, answers }).success).toBe(
+        cleanAccepts(answers),
+      );
+    },
+  );
 });

@@ -283,9 +283,6 @@ describe('a call that gives nothing usable keeps the first-message title', () =>
   );
 });
 
-// Bug caught: a title cut mid-phrase ("Removing CoS, moving Tessa to", "Fix login redirect loop and")
-// by a hard 5-word cut, and a quoted, punctuated, multi-line or empty answer reaching the sidebar as
-// it came. High tier (validator of untrusted model output).
 describe('parseTitle', () => {
   const cases: Array<[string, string, string | null]> = [
     ['plain', 'Login redirect loop', 'Login redirect loop'],
@@ -327,18 +324,21 @@ describe('parseTitle', () => {
     ['empty', '', null],
     ['whitespace', ' \n ', null],
   ];
-  test.each(cases)('%s', (_name, answer, expected) => {
-    expect(parseTitle(answer)).toBe(expected);
-  });
+  test.each(cases)(
+    "High: %s (bug: a title cut mid-phrase ('Removing CoS, moving Tessa to', 'Fix login redirect loop and') by a hard 5-word cut, or a quoted, punctuated, multi-line or empty answer reaching the sidebar as it came)",
+    (_name, answer, expected) => {
+      expect(parseTitle(answer)).toBe(expected);
+    },
+  );
 
-  test('an answer longer than a title may be loses whole words, never half a word', () => {
+  test("High: an answer longer than a title may be loses whole words, never half a word (bug: a title cut mid-phrase ('Removing CoS, moving Tessa to', 'Fix login redirect loop and') by a hard 5-word cut)", () => {
     const word = 'x'.repeat(30);
     const long = Array.from({ length: 5 }, () => word).join(' ');
     // 30 + 1 + 30 = 61 characters fit and a third word would make 92
     expect(parseTitle(long)).toBe(`${word} ${word}`);
   });
 
-  test('a single word longer than a title is no title', () => {
+  test('High: a single word longer than a title is no title', () => {
     expect(parseTitle('x'.repeat(100))).toBeNull();
   });
 });

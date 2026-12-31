@@ -6,8 +6,7 @@ import type { Harness } from './harness';
 
 /*
  * The artifact tools (claude/tools/artifacts.ts, sessions/hubArtifacts.ts) called through the
- * handler a run is served, bound to real sessions in a real database. Medium tier. Bug caught:
- * artifact_read answering "the hub could not do this" to a session dispatched by another session.
+ * handler a run is served, bound to real sessions in a real database.
  */
 
 const LIMITS: HubToolLimits = { toolTimeoutMs: 10_000, waitMs: 7_000 };
@@ -88,7 +87,7 @@ const makeArtifactAsLead = async () => {
 };
 
 describe('artifact_read', () => {
-  test('a session dispatched by the maker reads the maker’s artifact, however it names it', async () => {
+  test('Medium: a session dispatched by the maker reads the maker’s artifact, however it names it (bug: artifact_read answering "the hub could not do this" to a session dispatched by another session)', async () => {
     const { id, worker } = await makeArtifactAsLead();
     const references = [
       id,

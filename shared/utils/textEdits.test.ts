@@ -5,9 +5,7 @@ import { assertProperty } from './assertProperty';
 import { applyTextEdits } from './textEdits';
 
 /*
- * applyTextEdits is a text transform behind two tools' edits: High tier. Bug caught: an edit that
- * silently replaces the wrong text (first of several matches, a regex reading of oldText), one that
- * silently does nothing, or edits applied out of order.
+ * applyTextEdits is a text transform behind two tools' edits.
  */
 
 const edit = (oldText: string, newText: string, replaceAll = false): TextEdit => ({
@@ -79,7 +77,7 @@ describe('applyTextEdits', () => {
 
   test.each([
     [
-      'edits apply in order, each on the previous result',
+      'High: edits apply in order, each on the previous result (bug: edits applied out of order)',
       'a',
       [edit('a', 'b'), edit('b', 'c')],
       'c',
@@ -97,7 +95,10 @@ describe('applyTextEdits', () => {
       1,
       0,
     ],
-  ])('%s is refused with the edit index and match count', (_name, text, edits, index, matches) => {
-    expect(applyTextEdits(text, edits)).toEqual({ ok: false, refusal: { index, matches } });
-  });
+  ])(
+    'High: %s is refused with the edit index and match count (bug: an edit that silently replaces the wrong text or silently does nothing)',
+    (_name, text, edits, index, matches) => {
+      expect(applyTextEdits(text, edits)).toEqual({ ok: false, refusal: { index, matches } });
+    },
+  );
 });
