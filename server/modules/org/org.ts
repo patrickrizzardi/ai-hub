@@ -39,6 +39,7 @@ import {
 } from './groups';
 import { groupViewsOf, trackProjectChanges } from './groupProjects';
 import { lineView, ownerLineView, seatView } from './orgViews';
+import { findOwned } from '../findOwned';
 
 export { holdChartLock };
 
@@ -132,8 +133,7 @@ export const updateSeat = async (
     Object.entries(v.parse(OrgSeatPatchSchema, input)).filter(([, value]) => value !== undefined),
   );
   if (Object.keys(patch).length === 0) {
-    const seat = await OrgSeat.findOne({ where: { id, userId } });
-    if (seat === null) throw seatNotFound();
+    const seat = await findOwned(OrgSeat, { id, userId }, seatNotFound);
     return seatView(seat);
   }
   const [count, [updated]] = await OrgSeat.update(patch, {
@@ -246,8 +246,7 @@ export const updateLine = async (
   return withChartLock(
     userId,
     async (transaction) => {
-      const current = await OrgLine.findOne({ where: { id, userId }, transaction });
-      if (current === null) throw lineNotFound();
+      const current = await findOwned(OrgLine, { id, userId, transaction }, lineNotFound);
       const line = v.parse(OrgLineInputSchema, {
         fromSeatId: current.fromSeatId,
         toSeatId: current.toSeatId,

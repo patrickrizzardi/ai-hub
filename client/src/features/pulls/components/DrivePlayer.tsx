@@ -11,6 +11,8 @@ import { DriveStatusChip, TagChip } from './DriveStatusChip';
 import { RouteLine } from './RouteLine';
 import type { TaggedDrive } from '../logic/proofModel';
 import { stationsOf } from '../logic/proofModel';
+import { LINK_CLASS } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 const clockText = (iso: string): string =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -68,7 +70,10 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
         {drive.sessionId === null ? null : (
           <Link
             to={`/sessions?id=${drive.sessionId}`}
-            className="inline-flex items-center font-mono text-small text-acc underline decoration-acc-dash underline-offset-[3px] max-sm:min-h-11"
+            className={cx(
+              LINK_CLASS,
+              'inline-flex items-center font-mono text-small max-sm:min-h-11',
+            )}
           >
             {drive.sessionId.slice(0, 8)}…
           </Link>
@@ -101,7 +106,7 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
         {drive.artifactId === null ? null : (
           <Link
             to={`/artifacts/${drive.artifactId}`}
-            className="inline-flex items-center text-label text-acc underline decoration-acc-dash underline-offset-[3px] max-sm:min-h-11"
+            className={cx(LINK_CLASS, 'inline-flex items-center text-label max-sm:min-h-11')}
           >
             Open in viewer
           </Link>

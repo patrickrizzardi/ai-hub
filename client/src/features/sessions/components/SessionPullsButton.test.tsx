@@ -10,6 +10,7 @@ import type { SessionPullRow, SessionPulls } from '@shared/validation/SessionPul
 import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import { SessionPullsButton } from './SessionPullsButton';
+import { minutesAgo } from '@/test/kit';
 
 const SESSION_ID = 'session-parent';
 
@@ -93,9 +94,6 @@ const mergedPull = pullRow({
   state: 'merged',
   endedAt: '2026-12-08T09:00:00.000Z',
 });
-
-const minutesAgo = (minutes: number): string =>
-  new Date(Date.now() - minutes * 60_000).toISOString();
 
 const fakeHub = (answer: SessionPulls): { transport: Transport; reads: () => number } => {
   let served = 0;

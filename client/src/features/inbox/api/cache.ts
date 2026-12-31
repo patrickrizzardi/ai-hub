@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
 
 import { inBackground } from '@/lib/background';
+import { readAgainWhenOut } from '@/lib/readAgainWhenOut';
 import { newestBy } from '@/lib/sort';
 import { upsertRow } from '@/lib/upsertRow';
 
@@ -98,9 +99,7 @@ export const applyPushedEntry = (client: QueryClient, entry: LibraryChangeEntry)
   // and one that moved to the Inbox from there comes in here when it is pushed again
   putEntry(client, entry);
   for (const queryKey of [inboxKeys.list, inboxKeys.pending]) {
-    if (client.isFetching({ queryKey }) > 0) {
-      inBackground(client.invalidateQueries({ queryKey }));
-    }
+    readAgainWhenOut(client, queryKey);
   }
   inBackground(client.invalidateQueries({ queryKey: inboxKeys.detail(entry.id) }));
 };

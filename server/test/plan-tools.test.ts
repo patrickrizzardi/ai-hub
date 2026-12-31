@@ -13,6 +13,7 @@ import { repoPath } from '../modules/worktrees/paths';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
+import { untilFound } from './polling';
 
 /*
  * The planning tools as an agent calls them: the real app, database, dispatch and hub tool path,
@@ -547,14 +548,12 @@ const FIRST_OBJECTIVE = {
 };
 
 // Polls the database for something a turn's end writes.
-const eventually = async <T>(read: () => Promise<T | null | undefined>): Promise<T> => {
-  for (let waited = 0; waited < 5000; waited += 20) {
-    const found = await read();
-    if (found !== null && found !== undefined) return found;
-    await Bun.sleep(20);
-  }
-  throw new Error('waited for the database in vain');
-};
+const eventually = <T>(read: () => Promise<T | null | undefined>): Promise<T> =>
+  untilFound(async () => (await read()) ?? undefined, {
+    tries: 250,
+    intervalMs: 20,
+    what: 'the database row',
+  });
 
 describe('words in the message that started the running turn', () => {
   // High tier. Bug caught: the CLI stores a turn's first message only as the turn ends, so an owner

@@ -22,6 +22,7 @@ import type { Staged, StagedAction } from '../logic/staged';
 import { stagedCounts, toChanges } from '../logic/staged';
 import { BulkIdentity, BulkItems, BulkProjects, BulkTools } from './BulkTabs';
 import { ReviewDialog } from './ReviewDialog';
+import { stagedSummary } from './stagedSummary';
 
 const tabContent = 'flex min-h-0 flex-1 flex-col gap-4 data-[state=inactive]:hidden';
 
@@ -142,7 +143,7 @@ export const BulkEditor = ({
   return (
     <Tabs defaultValue="identity" className="h-full">
       <EditorFrame
-        title={`Editing ${agents.length} agents`}
+        title={`Editing ${plural(agents.length, 'agent')}`}
         subtitle={
           <span className="flex flex-wrap gap-1.5">
             {agents.map((agent) => (
@@ -168,7 +169,7 @@ export const BulkEditor = ({
             {tab('projects', 'Projects', counts.projects)}
           </TabsList>
         }
-        footNote={`${plural(counts.total, 'change')} staged across ${agents.length} agents`}
+        footNote={stagedSummary(counts.total, plural(agents.length, 'agent'))}
         footActions={
           <>
             <Button

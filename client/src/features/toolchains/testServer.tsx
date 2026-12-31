@@ -25,6 +25,7 @@ import { DebounceDelay } from '@/lib/useDebounced';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { useToolchainsSocket } from './api/useToolchainsSocket';
+import { json } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Toolchains screens' flow tests. The network is mocked at the HTTP
@@ -42,9 +43,6 @@ export interface Recorded {
   readonly path: string;
   readonly body: unknown;
 }
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const stamp = '2026-11-01T12:00:00.000Z';
 const MB = 1024 * 1024;

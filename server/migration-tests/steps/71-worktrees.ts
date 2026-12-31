@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
-import { newAccount, newAgent, newSession, newUser } from '../seeds';
+import { newAccount, newAgent, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -32,13 +32,6 @@ const RULE = JSON.stringify({
 });
 
 const GIT = JSON.stringify({ name: 'Push b to o/r', action: 'push' });
-
-const newProject = async (q: Queries, userId: number, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [userId, name, `/workspaces/${crypto.randomUUID()}`],
-  );
 
 // A worktree row with these columns over a live one of the fixture's session.
 const worktree = async (

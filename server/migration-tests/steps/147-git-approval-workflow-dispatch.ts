@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -19,13 +19,6 @@ const MIXED_BEFORE = {
   merge: false,
   worktreeRemove: true,
 };
-
-const newProject = async (q: Queries, name: string): Promise<number> =>
-  q.id(
-    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, now(), now())`,
-    [fixture.owner, name, `/workspaces/${crypto.randomUUID()}`],
-  );
 
 const approvalsOf = async (q: Queries, id: number): Promise<unknown> =>
   (await q.one(`SELECT "gitApprovals" FROM "projects" WHERE "id" = $1`, [id]))['gitApprovals'];
@@ -46,7 +39,7 @@ const step: Step = {
 
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
-    fixture.mixed = await newProject(db, 'Mixed');
+    fixture.mixed = await newProject(db, fixture.owner, 'Mixed');
     await db.rows(`UPDATE "projects" SET "gitApprovals" = $1::jsonb WHERE "id" = $2`, [
       JSON.stringify(MIXED_BEFORE),
       fixture.mixed,
@@ -62,7 +55,7 @@ const step: Step = {
       workflowDispatch: true,
     });
     await db.probe(async (q) => {
-      const made = await newProject(q, 'New');
+      const made = await newProject(q, fixture.owner, 'New');
       expect(await approvalsOf(q, made)).toEqual({
         push: false,
         prCreate: false,
@@ -96,7 +89,7 @@ const step: Step = {
   afterDown: async (db) => {
     expect(await approvalsOf(db, fixture.mixed)).toEqual(MIXED_BEFORE);
     await db.probe(async (q) => {
-      const made = await newProject(q, 'Old');
+      const made = await newProject(q, fixture.owner, 'Old');
       expect(await approvalsOf(q, made)).toEqual({
         push: false,
         prCreate: false,

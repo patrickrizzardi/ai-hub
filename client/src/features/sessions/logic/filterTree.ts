@@ -1,4 +1,5 @@
 import type { AgentNode } from '@/components/ui/AgentTree';
+import { readStored, writeStored } from '@/lib/usePersistedChoice';
 
 import type { SessionView } from '../api/types';
 
@@ -101,20 +102,14 @@ export const visibleNodes = (
 const storageKey = 'agentPane.filter';
 
 /** The filter this browser last chose; a missing, unknown or unreadable value is `all`. */
-export const readFilter = (): AgentFilter => {
-  try {
-    const stored = window.localStorage.getItem(storageKey);
-    return agentFilters.find((filter) => filter === stored) ?? 'all';
-  } catch {
-    return 'all';
-  }
-};
+export const readFilter = (): AgentFilter =>
+  readStored(
+    storageKey,
+    (stored) => agentFilters.find((filter) => filter === stored) ?? 'all',
+    'all',
+  );
 
 /** Remembers the choice in this browser; storage that refuses only means the choice is not kept. */
 export const writeFilter = (filter: AgentFilter): void => {
-  try {
-    window.localStorage.setItem(storageKey, filter);
-  } catch {
-    // kept for this page only
-  }
+  writeStored(storageKey, filter);
 };

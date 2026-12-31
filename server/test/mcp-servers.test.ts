@@ -7,6 +7,7 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { FAKE_MCP_URL, startFakeMcpServer } from './fakeMcpServer';
 import type { FakeMcpServer } from './fakeMcpServer';
+import { until } from './polling';
 
 /*
  * The remote MCP servers' routes (transport/http/mcpServers.ts, modules/mcp/servers.ts) through the
@@ -333,7 +334,7 @@ describe('an MCP server', () => {
         mcpServerIds: [],
       });
       expect(detached.json.mcpServerIds).toEqual([]);
-      await until(() =>
+      await awaitCondition(() =>
         socket.received.some(
           (message) =>
             message.type === 'rowUpdated' &&
@@ -350,13 +351,8 @@ describe('an MCP server', () => {
 });
 
 // Polls until the condition holds; a wait that runs out fails the test.
-const until = async (condition: () => boolean): Promise<void> => {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (condition()) return;
-    await Bun.sleep(10);
-  }
-  throw new Error('The condition never held');
-};
+const awaitCondition = (condition: () => boolean): Promise<void> =>
+  until(condition, { tries: 100, intervalMs: 10 });
 
 describe('the hub tools for MCP servers', () => {
   const textOf = (result: ToolText): string =>

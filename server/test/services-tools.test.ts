@@ -11,6 +11,7 @@ import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { until } from './polling';
 
 /*
  * services_status and services_start (claude/tools/services.ts, sessions/hubServices.ts,
@@ -548,13 +549,8 @@ describe('starting', () => {
 });
 
 // Waits on the state itself (a row, a call) for up to about half a second, and says whether it held.
-const until = async (check: () => Promise<boolean>): Promise<boolean> => {
-  for (let tries = 0; tries < 250; tries += 1) {
-    if (await check()) return true;
-    await Bun.sleep(2);
-  }
-  return false;
-};
+const holds = (check: () => Promise<boolean>): Promise<boolean> =>
+  until(check, { tries: 250, intervalMs: 2, onTimeout: 'false' });
 
 const attachmentRow = async (
   id: number,
@@ -606,7 +602,7 @@ describe('a broken attachment', () => {
     try {
       const pending = session.call('mcp__hub__services_start');
       await held.reached;
-      const cleared = await until(async () => (await attachmentRow(db.id)).failure === null);
+      const cleared = await holds(async () => (await attachmentRow(db.id)).failure === null);
       expect([cleared, held.open()]).toEqual([true, false]);
       held.release();
       const answer = await pending;
@@ -809,7 +805,7 @@ describe('several instances in one call', () => {
     try {
       const pending = session.call('mcp__hub__services_start');
       await held.reached;
-      const failedFirst = await until(
+      const failedFirst = await holds(
         async () => (await door.find(cache.instance.id)).state === 'failed',
       );
       expect([failedFirst, held.open()]).toEqual([true, false]);

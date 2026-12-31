@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'bun:test';
 
 import type { SocketLike } from '../library/api/http';
 import { Harness, json, usageTransport } from './usageTestKit';
+import { settle } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -239,11 +240,6 @@ test('with nothing running the tab says so and history is still there', async ()
   expect(screen.queryByRole('table', { name: 'Projects' })).toBeNull();
   expect(await screen.findByRole('slider', { name: 'Minute shown in the readout' })).toBeTruthy();
 });
-
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 
 const recordingSockets = (
   server: Setup,

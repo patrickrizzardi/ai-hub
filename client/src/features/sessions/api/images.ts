@@ -6,6 +6,7 @@ import type { SessionImage, SessionImageList } from '@shared/validation/SessionI
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
+import { readStored, writeStored } from '@/lib/usePersistedChoice';
 import { withImage } from '../logic/viewer';
 import { sessionKeys } from './keys';
 
@@ -45,21 +46,19 @@ const seenKey = (sessionId: string): string => `hub.seenImages.${sessionId}`;
 const seenListeners = new Set<() => void>();
 const seenCache = new Map<string, ReadonlySet<string>>();
 
+const parseSeenIds = (stored: string | null): ReadonlySet<string> => {
+  const parsed: unknown = stored === null ? [] : JSON.parse(stored);
+  return new Set(
+    Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [],
+  );
+};
+
 const readSeen = (sessionId: string): ReadonlySet<string> => {
   const cached = seenCache.get(sessionId);
   if (cached !== undefined) {
     return cached;
   }
-  let ids: ReadonlySet<string> = new Set();
-  try {
-    const raw = window.localStorage.getItem(seenKey(sessionId));
-    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      ids = new Set(parsed.filter((id): id is string => typeof id === 'string'));
-    }
-  } catch {
-    // nothing remembered
-  }
+  const ids = readStored(seenKey(sessionId), parseSeenIds, new Set<string>());
   seenCache.set(sessionId, ids);
   return ids;
 };
@@ -82,11 +81,7 @@ export const useSeenImages = (
       }
       const next = new Set([...held, ...ids]);
       seenCache.set(sessionId, next);
-      try {
-        window.localStorage.setItem(seenKey(sessionId), JSON.stringify([...next]));
-      } catch {
-        // kept for this page only
-      }
+      writeStored(seenKey(sessionId), JSON.stringify([...next]));
       seenListeners.forEach((notify) => notify());
     },
     [sessionId],

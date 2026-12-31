@@ -8,9 +8,7 @@ import { TransportProvider } from '../library/api/http';
 import type { Transport } from '../library/api/http';
 import { ArtifactsPage } from './ArtifactsPage';
 import { artifactRow } from './testRows';
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+import { json } from '@/test/kit';
 
 interface Lists {
   readonly agents: () => Promise<Response>;

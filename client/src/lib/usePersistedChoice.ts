@@ -1,21 +1,20 @@
 import { useCallback, useState } from 'react';
 
-const read = <Choice extends string>(
+export const readStored = <Value>(
   storageKey: string,
-  choices: ReadonlyArray<Choice>,
-  initial: Choice,
-): Choice => {
+  parse: (stored: string | null) => Value,
+  fallback: Value,
+): Value => {
   try {
-    const stored = window.localStorage.getItem(storageKey);
-    return choices.find((choice) => choice === stored) ?? initial;
+    return parse(window.localStorage.getItem(storageKey));
   } catch {
-    return initial;
+    return fallback;
   }
 };
 
-const store = (storageKey: string, choice: string): boolean => {
+export const writeStored = (storageKey: string, value: string): boolean => {
   try {
-    window.localStorage.setItem(storageKey, choice);
+    window.localStorage.setItem(storageKey, value);
     return true;
   } catch {
     return false;
@@ -27,11 +26,18 @@ export const usePersistedChoice = <Choice extends string>(
   choices: ReadonlyArray<Choice>,
   initial: () => Choice,
 ): readonly [Choice, (next: Choice) => void] => {
-  const [choice, setChoice] = useState(() => read(storageKey, choices, initial()));
+  const [choice, setChoice] = useState(() => {
+    const fallback = initial();
+    return readStored(
+      storageKey,
+      (stored) => choices.find((candidate) => candidate === stored) ?? fallback,
+      fallback,
+    );
+  });
   const change = useCallback(
     (next: Choice): void => {
       setChoice(next);
-      store(storageKey, next);
+      writeStored(storageKey, next);
     },
     [storageKey],
   );

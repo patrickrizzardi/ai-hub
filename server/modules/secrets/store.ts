@@ -32,6 +32,7 @@ import {
   VIEW_ATTRIBUTES,
 } from './secretViews';
 import type { SecretRow } from './secretViews';
+import { findOwned } from '../findOwned';
 
 export { plainRow, secretViews, viewOf, VIEW_ATTRIBUTES } from './secretViews';
 export type { SecretRow } from './secretViews';
@@ -82,8 +83,11 @@ export const findOwnProject = async (
   projectId: number,
   transaction: Transaction,
 ): Promise<Project> => {
-  const project = await Project.findOne({ where: { id: projectId, userId }, transaction });
-  if (project === null) throw new SecretsError('No such project', 'notFound');
+  const project = await findOwned(
+    Project,
+    { id: projectId, userId, transaction },
+    () => new SecretsError('No such project', 'notFound'),
+  );
   return project;
 };
 
@@ -575,8 +579,11 @@ export const oneTestAtATime = async <T>(
  * Test while one runs is a 'conflict'.
  */
 export const testSecret = async (userId: number, id: number): Promise<SecretView> => {
-  const secret = await Secret.findOne({ where: { id, userId } });
-  if (secret === null) throw new SecretsError('No such secret', 'notFound');
+  const secret = await findOwned(
+    Secret,
+    { id, userId },
+    () => new SecretsError('No such secret', 'notFound'),
+  );
   if (secret.kind !== 'git') {
     throw new SecretsError(
       'Only the GitHub token has a Test here; a Claude token is tested on its account (POST /api/v1/accounts/:id/test)',

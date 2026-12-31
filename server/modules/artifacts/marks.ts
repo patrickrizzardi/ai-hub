@@ -19,6 +19,7 @@ import {
   parseInput,
 } from './errors';
 import type { ArtifactResult } from './errors';
+import { findOwned } from '../findOwned';
 
 /*
  * The marks the owner draws on an artifact (shared/validation/Artifact.ts). Every function takes
@@ -157,8 +158,11 @@ export const claimUnsentMarks = async (
   attempt(async () =>
     sequelize.transaction(async (transaction) => {
       checkArtifactId(artifactId);
-      const artifact = await Artifact.findOne({ where: { id: artifactId, userId }, transaction });
-      if (artifact === null) throw noSuchArtifact();
+      const artifact = await findOwned(
+        Artifact,
+        { id: artifactId, userId, transaction },
+        noSuchArtifact,
+      );
       const rows = await ArtifactMark.findAll({
         where: { artifactId },
         order: [['number', 'ASC']],

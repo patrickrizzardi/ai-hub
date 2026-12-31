@@ -10,6 +10,7 @@ import { makeLibrary } from '@/features/library/testServer';
 
 import type { OrgChart, OrgGroup, OrgLine, OrgOwnerLine, OrgSeat } from '../api/types';
 import { OrgPage } from '../OrgPage';
+import { json } from '@/test/kit';
 
 export const stamp = '2026-10-29T12:00:00.000Z';
 
@@ -73,8 +74,6 @@ export const fakeHub = (
     chart.seats = chart.seats.filter((row) => row.id !== seatId);
     chart.lines = chart.lines.filter((row) => row.fromSeatId !== seatId && row.toSeatId !== seatId);
   };
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const answerSeat = (method: 'DELETE' | 'PATCH', id: number, body: unknown): Response => {
     const seat = chart.seats.find((row) => row.id === id);
     if (seat === undefined) {

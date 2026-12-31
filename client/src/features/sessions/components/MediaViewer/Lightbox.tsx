@@ -15,6 +15,7 @@ import { formatBytes } from '../../logic/upload';
 import { MediaFailure } from '../MediaBox';
 import { BarButton, clockOf, fileName, Who } from './parts';
 import type { ViewProps } from './parts';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 const swipePx = 50;
 
@@ -285,7 +286,10 @@ export const Lightbox = ({
         <button
           type="button"
           onClick={() => onJump(item)}
-          className="inline-flex items-center gap-[5px] border-0 bg-transparent px-0.5 py-1 text-label leading-none font-medium whitespace-nowrap text-acc underline decoration-acc-dash underline-offset-[3px]"
+          className={cx(
+            LINK_CLASS,
+            'inline-flex items-center gap-[5px] border-0 bg-transparent px-0.5 py-1 text-label leading-none font-medium whitespace-nowrap',
+          )}
         >
           Jump to message
           <Icon name="jump" size={14} />

@@ -10,6 +10,7 @@ import type { PauseAllState } from '@shared/validation/PauseAll';
 import type { SocketLike, Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import { PauseAllBar } from './PauseAllBar';
+import { json } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -73,11 +74,6 @@ const sessionIds = (count: number): Array<string> =>
 const renderBar = (shown: PauseAllState = restState, limit = 20): Rig => {
   const posts: Rig['posts'] = [];
   const watchFrames: Rig['watchFrames'] = [];
-  const json = (body: unknown): Response =>
-    new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
   const transport: Transport = {
     fetch: async (input, init) => {
       await Promise.resolve();

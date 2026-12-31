@@ -20,6 +20,7 @@ import { readPrivateKey } from './keyFingerprint';
 import { openKeyOf, stillUnusable } from './serverKey';
 import { closeServerConnections } from './serverConnector';
 import { sshEnabledFor } from './sshSwitch';
+import { findOwned } from '../findOwned';
 
 /*
  * The servers a user added (shared/validation/Server.ts has every route and answer). Every
@@ -90,8 +91,7 @@ export const lockServer = async (
 };
 
 export const ownServerOrThrow = async (userId: number, id: number): Promise<Server> => {
-  const server = await Server.findOne({ where: { id, userId } });
-  if (server === null) throw serverNotFound();
+  const server = await findOwned(Server, { id, userId }, serverNotFound);
   return server;
 };
 

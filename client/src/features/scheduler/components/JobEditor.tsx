@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { Banner } from '@/components/ui/Banner';
 import { Icon } from '@/components/ui/Icon';
 import { useNow } from '@/lib/clock';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { browserTimeZone } from '../../usage/api/queries';
 import { useJobRuns } from '../api/queries';
 import { onceWords } from '../logic/words';
@@ -18,8 +18,6 @@ import { NextRunLine } from './NextRunLine';
 import { RepeatsPicker } from './RepeatsPicker';
 import { SkipWarning } from './SkipWarning';
 import { useJobForm } from './useJobForm';
-
-const phoneQuery = '(max-width: 760px)';
 
 interface JobEditorProps {
   /** The saved job, or null for a new one. The parent keys the editor by job, so a draft is never carried over. */
@@ -46,7 +44,7 @@ const finishedNote = (job: ScheduledJobView | null, edited: boolean): string | n
  */
 export const JobEditor = ({ job, onBack, onCreated, onDeleted }: JobEditorProps): ReactElement => {
   const now = new Date(useNow());
-  const phone = useMediaQuery(phoneQuery);
+  const phone = useMediaQuery(PHONE_QUERY);
   const timeZone = browserTimeZone();
   const form = useJobForm(job, now, timeZone, onCreated);
   const runs = useJobRuns(job?.id ?? 0, LAST_RUNS, job !== null);

@@ -15,6 +15,7 @@ import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
+import { json } from '@/test/kit';
 
 /*
  * The viewer's proof frames through the real component tree, with the network mocked at the HTTP
@@ -92,8 +93,6 @@ const fakeHub = (
   proofMedia: Readonly<Record<string, unknown>> = {},
 ): Hub => {
   let reads = 0;
-  const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   return {
     artifactReads: () => reads,
     transport: {

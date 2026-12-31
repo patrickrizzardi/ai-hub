@@ -1,3 +1,5 @@
+import { readStored, writeStored } from '@/lib/usePersistedChoice';
+
 const storageKey = 'hub.proof.playbackRate';
 
 const DEFAULT_PROOF_PLAYBACK_RATE = 1;
@@ -15,19 +17,8 @@ export const parseProofPlaybackRate = (stored: string | null): number => {
   return usable ? rate : DEFAULT_PROOF_PLAYBACK_RATE;
 };
 
-export const readProofPlaybackRate = (): number => {
-  try {
-    return parseProofPlaybackRate(window.localStorage.getItem(storageKey));
-  } catch {
-    return DEFAULT_PROOF_PLAYBACK_RATE;
-  }
-};
+export const readProofPlaybackRate = (): number =>
+  readStored(storageKey, parseProofPlaybackRate, DEFAULT_PROOF_PLAYBACK_RATE);
 
-export const writeProofPlaybackRate = (rate: number): boolean => {
-  try {
-    window.localStorage.setItem(storageKey, String(rate));
-    return true;
-  } catch {
-    return false;
-  }
-};
+export const writeProofPlaybackRate = (rate: number): boolean =>
+  writeStored(storageKey, String(rate));

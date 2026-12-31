@@ -7,6 +7,7 @@ import type {
   UnimportableRuleCard,
 } from '@shared/validation/RuleSync';
 import { RULE_DESCRIPTION_MAX, RULE_NAME_MAX } from '@shared/validation/RuleSync';
+import { json } from '@/test/kit';
 
 /*
  * The rules-sync card routes of the Inbox's in-memory hub (server/transport/http/ruleSync.ts,
@@ -15,9 +16,6 @@ import { RULE_DESCRIPTION_MAX, RULE_NAME_MAX } from '@shared/validation/RuleSync
  * already has (`takenNames`; `racedNames` become taken only when a fix is sent, as a rule added
  * while the owner typed). Closing a card moves its board task out of the waiting list.
  */
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 export interface RuleSyncFake {
   /** The open cards, by task id. */

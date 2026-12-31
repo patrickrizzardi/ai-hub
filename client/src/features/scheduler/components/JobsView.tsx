@@ -7,7 +7,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useJobs } from '../api/queries';
 import { JobEditor } from './JobEditor';
 import { JobList } from './JobList';
@@ -15,8 +15,6 @@ import { LoadFailure, LoadingSkeleton } from './LoadStates';
 
 /** What the Jobs tab has open: a job, a new job, or nothing (a phone then shows the list). */
 export type JobSelection = number | 'new' | null;
-
-const phoneQuery = '(max-width: 760px)';
 
 /** The right-hand pane: the editor of the open job or of a new one, or why there is none. */
 const EditorPane = ({
@@ -77,7 +75,7 @@ export const JobsView = ({
 }): ReactElement => {
   const jobs = useJobs();
   const now = new Date(useNow());
-  const phone = useMediaQuery(phoneQuery);
+  const phone = useMediaQuery(PHONE_QUERY);
 
   if (jobs.isPending) {
     return <LoadingSkeleton what="jobs" />;
