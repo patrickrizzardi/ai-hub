@@ -94,3 +94,18 @@ export const seedAgentLibrary = async (
     ),
   ]);
 };
+
+export const newAgents = async (user: number, names: Array<string>): Promise<Array<number>> => {
+  const { default: Agent } = await import('../database/models/Agent');
+  const made = await Agent.bulkCreate(
+    names.map((name) => ({
+      userId: user,
+      name,
+      description: null,
+      definition: `You are ${name}.`,
+      defaultModel: 'haiku' as const,
+      defaultEffort: 'low' as const,
+    })),
+  );
+  return made.map((agent) => Number(agent.id));
+};
