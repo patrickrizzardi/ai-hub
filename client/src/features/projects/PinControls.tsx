@@ -42,7 +42,7 @@ const GripGlyph = (): ReactElement => (
 );
 
 const iconButton =
-  'grid size-6 flex-none cursor-pointer place-items-center self-center rounded-control border-0 bg-transparent p-0 text-dim hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acc max-sm:size-11 pointer-coarse:size-11';
+  'grid size-6 flex-none cursor-pointer place-items-center self-center rounded-control border-0 bg-transparent p-0 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acc max-sm:size-11 pointer-coarse:size-11';
 
 export type PinMove = 'top' | 'up' | 'down' | 'bottom' | 'unpin';
 
@@ -126,7 +126,10 @@ export const PinGrip = ({
           onPointerDown={onPointerDown}
           onClick={onClick}
           onKeyDown={onKeyDown}
-          className={cx(iconButton, 'col-start-1 row-start-1 ml-0.5 cursor-grab touch-none')}
+          className={cx(
+            iconButton,
+            'col-start-1 row-start-1 ml-0.5 cursor-grab touch-none text-dim hover:text-fg',
+          )}
         >
           <GripGlyph />
         </button>
@@ -156,7 +159,7 @@ export const PinToggle = ({
     className={cx(
       iconButton,
       'col-start-3 row-start-1 mr-1',
-      pinned && 'text-acc hover:text-acc-2',
+      pinned ? 'text-acc hover:text-acc-2' : 'text-dim hover:text-fg',
     )}
   >
     <PinGlyph filled={pinned} size={14} />
