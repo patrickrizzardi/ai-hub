@@ -6,7 +6,6 @@ import { cx } from '@/lib/cx';
 import type { MapFrame, Rect, Size, View } from './view';
 import { mapFrame, viewRect } from './view';
 
-/** What an item's rectangle is filled with on the minimap (cyan, dim cyan, amber, red, grey). */
 export type MapTone = 'on' | 'run' | 'wait' | 'warn' | 'crit' | 'faint';
 
 const mapFills: Record<MapTone, string> = {
@@ -19,11 +18,8 @@ const mapFills: Record<MapTone, string> = {
 };
 
 export interface CanvasItem extends Rect {
-  /** `on` fills the item cyan: the selection. A live view colours each item by its state. */
   readonly tone?: MapTone;
-  /** Counts toward what Fit and the minimap frame, but is not drawn on the minimap. */
   readonly frameOnly?: boolean;
-  /** Outlined on the minimap: the picked item on a view that colours by state. */
   readonly picked?: boolean;
 }
 
@@ -33,14 +29,9 @@ interface MinimapProps {
   readonly items: ReadonlyArray<CanvasItem>;
   readonly view: View;
   readonly size: Size;
-  /** Centres the canvas on a world point. */
   readonly onCenter: (worldX: number, worldY: number) => void;
 }
 
-/**
- * The whole chart at a glance, with the visible area outlined. Press or drag to move the view. The
- * map holds its scale while it is being dragged, so the outline follows the pointer.
- */
 export const Minimap = ({ items, view, size, onCenter }: MinimapProps): ReactElement => {
   const visible = viewRect(view, size);
   const frozen = useRef<MapFrame | null>(null);

@@ -2,10 +2,6 @@ import { segmentHitsBox, segmentsOverlap } from './collisions';
 import type { Scene } from './routing';
 import { segmentsOf } from './routing';
 
-/**
- * The faults in a routed scene, each in words: a line with no route, a segment inside a box, two
- * lines sharing a segment. Empty when the scene is clean.
- */
 export const sceneFaults = (scene: Scene): Array<string> => {
   const faults: Array<string> = [];
   const tolerance = 0.6;

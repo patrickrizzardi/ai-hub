@@ -9,11 +9,6 @@
       "count": 9
     }
   },
-  "client/src/components/canvas/Minimap.tsx": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
   "client/src/components/canvas/collisions.ts": {
     "local/no-prose-comments": {
       "count": 15
@@ -29,24 +24,9 @@
       "count": 13
     }
   },
-  "client/src/components/canvas/paths.ts": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
-  "client/src/components/canvas/routeKit.ts": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
   "client/src/components/canvas/routing.ts": {
     "local/no-prose-comments": {
       "count": 45
-    }
-  },
-  "client/src/components/canvas/sceneFaults.ts": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/components/canvas/useCanvasCamera.ts": {

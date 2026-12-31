@@ -1,16 +1,13 @@
-/*
- * Drawing a routed line: its SVG path with rounded corners, and the points a label or a popover
- * anchors to. Pure, like the router whose paths it draws (routing.ts).
- */
-
 import type { Point } from './routing';
 import { cleanPath, segmentsOf } from './routing';
 
 const r1 = (n: number): number => Math.round(n * 10) / 10;
 
+const CHIP_MINIMUM_LAST_SEGMENT_LENGTH = 30;
+const MIDDLE_OF_SEGMENT = 0.5;
+
 const manhattan = (a: Point, b: Point): number => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 
-/** The SVG path for a polyline, its corners rounded with radius `radius`. */
 export const pathData = (pts: ReadonlyArray<Point>, radius = 6): string => {
   const clean = cleanPath(pts);
   const [first] = clean;
@@ -35,10 +32,6 @@ export const pathData = (pts: ReadonlyArray<Point>, radius = 6): string => {
   return `${d} L${r1(last[0])} ${r1(last[1])}`;
 };
 
-/**
- * Where a label sits on a line: `frac` of the way along its last segment, or the middle of its
- * longest segment when the last is too short to hold one.
- */
 export const chipPoint = (pts: ReadonlyArray<Point>, frac: number): { x: number; y: number } => {
   const segments = segmentsOf(pts);
   const last = segments.at(-1);
@@ -47,15 +40,14 @@ export const chipPoint = (pts: ReadonlyArray<Point>, frac: number): { x: number;
   }
   let [a, b] = last;
   let at = frac;
-  if (manhattan(a, b) < 30) {
+  if (manhattan(a, b) < CHIP_MINIMUM_LAST_SEGMENT_LENGTH) {
     const longest = segments.reduce((best, s) => (manhattan(...s) > manhattan(...best) ? s : best));
     [a, b] = longest;
-    at = 0.5;
+    at = MIDDLE_OF_SEGMENT;
   }
   return { x: a[0] + (b[0] - a[0]) * at, y: a[1] + (b[1] - a[1]) * at };
 };
 
-/** The point halfway along a path, where a line's popover anchors. */
 export const midPoint = (pts: ReadonlyArray<Point>): { x: number; y: number } => {
   const clean = cleanPath(pts);
   const total = clean.slice(1).reduce((sum, p, i) => sum + manhattan(clean[i] ?? p, p), 0);
