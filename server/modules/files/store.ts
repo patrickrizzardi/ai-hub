@@ -7,6 +7,7 @@ import { ImageError } from '../images/errors';
 import { sessionsInHandOffChain } from '../sessions';
 import { ownedSession } from '../sessions/sessions';
 import type { InspectedFile } from './sniff';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * A session's files (migration 151): the rows behind the file routes (transport/http/files.ts, JSON;
@@ -23,7 +24,7 @@ import type { InspectedFile } from './sniff';
  * listed with messageId null, and the transcript shows it under the call that shared it.
  */
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 const FILE_COLUMN_NAMES = [
   'id',

@@ -1,8 +1,9 @@
 import * as v from 'valibot';
+import { POSITIVE_INTEGER_PATTERN } from '../../../shared/utils/patterns';
 
 const IdSchema = v.pipe(
   v.string(),
-  v.regex(/^[1-9]\d*$/, 'Must be a positive whole number'),
+  v.regex(POSITIVE_INTEGER_PATTERN, 'Must be a positive whole number'),
   v.transform(Number),
   v.safeInteger('Must be a positive whole number'),
 );

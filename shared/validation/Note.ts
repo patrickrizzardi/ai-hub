@@ -4,6 +4,7 @@ import { IdListSchema, IdSchema } from './IdList';
 import { LibraryContentSchema, LibraryNameSchema, singleLine } from './LibraryItem';
 import { queryNumber } from './queryNumber';
 import { TextEditListSchema } from './TextEdit';
+import { POSITIVE_INTEGER_PATTERN } from '../utils/patterns';
 
 /*
  * A note: what an agent wrote down to know again later, kept by the hub (server/modules/notes/).
@@ -251,7 +252,7 @@ export type NoteState = (typeof noteStates)[number];
 
 const QueryIdSchema = v.pipe(
   v.string(),
-  v.regex(/^[1-9]\d*$/, 'Must be a positive whole number'),
+  v.regex(POSITIVE_INTEGER_PATTERN, 'Must be a positive whole number'),
   v.transform(Number),
   v.safeInteger('Must be a positive whole number'),
 );

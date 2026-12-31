@@ -1,6 +1,7 @@
 import { isAbsolute, join, resolve } from 'node:path';
+import { UUID_PATTERN } from '../../../../shared/utils/patterns';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 export const proofDataRoot = (): string => {
   const root = resolve(Bun.env['PROOF_DATA_ROOT'] ?? '/proof-data');

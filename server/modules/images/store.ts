@@ -19,6 +19,7 @@ import { sessionsInHandOffChain } from '../sessions';
 import { ownedSession } from '../sessions/sessions';
 import { inspectImage } from './decode';
 import { ImageError } from './errors';
+import { UUID_PATTERN } from '../../../shared/utils/patterns';
 
 /*
  * A session's images and the uploads that bring a user's image or file up (migrations 88 and 151), every read and
@@ -53,7 +54,7 @@ import { ImageError } from './errors';
  * the upload names it (`fileId`) as an image's names its image.
  */
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_PATTERN;
 
 export const isUuid = (id: string): boolean => UUID.test(id);
 
