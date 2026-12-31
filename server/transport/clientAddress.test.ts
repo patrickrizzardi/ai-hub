@@ -11,11 +11,6 @@ const headersOf = (forwardedFor?: string, connectingIp?: string): Record<string,
   ...(connectingIp === undefined ? {} : { 'cf-connecting-ip': connectingIp }),
 });
 
-// High tier (untrusted input decides a rate-limit key). Bug caught: a client choosing its own
-// budget by sending X-Forwarded-For or CF-Connecting-IP past the proxy check, or a LAN client
-// reaching Caddy directly with a forged CF-Connecting-IP picking its own budget, or every LAN client
-// or tunnel visitor sharing a proxy's budget because the header is not read, or a malformed header
-// or a mapped address slipping past the match.
 test.each([
   [
     'a peer that is not the proxy counts as itself, both headers ignored',
@@ -98,9 +93,12 @@ test.each([
     headersOf(CONNECTOR, 'unknown'),
     CONNECTOR,
   ],
-] as const)('%s', (_, peer, headers, key) => {
-  expect(rateLimitKey(peer, headers, trusted)).toBe(key);
-});
+] as const)(
+  'High: %s (bug: a client choosing its own rate-limit budget with X-Forwarded-For or CF-Connecting-IP past the proxy check)',
+  (_, peer, headers, key) => {
+    expect(rateLimitKey(peer, headers, trusted)).toBe(key);
+  },
+);
 
 // A lookup that fails with this code, as node's lookup does.
 const failing =
@@ -110,24 +108,20 @@ const failing =
 
 const hosts = { frontDoor: 'caddy', connector: 'hub-tunnel' };
 
-// High tier (untrusted input decides a rate-limit key). Bug caught: a proxy name with no address
-// (Caddy not running) leaving an old or default address trusted, so whoever holds it next picks
-// their own budget with X-Forwarded-For; or a connector name with no address (cloudflared not
-// running) leaving CF-Connecting-IP believed from whoever holds its old address.
 test.each([
   ['does not exist', failing('ENOTFOUND')],
   ['has no address', async () => []],
-] as const)('a proxy name that %s trusts nothing', async (_, resolve) => {
-  const proxy = trustedProxy({ frontDoor: 'caddy', connector: 'hub-tunnel' }, { resolve });
-  await proxy.refresh();
-  expect(proxy.keyOf(CADDY, headersOf('10.1.4.20'))).toBe(CADDY);
-  expect(proxy.keyOf(CONNECTOR, headersOf('10.1.4.20', '203.0.113.9'))).toBe(CONNECTOR);
-});
+] as const)(
+  'High: a proxy name that %s trusts nothing (bug: a proxy or connector name with no address leaving an old address trusted, so whoever holds it next picks their own budget)',
+  async (_, resolve) => {
+    const proxy = trustedProxy({ frontDoor: 'caddy', connector: 'hub-tunnel' }, { resolve });
+    await proxy.refresh();
+    expect(proxy.keyOf(CADDY, headersOf('10.1.4.20'))).toBe(CADDY);
+    expect(proxy.keyOf(CONNECTOR, headersOf('10.1.4.20', '203.0.113.9'))).toBe(CONNECTOR);
+  },
+);
 
-// High tier. Bug caught: the connector's name gone (cloudflared stopped) emptying Caddy's trust, so
-// every LAN client shares Caddy's budget; or a connector address trusted that Caddy's name answers
-// with, or the unresolvable connector still believed.
-test('an unresolvable connector trusts no CF-Connecting-IP and leaves Caddy trusted', async () => {
+test('High: an unresolvable connector trusts no CF-Connecting-IP and leaves Caddy trusted (bug: the connector name gone emptying Caddy trust, so every LAN client shares Caddy budget)', async () => {
   const resolve: Resolve = async (host) =>
     host === 'caddy' ? [CADDY] : failing('ENOTFOUND')(host);
   const proxy = trustedProxy(hosts, { resolve });
@@ -136,9 +130,7 @@ test('an unresolvable connector trusts no CF-Connecting-IP and leaves Caddy trus
   expect(proxy.keyOf(CADDY, headersOf(CONNECTOR, '203.0.113.9'))).toBe(CONNECTOR);
 });
 
-// High tier. Bug caught: the connector's address trusted before it resolves, or after it moves, so
-// the new holder of an old address forges CF-Connecting-IP.
-test('the connector name is followed when its address changes', async () => {
+test('High: the connector name is followed when its address changes (bug: a moved connector address still trusted, so its old holder forges CF-Connecting-IP)', async () => {
   let clock = 0;
   let connector = CONNECTOR;
   const proxy = trustedProxy(hosts, {
@@ -155,10 +147,7 @@ test('the connector name is followed when its address changes', async () => {
   expect(proxy.keyOf(CADDY, headersOf('172.18.0.30', '203.0.113.9'))).toBe('203.0.113.9');
 });
 
-// High tier. Bug caught: a passing DNS failure on a re-lookup dropping the proxy, so for the next
-// LOOKUP_EVERY_MS every LAN client shares Caddy's budget and one person's wrong passwords lock
-// everyone out of signing in; or the name gone for good still trusted.
-test('a failed re-lookup keeps the last answer, and a name gone empties it', async () => {
+test('High: a failed re-lookup keeps the last answer, and a name gone empties it (bug: a passing DNS failure dropping the proxy so every LAN client shares one budget, or a name gone for good still trusted)', async () => {
   let clock = 0;
   let resolve: Resolve = async () => [CADDY];
   const proxy = trustedProxy(
