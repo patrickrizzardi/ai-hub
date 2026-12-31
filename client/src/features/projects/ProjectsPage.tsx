@@ -17,7 +17,7 @@ import { usePauseAll } from '@/features/pauseAll/api/pauseAll';
 import { useProjectLeads } from '@/features/sessions/api/boundedReads';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { inBackground } from '@/lib/background';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { describeFailure } from '@/lib/failure';
 
 import { useProjectArtifacts } from '../artifacts/api/queries';
@@ -265,9 +265,6 @@ const SectionTabs = ({
     </TabsList>
   );
 };
-
-/** The width at and below which the Editor is a note: Chief's decision, phone width. */
-const PHONE_QUERY = '(max-width: 760px)';
 
 // a section kept mounted while another shows, so a switch keeps the picked plan, the open card and
 // the Library's filters where they were

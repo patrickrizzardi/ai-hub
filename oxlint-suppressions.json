@@ -1866,7 +1866,7 @@
   },
   "client/src/features/lessons/api/suggestionCache.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/features/lessons/api/suggestionQueries.ts": {
@@ -2991,7 +2991,7 @@
   },
   "client/src/features/projects/ProjectsPage.tsx": {
     "local/no-prose-comments": {
-      "count": 33
+      "count": 32
     }
   },
   "client/src/features/projects/RailTab.test.tsx": {

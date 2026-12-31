@@ -223,19 +223,19 @@ export const ItemRolesReviewDialog = ({
   readonly saveError: string | null;
   readonly onSave: () => void;
 }): ReactElement => {
-  const noun = `${kind}${count === 1 ? '' : 's'}`;
+  const itemsPhrase = plural(count, kind);
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Save roles to ${count} ${noun}`}
+      title={`Save roles to ${itemsPhrase}`}
       description={`The roles each ${kind} gains or loses, and which agents that joins to it. Nothing else about a ${kind} is touched.`}
       footer={
         <ReviewFooter
           saveError={saveError}
           saving={saving}
           canSave={preview !== undefined}
-          saveLabel={`Save to ${count} ${noun}`}
+          saveLabel={`Save to ${itemsPhrase}`}
           onBack={() => onOpenChange(false)}
           onSave={onSave}
         />

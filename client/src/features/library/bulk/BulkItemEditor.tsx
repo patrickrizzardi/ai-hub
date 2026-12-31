@@ -16,6 +16,7 @@ import type { Staged, StagedAction } from '../logic/staged';
 import { stagedCounts, toRoleChanges } from '../logic/staged';
 import { BulkRoles } from './BulkTabs';
 import { ItemRolesReviewDialog } from './ReviewDialog';
+import { stagedSummary } from './stagedSummary';
 
 /** The most items one save takes (BulkItemRolesRequestSchema). */
 const maxItems = 100;
@@ -43,7 +44,6 @@ export const BulkItemEditor = ({
   const save = useBulkItemRolesSave(kind);
   const count = stagedCounts(staged).total;
   const roles = toRoleChanges(staged);
-  const noun = `${kind}${items.length === 1 ? '' : 's'}`;
   const onSave = (): void => {
     if (roles === null) {
       return;
@@ -62,7 +62,7 @@ export const BulkItemEditor = ({
   return (
     <>
       <EditorFrame
-        title={`Editing ${items.length} ${noun}`}
+        title={`Editing ${plural(items.length, kind)}`}
         subtitle={
           <span className="flex flex-wrap gap-1.5">
             {items.map((item) => (
@@ -79,7 +79,7 @@ export const BulkItemEditor = ({
             tip={`Bulk changes are staged, not saved as you tick, so a stray click never edits several ${kind}s at once.`}
           />
         }
-        footNote={`${plural(count, 'change')} staged across ${items.length} ${noun}`}
+        footNote={stagedSummary(count, plural(items.length, kind))}
         footActions={
           <>
             <Button

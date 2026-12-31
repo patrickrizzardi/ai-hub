@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 import { useEffect, useLayoutEffect, useState } from 'react';
 
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { REDUCED_MOTION_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 
 interface GifPlayback {
   readonly paused: boolean;
@@ -22,7 +22,7 @@ export const useGifPlayback = ({
   readonly loaded: boolean;
   readonly animated: boolean;
 }): GifPlayback => {
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [onScreen, setOnScreen] = useState(true);
   const paused = chosen ?? reducedMotion;

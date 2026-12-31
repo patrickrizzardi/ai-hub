@@ -12,6 +12,7 @@ import { useBoard } from '../../board/api/queries';
 import { endsLabel, MAX_GRANT_HOURS, parseGrantHours } from '../logic/grantClock';
 import type { TimerChoice } from '../logic/timerChoice';
 import { openCards, openPlans, untilOf } from '../logic/timerChoice';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 const optionLook =
   'grid cursor-pointer grid-cols-[16px_1fr] gap-2 rounded-control p-2 text-ui text-prose hover:bg-hover';
@@ -136,7 +137,10 @@ export const TimerPicker = ({
             type="button"
             aria-label="Edit the timer"
             disabled={pending}
-            className="cursor-pointer border-0 bg-transparent p-0 text-small text-acc underline decoration-acc-dash underline-offset-2 max-sm:min-h-11"
+            className={cx(
+              LINK_CLASS_TIGHT,
+              'cursor-pointer border-0 bg-transparent p-0 text-small max-sm:min-h-11',
+            )}
           >
             {trigger}
           </button>

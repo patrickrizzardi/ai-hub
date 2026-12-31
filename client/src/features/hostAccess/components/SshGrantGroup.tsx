@@ -28,8 +28,7 @@ import type { TimerChoice } from '../logic/timerChoice';
 import { choiceTrigger, defaultChoice, untilOf, untilTrigger } from '../logic/timerChoice';
 import { TimerPicker } from './TimerPicker';
 import { WaitsOn } from './WaitsOn';
-
-const linkLook = 'text-acc underline decoration-acc-dash underline-offset-2';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
 
 const tickColour = (tick: TickState, soon: boolean): string => {
   if (tick === 'gone') {
@@ -260,7 +259,7 @@ export const SshGrantGroup = ({
         <p className="m-0 text-label leading-normal text-prose">
           <b className="font-medium text-fg">SSH is off,</b> so no agent can reach your servers.
           This access applies again when you{' '}
-          <Link to="/settings/toolchains#ssh" className={linkLook}>
+          <Link to="/settings/toolchains#ssh" className={LINK_CLASS_TIGHT}>
             turn SSH on
           </Link>
           .
@@ -271,7 +270,7 @@ export const SshGrantGroup = ({
       return (
         <p className="m-0 text-label leading-normal text-prose">
           You have no servers yet. Add one in{' '}
-          <Link to="/settings/toolchains#ssh" className={linkLook}>
+          <Link to="/settings/toolchains#ssh" className={LINK_CLASS_TIGHT}>
             Settings › Toolchains › SSH
           </Link>
           .
@@ -294,7 +293,7 @@ export const SshGrantGroup = ({
         </Badge>
         <span className="min-w-[240px] flex-1 text-small leading-[1.4] text-dim">
           Applies at once, not with Save. Every probe and command is in the{' '}
-          <Link to="/settings/toolchains#command-log" className={linkLook}>
+          <Link to="/settings/toolchains#command-log" className={LINK_CLASS_TIGHT}>
             command log
           </Link>
           . When a timer ends, access ends.

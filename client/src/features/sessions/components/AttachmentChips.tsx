@@ -6,6 +6,7 @@ import { cx } from '@/lib/cx';
 import { formatBytes, isImageType, percentOf } from '../logic/upload';
 import type { ShownAttachment } from '../useAttachments';
 import { TypeTile } from './TypeTile';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 /** The one line under a tray holding a file the hub does not take, so it is not in every chip. */
 const attachableNote =
@@ -31,7 +32,10 @@ const Status = ({
           <button
             type="button"
             onClick={onRetry}
-            className="border-0 bg-transparent p-0 font-sans text-small font-medium text-acc underline decoration-acc-dash underline-offset-[3px]"
+            className={cx(
+              LINK_CLASS,
+              'border-0 bg-transparent p-0 font-sans text-small font-medium',
+            )}
           >
             Retry
           </button>

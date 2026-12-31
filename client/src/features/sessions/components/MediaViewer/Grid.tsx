@@ -29,6 +29,8 @@ import type { FilesLoad, ViewProps } from './parts';
 import { Segments } from './Segments';
 import type { SegmentOption } from './Segments';
 import { VideoCell } from './VideoCell';
+import { LINK_CLASS } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 const fromFilters: ReadonlyArray<SegmentOption<FromFilter>> = [
   { value: 'all', label: 'All' },
@@ -169,7 +171,10 @@ const Empty = ({
       <button
         type="button"
         onClick={onShowEveryone}
-        className="inline-flex items-center border-0 bg-transparent px-0.5 py-1 text-label leading-none font-medium whitespace-nowrap text-acc underline decoration-acc-dash underline-offset-[3px]"
+        className={cx(
+          LINK_CLASS,
+          'inline-flex items-center border-0 bg-transparent px-0.5 py-1 text-label leading-none font-medium whitespace-nowrap',
+        )}
       >
         {showEveryoneWords(kind)}
       </button>

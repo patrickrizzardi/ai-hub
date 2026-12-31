@@ -15,6 +15,8 @@ import { formatSize } from '../../toolchains/logic/format';
 import { formatUtc } from '../components/LastRun';
 import { formatRunDuration, nextRunAfter } from '../logic/runTimes';
 import type { BackupBannerState, BannerFace } from './useBackupBanner';
+import { LINK_CLASS } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 /** A finished banner clears itself after this long, unless the pointer or focus is in it. */
 export const FINISHED_VISIBLE_MS = 10_000;
@@ -46,10 +48,7 @@ const SettingsLink = (): ReactElement => (
   <>
     <Sep phoneHidden />
     <span className="max-[640px]:block">
-      <Link
-        to="/settings/backups"
-        className="whitespace-nowrap text-acc underline decoration-acc-dash underline-offset-[3px]"
-      >
+      <Link to="/settings/backups" className={cx(LINK_CLASS, 'whitespace-nowrap')}>
         Settings › Backups
       </Link>
     </span>

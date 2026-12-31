@@ -10,6 +10,7 @@ import { cx } from '@/lib/cx';
 
 import type { ReachDiff } from '../logic/scope';
 import { reachGroups } from '../logic/scope';
+import { LINK_CLASS } from '@/components/ui/linkClass';
 
 /*
  * The four facts of the scope strip (ScopeStrip.tsx), as the approved Inbox mockup draws them: a dim
@@ -119,8 +120,10 @@ export const NAMES_SHOWN = 8;
 
 const nounOf = (count: number): string => plural(count, 'agent');
 
-const linkButton =
-  'justify-self-start rounded-control border-0 bg-transparent p-0 text-small text-acc underline decoration-acc-dash underline-offset-[3px]';
+const linkButton = cx(
+  LINK_CLASS,
+  'justify-self-start rounded-control border-0 bg-transparent p-0 text-small',
+);
 
 /** "via engineer: A, B" lines for the agents reached, the first eight, then "+N more" opening the rest. */
 const GroupedNames = ({

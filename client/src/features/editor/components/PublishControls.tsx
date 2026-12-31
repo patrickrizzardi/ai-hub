@@ -19,6 +19,8 @@ import { useOpenPullRequest } from '../api/queries';
 import type { PublishLine } from '../logic/publish';
 import { publishLine, pullTargets } from '../logic/publish';
 import type { WorktreeRow } from '../logic/worktrees';
+import { LINK_CLASS } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 /*
  * Publishing an owner's worktree from the hub bar (docs/editor.md, "Pushing and opening a pull
@@ -43,7 +45,7 @@ const PullRequestLink = ({
       href={publish.pullRequest.url}
       target="_blank"
       rel="noreferrer noopener"
-      className="text-acc underline decoration-acc-dash underline-offset-[3px] hover:text-acc-2"
+      className={cx(LINK_CLASS, 'hover:text-acc-2')}
     >
       PR #{publish.pullRequest.number} ↗
     </a>

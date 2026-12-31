@@ -4,9 +4,8 @@ import type { SshUntil } from '@shared/validation/SshAccess';
 
 import { choiceOf, untilOf } from '../logic/timerChoice';
 import { TimerPicker } from './TimerPicker';
-
-const linkLook =
-  'cursor-pointer border-0 bg-transparent p-0 text-small text-acc underline decoration-acc-dash underline-offset-2';
+import { LINK_CLASS_TIGHT } from '@/components/ui/linkClass';
+import { cx } from '@/lib/cx';
 
 /**
  * "Edit" beside the timer of a request waiting on the owner: opens the Tools tab's timer picker on
@@ -43,7 +42,11 @@ export const EditTimer = ({
       }}
     />
     {edited ? (
-      <button type="button" className={linkLook} onClick={onRestore}>
+      <button
+        type="button"
+        className={cx(LINK_CLASS_TIGHT, 'cursor-pointer border-0 bg-transparent p-0 text-small')}
+        onClick={onRestore}
+      >
         Back to what was asked
       </button>
     ) : null}

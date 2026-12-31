@@ -12,7 +12,7 @@ import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { SMALL_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 
 import type { Project } from '../api/types';
 import {
@@ -55,8 +55,6 @@ export const projectPlace = (project: Project): string => {
 const projectColumns = '16px minmax(140px,1.1fr) 132px minmax(0,1.5fr) 14px';
 /** On a phone the State and Where-it-lives columns fold away. */
 const phoneColumns = '16px minmax(0,1fr) 14px';
-
-const PHONE_QUERY = '(max-width: 639px)';
 
 /** How a project reaches the agent: by a direct link, through its group, or not at all. */
 type Reach = 'direct' | 'via' | 'none';
@@ -259,7 +257,7 @@ export const ProjectsTab = ({
   const [search, setSearch] = useState('');
   const [chip, setChip] = useState<'all' | 'on'>('all');
   const [sort, setSort] = useState<SortState | null>(null);
-  const phone = useMediaQuery(PHONE_QUERY);
+  const phone = useMediaQuery(SMALL_QUERY);
   const via = new Set(groupProjects.map((entry) => entry.projectId));
   const reachOf = (project: Project): Reach => {
     if (projectIds.includes(project.id)) {

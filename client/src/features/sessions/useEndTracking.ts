@@ -1,6 +1,8 @@
 import type { RefObject } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { prefersReducedMotion } from '@/lib/useMediaQuery';
+
 export const pinThreshold = 24;
 
 const jumpMs = 250;
@@ -17,9 +19,6 @@ export interface EndTracking {
   readonly reportEnd: () => void;
   readonly jumpToEnd: () => void;
 }
-
-const prefersReducedMotion = (): boolean =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const useEndTracking = (
   scroller: RefObject<HTMLDivElement | null>,

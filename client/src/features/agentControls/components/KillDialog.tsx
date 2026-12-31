@@ -5,7 +5,7 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { SMALL_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import type { ControlsScope } from '@shared/validation/AgentControls';
 
 import { useAgentControl, useAllControl } from '../api/agentControls';
@@ -63,7 +63,7 @@ const DropsNotice = ({
  */
 export const KillDialog = ({ scope, open, onOpenChange }: KillDialogProps): ReactElement => {
   const data = useControlsDialog(scope, 'kill');
-  const phone = useMediaQuery('(max-width: 639px)');
+  const phone = useMediaQuery(SMALL_QUERY);
   const cancel = useRef<HTMLButtonElement>(null);
   const killAll = useAllControl('kill');
   const killOne = useAgentControl('kill');
