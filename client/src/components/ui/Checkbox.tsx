@@ -3,7 +3,6 @@ import type { ComponentProps, ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-/** `indeterminate` is the half-ticked box: some of a group or selection has it. */
 export type CheckState = boolean | 'indeterminate';
 
 interface CheckboxProps extends Omit<
@@ -11,19 +10,10 @@ interface CheckboxProps extends Omit<
   'checked' | 'onCheckedChange'
 > {
   readonly checked: CheckState;
-  /** A click on a half-ticked box reports `true`: ticking everything is the next step. */
   readonly onCheckedChange?: (checked: boolean) => void;
-  /**
-   * Ticked by something else (an org group grants the item): a grey-filled tick that a click
-   * cannot change. It stays focusable, not `disabled`, so its tooltip shows on keyboard focus too.
-   */
   readonly locked?: boolean;
 }
 
-/**
- * The box that attaches an item. Unticked is a grey outline, ticked a cyan fill, and half-ticked
- * a cyan outline with a bar. It needs an accessible name (`aria-label`, or a wrapping `label`).
- */
 const boxLook = (checked: CheckState, locked = false): string =>
   cx(
     'relative inline-grid size-[15px] flex-none place-items-center rounded-box border-0 p-0',
@@ -49,10 +39,6 @@ const Tick = (): ReactElement => (
   </svg>
 );
 
-/**
- * The box's look with no behaviour of its own, for a row whose selection is carried by the row
- * (a multi-select list option): the row is the control, so the mark is hidden from assistive tech.
- */
 export const CheckMark = ({
   checked,
   hatched = false,

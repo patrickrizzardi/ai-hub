@@ -1,20 +1,12 @@
-/*
- * What every route search shares, for routing.ts and the modules that find its routes: the path
- * helpers, the lanes' spacing, the scene a search runs in (boxes, their index, the segments
- * claimed so far) and the check of a route against it.
- */
-
 import type { BoxIndex, Segment, Taken } from './collisions';
 import { hitsAnyBox, overlapsTaken, takeSegment } from './collisions';
 import type { Box, Point } from './routing';
 
-// first lane below a box, then the spacing between lanes
 export const LANE0 = 9;
 export const LANE_STEP = 8;
 
 export type Side = 'l' | 'r';
 
-/** The path with consecutive duplicate points dropped. */
 export const cleanPath = (pts: ReadonlyArray<Point>): Array<Point> => {
   const [first, ...rest] = pts;
   if (first === undefined) {
@@ -30,7 +22,6 @@ export const cleanPath = (pts: ReadonlyArray<Point>): Array<Point> => {
   return out;
 };
 
-/** The straight pieces of a path, each from one corner to the next. */
 export const segmentsOf = (pts: ReadonlyArray<Point>): Array<Segment> => {
   const clean = cleanPath(pts);
   const out: Array<Segment> = [];
@@ -62,7 +53,6 @@ export const boxOf = (boxes: Readonly<Record<string, Box>>, id: string): Box => 
   return box;
 };
 
-/** Which of a route's faults rule it out: a box is always one, a line alongside it only for a clean route. */
 export type Strictness = 'clean' | 'crossLines';
 
 export const clear = (
@@ -77,11 +67,6 @@ export const clear = (
       (strictness === 'crossLines' || !overlapsTaken(ctx.taken, segment)),
   );
 
-/*
- * Whether a path is clear when its own two boxes are exempt only where it meets them: the first
- * segment may leave `from`, the last may enter `to`, and no other segment may cross either, so a
- * lane can never run through the delegator or the target.
- */
 export const clearAtEnds = (
   ctx: Context,
   pts: ReadonlyArray<Point>,

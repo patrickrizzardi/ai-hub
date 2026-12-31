@@ -174,6 +174,10 @@ afterEach(cleanup);
 
 const newClient = (): QueryClient => testQueryClient();
 
+const settledOnRecording = async (): Promise<void> => {
+  await screen.findByLabelText('Drive D1');
+};
+
 const Harness = ({
   transport,
   address = '/projects/7/pulls/42',
@@ -266,6 +270,7 @@ test('Medium: with no stored verdict the page computes one once, and a failed co
   const working = proofHub([], verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }));
   render(<Harness transport={working.transport} />);
   expect(await screen.findByText('Would auto-merge')).toBeDefined();
+  await settledOnRecording();
   expect(working.computes()).toBe(1);
 });
 
@@ -283,12 +288,14 @@ test("Medium: opening a PR whose newest stored verdict is for an older head comp
   );
   render(<Harness transport={stale.transport} client={listHolding(NEWEST_HEAD)} />);
   expect(await screen.findByText('Would auto-merge')).toBeDefined();
+  await settledOnRecording();
   expect(stale.computes()).toBe(1);
   cleanup();
 
   const current = proofHub([verdictOf({})]);
   render(<Harness transport={current.transport} client={listHolding(NEWEST_HEAD)} />);
   expect(await screen.findByText('Needs Chief')).toBeDefined();
+  await settledOnRecording();
   expect(current.computes()).toBe(0);
   cleanup();
 
@@ -299,6 +306,7 @@ test("Medium: opening a PR whose newest stored verdict is for an older head comp
   );
   render(<Harness transport={direct.transport} />);
   expect(await screen.findByText('Would auto-merge')).toBeDefined();
+  await settledOnRecording();
   expect(direct.computes()).toBe(1);
 });
 
@@ -309,6 +317,7 @@ test('Medium: a one-way door labelled Needs Chief under never ask, where the hub
     const verdict = await screen.findByRole('region', { name: 'Merge verdict' });
     const text = await within(verdict).findByText(/^(Needs Chief|Merges itself)$/);
     const label = text.textContent;
+    await settledOnRecording();
     cleanup();
     return label;
   };
@@ -331,6 +340,7 @@ test('Medium: a waived kind read as passed or n/a is shown with its reason as wa
 
   const waived = await screen.findByRole('region', { name: 'Waived by Chief' });
   expect(waived.textContent).toContain('typecheck waived: no Windows runner');
+  await settledOnRecording();
 });
 
 test('Medium: a missing feature map shows the hub’s reason where the touched paths would be (bug: a missing feature map reads as "nothing touched", so a PR with no way to be driven looks harmless)', async () => {

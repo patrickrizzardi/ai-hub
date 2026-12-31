@@ -18,11 +18,6 @@ interface ChipInputProps {
   readonly 'aria-describedby'?: string;
 }
 
-/**
- * Free-typed values as chips, such as a rule's glob patterns: Enter keeps what was typed, the
- * chip's cross removes it, and Backspace in an empty box removes the last one. A value already in
- * the list is not added twice. Values are code-like, so they set in the mono face.
- */
 const chipFill = (plain: boolean, invalid: boolean): string => {
   if (invalid) return 'bg-crit-soft ring-1 ring-crit-edge ring-inset';
   return plain ? 'bg-surface-3' : 'bg-surface-2';

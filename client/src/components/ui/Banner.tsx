@@ -13,10 +13,6 @@ const banners: Record<BannerTone, { box: string; icon: string; name: IconName }>
   neutral: { box: 'bg-surface-2 ring-line', icon: 'text-dim', name: 'send' },
 };
 
-/**
- * A boxed message above a detail: a heads-up (`warn`), a danger to weigh before a delete (`crit`), a
- * confirmation (`ok`) or a note that something was sent (`neutral`). The bold lead-in goes in <b>.
- */
 export const Banner = ({
   tone,
   role = 'status',
@@ -26,14 +22,8 @@ export const Banner = ({
   children,
 }: {
   readonly tone: BannerTone;
-  /**
-   * `alert` is a refusal the user must notice, announced at once; `note` is there from the start;
-   * `none` is a banner placed inside a live region its page keeps mounted, which announces it.
-   */
   readonly role?: 'status' | 'alert' | 'note' | 'none';
-  /** Replaces the tone's icon, for a banner whose lead is live, such as the `Spinner` of a run in progress. */
   readonly icon?: ReactNode;
-  /** The 8px-padded 12.5px version for a side column, such as the org chart's inspector. */
   readonly compact?: boolean;
   readonly actions?: ReactNode;
   readonly children: ReactNode;

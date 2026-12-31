@@ -9,11 +9,6 @@
       "count": 9
     }
   },
-  "client/src/components/canvas/Minimap.tsx": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
   "client/src/components/canvas/collisions.ts": {
     "local/no-prose-comments": {
       "count": 15
@@ -29,24 +24,9 @@
       "count": 13
     }
   },
-  "client/src/components/canvas/paths.ts": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
-  "client/src/components/canvas/routeKit.ts": {
-    "local/no-prose-comments": {
-      "count": 6
-    }
-  },
   "client/src/components/canvas/routing.ts": {
     "local/no-prose-comments": {
       "count": 45
-    }
-  },
-  "client/src/components/canvas/sceneFaults.ts": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/components/canvas/useCanvasCamera.ts": {
@@ -64,11 +44,6 @@
       "count": 10
     }
   },
-  "client/src/components/ui/AgentMessage.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
   "client/src/components/ui/AgentStatus.tsx": {
     "local/no-prose-comments": {
       "count": 9
@@ -79,54 +54,9 @@
       "count": 16
     }
   },
-  "client/src/components/ui/ApprovalBox.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
-  "client/src/components/ui/Avatar.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
-  "client/src/components/ui/Badge.tsx": {
-    "local/no-prose-comments": {
-      "count": 5
-    }
-  },
-  "client/src/components/ui/Banner.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
-  "client/src/components/ui/Breadcrumb.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
-  "client/src/components/ui/BulkBar.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/components/ui/Button.tsx": {
     "local/no-prose-comments": {
       "count": 10
-    }
-  },
-  "client/src/components/ui/Checkbox.tsx": {
-    "local/no-prose-comments": {
-      "count": 5
-    }
-  },
-  "client/src/components/ui/ChipInput.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
-  "client/src/components/ui/CodeBlock.tsx": {
-    "local/no-prose-comments": {
-      "count": 5
     }
   },
   "client/src/components/ui/CollapsibleGroupHeader.tsx": {
@@ -159,39 +89,14 @@
       "count": 25
     }
   },
-  "client/src/components/ui/DiffLines.tsx": {
-    "local/no-prose-comments": {
-      "count": 3
-    }
-  },
   "client/src/components/ui/DiffRows.tsx": {
     "local/no-prose-comments": {
       "count": 18
     }
   },
-  "client/src/components/ui/DispatchCard.tsx": {
-    "local/no-prose-comments": {
-      "count": 8
-    }
-  },
   "client/src/components/ui/EditorFrame.tsx": {
     "local/no-prose-comments": {
       "count": 11
-    }
-  },
-  "client/src/components/ui/EmptyState.tsx": {
-    "local/no-prose-comments": {
-      "count": 4
-    }
-  },
-  "client/src/components/ui/EventRow.tsx": {
-    "local/no-prose-comments": {
-      "count": 7
-    }
-  },
-  "client/src/components/ui/Field.tsx": {
-    "local/no-prose-comments": {
-      "count": 7
     }
   },
   "client/src/components/ui/FieldTable.tsx": {

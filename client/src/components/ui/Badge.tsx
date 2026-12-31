@@ -7,11 +7,9 @@ export type BadgeTone =
 
 const tones: Record<BadgeTone, string> = {
   neutral: 'bg-surface-2 text-dim',
-  // the brightest neutral: a raised fill and a stronger hairline, for what is set on purpose
   strong: 'bg-hover text-fg ring-1 ring-line-strong ring-inset',
   accent: 'bg-acc-soft text-acc',
   teal: 'bg-transparent text-acc-2',
-  // an observer: the teal of the observe line, with its edge
   observer: 'bg-lane-teal/12 text-lane-teal ring-1 ring-lane-teal/45 ring-inset',
   ok: 'bg-ok-soft text-ok',
   warn: 'bg-warn-soft text-warn',
@@ -21,13 +19,10 @@ const tones: Record<BadgeTone, string> = {
 
 interface BadgeProps extends ComponentProps<'span'> {
   readonly tone?: BadgeTone;
-  /** `sm` is the small tag inside a row; `md` is a standalone chip. */
   readonly size?: 'sm' | 'md';
-  /** Numbers, globs and other code-like values set in the mono face. */
   readonly mono?: boolean;
 }
 
-/** A chip: 2px corners, never a pill. */
 export const Badge = ({
   tone = 'neutral',
   size = 'md',

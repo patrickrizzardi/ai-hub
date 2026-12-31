@@ -8,7 +8,6 @@ interface BulkBarProps {
   readonly total: number;
   readonly onSelectAll: () => void;
   readonly onClear: () => void;
-  /** Changes staged on the selection and not yet saved. */
   readonly staged?: number;
   readonly notShown?: number;
   readonly notShownTip?: string;
@@ -20,10 +19,6 @@ interface BulkBarProps {
   readonly children?: ReactNode;
 }
 
-/**
- * The bar over a list in multi-select: its box ticks all or none (half-ticked for some), then
- * "3 selected", the staged count, and Select all and Clear.
- */
 export const BulkBar = ({
   selected,
   total,
@@ -105,7 +100,6 @@ export const BulkBar = ({
   );
 };
 
-/** How many of the selection have an item today: "2 of 3", in a bulk list's count column. */
 export const BulkCount = ({
   have,
   total,
