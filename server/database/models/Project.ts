@@ -26,6 +26,7 @@ export default class Project
   declare readonly gitApprovals: GitApprovals;
   declare readonly verifyFailLimit: number | null;
   declare readonly hubCheckout: boolean;
+  declare readonly pinPosition: number | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -97,6 +98,11 @@ Project.init(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,
+    },
+    pinPosition: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: null,
     },
     createdAt: {
       allowNull: false,
