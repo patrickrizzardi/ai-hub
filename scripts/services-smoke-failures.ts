@@ -8,6 +8,7 @@ import { registry } from '../server/modules/services/registry';
 import type { RuntimeEnvs } from '../server/modules/services/runtimeEnv';
 import type { Attached, Blog } from './services-smoke';
 import { throwawayPostgresChecks } from './services-smoke-durability';
+import { expectCode, refusalOf, seconds } from './services-smoke-kit';
 
 /*
  * The failure paths of scripts/services-smoke.ts, against the same real services-host. On Smoke
@@ -36,14 +37,6 @@ interface Where {
   mysqlInstanceId: number;
   blog: Blog;
 }
-
-const seconds = (since: number): string => `${((Date.now() - since) / 1000).toFixed(1)} s`;
-
-const refusalOf = async (work: Promise<unknown>): Promise<string> =>
-  work.then(
-    () => 'accepted',
-    (error: unknown) => (error as { code?: string }).code ?? String(error),
-  );
 
 // A client holding a table lock on a database being dropped: the drop gives up within the admin
 // deadline (lock_wait_timeout) instead of hanging the project's lock for good.
@@ -152,10 +145,6 @@ const postgresDrop = async ({ instances, log }: Deps, { at }: Where): Promise<vo
   const after = (await postgres.listDatabases(admin)).includes('smoke_drop_probe');
   log(`Postgres drop of a connected database: listed before ${listed}, after ${after}`);
   if (!listed || after) throw new Error('Postgres did not list or drop a connected database');
-};
-
-const expectCode = (what: string, got: string, want: string): void => {
-  if (got !== want) throw new Error(`${what}: expected ${want}, got ${got}`);
 };
 
 /*
