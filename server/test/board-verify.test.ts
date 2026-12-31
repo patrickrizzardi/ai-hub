@@ -9,6 +9,7 @@ import { hubSettings, updateHubSettings } from '../modules/settings/hubSettings'
 import { runningCount } from '../modules/sessions/turns';
 import { holdAllDeliveries } from '../modules/sessions/allHold';
 import { resumeAllDeliveries } from '../modules/sessions/heldHandOver';
+import * as handBacksModule from '../modules/sessions/handBacks';
 import { requestVerifierStarts } from '../modules/sessions/verifiers';
 import { settleHubWork } from './settleHubWork';
 import { startHarness } from './harness';
@@ -1034,6 +1035,98 @@ describe('the verification round follows each definition', () => {
 
     await requestVerifierStarts(w.user);
     expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(worker.sessionId);
+  });
+
+  test("Medium: a second card's verifier on a shared branch takes the worktree its first card's settled verifier still holds, though the hand-back to the worker runs in the middle of its start (bug: the holder looked up, then the hand-back moved the worktree to the worker before the handover check, which refused with \"session <first card's verifier> has no worktree\" and ended the round without a verdict (card #4754))", async () => {
+    const [fixer] = w.fixerIds;
+    if (fixer === undefined) throw new Error('a fixer');
+    const worker = await startOwn(w.workerId, 'GATE sb-w work');
+    const workerSession = await Session.findByPk(worker.sessionId);
+    if (workerSession === null) throw new Error('the worker session');
+    const { createWorktree } = await import('../modules/worktrees/lifecycle');
+    const { repoProjectOf } = await import('../modules/worktrees/project');
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const worktree = await createWorktree({
+      userId: w.user,
+      sessionId: worker.sessionId,
+      project: await repoProjectOf(w.user, w.project),
+      branch: 'feat/shared-branch',
+      base: undefined,
+    });
+    const workerFinished = async (card: number): Promise<void> => {
+      await Task.update({ status: 'needsReview' }, { where: { id: card } });
+      await TaskEvent.create({
+        taskId: card,
+        userId: w.user,
+        fromStatus: 'inProgress',
+        toStatus: 'needsReview',
+        actorKind: 'agent',
+        actorAgentId: w.workerId,
+        actorSessionId: worker.sessionId,
+      });
+    };
+    const firstCard = await queuedCard('Shared branch, first', { verifyLenses: ['code'] });
+    await workerFinished(firstCard);
+    const firstVerifier = crypto.randomUUID();
+    await Session.create({
+      id: firstVerifier,
+      accountId: workerSession.accountId,
+      userId: w.user,
+      agentId: fixer,
+      projectId: w.project,
+    });
+    await TaskVerification.create({
+      userId: w.user,
+      taskId: firstCard,
+      round: 1,
+      agentId: fixer,
+      lens: 'code',
+      sessionId: firstVerifier,
+      verdict: 'pass',
+      worktreeBranch: 'feat/shared-branch',
+    });
+    await Worktree.update({ sessionId: firstVerifier }, { where: { id: worktree.id } });
+    const secondCard = await queuedCard('Shared branch, second', { verifyLenses: ['code'] });
+    await workerFinished(secondCard);
+    const secondVerifier = crypto.randomUUID();
+    await TaskVerification.create({
+      userId: w.user,
+      taskId: secondCard,
+      round: 1,
+      agentId: fixer,
+      lens: 'code',
+      sessionId: secondVerifier,
+      launchText: `${VERIFYING} #${secondCard} on branch feat/shared-branch`,
+      worktreeBranch: 'feat/shared-branch',
+    });
+
+    const realIsIdle = handBacksModule.sessionIsIdle;
+    let handBackStarted = false;
+    const idle = spyOn(handBacksModule, 'sessionIsIdle').mockImplementation((sessionId) => {
+      const answer = realIsIdle(sessionId);
+      if (sessionId === firstVerifier && !handBackStarted) {
+        handBackStarted = true;
+        handBacksModule.drainHandBacks().catch(() => undefined);
+      }
+      return answer;
+    });
+    try {
+      await requestVerifierStarts(w.user);
+      const outcome = await until(async () => {
+        const started = runsOf(secondVerifier)[0];
+        if (started !== undefined) return { started, findings: [] };
+        const ended = await TaskVerification.findOne({
+          where: { sessionId: secondVerifier, verdict: 'none' },
+        });
+        return ended === null ? undefined : { started: undefined, findings: ended.findings };
+      });
+      expect(outcome.findings).toEqual([]);
+      expect(handBackStarted).toBe(true);
+      expect(outcome.started?.options.cwd).toBe(worktree.path);
+      expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(secondVerifier);
+    } finally {
+      idle.mockRestore();
+    }
   });
 
   test('High: a hand-back to a worker that already holds a live worktree writes nothing and logs no error, then happens once the worker is free (bug: a settled round whose verifier holds a worktree while its worker already holds another live one retried the write the unique worktrees_session_live_key index refuses on every trigger (30-46 error logs a minute live), and never ended in a defined state)', async () => {

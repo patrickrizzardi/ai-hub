@@ -6,6 +6,7 @@ import TaskVerification from '../../database/models/TaskVerification';
 import Worktree from '../../database/models/Worktree';
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import { isBusy, heldCount } from './turns';
+import { keyedQueue } from './keyedQueue';
 import { takeOverWorktree } from './worktreeHandoff';
 
 export const sessionIsIdle = (sessionId: string): boolean =>
@@ -78,7 +79,14 @@ const handBack = async (worktree: Worktree, verification: TaskVerification): Pro
   publish();
 };
 
-const drainOnce = async (): Promise<void> => {
+const worktreeMoves = keyedQueue<'verifierWorktrees'>();
+
+export const movingVerifierWorktrees = async <T>(move: () => Promise<T>): Promise<T> =>
+  worktreeMoves.run('verifierWorktrees', move);
+
+const drainOnce = async (): Promise<void> => movingVerifierWorktrees(drainHeld);
+
+const drainHeld = async (): Promise<void> => {
   const held = await Worktree.findAll({
     where: {
       kind: 'agent',

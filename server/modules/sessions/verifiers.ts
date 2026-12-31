@@ -11,7 +11,7 @@ import { hubSettings } from '../settings/hubSettings';
 import { pausedAll } from './allHold';
 import { dispatch, hubAttachOf } from './dispatch';
 import { liveWorktreeOnBranch } from '../worktrees/store';
-import { drainHandBacks, sessionIsIdle } from './handBacks';
+import { drainHandBacks, movingVerifierWorktrees, sessionIsIdle } from './handBacks';
 import { keyedQueue } from './keyedQueue';
 import { reservePlaces } from './places';
 import { isPaused, heldCount, onCountsChange, onSettled } from './turns';
@@ -110,17 +110,19 @@ const startFrom = async (
       where: { id: row.taskId, userId: row.userId },
     });
     const projectId = task?.projectId ?? null;
-    const taking = await worktreeToTake(row, projectId);
-    if (taking.kind === 'wait') return;
-    await dispatch({
-      userId: row.userId,
-      agentId: row.agentId,
-      projectId,
-      newSessionId: row.sessionId,
-      ...(leadSessionId === null ? {} : { parentSessionId: leadSessionId }),
-      text,
-      ...(taking.kind === 'from' ? { takesWorktreeOf: taking.sessionId } : {}),
-      attach: hubAttachOf,
+    await movingVerifierWorktrees(async () => {
+      const taking = await worktreeToTake(row, projectId);
+      if (taking.kind === 'wait') return;
+      await dispatch({
+        userId: row.userId,
+        agentId: row.agentId,
+        projectId,
+        newSessionId: row.sessionId,
+        ...(leadSessionId === null ? {} : { parentSessionId: leadSessionId }),
+        text,
+        ...(taking.kind === 'from' ? { takesWorktreeOf: taking.sessionId } : {}),
+        attach: hubAttachOf,
+      });
     });
   } catch (error) {
     await endLaunch(row, `it could not be started: ${errorText(error)}`);
