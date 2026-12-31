@@ -257,10 +257,7 @@ const withPull = async (
 };
 
 describe('ci_logs', () => {
-  // Bug caught: the answer taken from the log's start or from before the failing step, more than
-  // 300 lines of it handed back, or the owner's token printed by a job passed on to the agent.
-  // Tier: Medium (one flow); the token, High.
-  test("reads the failing step's last 300 lines, the owner's token taken out", async () => {
+  test("Medium: reads the failing step's last 300 lines, the owner's token taken out (bug: the answer taken from the log's start or from before the failing step, more than 300 lines of it handed back, or the owner's token printed by a job passed on to the agent.; the token, High)", async () => {
     const { session, sha } = await withPull();
     const jobId = 600_001;
     api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}`, {
@@ -296,9 +293,7 @@ describe('ci_logs', () => {
     expect(text).not.toContain(TEST_GITHUB_TOKEN);
   });
 
-  // Bug caught: ci_logs refusing a deploy job (a run on the default branch, with no pull request) or
-  // needing a worktree, so an agent sees a failed deploy and cannot read why. Tier: Medium.
-  test('reads a job that belongs to no pull request, from a session with no worktree', async () => {
+  test('Medium: reads a job that belongs to no pull request, from a session with no worktree (bug: ci_logs refusing a deploy job (a run on the default branch, with no pull request) or needing a worktree, so an agent sees a failed deploy and cannot read why)', async () => {
     const session = await caller();
     const jobId = 600_777;
     api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}`, {
@@ -396,10 +391,7 @@ const routeChecks = (sha: string, polls: Array<Poll>): (() => number) => {
 const ONE_MINUTE: HubToolLimits = { toolTimeoutMs: 63_000, waitMs: 60_000 };
 
 describe('wait_for_checks', () => {
-  // Bug caught: "every check has finished" while a workflow run is still going (its jobs not yet
-  // registered), or on the first finished poll, missing a job that registers a poll later. Tier:
-  // High (the verdict a merge is decided on).
-  test('finishes only once workflow runs are done and two polls agree', async () => {
+  test('High: finishes only once workflow runs are done and two polls agree (bug: "every check has finished" while a workflow run is still going (its jobs not yet registered), or on the first finished poll, missing a job that registers a poll later)', async () => {
     const { session, sha } = await withPull({ toolTimeoutMs: 123_000, waitMs: 120_000 });
     const build = { name: 'build', status: 'completed', conclusion: 'success' };
     const running = { runs: [build], workflows: [{ status: 'in_progress' }] };
@@ -423,10 +415,7 @@ describe('wait_for_checks', () => {
     expect(clock.pauses).toEqual([15_000, 15_000, 15_000, 15_000, 15_000]);
   });
 
-  // Bug caught: a job name listed twice for one head (a cancelled run and its newer rerun), or a
-  // same-named job of a different workflow dropped as if it were a rerun. Tier: High (the verdict
-  // a merge is decided on).
-  test('lists each job once by its newest run in its workflow, and keeps same-named jobs of other workflows', async () => {
+  test('High: lists each job once by its newest run in its workflow, and keeps same-named jobs of other workflows (bug: a job name listed twice for one head (a cancelled run and its newer rerun), or a same-named job of a different workflow dropped as if it were a rerun)', async () => {
     const { session, sha } = await withPull();
     const run = (
       id: number,
@@ -460,10 +449,7 @@ describe('wait_for_checks', () => {
     expect(text).not.toContain('cancelled');
   });
 
-  // Bug caught: a commit no CI runs on waited on until the timeout, reported as "every check
-  // has finished" with nothing checked, or called checkless before 30 seconds since the push have
-  // passed (CI that registers its first job late read as no CI). Tier: High.
-  test('says no checks registered when none appear, 30 seconds after the push at the earliest', async () => {
+  test('High: says no checks registered when none appear, 30 seconds after the push at the earliest (bug: a commit no CI runs on waited on until the timeout, reported as "every check has finished" with nothing checked, or called checkless before 30 seconds since the push have passed (CI that registers its first job late read as no CI))', async () => {
     const { session, sha } = await withPull(ONE_MINUTE);
     routeChecks(sha, [{}]);
     const clock = fastClock();
@@ -478,9 +464,7 @@ describe('wait_for_checks', () => {
     expect(clock.pauses).toEqual([15_000, 15_000]);
   });
 
-  // Bug caught: "every check has finished" given on two agreeing polls inside the first 30 seconds
-  // after the push, missing a job that registers at 30 seconds. Tier: High (the merge verdict).
-  test('waits 30 seconds since the push before calling a stable set finished', async () => {
+  test('High: waits 30 seconds since the push before calling a stable set finished (bug: "every check has finished" given on two agreeing polls inside the first 30 seconds after the push, missing a job that registers at 30 seconds)', async () => {
     const { session, sha } = await withPull({ toolTimeoutMs: 123_000, waitMs: 120_000 });
     const build = { name: 'build', status: 'completed', conclusion: 'success' };
     const late = { ...build, name: 'late' };
@@ -497,9 +481,7 @@ describe('wait_for_checks', () => {
     expect(clock.pauses).toEqual([15_000, 15_000, 15_000]);
   });
 
-  // Bug caught: a wait that runs past its limit (the CLI's timeout error instead of an answer),
-  // or polls at full speed with GitHub's hourly budget nearly spent. Tier: High.
-  test('backs off when few requests are left, and stops at its limit', async () => {
+  test("High: backs off when few requests are left, and stops at its limit (bug: a wait that runs past its limit (the CLI's timeout error instead of an answer), or polls at full speed with GitHub's hourly budget nearly spent)", async () => {
     const { session, sha } = await withPull({ toolTimeoutMs: 153_000, waitMs: 150_000 });
     routeChecks(sha, [
       {
@@ -564,10 +546,7 @@ describe('wait_for_checks and a check delivery', () => {
 });
 
 describe('wait_for_checks under a hold', () => {
-  // Bug caught (Chief, 2026-11-30): a Pause waits for the running tool call, so a wait_for_checks
-  // that ignored the hold on its own session kept the pause "pausing" for the whole wait limit. A
-  // hold standing when the wait begins answers after one look at the checks. High tier (hold state).
-  test('a hold standing when the wait begins answers at once with the checks as they are', async () => {
+  test('High: a hold standing when the wait begins answers at once with the checks as they are (bug: a Pause waits for the running tool call, so a wait_for_checks that ignored the hold on its own session kept the pause "pausing" for the whole wait limit. A hold standing when the wait begins answers after one look at the checks (Chief, 2026-11-30))', async () => {
     const { session, sha } = await withPull({ toolTimeoutMs: 123_000, waitMs: 120_000 });
     const rounds = routeChecks(sha, [
       { runs: [{ name: 'build', status: 'in_progress', conclusion: null }] },
@@ -588,10 +567,7 @@ describe('wait_for_checks under a hold', () => {
 });
 
 describe("the token's way out", () => {
-  // Bug caught: the owner's token, or the header built from it, handed to the agent in a push's
-  // answer or written to the log when GitHub's side prints it back. The control (the log saw the
-  // echo) shows the server did print it. Tier: High (the token).
-  test('a git server that prints the header back: the push answer and the log hold none of it', async () => {
+  test("High: a git server that prints the header back: the push answer and the log hold none of it (bug: the owner's token, or the header built from it, handed to the agent in a push's answer or written to the log when GitHub's side prints it back. The control (the log saw the echo) shows the server did print it)", async () => {
     const { session, path } = await withPull();
     await writeFile(join(path, 'work.ts'), 'export const work = 1;\n');
     expect(
@@ -619,9 +595,7 @@ describe("the token's way out", () => {
 });
 
 describe('the GitHub REST client', () => {
-  // Bug caught: a redirect followed, sending the request (and, to the same origin, the token) to
-  // an address GitHub's answer named. Tier: High (the token).
-  test('a redirect is refused, and the address it names is never asked', async () => {
+  test("High: a redirect is refused, and the address it names is never asked (bug: a redirect followed, sending the request (and, to the same origin, the token) to an address GitHub's answer named)", async () => {
     const reached: Array<string | null> = [];
     const target = Bun.serve({
       port: 0,
@@ -656,9 +630,7 @@ describe('the GitHub REST client', () => {
 });
 
 describe('round two: GitHub answers read right', () => {
-  // Bug caught: GitHub's secondary rate limit (a 403 with retry-after, requests still left) read as
-  // a permission the token lacks, sending the owner to change scopes that are fine. Tier: Medium.
-  test('a 403 with retry-after is the rate limit, not a permission', async () => {
+  test("Medium: a 403 with retry-after is the rate limit, not a permission (bug: GitHub's secondary rate limit (a 403 with retry-after, requests still left) read as a permission the token lacks, sending the owner to change scopes that are fine)", async () => {
     const { refusalOf } = await import('../modules/github/client');
     const limited = refusalOf(
       403,
@@ -668,46 +640,44 @@ describe('round two: GitHub answers read right', () => {
     expect([limited.kind, limited.message.includes('rate limit')]).toEqual(['rateLimited', true]);
   });
 
-  // Bug caught: a job's log read from any Azure blob host rather than GitHub's own log storage.
-  // Tier: High (where the hub fetches from).
   test.each([
     ['https://productionresultssa19.blob.core.windows.net/x', true],
     ['https://pipelines.actions.githubusercontent.com/x', true],
     ['https://evil.blob.core.windows.net/x', false],
     ['http://productionresultssa19.blob.core.windows.net/x', false],
-  ])('a log at %s is read: %p', async (location, read) => {
-    const redirecting = Bun.serve({
-      port: 0,
-      fetch: () => new Response(null, { status: 302, headers: { location } }),
-    });
-    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
-    const realFetch = globalThis.fetch;
-    // the storage hosts are not reached from a test: a request to one answers here
-    const fetched = spyOn(globalThis, 'fetch').mockImplementation((async (
-      input: string | URL | Request,
-      init?: RequestInit,
-    ) =>
-      String(input).startsWith(location)
-        ? new Response('log line\n')
-        : realFetch(input, init)) as typeof fetch);
-    try {
-      const client = createGithubApi(`http://127.0.0.1:${redirecting.port}`);
-      const outcome = await client.jobLog(TEST_GITHUB_TOKEN, 'o/r', 1, 1000).then(
-        (text) => text,
-        (caught: unknown) => (caught instanceof GithubError ? null : caught),
-      );
-      expect(outcome === 'log line\n').toBe(read);
-    } finally {
-      fetched.mockRestore();
-      warn.mockRestore();
-      await redirecting.stop(true);
-    }
-  });
+  ])(
+    "High: a log at %s is read: %p (bug: a job's log read from any Azure blob host rather than GitHub's own log storage)",
+    async (location, read) => {
+      const redirecting = Bun.serve({
+        port: 0,
+        fetch: () => new Response(null, { status: 302, headers: { location } }),
+      });
+      const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+      const realFetch = globalThis.fetch;
+      // the storage hosts are not reached from a test: a request to one answers here
+      const fetched = spyOn(globalThis, 'fetch').mockImplementation((async (
+        input: string | URL | Request,
+        init?: RequestInit,
+      ) =>
+        String(input).startsWith(location)
+          ? new Response('log line\n')
+          : realFetch(input, init)) as typeof fetch);
+      try {
+        const client = createGithubApi(`http://127.0.0.1:${redirecting.port}`);
+        const outcome = await client.jobLog(TEST_GITHUB_TOKEN, 'o/r', 1, 1000).then(
+          (text) => text,
+          (caught: unknown) => (caught instanceof GithubError ? null : caught),
+        );
+        expect(outcome === 'log line\n').toBe(read);
+      } finally {
+        fetched.mockRestore();
+        warn.mockRestore();
+        await redirecting.stop(true);
+      }
+    },
+  );
 
-  // Bug caught: a failing step found by comparing timestamps as text, so a line stamped with
-  // fractions of a second ("…:00.5Z") sorts before the step's start ("…:00Z") and is cut. Tier:
-  // Medium.
-  test('ci_logs finds the failing step by time, not by text', async () => {
+  test('Medium: ci_logs finds the failing step by time, not by text (bug: a failing step found by comparing timestamps as text, so a line stamped with fractions of a second ("…:00.5Z") sorts before the step\'s start ("…:00Z") and is cut)', async () => {
     const { session, sha } = await withPull();
     const jobId = 700_001;
     api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}`, {
@@ -731,9 +701,7 @@ describe('round two: GitHub answers read right', () => {
     expect(text).not.toContain('before');
   });
 
-  // Bug caught: one refused rerun stopping the rest, and the answer not saying which went.
-  // Tier: Medium.
-  test('ci_rerun_failed goes on after a refused rerun and says which', async () => {
+  test('Medium: ci_rerun_failed goes on after a refused rerun and says which (bug: one refused rerun stopping the rest, and the answer not saying which went)', async () => {
     const { session, sha } = await withPull();
     api.route('GET', `/repos/${SLUG}/actions/runs`, {
       body: {
@@ -764,11 +732,7 @@ describe('round two: GitHub answers read right', () => {
 });
 
 describe('git_diff base', () => {
-  // Bug caught (card #1561): the base read from the hub's copy of GitHub's branches as of the last
-  // fetch, so work that reached main on GitHub since (here the branch's own commit) still showed as
-  // a change of the branch. Tier: Medium (one flow); the refusal on a failed fetch, High-adjacent
-  // (a diff against an old base presented as current).
-  test('fetches the base from GitHub first, and refuses when it cannot', async () => {
+  test("Medium: fetches the base from GitHub first, and refuses when it cannot (bug: the base read from the hub's copy of GitHub's branches as of the last fetch, so work that reached main on GitHub since (here the branch's own commit) still showed as a change of the branch.; the refusal on a failed fetch, High-adjacent (a diff against an old base presented as current) (card #1561))", async () => {
     const session = await caller();
     const branch = `agent/diff-${crypto.randomUUID().slice(0, 8)}`;
     expect((await session.call('mcp__hub__worktree_create', { branch })).error).toBe(false);
@@ -809,10 +773,7 @@ const listPath = (state: string, base?: string): string =>
   `/repos/${SLUG}/pulls?state=${state}&sort=updated&direction=desc&per_page=100${base === undefined ? '' : `&base=${base}`}`;
 
 describe('pr_list', () => {
-  // Bug caught (card #1561): a conflicting pull request shown as "unknown" because GitHub had not
-  // worked it out on the first read, or an unworked-out one guessed instead of named. Tier: Medium
-  // (one flow, the contract the agent answers "which open PRs conflict with main?" from).
-  test('answers which open pull requests conflict, reads unknowns again, and names one still unknown', async () => {
+  test('Medium: answers which open pull requests conflict, reads unknowns again, and names one still unknown (bug: a conflicting pull request shown as "unknown" because GitHub had not worked it out on the first read, or an unworked-out one guessed instead of named (card #1561))', async () => {
     const session = await caller();
     const listed = (number: number, login: string): Record<string, unknown> => ({
       number,
@@ -869,10 +830,7 @@ describe('pr_list', () => {
 });
 
 describe('pr_diff', () => {
-  // Bug caught (card #1561): another pull request's changes not readable by number, a path filter
-  // that lets other files through, a file GitHub gives no patch for dropped silently, or an answer
-  // past the cap with no word of what is missing. Tier: Medium.
-  test('shows the files and patches of a pull request by number, filtered by path, and cuts at the cap', async () => {
+  test("Medium: shows the files and patches of a pull request by number, filtered by path, and cuts at the cap (bug: another pull request's changes not readable by number, a path filter that lets other files through, a file GitHub gives no patch for dropped silently, or an answer past the cap with no word of what is missing (card #1561))", async () => {
     const session = await caller();
     api.route('GET', `/repos/${SLUG}/pulls/710`, {
       body: {
@@ -929,9 +887,7 @@ describe('pr_diff', () => {
 });
 
 describe('ci_runs', () => {
-  // Bug caught (card #1561): CI outside a pull request unreadable ("did the deploy run?" on main),
-  // so the answer is the runs and jobs of a branch that has no pull request. Tier: Medium.
-  test('lists the runs and jobs of a branch with no pull request', async () => {
+  test('Medium: lists the runs and jobs of a branch with no pull request (bug: CI outside a pull request unreadable ("did the deploy run?" on main), so the answer is the runs and jobs of a branch that has no pull request (card #1561))', async () => {
     const session = await caller();
     api.route('GET', `/repos/${SLUG}/actions/runs?branch=release&per_page=5`, {
       body: {
@@ -991,10 +947,7 @@ describe('workflow_dispatch', () => {
   const dispatchesOf = (): Array<{ method: string; path: string; body: unknown }> =>
     api.requests.filter((request) => request.path.endsWith('/dispatches'));
 
-  // Bug caught (card #1689): the field text says at most 25 inputs; the cap is a refine the agent's
-  // schema listing does not show, so dropping it would leave the text promising a limit no call meets.
-  // Tier: Medium.
-  test('refuses more than 25 inputs and takes exactly 25', () => {
+  test("Medium: refuses more than 25 inputs and takes exactly 25 (bug: the field text says at most 25 inputs; the cap is a refine the agent's schema listing does not show, so dropping it would leave the text promising a limit no call meets (card #1689))", () => {
     const { tools } = hubToolsToMeasure(['mcp__hub__workflow_dispatch'], {
       toolTimeoutMs: 600_000,
       waitMs: 597_000,
@@ -1010,11 +963,7 @@ describe('workflow_dispatch', () => {
     expect(schema.safeParse(withInputs(26)).success).toBe(false);
   });
 
-  // Bug caught (card #1561): a workflow run, which can be a production deploy, started without the
-  // owner's say while the project's switch asks for it; a dispatch whose run is never read back; or
-  // a read-back that follows every page of the workflow's older runs, up to 20 requests a look.
-  // Tier: High (an action that deploys).
-  test('waits for the owner while the switch is on, and when it is off starts the run and reads it back', async () => {
+  test("High: waits for the owner while the switch is on, and when it is off starts the run and reads it back (bug: a workflow run, which can be a production deploy, started without the owner's say while the project's switch asks for it; a dispatch whose run is never read back; or a read-back that follows every page of the workflow's older runs, up to 20 requests a look (card #1561))", async () => {
     const session = await caller();
     const olderRunsPath = `/repos/${SLUG}/actions/workflows/deploy.yml/runs?page=2`;
     api.route('GET', `/repos/${SLUG}/git/ref/heads/main`, {
@@ -1081,11 +1030,7 @@ describe('workflow_dispatch', () => {
     }
   });
 
-  // Bug caught (card #1561, security round): the owner approving a start on a branch the agent
-  // pushed a different workflow file to after asking, so a run the owner never saw starts with the
-  // repository's secrets; or one approval starting a second run.
-  // Tier: High (an action that deploys, behind the owner's approval).
-  test('an approval is refused once the branch moved on, and starts the run only once', async () => {
+  test("High: an approval is refused once the branch moved on, and starts the run only once (bug: the owner approving a start on a branch the agent pushed a different workflow file to after asking, so a run the owner never saw starts with the repository's secrets; or one approval starting a second run (card #1561, security round))", async () => {
     const session = await caller();
     const tipRoute = `/repos/${SLUG}/git/ref/heads/main`;
     api.route('GET', tipRoute, { body: { object: { sha: 'e'.repeat(40) } } });

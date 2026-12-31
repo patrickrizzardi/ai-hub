@@ -117,9 +117,7 @@ describe('the fix of a file on a GitHub project', () => {
     expect(posts()).toBe(0);
   });
 
-  // Bug caught: the fix pushed to the default branch, the file not rewritten field-only, the pull
-  // request not reported, or the card left open.
-  test('the fix opens a pull request with the rewritten file and imports the rule', async () => {
+  test('High: the fix opens a pull request with the rewritten file and imports the rule (bug: the fix pushed to the default branch, the file not rewritten field-only, the pull request not reported, or the card left open)', async () => {
     const answer = await h.api(owner, 'POST', `/api/v1/rule-sync/unimportable/${taskId}/fix`, {
       description: 'Short',
     });
@@ -142,9 +140,7 @@ describe('the fix of a file on a GitHub project', () => {
     expect(await Rule.count({ where: { projectId, name: 'long', description: 'Short' } })).toBe(1);
   });
 
-  // Bug caught: a later pass (each fetch runs one) that holds the path as unimportable again and
-  // reverts the fix on the branch, files a new card, or opens another pull request.
-  test('the next passes keep the fix on the same pull request and ask nothing', async () => {
+  test('High: the next passes keep the fix on the same pull request and ask nothing (bug: a later pass (each fetch runs one) that holds the path as unimportable again and reverts the fix on the branch, files a new card, or opens another pull request)', async () => {
     expect(await fetchProject(owner, projectId)).toBe(true);
     expect(await fetchProject(owner, projectId)).toBe(true);
     expect(posts()).toBe(1);
@@ -154,9 +150,7 @@ describe('the fix of a file on a GitHub project', () => {
     expect(await Rule.count({ where: { projectId } })).toBe(1);
   });
 
-  // Bug caught: once the owner merges, the hub's rule and the file read as a conflict, or the rule
-  // is taken back from the file.
-  test('after the owner merges it the path is agreed and nothing is asked', async () => {
+  test("High: after the owner merges it the path is agreed and nothing is asked (bug: once the owner merges, the hub's rule and the file read as a conflict, or the rule is taken back from the file)", async () => {
     await git(bare, ['update-ref', 'refs/heads/main', head]);
     merged = true;
     expect(await fetchProject(owner, projectId)).toBe(true);

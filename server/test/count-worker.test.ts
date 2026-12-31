@@ -21,10 +21,7 @@ afterAll(async () => {
   await h.stop();
 });
 
-// Medium tier. Bug caught: a saved rule's token counts waiting for a poll tick (2 s, then up to 60 s
-// after a failure) when the write that saved it is the event. The wait here has no clock but the
-// suite's liveness limit, so a worker that needs a tick to notice a write fails it.
-test('a saved rule is measured by the worker on the write, with no poll tick', async () => {
+test("Medium: a saved rule is measured by the worker on the write, with no poll tick (bug: a saved rule's token counts waiting for a poll tick (2 s, then up to 60 s after a failure) when the write that saved it is the event. The wait here has no clock but the suite's liveness limit, so a worker that needs a tick to notice a write fails it)", async () => {
   const { default: Rule } = await import('../database/models/Rules');
   const user = await h.newUser();
   await h.newAccount(user);

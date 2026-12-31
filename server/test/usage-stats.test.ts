@@ -60,12 +60,6 @@ const rows = async (world: World, range: UsageRangeName = 'week') => {
 const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
 describe('ranges', () => {
-  /*
-   * Bug caught, one per case: the week taken from an older report than the newest, or from now;
-   * a stale reset leaving the week in the past (rows of this week counted nowhere); no week at all
-   * without a report; last week or its comparison off by a week; today taken as UTC midnight, or
-   * its comparison shifted by a clock change's extra hour; all time given a start or a comparison.
-   */
   const cases: Array<{
     name: string;
     range: UsageRangeName;
@@ -133,7 +127,7 @@ describe('ranges', () => {
   ];
 
   for (const c of cases) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: the week taken from an older report than the newest, or from now; a stale reset leaving the week in the past (rows of this week counted nowhere); no week at all without a report; last week or its comparison off by a week; today taken as UTC midnight, or its comparison shifted by a clock change's extra hour; all time given a start or a comparison)`, async () => {
       const world = await newWorld();
       await c.build(world);
       const answer = await bounds(world, c.range, c.tz, c.now);
@@ -148,10 +142,6 @@ describe('ranges', () => {
     });
   }
 
-  /*
-   * Bug caught, one per case: a span closed at both ends (a row at the week's start counted in both
-   * weeks) or open at its start; today's start taken as UTC midnight in a zone ahead of UTC.
-   */
   const counted: Array<{
     name: string;
     range: UsageRangeName;
@@ -185,7 +175,7 @@ describe('ranges', () => {
   ];
 
   for (const c of counted) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: a span closed at both ends (a row at the week's start counted in both weeks) or open at its start; today's start taken as UTC midnight in a zone ahead of UTC)`, async () => {
       const { spanTotals } = await import('../modules/usageStats/summary');
       const world = await newWorld();
       await weekly(world, before(NOW, HOUR), RESETS);
@@ -197,9 +187,7 @@ describe('ranges', () => {
   }
 });
 
-// Bug caught: thinking tokens added a second time (they are inside output), or a counted kind left
-// out of the sum.
-test('tokens add input, output, cache reads and cache writes, and never thinking again', async () => {
+test('High: tokens add input, output, cache reads and cache writes, and never thinking again (bug: thinking tokens added a second time (they are inside output), or a counted kind left out of the sum)', async () => {
   const world = await newWorld();
   const agentId = await h.newAgent(world.userId, { name: 'executor' });
   const sessionId = await newSession(world, agentId);
@@ -218,13 +206,7 @@ test('tokens add input, output, cache reads and cache writes, and never thinking
 });
 
 describe('reviewer figures', () => {
-  /*
-   * Bug caught, one per case: a running verification counted as finished (or its findings
-   * counted); figures shown for an agent that never verified, or per-run figures divided by zero
-   * for a reviewer with no finished verification in the range; rounds counted only inside the range,
-   * or averaged over verifications instead of tasks.
-   */
-  test('finished verifications count and a running one does not', async () => {
+  test('High: finished verifications count and a running one does not (bug: a running verification counted as finished (or its findings counted); figures shown for an agent that never verified, or per-run figures divided by zero for a reviewer with no finished verification in the range; rounds counted only inside the range, or averaged over verifications instead of tasks)', async () => {
     const world = await newWorld();
     const reviewer = await h.newAgent(world.userId, { name: 'code-reviewer' });
     const task = await newTask(world, 'Account menu');
@@ -300,13 +282,7 @@ describe('the summary', () => {
     return usageSummary(world.userId, await bounds(world, range), NOW);
   };
 
-  /*
-   * Bug caught, one per case: the tiles compared with the whole previous week instead of the same
-   * stretch of it (or not at all), findings counted from unfinished verifications; a comparison
-   * invented for all time; agent time summed from the wrong duration or divided by the wrong
-   * unit (usageWorld gives each row a durationApiMs unlike its durationMs).
-   */
-  test('tiles compare with the same stretch of the previous range', async () => {
+  test('High: tiles compare with the same stretch of the previous range (bug: the tiles compared with the whole previous week instead of the same stretch of it (or not at all), findings counted from unfinished verifications; a comparison invented for all time; agent time summed from the wrong duration or divided by the wrong unit (usageWorld gives each row a durationApiMs unlike its durationMs))', async () => {
     const world = await newWorld();
     await weekly(world, before(NOW, HOUR), RESETS);
     const reviewer = await h.newAgent(world.userId, { name: 'ux' });
@@ -338,9 +314,7 @@ describe('the summary', () => {
     expect(tiles.runs).toEqual({ value: 1, previous: null });
   });
 
-  // Bug caught: a step's tokens counted in the wrong 3 hours or the wrong week, the curve not
-  // cumulative, or no point at now when now falls between steps.
-  test('the weekly chart is cumulative every 3 hours, with a last point at now', async () => {
+  test("High: the weekly chart is cumulative every 3 hours, with a last point at now (bug: a step's tokens counted in the wrong 3 hours or the wrong week, the curve not cumulative, or no point at now when now falls between steps)", async () => {
     const world = await newWorld();
     await weekly(world, before(NOW, HOUR), RESETS);
     const sessionId = await newSession(world, null);
@@ -361,11 +335,6 @@ describe('the summary', () => {
 });
 
 describe('the pace of a window', () => {
-  /*
-   * Bug caught, one per case: the projection taken over the time to now instead of to the read
-   * (or over the whole window); a pace shown for a window that has already reset, or for one with
-   * no reset to place it.
-   */
   const cases: Array<{ name: string; resetsAt: string | null; pace: number | null }> = [
     // read 2 days into the week at 20%: 20 * 7 / 2
     {
@@ -377,7 +346,7 @@ describe('the pace of a window', () => {
     { name: 'none with no reset', resetsAt: null, pace: null },
   ];
   for (const c of cases) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: the projection taken over the time to now instead of to the read (or over the whole window); a pace shown for a window that has already reset, or for one with no reset to place it)`, async () => {
       const { windowWithPace } = await import('../modules/usageStats/summary');
       const answer = windowWithPace(
         { percent: 20, resetsAt: c.resetsAt },
@@ -396,10 +365,7 @@ describe("an agent's detail", () => {
     return agentUsageDetail(world.userId, agentId, await bounds(world, range));
   };
 
-  // Bug caught: cache reads and cache writes swapped in the breakdown (both are large and look
-  // alike), thinking added to output, or the per-run figures divided by sessions' rows instead of
-  // runs or by the wrong unit; runs not newest first with their own seconds.
-  test('the breakdown keeps each kind apart and the per-run figures divide by runs', async () => {
+  test("High: the breakdown keeps each kind apart and the per-run figures divide by runs (bug: cache reads and cache writes swapped in the breakdown (both are large and look alike), thinking added to output, or the per-run figures divided by sessions' rows instead of runs or by the wrong unit; runs not newest first with their own seconds)", async () => {
     const world = await newWorld();
     await weekly(world, before(NOW, HOUR), RESETS);
     const agentId = await h.newAgent(world.userId, { name: 'executor' });
@@ -440,9 +406,7 @@ describe("an agent's detail", () => {
     ]);
   });
 
-  // Bug caught: the list of runs unbounded, or its cap dropping the newest instead of the oldest,
-  // or moreRuns not counting what the cap hid.
-  test('runs stop at the newest 100 and moreRuns counts the rest', async () => {
+  test('High: runs stop at the newest 100 and moreRuns counts the rest (bug: the list of runs unbounded, or its cap dropping the newest instead of the oldest, or moreRuns not counting what the cap hid)', async () => {
     const world = await newWorld();
     await weekly(world, before(NOW, HOUR), RESETS);
     const agentId = await h.newAgent(world.userId, { name: 'executor' });
@@ -471,11 +435,6 @@ describe("an agent's detail", () => {
 });
 
 describe('the sparkline', () => {
-  /*
-   * Bug caught, one per case: a run at the very start of the range in the bucket before it, a run
-   * in the last instant before now put past the last bucket, a run before the range counted, or a
-   * run's day taken from the wrong end of its bucket.
-   */
   const cases: Array<{
     name: string;
     range: UsageRangeName;
@@ -502,7 +461,7 @@ describe('the sparkline', () => {
     },
   ];
   for (const c of cases) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: a run at the very start of the range in the bucket before it, a run in the last instant before now put past the last bucket, a run before the range counted, or a run's day taken from the wrong end of its bucket)`, async () => {
       const world = await newWorld();
       await weekly(world, before(NOW, HOUR), RESETS);
       const agentId = await h.newAgent(world.userId, { name: 'executor' });
@@ -519,8 +478,7 @@ describe('the endpoints', () => {
   const path = (route: string, query: Record<string, string>): string =>
     `/api/v1/usage/${route}?${new URLSearchParams(query).toString()}`;
 
-  // Medium tier. Bug caught: the summary not served, or a bad zone reaching the database as a 500.
-  test('the summary answers the caller, and a bad time zone is a 400', async () => {
+  test('Medium: the summary answers the caller, and a bad time zone is a 400 (bug: the summary not served, or a bad zone reaching the database as a 500)', async () => {
     const world = await newWorld();
     await run(world, null, recent(), 42);
     const ok = await h.api(
@@ -541,9 +499,7 @@ describe('the endpoints', () => {
     expect(bad.json.issues[0].path).toBe('tz');
   });
 
-  // Medium tier. Bug caught: the agents rows not served; a lens outside the four answering (or with
-  // a 500); a range outside the four accepted.
-  test('the rows answer the agents lens, and another lens or range is a 400', async () => {
+  test('Medium: the rows answer the agents lens, and another lens or range is a 400 (bug: the agents rows not served; a lens outside the four answering (or with a 500); a range outside the four accepted)', async () => {
     const world = await newWorld();
     const agentId = await h.newAgent(world.userId, { name: 'planner' });
     await run(world, agentId, recent(), 7);
@@ -568,9 +524,7 @@ describe('the endpoints', () => {
     }
   });
 
-  // Medium tier. Bug caught: runs not newest first, a run not tied to its chat's root or its card,
-  // findings not grouped by their text.
-  test("an agent's detail lists its runs newest first and its findings grouped", async () => {
+  test("Medium: an agent's detail lists its runs newest first and its findings grouped (bug: runs not newest first, a run not tied to its chat's root or its card, findings not grouped by their text)", async () => {
     const world = await newWorld();
     const conductor = await h.newAgent(world.userId, { name: 'conductor' });
     const reviewer = await h.newAgent(world.userId, { name: 'test-quality' });
@@ -616,9 +570,7 @@ describe('the endpoints', () => {
     ]);
   });
 
-  // Authorization, one negative per resource. Bug caught: another user's agent readable by id, or
-  // their usage summed into the caller's tiles, rows or totals.
-  test("another user's agent is not found and their usage appears in none of the caller's answers", async () => {
+  test("High: another user's agent is not found and their usage appears in none of the caller's answers (bug: another user's agent readable by id, or their usage summed into the caller's tiles, rows or totals)", async () => {
     const [mine, theirs] = await Promise.all([newWorld(), newWorld()]);
     const myAgent = await h.newAgent(mine.userId, { name: 'recon' });
     const theirAgent = await h.newAgent(theirs.userId, { name: 'recon' });

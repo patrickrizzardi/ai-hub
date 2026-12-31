@@ -189,9 +189,6 @@ const seedIncident = async (): Promise<string> => {
 };
 
 describe('the usage recompute', () => {
-  // High tier (money). Bug caught: a dry run that writes; a stale-baseline row left whole or
-  // counted from the wrong cost-state (the other series' or the previous process's); a row that
-  // was already a share rewritten; a session with no cost-state guessed at.
   test.each<[string, () => Promise<string>, Array<Totals>, Array<Totals>, string | null]>([
     [
       'rows stored whole under alternating stale baselines come out as one call each',
@@ -223,30 +220,32 @@ describe('the usage recompute', () => {
       [],
       'the session has no cost-state entry',
     ],
-  ])('dry run: %s', async (_name, seed, olds, news, skipReason) => {
-    const { planRecompute } = await import('../modules/claude/usageRecompute');
-    const sessionId = await seed();
-    const before = await stored(sessionId);
-    const report = await planRecompute([sessionId]);
-    const [session] = report.sessions;
-    const pair = (c: { cost: number; cacheRead: number; output: number }): Totals => [
-      c.cost,
-      c.cacheRead,
-      c.output,
-    ];
-    const view = (t: { costMicros: number; cacheReadTokens: number; outputTokens: number }) =>
-      pair({ cost: t.costMicros, cacheRead: t.cacheReadTokens, output: t.outputTokens });
-    expect(session?.changed.map((c) => view(c.old))).toEqual(olds);
-    expect(session?.changed.map((c) => view(c.new))).toEqual(news);
-    expect(session?.skipped.map((k) => k.reason)).toEqual(skipReason === null ? [] : [skipReason]);
-    // a dry run writes nothing
-    expect(await stored(sessionId)).toEqual(before);
-  });
+  ])(
+    "High: dry run: %s (bug: a dry run that writes; a stale-baseline row left whole or counted from the wrong cost-state (the other series' or the previous process's); a row that was already a share rewritten; a session with no cost-state guessed at)",
+    async (_name, seed, olds, news, skipReason) => {
+      const { planRecompute } = await import('../modules/claude/usageRecompute');
+      const sessionId = await seed();
+      const before = await stored(sessionId);
+      const report = await planRecompute([sessionId]);
+      const [session] = report.sessions;
+      const pair = (c: { cost: number; cacheRead: number; output: number }): Totals => [
+        c.cost,
+        c.cacheRead,
+        c.output,
+      ];
+      const view = (t: { costMicros: number; cacheReadTokens: number; outputTokens: number }) =>
+        pair({ cost: t.costMicros, cacheRead: t.cacheReadTokens, output: t.outputTokens });
+      expect(session?.changed.map((c) => view(c.old))).toEqual(olds);
+      expect(session?.changed.map((c) => view(c.new))).toEqual(news);
+      expect(session?.skipped.map((k) => k.reason)).toEqual(
+        skipReason === null ? [] : [skipReason],
+      );
+      // a dry run writes nothing
+      expect(await stored(sessionId)).toEqual(before);
+    },
+  );
 
-  // High tier (money). Bug caught: an apply that leaves the old rows unsaved, a row rewritten to
-  // something other than the dry run showed, a second run that changes rows again, and an apply
-  // without a backup file or a plan digest.
-  test('apply saves the old rows, writes what the dry run showed, and a second run changes nothing', async () => {
+  test('High: apply saves the old rows, writes what the dry run showed, and a second run changes nothing (bug: an apply that leaves the old rows unsaved, a row rewritten to something other than the dry run showed, a second run that changes rows again, and an apply without a backup file or a plan digest)', async () => {
     const { applyRecompute, planDigest, planRecompute } =
       await import('../modules/claude/usageRecompute');
     const sessionId = await seedIncident();
@@ -276,11 +275,7 @@ describe('the usage recompute', () => {
     expect(again.sessions[0]?.skipped).toEqual([]);
   });
 
-  // High tier (money). Bug caught: a call stored as several content-block entries counted once per
-  // entry, a subagent's call left out of its turn (the CLI's totals include it), a call from outside
-  // the turn counted in, a share priced wrongly, and a transcript-priced row that does not stay put
-  // on a second run.
-  test('prices a row from its deduplicated calls, subagent included, and leaves it alone after', async () => {
+  test("High: prices a row from its deduplicated calls, subagent included, and leaves it alone after (bug: a call stored as several content-block entries counted once per entry, a subagent's call left out of its turn (the CLI's totals include it), a call from outside the turn counted in, a share priced wrongly, and a transcript-priced row that does not stay put on a second run)", async () => {
     const { planRecompute } = await import('../modules/claude/usageRecompute');
     const sessionId = await seedSession(userId, accountId);
     const call = (
@@ -344,9 +339,6 @@ describe('the usage recompute', () => {
     return sessionId;
   };
 
-  // High tier (money). Bug caught: a change the cost-states contradict made on the transcript's
-  // word, a transcript-only change made with nothing independent behind it, and a change the
-  // baseline it implies corroborates (a stored cost-state, exactly) refused.
   test.each<[string, Array<[string, Totals, Extra]>, string, string | null]>([
     [
       'the cost-states give another share: left alone',
@@ -377,18 +369,19 @@ describe('the usage recompute', () => {
       'the transcript alone says so: no stored cost-state is the baseline it implies',
       null,
     ],
-  ])('cross-check: %s', async (_name, states, skipReason, basis) => {
-    const { planRecompute } = await import('../modules/claude/usageRecompute');
-    const sessionId = await seedTurn(states);
-    const [session] = (await planRecompute([sessionId])).sessions;
-    const bases: Array<string> = session?.changed.map((c) => c.basis) ?? [];
-    expect(bases).toEqual(basis === null ? [] : [basis]);
-    expect(session?.skipped.map((k) => k.reason)).toEqual(skipReason === '' ? [] : [skipReason]);
-  });
+  ])(
+    "High: cross-check: %s (bug: a change the cost-states contradict made on the transcript's word, a transcript-only change made with nothing independent behind it, and a change the baseline it implies corroborates (a stored cost-state, exactly) refused)",
+    async (_name, states, skipReason, basis) => {
+      const { planRecompute } = await import('../modules/claude/usageRecompute');
+      const sessionId = await seedTurn(states);
+      const [session] = (await planRecompute([sessionId])).sessions;
+      const bases: Array<string> = session?.changed.map((c) => c.basis) ?? [];
+      expect(bases).toEqual(basis === null ? [] : [basis]);
+      expect(session?.skipped.map((k) => k.reason)).toEqual(skipReason === '' ? [] : [skipReason]);
+    },
+  );
 
-  // High tier (money). Bug caught: a call in two rows' windows credited to both, or to whichever
-  // is judged first, so the same spend is subtracted twice from the two inflated rows.
-  test('a call in two turns credits neither, and a call in none is listed', async () => {
+  test("High: a call in two turns credits neither, and a call in none is listed (bug: a call in two rows' windows credited to both, or to whichever is judged first, so the same spend is subtracted twice from the two inflated rows)", async () => {
     const { planRecompute } = await import('../modules/claude/usageRecompute');
     const sessionId = await seedSession(userId, accountId);
     await addCall(sessionId, '00:02.000', 'msg_a', { i: 2, cc: 0, cr: 1000, o: 10 });
@@ -406,9 +399,7 @@ describe('the usage recompute', () => {
     expect(session?.unclaimed.map((c) => c.messageId)).toEqual(['msg_none']);
   });
 
-  // High tier (money). Bug caught: an update that overwrites a row changed since the plan read it,
-  // or one that writes the session's other rows before it finds out.
-  test('apply refuses a row changed since it was read and writes nothing of its session', async () => {
+  test("High: apply refuses a row changed since it was read and writes nothing of its session (bug: an update that overwrites a row changed since the plan read it, or one that writes the session's other rows before it finds out)", async () => {
     const { default: Usage } = await import('../database/models/Usage');
     const { applyPlan, planRecompute } = await import('../modules/claude/usageRecompute');
     const sessionId = await seedIncident();
@@ -423,10 +414,7 @@ describe('the usage recompute', () => {
     expect(after.slice(0, 6)).toEqual(before.slice(0, 6));
   });
 
-  // High tier (money). Bug caught: a backup written where it goes with the container (its overlay
-  // disk, memory, Docker's own storage) and removed by `docker run --rm` after the rows were
-  // rewritten, so nothing is left to restore from; and a bind mount refused by mistake.
-  test('apply refuses a backup folder that is not on a mount from the host, before it plans', async () => {
+  test("High: apply refuses a backup folder that is not on a mount from the host, before it plans (bug: a backup written where it goes with the container (its overlay disk, memory, Docker's own storage) and removed by `docker run --rm` after the rows were rewritten, so nothing is left to restore from; and a bind mount refused by mistake)", async () => {
     const { applyRecompute, backupLocationProblem } =
       await import('../modules/claude/usageRecompute');
     const mountInfo = [
@@ -449,9 +437,7 @@ describe('the usage recompute', () => {
     ).rejects.toThrow('Refusing --apply');
   });
 
-  // High tier (money). Bug caught: an apply that re-plans and writes whatever it now finds, not
-  // the changes the person read in the dry run.
-  test('apply refuses a plan that does not hash to the digest it was given, and writes nothing', async () => {
+  test('High: apply refuses a plan that does not hash to the digest it was given, and writes nothing (bug: an apply that re-plans and writes whatever it now finds, not the changes the person read in the dry run)', async () => {
     const sessionId = await seedIncident();
     const before = await stored(sessionId);
     const backupPath = join(await temp.make('usage-'), 'never.jsonl');

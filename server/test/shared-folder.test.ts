@@ -28,10 +28,7 @@ afterAll(async () => {
 });
 
 describe('the shared folder follows GitHub', () => {
-  // Bug caught: a converted GitHub project with no worktree never fetched by the reconcile pass, so a
-  // pull request merged on GitHub's web page leaves every session reading the old default branch
-  // until the hub restarts.
-  test('a commit on GitHub’s default branch reaches the shared folder at the next reconcile pass', async () => {
+  test("High: a commit on GitHub’s default branch reaches the shared folder at the next reconcile pass (bug: a converted GitHub project with no worktree never fetched by the reconcile pass, so a pull request merged on GitHub's web page leaves every session reading the old default branch until the hub restarts)", async () => {
     const { default: Project } = await import('../database/models/Project');
     const { newWorkspacePath } = await import('../modules/projects/workspace');
     const { fetchProject } = await import('../modules/worktrees/fetch');
@@ -96,10 +93,7 @@ const convertedGithubProject = async (): Promise<{
 };
 
 describe('a refresh that meets trouble still finishes what it can', () => {
-  // Bug caught: an ls-remote that failed after a good fetch failed the whole fetch, so the
-  // reconcile pass counted a freshly fetched project as unfetched and left its shared folder on the
-  // old commit.
-  test('High: a failed default-branch lookup after a good fetch still fetches and moves the folder', async () => {
+  test('High: a failed default-branch lookup after a good fetch still fetches and moves the folder (bug: an ls-remote that failed after a good fetch failed the whole fetch, so the reconcile pass counted a freshly fetched project as unfetched and left its shared folder on the old commit)', async () => {
     const { repoGit } = await import('../modules/git/repoGit');
     const { fetchProject } = await import('../modules/worktrees/fetch');
     const { projectId, workspace, fixtureDir } = await convertedGithubProject();
@@ -116,9 +110,7 @@ describe('a refresh that meets trouble still finishes what it can', () => {
     expect(await readFile(join(workspace, 'later.txt'), 'utf8')).toBe('later\n');
   });
 
-  // Bug caught: a shared folder deleted on disk while git still registered its checkout failed
-  // every refresh on the missing folder and stayed gone until someone fixed it by hand.
-  test('High: a shared folder deleted on disk is checked out again by the next refresh', async () => {
+  test('High: a shared folder deleted on disk is checked out again by the next refresh (bug: a shared folder deleted on disk while git still registered its checkout failed every refresh on the missing folder and stayed gone until someone fixed it by hand)', async () => {
     const { fetchProject } = await import('../modules/worktrees/fetch');
     const { projectId, workspace } = await convertedGithubProject();
     expect(await fetchProject(user, projectId)).toBe(true);
@@ -130,9 +122,7 @@ describe('a refresh that meets trouble still finishes what it can', () => {
 });
 
 describe('a fetch with no age limit', () => {
-  // Bug caught: a fetch under a millisecond old read as fresh with maxAgeMs 0, so "always fetch"
-  // skipped the fetch and the shared folder stayed on the old commit.
-  test('fetches every time, even when the clock has not moved since the last fetch', async () => {
+  test('High: fetches every time, even when the clock has not moved since the last fetch (bug: a fetch under a millisecond old read as fresh with maxAgeMs 0, so "always fetch" skipped the fetch and the shared folder stayed on the old commit)', async () => {
     const { fetchProject } = await import('../modules/worktrees/fetch');
     const { projectId, workspace, fixtureDir } = await convertedGithubProject();
     setSystemTime(new Date());
@@ -166,9 +156,7 @@ describe('the rest of the shared folder refresh', () => {
     return { workspace: row.workspacePath ?? '', project: await repoProjectOf(user, row.id) };
   };
 
-  // Bug caught: a folder holding files that are not the hub's checkout overwritten (an agent's
-  // work lost), or refused silently so the project's folder stays wrong with no line saying why.
-  test('High: a folder with files that is not a checkout is refused and left as it is', async () => {
+  test("High: a folder with files that is not a checkout is refused and left as it is (bug: a folder holding files that are not the hub's checkout overwritten (an agent's work lost), or refused silently so the project's folder stays wrong with no line saying why)", async () => {
     const { syncShared } = await import('../modules/worktrees/shared');
     const { repoGit } = await import('../modules/git/repoGit');
     const { repoPath } = await import('../modules/worktrees/paths');
@@ -183,18 +171,14 @@ describe('the rest of the shared folder refresh', () => {
     expect(await readdir(made.workspacePath)).toEqual(['mine.txt']);
   });
 
-  // Bug caught: a default branch with no commit yet making the refresh fail, or leaving no folder
-  // for the sessions that mount it.
-  test('an empty default branch leaves an empty folder', async () => {
+  test('High: an empty default branch leaves an empty folder (bug: a default branch with no commit yet making the refresh fail, or leaving no folder for the sessions that mount it)', async () => {
     const { syncShared } = await import('../modules/worktrees/shared');
     const { project, workspace } = await localProjectRow();
     await syncShared(project);
     expect(await readdir(workspace)).toEqual([]);
   });
 
-  // Bug caught: the start-up refresh skipping a converted local project, so a folder lost while the
-  // hub was down stayed gone until the next merge.
-  test('High: the start-up refresh rebuilds a converted local project’s missing folder', async () => {
+  test('High: the start-up refresh rebuilds a converted local project’s missing folder (bug: the start-up refresh skipping a converted local project, so a folder lost while the hub was down stayed gone until the next merge)', async () => {
     const { refreshAllShared } = await import('../modules/worktrees/fetch');
     const project = await h.newHubProject(user, 'Start up');
     await rm(project.workspacePath, { recursive: true, force: true });
@@ -204,10 +188,7 @@ describe('the rest of the shared folder refresh', () => {
 });
 
 describe('what a first commit of a folder leaves out', () => {
-  // Bug caught: the conversion's report listing only the top-level node_modules and ignored files
-  // as not kept, so a node_modules below the top, inside a folder the status collapses, and a
-  // file force-added past .gitignore were dropped from the first commit without a line saying so.
-  test('High: ignored files, a node_modules at any depth and a file past .gitignore are all listed, folders collapsed', async () => {
+  test("High: ignored files, a node_modules at any depth and a file past .gitignore are all listed, folders collapsed (bug: the conversion's report listing only the top-level node_modules and ignored files as not kept, so a node_modules below the top, inside a folder the status collapses, and a file force-added past .gitignore were dropped from the first commit without a line saying so)", async () => {
     const { repoGit } = await import('../modules/git/repoGit');
     const { repoPath, reposRoot } = await import('../modules/worktrees/paths');
     const { mkdir, writeFile } = await import('node:fs/promises');
@@ -240,10 +221,7 @@ describe('what a first commit of a folder leaves out', () => {
 });
 
 describe("reads of a project's hub repository", () => {
-  // Bug caught: a file trigger set on a default branch with no commit (its since is the empty tree)
-  // never firing on the first commit, a path shaped like an option (--output=x) read as one, or a
-  // project whose default branch was never learned answered with some other branch's tip.
-  test('changedPaths from the empty tree lists every path, option-shaped ones as paths', async () => {
+  test("High: changedPaths from the empty tree lists every path, option-shaped ones as paths (bug: a file trigger set on a default branch with no commit (its since is the empty tree) never firing on the first commit, a path shaped like an option (--output=x) read as one, or a project whose default branch was never learned answered with some other branch's tip)", async () => {
     const { EMPTY_TREE_SHA } = await import('../modules/git/git');
     const { repoGit } = await import('../modules/git/repoGit');
     const { defaultTip } = await import('../modules/worktrees/shared');

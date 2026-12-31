@@ -636,8 +636,6 @@ const CHANGES =
 const REPORTED = '(reported: passes without a declaration)';
 
 describe('passedSummary', () => {
-  // Bug caught: the PASSED line saying no key, sequence or value changed while a key changed, a
-  // sequence's owner changed, or rows were never value-compared (review round 3).
   test.each([
     ['says nothing existing changed only when nothing did', base, same, {}, base, CLEAN],
     [
@@ -673,7 +671,7 @@ describe('passedSummary', () => {
       `${LISTED}\n${CHANGES}\n    m1: ${NOT_MATCHED} (it has no primary key or unique index to match them on) (declared: no key)\nValues NOT compared, only counted:\n    m1: ${NOT_MATCHED} (it has no primary key or unique index to match them on)`,
     ],
   ] as Array<[string, Structure, TableRows, Declarations, Structure, string]>)(
-    '%s',
+    "High: %s (bug: the PASSED line saying no key, sequence or value changed while a key changed, a sequence's owner changed, or rows were never value-compared (review round 3))",
     (_case, afterStructure, rows, step, before, printed) => {
       const verdict = judge(before, afterStructure, { t: rows }, step);
       expect(verdict.failures).toEqual([]);

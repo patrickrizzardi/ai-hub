@@ -93,12 +93,6 @@ const tokensByKey = (rows: Array<{ key: string; tokens: number }>): Record<strin
   Object.fromEntries(rows.map((row) => [row.key, row.tokens]));
 
 describe('the worker split', () => {
-  /*
-   * One session works card A from 10:00 to 11:00, then card B from 11:30 on; one usage row of it at
-   * each time below. Bug caught, one per case: a row before the first move counted for a card; the
-   * move's own instant left out (or the next event's instant counted in); a row between two cards
-   * given to the one before; a card still in progress closed at its start.
-   */
   const cases: Array<{ name: string; when: string; card: 'A' | 'B' | null }> = [
     { name: 'before the first move, outside any task', when: '09:00', card: null },
     { name: 'at the move into inProgress, the card moved', when: '10:00', card: 'A' },
@@ -109,7 +103,7 @@ describe('the worker split', () => {
     { name: 'while the second card is still in progress', when: '15:00', card: 'B' },
   ];
   for (const c of cases) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: a row before the first move counted for a card; the move's own instant left out (or the next event's instant counted in); a row between two cards given to the one before; a card still in progress closed at its start)`, async () => {
       const world = await newWorld();
       const worker = await newSession(world, await h.newAgent(world.userId, { name: 'coder' }));
       const a = await newTask(world, 'A', { status: 'needsReview' });
@@ -136,17 +130,6 @@ describe('the worker split', () => {
 });
 
 describe('a turn that moves its own card', () => {
-  /*
-   * A usage row is written when its turn's result arrives, after the turn ended, so a worker that
-   * moves its card out of inProgress inside its turn writes the turn's row after the move. Cards
-   * A and B, worked by one session; `runs` are its runs, `moves` its moves and `rows` its usage rows
-   * (all minutes past 10:00), with the card each row belongs to. Bug caught, one per case: the turn
-   * that sent its card to review counted outside any task (shipped: the row lies past the card's
-   * interval); the same with its run still open; a row of no run given to a card it lies outside; a
-   * later run after the card left counted for it; two cards held at once given to the one taken
-   * first, or a run moving two cards splitting its rows by the wrong one; a card taken again losing
-   * to one held since before.
-   */
   const cases: Array<{
     name: string;
     runs: Array<[number, number | null]>;
@@ -230,7 +213,7 @@ describe('a turn that moves its own card', () => {
   const ten = at('2026-11-11T10:00:00.000Z');
   const past = (minutes: number): Date => new Date(ten.getTime() + minutes * MINUTE);
   for (const c of cases) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: the turn that sent its card to review counted outside any task (shipped: the row lies past the card's interval); the same with its run still open; a row of no run given to a card it lies outside; a later run after the card left counted for it; two cards held at once given to the one taken first, or a run moving two cards splitting its rows by the wrong one; a card taken again losing to one held since before)`, async () => {
       const world = await newWorld();
       const worker = await newSession(world, await h.newAgent(world.userId, { name: 'coder' }));
       const cards = { A: await newTask(world, 'A'), B: await newTask(world, 'B') };
@@ -262,25 +245,6 @@ describe('a turn that moves its own card', () => {
 });
 
 describe('who holds the card', () => {
-  /*
-   * A card's worker in a working stretch is the agent whose session accepted it (queued to
-   * inProgress); the card is in the hands of the session that took it (the accept, or its own
-   * agent's unblock), whoever moves it back into inProgress after that, until it leaves the working
-   * statuses or another worker takes it; a session's row counts for the card it held in inProgress
-   * during the row's run. W and W2 are workers (two agents), L their leader; `runs` are each one's
-   * runs, `moves` the card's history (card, from, to, by whom, minute past 10:00), `deleted` the
-   * agents deleted after it, and `rows` each one's usage rows with the card each belongs to. Bug
-   * caught, one per case (shipped: the first, second, third, fifth and sixth counted the worker's
-   * later turns for no card, or the leader's for the card; the eighth and tenth gave the leader's
-   * turns to the card): the owner's answer, the hub's time-box wake or a leader's send-back leaving
-   * the worker's next turns outside any task, or giving the leader's own turns to the card; a
-   * requeued card staying with its first worker; a worker holding two cards keeping the one taken
-   * last when the other is handed back to it; a conductor's moves making it the worker of the cards
-   * it moved; a run still open after a hand-back losing its rows; a leader opening a stretch from
-   * backlog becoming its worker; a reassignment the hub never recorded crediting the new assignee
-   * (it pins the limit: the agent that accepted keeps the card); a deleted agent's accept no longer
-   * counting, so a leader's later send-back makes the leader the worker.
-   */
   type Who = 'W' | 'W2' | 'L';
   const cases: Array<{
     name: string;
@@ -477,7 +441,7 @@ describe('who holds the card', () => {
   const ten = at('2026-11-11T10:00:00.000Z');
   const past = (minutes: number): Date => new Date(ten.getTime() + minutes * MINUTE);
   for (const c of cases) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: the owner's answer, the hub's time-box wake or a leader's send-back leaving the worker's next turns outside any task, or giving the leader's own turns to the card; a requeued card staying with its first worker; a worker holding two cards keeping the one taken last when the other is handed back to it; a conductor's moves making it the worker of the cards it moved; a run still open after a hand-back losing its rows; a leader opening a stretch from backlog becoming its worker; a reassignment the hub never recorded crediting the new assignee (it pins the limit: the agent that accepted keeps the card); a deleted agent's accept no longer counting, so a leader's later send-back makes the leader the worker (shipped: the first, second, third, fifth and sixth counted the worker's later turns for no card, or the leader's for the card; the eighth and tenth gave the leader's turns to the card))`, async () => {
       const world = await newWorld();
       const agents: Record<Who, number> = {
         W: await h.newAgent(world.userId, { name: 'coder' }),
@@ -546,13 +510,6 @@ describe("a chat's tree", () => {
     return { world, root, child, grandchild };
   };
 
-  /*
-   * Range `week` with no weekly report: the last 7 days. Bug caught, one per case: a grandchild's
-   * usage left out of the chat (only direct children summed); usage before the range counted, or
-   * its session counted as a sub-agent; a sub-agent that spent nothing hiding the one below it, or
-   * the one below drawn at a depth whose parent the tree does not show; the root counted out of the
-   * sub-agents when it did not run in the range.
-   */
   const cases: Array<{
     name: string;
     spend: (t: Tree) => Promise<void>;
@@ -612,7 +569,7 @@ describe("a chat's tree", () => {
     },
   ];
   for (const c of cases) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: a grandchild's usage left out of the chat (only direct children summed); usage before the range counted, or its session counted as a sub-agent; a sub-agent that spent nothing hiding the one below it, or the one below drawn at a depth whose parent the tree does not show; the root counted out of the sub-agents when it did not run in the range)`, async () => {
       const t = await tree();
       await c.spend(t);
       const answer = await chats(t.world, 'week');
@@ -629,9 +586,7 @@ describe("a chat's tree", () => {
     });
   }
 
-  // Bug caught: a verifier session (parentless, the hub's) listed as a chat, or its usage dropped
-  // from the lens so the column no longer adds up; its detail served as a chat's.
-  test('a verifier is no chat, and its usage is outside any chat', async () => {
+  test("High: a verifier is no chat, and its usage is outside any chat (bug: a verifier session (parentless, the hub's) listed as a chat, or its usage dropped from the lens so the column no longer adds up; its detail served as a chat's)", async () => {
     const t = await tree();
     await spend(t.world, t.root, before(NOW, HOUR), 1);
     const reviewer = await h.newAgent(t.world.userId, { name: 'ux' });
@@ -649,10 +604,6 @@ describe("a chat's tree", () => {
     await expect(chatDetail(t.world, t.child)).rejects.toMatchObject({ kind: 'notFound' });
   });
 
-  /*
-   * Bug caught, one per case: a chat shown running only when its root runs (a sub-agent working is
-   * missed); stopped read from any run but the root's newest; a chat with nothing open not idle.
-   */
   const statuses: Array<{
     name: string;
     runs: (t: Tree) => Promise<void>;
@@ -684,7 +635,7 @@ describe("a chat's tree", () => {
     },
   ];
   for (const c of statuses) {
-    test(c.name, async () => {
+    test(`High: ${c.name} (bug: a chat shown running only when its root runs (a sub-agent working is missed); stopped read from any run but the root's newest; a chat with nothing open not idle)`, async () => {
       const t = await tree();
       await spend(t.world, t.root, before(NOW, HOUR), 1);
       await c.runs(t);
@@ -692,10 +643,6 @@ describe("a chat's tree", () => {
     });
   }
 
-  /*
-   * Bug caught, one per case: an untitled chat named with nothing; its day taken in UTC instead of
-   * the caller's zone (23:30 UTC is the next day in Berlin); a chat of no agent naming one.
-   */
   const names: Array<{ name: string; agent: boolean; tz: string; expected: string }> = [
     {
       name: 'from its agent and its day in the zone',
@@ -706,7 +653,7 @@ describe("a chat's tree", () => {
     { name: 'with no agent', agent: false, tz: 'UTC', expected: 'Chat, 10 Nov' },
   ];
   for (const c of names) {
-    test(`an untitled chat is named ${c.name}`, async () => {
+    test(`High: an untitled chat is named ${c.name} (bug: an untitled chat named with nothing; its day taken in UTC instead of the caller's zone (23:30 UTC is the next day in Berlin); a chat of no agent naming one)`, async () => {
       const world = await newWorld();
       const agent = c.agent ? await h.newAgent(world.userId, { name: 'coder' }) : null;
       const root = await newSession(world, agent, { createdAt: at('2026-11-10T23:30:00.000Z') });
@@ -716,10 +663,7 @@ describe("a chat's tree", () => {
   }
 });
 
-// Bug caught: rounds counted per verification instead of per round, findings taken from a
-// verification still running, the worker named from an older session, or the rounds not grouped
-// in order with each verifier's own findings.
-test('a card with several verifier rounds lists its worker and each round', async () => {
+test("High: a card with several verifier rounds lists its worker and each round (bug: rounds counted per verification instead of per round, findings taken from a verification still running, the worker named from an older session, or the rounds not grouped in order with each verifier's own findings)", async () => {
   const world = await newWorld();
   const coder = await h.newAgent(world.userId, { name: 'coder' });
   const ux = await h.newAgent(world.userId, { name: 'ux' });
@@ -791,10 +735,7 @@ test('a card with several verifier rounds lists its worker and each round', asyn
   ]);
 });
 
-// Bug caught: a planning chat's sub-agents left out of its plan; a card of the plan not counted, or
-// a card of no plan counted in it; tokens by agent not grouped or not most first; the detail's two
-// lists not adding up to the row.
-test("a plan holds its planning chat's tree and its cards", async () => {
+test("High: a plan holds its planning chat's tree and its cards (bug: a planning chat's sub-agents left out of its plan; a card of the plan not counted, or a card of no plan counted in it; tokens by agent not grouped or not most first; the detail's two lists not adding up to the row)", async () => {
   const world = await newWorld();
   const planner = await h.newAgent(world.userId, { name: 'planner' });
   const coder = await h.newAgent(world.userId, { name: 'coder' });
@@ -855,12 +796,7 @@ test("a plan holds its planning chat's tree and its cards", async () => {
   });
 });
 
-/*
- * Bug caught: a usage row counted in two rows of a lens, or in none, so a column stops adding up to
- * the Tokens tile; with a worker split across two cards, a verifier, a plan with a planning chat, a
- * chat of no card and a session of no agent in one range.
- */
-test('every lens adds up to the Tokens tile', async () => {
+test('High: every lens adds up to the Tokens tile (bug: a usage row counted in two rows of a lens, or in none, so a column stops adding up to the Tokens tile; with a worker split across two cards, a verifier, a plan with a planning chat, a chat of no card and a session of no agent in one range)', async () => {
   const world = await newWorld();
   const coder = await h.newAgent(world.userId, { name: 'coder' });
   const ux = await h.newAgent(world.userId, { name: 'ux' });
@@ -906,14 +842,7 @@ test('every lens adds up to the Tokens tile', async () => {
   expect(tokensByKey(lenses[2]?.rows ?? [])).toEqual({ [plan]: 650_020 });
 });
 
-/*
- * Medium tier, one test for the contract. Bug caught: a reviewer run that ended without a verdict
- * ('none': it could not start) counted as finished on the Spend tab and Trends, with its recorded
- * reason as a finding, so the same reviewer read 3 finished runs and 4 findings there and 2 and 3
- * on the Quality tab; and, the other way, that run's tokens or run count dropped with it, so a
- * lens stopped adding up to the Tokens tile.
- */
-test('a reviewer run with no verdict is not finished, but its tokens and run still count', async () => {
+test("Medium: a reviewer run with no verdict is not finished, but its tokens and run still count (bug: a reviewer run that ended without a verdict ('none': it could not start) counted as finished on the Spend tab and Trends, with its recorded reason as a finding, so the same reviewer read 3 finished runs and 4 findings there and 2 and 3 on the Quality tab; and, the other way, that run's tokens or run count dropped with it, so a lens stopped adding up to the Tokens tile)", async () => {
   const world = await newWorld();
   const ux = await h.newAgent(world.userId, { name: 'ux' });
   const card = await newTask(world, 'Empty state');
@@ -987,8 +916,7 @@ describe('the endpoints', () => {
     return { world, chat, task, plan };
   };
 
-  // Medium tier. Bug caught: a lens of the three not routed (the 400 part 1 answered, or a 500).
-  test('the rows answer the chats, tasks and plans lenses', async () => {
+  test('Medium: the rows answer the chats, tasks and plans lenses (bug: a lens of the three not routed (the 400 part 1 answered, or a 500))', async () => {
     const s = await served();
     for (const lens of ['chats', 'tasks', 'plans']) {
       const ok = await h.api(s.world.userId, 'GET', path('rows', { lens }));
@@ -997,8 +925,7 @@ describe('the endpoints', () => {
     }
   });
 
-  // Medium tier. Bug caught: a detail not routed, or answering for an id it does not name.
-  test('each detail answers for its chat, task and plan', async () => {
+  test('Medium: each detail answers for its chat, task and plan (bug: a detail not routed, or answering for an id it does not name)', async () => {
     const s = await served();
     const chat = await h.api(s.world.userId, 'GET', path(`chats/${s.chat}`));
     expect(chat.status).toBe(200);
@@ -1016,9 +943,7 @@ describe('the endpoints', () => {
     });
   });
 
-  // Authorization, one negative per resource type. Bug caught: another user's chat, card or plan
-  // readable by id (or a malformed id a 500), or their usage in any of the caller's lenses.
-  test("another user's chat, task and plan are not found, and their usage is in no lens", async () => {
+  test("High: another user's chat, task and plan are not found, and their usage is in no lens (bug: another user's chat, card or plan readable by id (or a malformed id a 500), or their usage in any of the caller's lenses)", async () => {
     const [mine, theirs] = await Promise.all([served(), served()]);
     await spend(theirs.world, theirs.chat, recent(), 5000);
     for (const route of [

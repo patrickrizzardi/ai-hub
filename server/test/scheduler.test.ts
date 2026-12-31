@@ -327,9 +327,7 @@ describe('deleting a job', () => {
     expect(row.counts).toMatchObject({ runs: 2, reportedFindings: 1, missed: 1 });
   });
 
-  // Bug: a run still waiting for a place when its job is deleted staying waiting for ever (nothing
-  // can start it), or starting a session for a job that is gone.
-  test('a run that was only waiting for a place goes with the job; a running one stays', async () => {
+  test('Medium: a run that was only waiting for a place goes with the job; a running one stays (bug: a run still waiting for a place when its job is deleted staying waiting for ever (nothing can start it), or starting a session for a job that is gone)', async () => {
     const { agentId, release } = await oneAtATime('Deleted while waiting');
     const first = await createJob({ agentId });
     const second = await createJob({ agentId, name: 'Waits' });
@@ -358,8 +356,7 @@ describe('deleting a job', () => {
     expect(started.length).toBe(before + 1);
   });
 
-  // Bug: a job deleted by one user reaching another user's runs, or deleting twice answering 204.
-  test('another user cannot delete it, and a second delete is a 404', async () => {
+  test("High: another user cannot delete it, and a second delete is a 404 (bug: a job deleted by one user reaching another user's runs, or deleting twice answering 204)", async () => {
     const job = await createJob();
     expect((await h.api(stranger, 'DELETE', `/api/v1/scheduled-jobs/${job.id}`)).status).toBe(404);
     expect((await h.api(user, 'DELETE', `/api/v1/scheduled-jobs/${job.id}`)).status).toBe(204);
@@ -368,9 +365,7 @@ describe('deleting a job', () => {
 });
 
 describe('the sweep', () => {
-  // Bug: a due job that does not start its session, starts it twice, or starts it without the
-  // brief and the hub's no-questions block.
-  test('a due job starts one session of its agent in its project, with the brief and the block', async () => {
+  test("Medium: a due job starts one session of its agent in its project, with the brief and the block (bug: a due job that does not start its session, starts it twice, or starts it without the brief and the hub's no-questions block)", async () => {
     const job = await createJob({ name: 'Start me' });
     const before = started.length;
     const due = new Date();
@@ -410,8 +405,7 @@ describe('the sweep', () => {
     expect(view.counts.missed).toBe(1);
   });
 
-  // Bug: two runs of one job at once, or an overlap dropped silently instead of logged and flagged.
-  test('a run due while the previous one is still going is skipped, and the job is flagged', async () => {
+  test('High: a run due while the previous one is still going is skipped, and the job is flagged (bug: two runs of one job at once, or an overlap dropped silently instead of logged and flagged)', async () => {
     const job = await createJob();
     const before = started.length;
     const now = new Date();
@@ -437,11 +431,7 @@ describe('the sweep', () => {
     );
   });
 
-  // Bug: a once job running twice, or turning itself on again; an off job running at all. Asserted
-  // on this job's own runs: the sweeps below run ahead of the clock and also reach the jobs other
-  // tests left (an hourly one can fall due inside that gap), so a count of all starts would pass or
-  // fail by the time of day the suite runs.
-  test('a once job runs once and turns itself off; an off job never runs', async () => {
+  test("High: a once job runs once and turns itself off; an off job never runs (bug: a once job running twice, or turning itself on again; an off job running at all. Asserted on this job's own runs: the sweeps below run ahead of the clock and also reach the jobs other tests left (an hourly one can fall due inside that gap), so a count of all starts would pass or fail by the time of day the suite runs)", async () => {
     const once = await createJob({
       schedule: { kind: 'once', at: new Date(Date.now() + minutes(10)).toISOString() },
     });
@@ -458,9 +448,7 @@ describe('the sweep', () => {
     expect(view).toMatchObject({ enabled: false, nextRunAt: null, finished: true });
   });
 
-  // Bug: the editor tells the owner to "pick a new time to run it again" on a finished once job, and
-  // the save left the job off, so it never ran again.
-  test('a new time on a once job that has fired turns it back on; Run now alone does not', async () => {
+  test('High: a new time on a once job that has fired turns it back on; Run now alone does not (bug: the editor tells the owner to "pick a new time to run it again" on a finished once job, and the save left the job off, so it never ran again)', async () => {
     const once = await createJob({
       schedule: { kind: 'once', at: new Date(Date.now() + minutes(10)).toISOString() },
     });
@@ -486,8 +474,7 @@ describe('the sweep', () => {
     expect(stillOff.json).toMatchObject({ enabled: false, nextRunAt: null });
   });
 
-  // Bug: a run starting past the agent limit, or being lost when no place is free instead of waiting.
-  test('a run waits while its agent’s seat is full and starts when a place frees', async () => {
+  test('Medium: a run waits while its agent’s seat is full and starts when a place frees (bug: a run starting past the agent limit, or being lost when no place is free instead of waiting)', async () => {
     const { agentId, release } = await oneAtATime('Limited');
     const first = await createJob({ agentId });
     const second = await createJob({ agentId });
@@ -598,9 +585,7 @@ describe('Pause all', () => {
     }
   });
 
-  // Bug: a run waiting for a place when Pause all is pressed being started anyway, or skipped, which
-  // would drop work the owner only meant to pause.
-  test('a run already waiting is held, and starts on the first sweep after Resume all', async () => {
+  test('Medium: a run already waiting is held, and starts on the first sweep after Resume all (bug: a run waiting for a place when Pause all is pressed being started anyway, or skipped, which would drop work the owner only meant to pause)', async () => {
     const job = await createJob();
     const inserted = await sql(
       `INSERT INTO "scheduledRuns" ("jobId", "userId", "jobName", "agentName", "dueAt", "status")
@@ -694,9 +679,7 @@ describe('settling a run', () => {
   const runView = async (runId: number): Promise<Json> =>
     (await h.api(user, 'GET', `/api/v1/scheduled-runs/${runId}`)).json;
 
-  // Bug: tree totals counting only the root, a peak read from the wrong session, the outcome and
-  // assumptions not captured, or a Reported findings run not reaching the Inbox.
-  test('a run settles with its tree’s totals, its outcome and its assumptions, and joins the Inbox', async () => {
+  test('Medium: a run settles with its tree’s totals, its outcome and its assumptions, and joins the Inbox (bug: tree totals counting only the root, a peak read from the wrong session, the outcome and assumptions not captured, or a Reported findings run not reaching the Inbox)', async () => {
     const tree = await seedRun({
       reply:
         'Two stale branches.\nOUTCOME: Reported findings\nASSUMPTIONS:\n- stale means 90 days\n- main is default',
@@ -763,9 +746,7 @@ describe('settling a run', () => {
     expect(nothing.json.map((row: Json) => row.id)).toContain(quiet.runId);
   });
 
-  // Bug: a run settled while a child of the tree still runs, or in the moment between a child's
-  // end and the dispatcher's wake-up; totals frozen before the child's spend.
-  test('a run stays open while a session of its tree is running, and for one sweep after the last end', async () => {
+  test("Medium: a run stays open while a session of its tree is running, and for one sweep after the last end (bug: a run settled while a child of the tree still runs, or in the moment between a child's end and the dispatcher's wake-up; totals frozen before the child's spend)", async () => {
     const open = await seedRun({ reply: 'OUTCOME: Nothing found' }, { childRunOpen: true });
     await settle(LATER);
     expect(await runView(open.runId)).toMatchObject({

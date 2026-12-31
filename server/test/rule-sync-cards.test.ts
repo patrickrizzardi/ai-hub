@@ -88,9 +88,7 @@ afterAll(async () => {
 });
 
 describe('the card says what is wrong', () => {
-  // Bug caught: a card the client cannot tell from any other, or a problem given as a sentence the
-  // client has to parse (field, value and limit missing).
-  test('lists each open card with its problems as data', async () => {
+  test('High: lists each open card with its problems as data (bug: a card the client cannot tell from any other, or a problem given as a sentence the client has to parse (field, value and limit missing))', async () => {
     const answer = await h.api(owner, 'GET', '/api/v1/rule-sync/unimportable');
     expect(answer.status).toBe(200);
     const byPath = new Map(
@@ -127,9 +125,7 @@ describe('the card says what is wrong', () => {
     });
   });
 
-  // Bug caught: the name clash reported without the rule and project it clashes with, or a file
-  // with no frontmatter reported as having some.
-  test('a name used in another project says which', async () => {
+  test('High: a name used in another project says which (bug: the name clash reported without the rule and project it clashes with, or a file with no frontmatter reported as having some)', async () => {
     const taskId = await cardOf(`${rulesFolder}/branching.md`);
     const answer = await h.api(owner, 'GET', route(taskId));
     expect(answer.status).toBe(200);
@@ -157,9 +153,7 @@ describe('the card says what is wrong', () => {
 });
 
 describe('fix and import', () => {
-  // Bug caught: an over-long description cut to fit, a free name reported taken, or a check that
-  // writes.
-  test('the check judges the fields as the fix would and writes nothing', async () => {
+  test('High: the check judges the fields as the fix would and writes nothing (bug: an over-long description cut to fit, a free name reported taken, or a check that writes)', async () => {
     const taskId = await cardOf(`${rulesFolder}/long.md`);
     const before = await mainTip();
     const stillLong = await h.api(owner, 'POST', route(taskId, '/check'), {
@@ -177,9 +171,7 @@ describe('fix and import', () => {
     expect(await Rule.count({ where: { projectId: project.id } })).toBe(0);
   });
 
-  // Bug caught: a fix that imports a value the library would refuse, imports anyway after a refusal,
-  // or an error that does not name the field.
-  test('a field that is still wrong, a taken name and an empty body are refused by name', async () => {
+  test('High: a field that is still wrong, a taken name and an empty body are refused by name (bug: a fix that imports a value the library would refuse, imports anyway after a refusal, or an error that does not name the field)', async () => {
     const taskId = await cardOf(`${rulesFolder}/long.md`);
     const tooLong = await h.api(owner, 'POST', route(taskId, '/fix'), {
       description: LONG.slice(0, 260),
@@ -209,9 +201,7 @@ describe('fix and import', () => {
     expect((await Task.findByPk(taskId))?.status).toBe('blocked');
   });
 
-  // Bug caught: a description fix that rewrites the body or the other fields, a rule not imported, a
-  // card left open, or a file the next pass reverts or asks about again.
-  test('a description fix rewrites only that field, imports the rule and closes the card', async () => {
+  test('High: a description fix rewrites only that field, imports the rule and closes the card (bug: a description fix that rewrites the body or the other fields, a rule not imported, a card left open, or a file the next pass reverts or asks about again)', async () => {
     const taskId = await cardOf(`${rulesFolder}/long.md`);
     const answer = await h.api(owner, 'POST', route(taskId, '/fix'), { description: 'Short' });
     expect(answer.status).toBe(200);
@@ -245,9 +235,7 @@ describe('fix and import', () => {
     );
   });
 
-  // Bug caught: a rename that changes more than `name:`, moves the file, or adds a description the
-  // file never had.
-  test('a rename of a file with no frontmatter adds only name and keeps the path', async () => {
+  test('High: a rename of a file with no frontmatter adds only name and keeps the path (bug: a rename that changes more than `name:`, moves the file, or adds a description the file never had)', async () => {
     const taskId = await cardOf(`${rulesFolder}/branching.md`);
     const answer = await h.api(owner, 'POST', route(taskId, '/fix'), { name: 'branching-yinz' });
     expect(answer.status).toBe(200);
@@ -263,9 +251,7 @@ describe('fix and import', () => {
 });
 
 describe('dismiss', () => {
-  // Bug caught: a dismissed card that imports the rule, stays open, or is filed again by the next
-  // pass while the file has not changed.
-  test('closes the card, imports nothing, and is not asked again until the file changes', async () => {
+  test('High: closes the card, imports nothing, and is not asked again until the file changes (bug: a dismissed card that imports the rule, stays open, or is filed again by the next pass while the file has not changed)', async () => {
     const taskId = await cardOf(`${rulesFolder}/other.md`);
     const answer = await h.api(owner, 'POST', route(taskId, '/dismiss'));
     expect(answer.status).toBe(200);

@@ -91,10 +91,7 @@ const sessionOf = async ({
   return id;
 };
 
-// Bug: the projects list counted the sessions the server calls active, among them a session with no
-// run of its own that only had an agent running below it, so AI Hub read "13 running" while the
-// global bar read "12 running". High tier: the bar's running count gates Stop all and Kill all.
-test("High: the bar, each project, the width limit and a session's agents running count the same sessions, an idle lead in none", async () => {
+test('High: the bar, each project, the width limit and a session\'s agents running count the same sessions, an idle lead in none (bug: the projects list counted the sessions the server calls active, among them a session with no run of its own that only had an agent running below it, so AI Hub read "13 running" while the global bar read "12 running")', async () => {
   const [hub, deals] = await Promise.all(
     ['AI Hub', 'Talo Deals'].map((name) =>
       Project.create({ userId, name, workspacePath: `/${name}` }),

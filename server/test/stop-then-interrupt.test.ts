@@ -157,10 +157,7 @@ describe('a Stop and an interrupt on one turn', () => {
     return stopping;
   };
 
-  // Bug caught: the interrupt that follows a plain Stop before the stopped turn has ended carries the
-  // messages the owner stopped into the next turn, so they run anyway; and a fix that drops what the
-  // owner sent after the Stop with them.
-  test('Medium: an interrupt after a plain Stop carries what was sent after it, and only that', async () => {
+  test('Medium: an interrupt after a plain Stop carries what was sent after it, and only that (bug: the interrupt that follows a plain Stop before the stopped turn has ended carries the messages the owner stopped into the next turn, so they run anyway; and a fix that drops what the owner sent after the Stop with them)', async () => {
     const sessionId = await seedSession(userId, accountId);
     const recorder = startRecorder();
     const { endStopped } = stopThenSend(sessionId, recorder);
@@ -174,9 +171,7 @@ describe('a Stop and an interrupt on one turn', () => {
     await endLastTurn(recorder);
   });
 
-  // Bug caught: a cancel the turn asks for itself (the stall watchdog, a client that went away) is not
-  // seen as a Stop, so the interrupt that follows carries what the stopped turn left, which runs anyway.
-  test('Medium: an interrupt after a stall stop carries what was sent after it, and only that', async () => {
+  test('Medium: an interrupt after a stall stop carries what was sent after it, and only that (bug: a cancel the turn asks for itself (the stall watchdog, a client that went away) is not seen as a Stop, so the interrupt that follows carries what the stopped turn left, which runs anyway)', async () => {
     const sessionId = await seedSession(userId, accountId);
     const recorder = startRecorder();
     const { endStopped } = stopThenSend(sessionId, recorder, (first) => {
@@ -192,9 +187,7 @@ describe('a Stop and an interrupt on one turn', () => {
     await endLastTurn(recorder);
   });
 
-  // Bug caught: Force send, an interrupt with no text, relies on the stopped turn's undelivered
-  // messages, so a message sent after the Stop is lost with the stopped ones.
-  test('Medium: a Force send after a plain Stop delivers what was sent after it', async () => {
+  test("Medium: a Force send after a plain Stop delivers what was sent after it (bug: Force send, an interrupt with no text, relies on the stopped turn's undelivered messages, so a message sent after the Stop is lost with the stopped ones)", async () => {
     const sessionId = await seedSession(userId, accountId);
     const recorder = startRecorder();
     const { endStopped } = stopThenSend(sessionId, recorder);
@@ -205,9 +198,7 @@ describe('a Stop and an interrupt on one turn', () => {
     await endLastTurn(recorder);
   });
 
-  // Bug caught: a message sent after a plain Stop, with no interrupt following, is dropped with the
-  // stopped turn though the chat shows it queued, so the owner's message is lost.
-  test('Medium: a message sent after a plain Stop is delivered in a new turn once the stopped turn ends', async () => {
+  test("Medium: a message sent after a plain Stop is delivered in a new turn once the stopped turn ends (bug: a message sent after a plain Stop, with no interrupt following, is dropped with the stopped turn though the chat shows it queued, so the owner's message is lost)", async () => {
     const sessionId = await seedSession(userId, accountId);
     const recorder = startRecorder();
     const { endStopped } = stopThenSend(sessionId, recorder);
@@ -217,9 +208,7 @@ describe('a Stop and an interrupt on one turn', () => {
     await endLastTurn(recorder);
   });
 
-  // Bug caught: a fix that drops the stopped turn's messages for every interrupt, so an interrupt on
-  // a turn nobody stopped loses what the owner sent it.
-  test('Medium: an interrupt on a turn nobody stopped still carries its first message', async () => {
+  test("Medium: an interrupt on a turn nobody stopped still carries its first message (bug: a fix that drops the stopped turn's messages for every interrupt, so an interrupt on a turn nobody stopped loses what the owner sent it)", async () => {
     const sessionId = await seedSession(userId, accountId);
     const recorder = startRecorder();
     turns.deliver({ sessionId, userId, agentId: 1 }, 'first, not stopped', recorder.start, true);
@@ -250,9 +239,7 @@ describe('a message carried into the next turn', () => {
     return event?.type === 'messageDelivered' ? event.text : undefined;
   };
 
-  // Bug caught: a message an interrupt carries into the next turn is delivered with no words, so a page
-  // that did not send it shows nothing until the turn is stored.
-  test('Medium: an interrupt carries the words of the stopped turn’s messages with their delivery', async () => {
+  test('Medium: an interrupt carries the words of the stopped turn’s messages with their delivery (bug: a message an interrupt carries into the next turn is delivered with no words, so a page that did not send it shows nothing until the turn is stored)', async () => {
     const sessionId = await seedSession(userId, accountId);
     const recorder = startRecorder();
     turns.deliver({ sessionId, userId, agentId: 1 }, 'first, never opened', recorder.start, true);
@@ -271,8 +258,7 @@ describe('a message carried into the next turn', () => {
     await endLastTurn(recorder);
   });
 
-  // Bug caught: the same on a resume, where the held messages start one turn as its carried ids.
-  test('Medium: a resume carries the words of the messages it held with their delivery', async () => {
+  test('Medium: a resume carries the words of the messages it held with their delivery (bug: the same on a resume, where the held messages start one turn as its carried ids)', async () => {
     const sessionId = await seedSession(userId, accountId);
     const recorder = startRecorder();
     turns.holdDeliveries(sessionId, userId, 'owner');

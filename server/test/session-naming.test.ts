@@ -148,10 +148,7 @@ const namingInput = (owner: Owner, sessionId: string) => ({
   text: FIRST_MESSAGE,
 });
 
-// Bug caught: a Haiku call (usage on the owner's subscription) made with the setting off, which is
-// the default. Medium tier (a user flow behind a paid switch): a session started with the setting
-// off keeps its first-message title and makes no call and no usage row.
-test('with the setting off, no title call is made and the title stays the first message', async () => {
+test("Medium: with the setting off, no title call is made and the title stays the first message (bug: a Haiku call (usage on the owner's subscription) made with the setting off, which is the default)", async () => {
   const owner = await setUpOwner(false);
   titleWith = async () => Promise.resolve(answering('Login redirect loop'));
   const before = titleCalls.length;
@@ -164,10 +161,7 @@ test('with the setting off, no title call is made and the title stays the first 
   await owner.socket.close();
 });
 
-// Bug caught: the new title never written, written to the wrong session, not pushed to open
-// clients (the sidebar would need a reload), or no usage row. Medium tier (the exit check's flow):
-// a started session gets a 1 to 5 word title, pushed as its fresh row, with a usage row.
-test('with the setting on, a started session gets a complete title pushed to the client and a usage row', async () => {
+test('Medium: with the setting on, a started session gets a complete title pushed to the client and a usage row (bug: the new title never written, written to the wrong session, not pushed to open clients (the sidebar would need a reload), or no usage row)', async () => {
   const owner = await setUpOwner(true);
   titleWith = async () => Promise.resolve(answering('"Fix the login redirect bug now please."'));
   const sessionId = await startSession(owner);
@@ -193,14 +187,9 @@ test('with the setting on, a started session gets a complete title pushed to the
   await owner.socket.close();
 });
 
-// Bug caught: a dispatched session the session list shows as a row (the top of its project, such as
-// the Mechanic in AI Hub) keeping its brief's first words, and one buried in a tree being named and
-// spending usage. Medium tier (a user flow behind a paid switch): the rule the list is drawn by
-// decides, over the owner's own session, dispatched tops of two projects, one below a top, and one
-// dispatched with no project.
 describe('only the sessions the list shows as a row are named', () => {
   const BRIEF_TITLE = 'Carry out the brief from Tessa';
-  test('the list rule decides which sessions are named', async () => {
+  test("Medium: the list rule decides which sessions are named (bug: a dispatched session the session list shows as a row (the top of its project, such as the Mechanic in AI Hub) keeping its brief's first words, and one buried in a tree being named and spending usage)", async () => {
     const owner = await setUpOwner(true);
     const [projectA, projectB] = await Promise.all([
       h.newProject(owner.user, 'Project A'),
@@ -252,9 +241,7 @@ describe('only the sessions the list shows as a row are named', () => {
   });
 });
 
-// Bug caught: the namer overwriting a name Chief gave while the call was out. Medium tier (the
-// owner's own data): the rename made during the call wins, and nothing is pushed over it.
-test('a rename made while the title call is out is kept', async () => {
+test('Medium: a rename made while the title call is out is kept (bug: the namer overwriting a name Chief gave while the call was out)', async () => {
   const owner = await setUpOwner(false);
   const sessionId = await startSession(owner);
   await h.api(owner.user, 'PATCH', '/api/v1/settings', { autoNameSessions: true });
@@ -270,30 +257,30 @@ test('a rename made while the title call is out is kept', async () => {
   await owner.socket.close();
 });
 
-// Bug caught: an unusable answer or a failed call writing a bad title or losing the session's
-// title; a failure that leaves no usage row. Medium tier: each way the call can fail leaves the
-// first-message title and records an error or timeout row.
 describe('a call that gives nothing usable keeps the first-message title', () => {
   const failures: Array<[string, SessionTitleModel['title'], number, string]> = [
     ['an empty answer', async () => Promise.resolve(answering('  "..."  \n')), 1000, 'error'],
     ['a thrown failure', async () => Promise.reject(new Error('the CLI died')), 1000, 'error'],
     ['no answer in time', async () => new Promise<TitleAnswer>(() => undefined), 20, 'timeout'],
   ];
-  test.each(failures)('%s', async (_name, title, timeoutMs, outcome) => {
-    const owner = await setUpOwner(false);
-    const sessionId = await startSession(owner);
-    await h.api(owner.user, 'PATCH', '/api/v1/settings', { autoNameSessions: true });
-    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      await nameSession(namingInput(owner, sessionId), { ...seamTitleModel, title, timeoutMs });
-      expect(await titleOf(owner.user, sessionId)).toBe(FIRST_TITLE);
-      expect((await callRows(sessionId)).map((row) => row['outcome'])).toEqual([outcome]);
-      if (outcome === 'error') expect(logged).toHaveBeenCalled();
-    } finally {
-      logged.mockRestore();
-      await owner.socket.close();
-    }
-  });
+  test.each(failures)(
+    "Medium: %s (bug: an unusable answer or a failed call writing a bad title or losing the session's title; a failure that leaves no usage row)",
+    async (_name, title, timeoutMs, outcome) => {
+      const owner = await setUpOwner(false);
+      const sessionId = await startSession(owner);
+      await h.api(owner.user, 'PATCH', '/api/v1/settings', { autoNameSessions: true });
+      const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        await nameSession(namingInput(owner, sessionId), { ...seamTitleModel, title, timeoutMs });
+        expect(await titleOf(owner.user, sessionId)).toBe(FIRST_TITLE);
+        expect((await callRows(sessionId)).map((row) => row['outcome'])).toEqual([outcome]);
+        if (outcome === 'error') expect(logged).toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+        await owner.socket.close();
+      }
+    },
+  );
 });
 
 // Bug caught: a title cut mid-phrase ("Removing CoS, moving Tessa to", "Fix login redirect loop and")

@@ -51,10 +51,7 @@ afterAll(async () => {
   await db.stop();
 });
 
-// Bug caught: a failed count was reported as the unrelated "no system_prompt row", and a failed
-// measurement was retried by every breakdown request (one CLI boot per constant, seconds each)
-// instead of once per retry window, with the failure still visible as null counts.
-test('a failed count is named, reported as null and not measured again by the next requests', async () => {
+test('Medium: a failed count is named, reported as null and not measured again by the next requests (bug: a failed count was reported as the unrelated "no system_prompt row", and a failed measurement was retried by every breakdown request (one CLI boot per constant, seconds each) instead of once per retry window, with the failure still visible as null counts)', async () => {
   const { default: User } = await import('../database/models/User');
   const { createAccount } = await import('../modules/secrets/accounts');
   const { measureTokens } = await import('../modules/claude/tokenMeter');
@@ -79,9 +76,7 @@ test('a failed count is named, reported as null and not measured again by the ne
   }
 });
 
-// Bug caught: a kept hub-tools count answered without a CLI yet ended the pause a failed text
-// measurement had started, so every request booted the CLI again.
-test('a kept hub-tools count does not end the pause a failed measurement started', async () => {
+test('Medium: a kept hub-tools count does not end the pause a failed measurement started (bug: a kept hub-tools count answered without a CLI yet ended the pause a failed text measurement had started, so every request booted the CLI again)', async () => {
   const { default: User } = await import('../database/models/User');
   const { createAccount } = await import('../modules/secrets/accounts');
   const { measureFixed, measureHubTools } =
@@ -106,10 +101,7 @@ test('a kept hub-tools count does not end the pause a failed measurement started
   }
 });
 
-// Bug caught: a pause that never ends (one transient outage leaves the breakdown unmeasured for
-// good), or a count that works but is not kept (every request boots the CLI again). Medium tier.
-// The clock is injected, no real wait.
-test('measuring resumes once the retry window has passed, and a working count is kept', async () => {
+test('Medium: measuring resumes once the retry window has passed, and a working count is kept (bug: a pause that never ends (one transient outage leaves the breakdown unmeasured for good), or a count that works but is not kept (every request boots the CLI again). The clock is injected, no real wait)', async () => {
   const { default: User } = await import('../database/models/User');
   const { createAccount } = await import('../modules/secrets/accounts');
   const { measureFixed } = await import('../modules/claude/context/contextConstants');
@@ -149,10 +141,7 @@ test('measuring resumes once the retry window has passed, and a working count is
   }
 });
 
-// Bug caught: the agent list asks for every agent's breakdown at once, so concurrent cold
-// breakdowns that each started their own measurement of the same texts would boot the CLI
-// once per breakdown, not once per text. Medium tier.
-test('concurrent cold measurements of the same texts share one measurement, healthy or failing', async () => {
+test("Medium: concurrent cold measurements of the same texts share one measurement, healthy or failing (bug: the agent list asks for every agent's breakdown at once, so concurrent cold breakdowns that each started their own measurement of the same texts would boot the CLI once per breakdown, not once per text)", async () => {
   const { default: User } = await import('../database/models/User');
   const { createAccount } = await import('../modules/secrets/accounts');
   const { measureFixed } = await import('../modules/claude/context/contextConstants');

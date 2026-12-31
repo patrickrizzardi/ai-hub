@@ -33,10 +33,7 @@ afterAll(async () => {
 });
 
 describe('the media routes under the real sign-in', () => {
-  // High tier (authentication). Bug caught: the media listener reading the cookie another way than
-  // the app does (a session the app honours refused here, or one it refuses served here), or
-  // still serving an image once its browser signed out.
-  test('take the hub_session cookie the app takes, and nothing after sign-out', async () => {
+  test('High: take the hub_session cookie the app takes, and nothing after sign-out (bug: the media listener reading the cookie another way than the app does (a session the app honours refused here, or one it refuses served here), or still serving an image once its browser signed out)', async () => {
     const signup = await fetch(`${h.baseUrl}/api/v1/auth/signup`, {
       method: 'POST',
       headers: { origin: TEST_ORIGIN, 'content-type': 'application/json' },

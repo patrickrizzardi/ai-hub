@@ -264,9 +264,7 @@ test('an editor opens on a project, signs the browser in with a ticket, answers 
   expect((await h.api(userId, 'POST', `${route()}/ticket`)).status).toBe(404);
 });
 
-// Medium tier. Bug caught: a base whose host cannot take a label (an IP address) turned into a
-// made-up origin the browser cannot reach, instead of a refusal that tells the owner what to set.
-test('an open is refused while the base is an IP address', async () => {
+test('Medium: an open is refused while the base is an IP address (bug: a base whose host cannot take a label (an IP address) turned into a made-up origin the browser cannot reach, instead of a refusal that tells the owner what to set)', async () => {
   Bun.env['EDITOR_PUBLIC_ORIGIN'] = 'http://127.0.0.1:3300';
   const refused = await h.api(userId, 'POST', route()).finally(() => {
     Bun.env['EDITOR_PUBLIC_ORIGIN'] = EDITOR_BASE;
@@ -287,11 +285,7 @@ const settingsFileWith = async (name: string): Promise<string> => {
   throw new Error(`no editor's settings hold ${name}`);
 };
 
-// High tier (the read-back crosses from the sandbox into the user's other projects). Bug caught:
-// a launch that does not write the user's settings where the server reads them, a stop that removes
-// the scratch before the last read-back (the owner's last change lost), and a planted setting or a
-// removed one handled wrongly on the way to the row (a removal is never saved).
-test("an editor starts with the user's settings and saves its changes when it stops", async () => {
+test("High: an editor starts with the user's settings and saves its changes when it stops (bug: a launch that does not write the user's settings where the server reads them, a stop that removes the scratch before the last read-back (the owner's last change lost), and a planted setting or a removed one handled wrongly on the way to the row (a removal is never saved))", async () => {
   const { default: EditorSettings } = await import('../database/models/EditorSettings');
   const { HUB_DEFAULTS, HUB_ENFORCED } = await import('../modules/editor/settings');
   await EditorSettings.create({ userId, settings: { 'editor.fontSize': 16, 'editor.tabSize': 2 } });
@@ -325,9 +319,7 @@ test("an editor starts with the user's settings and saves its changes when it st
   });
 });
 
-// High tier. Bug caught: a save that reads the row and writes it back whole without a lock, so of
-// two editors saving at once only the later one's change survives.
-test("two editors' saves at once both reach the row", async () => {
+test("High: two editors' saves at once both reach the row (bug: a save that reads the row and writes it back whole without a lock, so of two editors saving at once only the later one's change survives)", async () => {
   const { default: EditorSettings } = await import('../database/models/EditorSettings');
   const { saveDelta } = await import('../modules/editor/settings');
   const { sequelize } = await import('../database/models');

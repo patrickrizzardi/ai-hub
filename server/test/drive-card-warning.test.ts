@@ -74,7 +74,6 @@ const warningOf = async (taskId: number): Promise<string | null> => {
 };
 
 describe('the warning a drive gives while its session card is not verified', () => {
-  // Bug caught: a builder drives before the fixes its verifiers ask for, so the drive is made twice.
   test.each([
     ['still in progress with no round', 'inProgress', null, true],
     ['a round still running', 'needsReview', [null, 'pass'], true],
@@ -82,10 +81,15 @@ describe('the warning a drive gives while its session card is not verified', () 
     ['a verifier that ended with no verdict', 'needsReview', ['none'], true],
     ['every verifier passed', 'done', ['pass', 'pass'], false],
     ['finished with no verifiers to pass', 'needsReview', null, false],
-  ] as const)('Medium: %s', async (_name, status, verdicts, warns) => {
-    const warning = await warningOf(await cardOf(status, verdicts === null ? null : [...verdicts]));
-    expect(warning !== null).toBe(warns);
-  });
+  ] as const)(
+    'Medium: %s (bug: a builder drives before the fixes its verifiers ask for, so the drive is made twice)',
+    async (_name, status, verdicts, warns) => {
+      const warning = await warningOf(
+        await cardOf(status, verdicts === null ? null : [...verdicts]),
+      );
+      expect(warning !== null).toBe(warns);
+    },
+  );
 
   test('Medium: a session holding no card is not warned', async () => {
     const { driveCardWarning } = await import('../modules/sessions/driveCard');

@@ -95,12 +95,8 @@ const revokedAtOf = async (id: number): Promise<unknown> => {
 };
 
 describe('access until a card is done', () => {
-  // Bug caught: a grant until a card that does not say so (until none, expiresAt set); a card moved
-  // to done or cancelled that leaves the access live; a reopened card that brings the access back
-  // (the access must be gone for good, a new grant is needed); a card of the same user that is not
-  // the named one ending it.
   for (const finish of ['done', 'cancelled']) {
-    test(`a base until a card ends when the card is ${finish}, and reopening does not restore it`, async () => {
+    test(`High: a base until a card ends when the card is ${finish}, and reopening does not restore it (bug: a grant until a card that does not say so (until none, expiresAt set); a card moved to done or cancelled that leaves the access live; a reopened card that brings the access back (the access must be gone for good, a new grant is needed); a card of the same user that is not the named one ending it)`, async () => {
       const agent = await newAgent();
       const card = await newCard();
       const other = await newCard();
@@ -135,11 +131,8 @@ describe('access until a card is done', () => {
 });
 
 describe('access until a plan is done', () => {
-  // Bug caught: a plan that finishes without ending the access (the trigger on the plan's status);
-  // a reopened plan that restores it; a layer that outlives the plan its base-mate ended with; a
-  // plan edit that does not change the status ending it.
   for (const finish of ['done', 'cancelled']) {
-    test(`a layer until a plan ends when the plan is ${finish}, and reopening does not restore it`, async () => {
+    test(`High: a layer until a plan ends when the plan is ${finish}, and reopening does not restore it (bug: a plan that finishes without ending the access (the trigger on the plan's status); a reopened plan that restores it; a layer that outlives the plan its base-mate ended with; a plan edit that does not change the status ending it)`, async () => {
       const agent = await newAgent();
       const plan = await newPlan();
       const base = await grantBase(agent, { until: { kind: 'none' } });
@@ -163,11 +156,7 @@ describe('access until a plan is done', () => {
 });
 
 describe('whose card, and which', () => {
-  // Bug caught: another user's card or plan accepted (a stranger's board deciding when this user's
-  // agent loses access, or its existence leaking by a different answer than a missing one); a card
-  // that is already finished accepted (an access that ends before it starts, and could be read as
-  // live); a grant that is refused leaving the agent's earlier access ended.
-  test("another user's card or plan answers 404, as one that does not exist, and the earlier access stays", async () => {
+  test("High: another user's card or plan answers 404, as one that does not exist, and the earlier access stays (bug: another user's card or plan accepted (a stranger's board deciding when this user's agent loses access, or its existence leaking by a different answer than a missing one); a card that is already finished accepted (an access that ends before it starts, and could be read as live); a grant that is refused leaving the agent's earlier access ended)", async () => {
     const agent = await newAgent();
     const earlier = await grantBase(agent, { until: { kind: 'none' } });
     const strangersCard = await newCard(stranger);
@@ -215,9 +204,7 @@ describe('whose card, and which', () => {
     expect(await effective(agent)).toBeNull();
   });
 
-  // Bug caught: the older { hours } body or the new hours and none kinds changing meaning: the
-  // answer's `until` and expiresAt must agree.
-  test('hours, none and the older hours body say the same thing in until', async () => {
+  test("High: hours, none and the older hours body say the same thing in until (bug: the older { hours } body or the new hours and none kinds changing meaning: the answer's `until` and expiresAt must agree)", async () => {
     const agent = await newAgent();
     await grantBase(agent, { until: { kind: 'hours', hours: 3 } });
     const hours = (await h.api(owner, 'GET', accessPath(agent))).json.base;

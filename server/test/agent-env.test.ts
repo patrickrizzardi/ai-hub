@@ -225,15 +225,7 @@ const turnIn = async (sessionId: string, cwd: string): Promise<void> => {
 };
 
 describe("what reaches the agent's sandbox", () => {
-  // Bug caught: a project's secrets not reaching the sandbox (bwrap clearing the environment, or
-  // the SDK not passing `env` on), a multi-line value cut at its first line, a stored row named
-  // HOME or CLAUDE_CODE_OAUTH_TOKEN overriding the agent's own, a stored row under a reserved name
-  // or prefix (the loader's, the C runtime's, the CLI's) reaching bwrap and the agent, the token in
-  // the environment where any shell command reads it, or not on the descriptor the CLI reads it
-  // from; and a project with no service attachments still taking the services path (a call to the
-  // services daemon, a service variable), which would make every launch
-  // wait on a daemon that may be down.
-  test("a session in a project gets that project's secrets, and its token only on the descriptor", async () => {
+  test("High: a session in a project gets that project's secrets, and its token only on the descriptor (bug: a project's secrets not reaching the sandbox (bwrap clearing the environment, or the SDK not passing `env` on), a multi-line value cut at its first line, a stored row named HOME or CLAUDE_CODE_OAUTH_TOKEN overriding the agent's own, a stored row under a reserved name or prefix (the loader's, the C runtime's, the CLI's) reaching bwrap and the agent, the token in the environment where any shell command reads it, or not on the descriptor the CLI reads it from; and a project with no service attachments still taking the services path (a call to the services daemon, a service variable), which would make every launch wait on a daemon that may be down)", async () => {
     const daemonCalls = fake.calls.length;
     // the planted rows cover the exact list and every prefix
     expect(PLANTED.filter((name) => RESERVED_ENV_NAMES.includes(name))).toHaveLength(1);
@@ -258,9 +250,7 @@ describe("what reaches the agent's sandbox", () => {
     ]);
   });
 
-  // Bug caught: a launch whose PATH does not put the core-slot shims first, or whose sandbox cannot
-  // reach the lease files, so a heavy run starts unpinned and takes cores from every other run.
-  test('a launch gets the core-slot gate: a gated run is pinned to a free pair of slots', async () => {
+  test('High: a launch gets the core-slot gate: a gated run is pinned to a free pair of slots (bug: a launch whose PATH does not put the core-slot shims first, or whose sandbox cannot reach the lease files, so a heavy run starts unpinned and takes cores from every other run)', async () => {
     if (heavyLayout.slots.length < 2) {
       throw new Error(
         `This host has too few CPUs for a pair of one-core slots (${heavyLayout.slots.length} slot made, 2 needed with ${HEAVY_MIN_RESERVED_CORES} CPUs reserved): the gate has nothing to pin to, so this test cannot check it.`,
@@ -276,9 +266,7 @@ describe("what reaches the agent's sandbox", () => {
     expect(available).toBe(String(pair.length));
   });
 
-  // Bug caught: a dispatched child given its parent's project's secrets instead of its own
-  // project's (a game server's token leaking into the storefront's agent, or the other way).
-  test("a dispatched child gets its own project's secrets, not its parent's", async () => {
+  test("High: a dispatched child gets its own project's secrets, not its parent's (bug: a dispatched child given its parent's project's secrets instead of its own project's (a game server's token leaking into the storefront's agent, or the other way))", async () => {
     await turnIn(world.child, world.game);
     const { env } = await launched(world.game);
     expect([env.get('GAME_SERVER_TOKEN'), env.has('STAGING_API_KEY')]).toEqual([
@@ -287,8 +275,7 @@ describe("what reaches the agent's sandbox", () => {
     ]);
   });
 
-  // Bug caught: a session with no project handed some project's secrets.
-  test('a session with no project gets none', async () => {
+  test("High: a session with no project gets none (bug: a session with no project handed some project's secrets)", async () => {
     await turnIn(world.lone, world.scratch);
     const { env, token } = await launched(world.scratch);
     expect(
@@ -299,11 +286,7 @@ describe("what reaches the agent's sandbox", () => {
 });
 
 describe("the agent's Bash time limit", () => {
-  // Medium tier (a feature). Bug caught: the CLI's own 2-minute Bash default and 10-minute cap
-  // left in force (the setting not reaching the CLI's environment), so a foreground wait the prompt
-  // tells the agent to run is killed long before the hub's waitTimeoutSeconds, or a change to the
-  // setting not applying from the next run.
-  test("carries both of the CLI's Bash limits from the waitTimeoutSeconds in force", async () => {
+  test("Medium: carries both of the CLI's Bash limits from the waitTimeoutSeconds in force (bug: the CLI's own 2-minute Bash default and 10-minute cap left in force (the setting not reaching the CLI's environment), so a foreground wait the prompt tells the agent to run is killed long before the hub's waitTimeoutSeconds, or a change to the setting not applying from the next run)", async () => {
     const { updateHubSettings } = await import('../modules/settings/hubSettings');
     const limits = async (): Promise<Array<string | undefined>> => {
       await turnIn(world.lone, world.scratch);
@@ -322,10 +305,7 @@ describe("the agent's Bash time limit", () => {
 });
 
 describe('what goes wrong at the start of a turn', () => {
-  // High tier (secrets). Bug caught: a project secret that will not open (sealed with a key this
-  // hub no longer holds, or damaged) failing every turn of the project as "The run failed", with
-  // nothing to say which secret or what to do.
-  test('a project secret that will not open refuses the turn by name', async () => {
+  test('High: a project secret that will not open refuses the turn by name (bug: a project secret that will not open (sealed with a key this hub no longer holds, or damaged) failing every turn of the project as "The run failed", with nothing to say which secret or what to do)', async () => {
     const { default: Secret } = await import('../database/models/Secret');
     const { default: Session } = await import('../database/models/Session');
     const { createSecret, deleteSecret } = await import('../modules/secrets/store');
@@ -370,9 +350,7 @@ describe('what goes wrong at the start of a turn', () => {
 });
 
 describe("the agent's stderr in the log", () => {
-  // High tier (secrets). Bug caught: the stderr tail cut to its last 4,096 characters before it is
-  // scrubbed, so a value the cut splits no longer matches and its visible end reaches the log.
-  test('is scrubbed before the tail is cut from it', async () => {
+  test('High: is scrubbed before the tail is cut from it (bug: the stderr tail cut to its last 4,096 characters before it is scrubbed, so a value the cut splits no longer matches and its visible end reaches the log)', async () => {
     const { confinedSpawn } = await import('../modules/claude/confine');
     const { createRedactor } = await import('../modules/secrets/redact');
     const { makeScratch } = await import('../modules/projects/workspace');
@@ -486,10 +464,7 @@ describe("a project's services in the agent's sandbox", () => {
     }
   };
 
-  // High tier (which value wins). Bug caught: a variable a typed secret and a service both define
-  // (attaching and saving a secret refuse it, so one here is a bug) given silently to the agent with
-  // one of the two values, rather than failing the turn.
-  test('a variable both a typed secret and a service define fails the launch', async () => {
+  test('High: a variable both a typed secret and a service define fails the launch (bug: a variable a typed secret and a service both define (attaching and saving a secret refuse it, so one here is a bug) given silently to the agent with one of the two values, rather than failing the turn)', async () => {
     const { accessOf, NO_SERVICES } = await import('../modules/claude/turnAccess');
     const { NO_REDACTION } = await import('../modules/secrets/redact');
     expect(() =>
@@ -502,14 +477,7 @@ describe("a project's services in the agent's sandbox", () => {
     ).toThrow('share the names DB_HOST');
   });
 
-  // High tier (the sandbox's boundary, what an agent connects to, a generated password). Bug
-  // caught: the variables resolved for a process in the hub (the services host and the published
-  // port) instead of the sandbox's 127.0.0.1 port; the variables given without their route, so the
-  // port answers nothing; the route reaching more than its instance (the hub's API, a compose
-  // service); the lease not held while the agent runs (the idle timer could stop the database under
-  // it) or left held once the turn has failed (the instance never idles down); the connection URL,
-  // the password alone or DB_PASSWORD's value reaching the hub's log as written.
-  test('reaches its database on the sandbox port and nothing else, under a lease the turn ends', async () => {
+  test("High: reaches its database on the sandbox port and nothing else, under a lease the turn ends (bug: the variables resolved for a process in the hub (the services host and the published port) instead of the sandbox's 127.0.0.1 port; the variables given without their route, so the port answers nothing; the route reaching more than its instance (the hub's API, a compose service); the lease not held while the agent runs (the idle timer could stop the database under it) or left held once the turn has failed (the instance never idles down); the connection URL, the password alone or DB_PASSWORD's value reaching the hub's log as written)", async () => {
     const hubPort = new URL(h.baseUrl).port;
     const { logged } = await shopTurn(
       [
@@ -553,12 +521,7 @@ describe("a project's services in the agent's sandbox", () => {
     expect(logged.join('\n')).not.toContain(password);
   });
 
-  // High tier (the agent never runs without its database). Bug caught: a start that failed letting
-  // the agent run anyway against nothing; the turn failing as "The run failed" with no word of the
-  // service, its reason or its log lines, or under a kind that does not say it was a service; the
-  // log lines cut to the 200 characters other failures get, or the oldest kept and the last line
-  // (the one that says why) dropped; the lease left held by the failed turn.
-  test('a database that will not start fails the turn with its log lines, before the agent runs', async () => {
+  test('High: a database that will not start fails the turn with its log lines, before the agent runs (bug: a start that failed letting the agent run anyway against nothing; the turn failing as "The run failed" with no word of the service, its reason or its log lines, or under a kind that does not say it was a service; the log lines cut to the 200 characters other failures get, or the oldest kept and the last line (the one that says why) dropped; the lease left held by the failed turn)', async () => {
     const { serviceInstances } = await import('../modules/services/services');
     const { classifyRunError } = await import('../modules/claude/runError');
     const { rm } = await import('node:fs/promises');

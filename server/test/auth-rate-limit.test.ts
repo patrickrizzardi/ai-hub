@@ -43,10 +43,7 @@ const post = async (
   return { status: response.status, json: await response.json() };
 };
 
-// High tier (authentication). Bug caught: password guessing left unthrottled (the hook not on the
-// route, or failed attempts not counted), or the two routes sharing one budget, so a burst of
-// failed sign-ins also locks sign-up out.
-test('login and signup each have their own limit, and failed attempts count against it', async () => {
+test('High: login and signup each have their own limit, and failed attempts count against it (bug: password guessing left unthrottled (the hook not on the route, or failed attempts not counted), or the two routes sharing one budget, so a burst of failed sign-ins also locks sign-up out)', async () => {
   const guess = { email: 'nobody@test.local', password: 'a wrong guess' };
   const logins = [];
   for (let attempt = 0; attempt < 4; attempt += 1) logins.push(await post('login', guess));
@@ -58,12 +55,7 @@ test('login and signup each have their own limit, and failed attempts count agai
   expect(signups.map((answer) => answer.status)).toEqual([400, 400, 400, 429]);
 });
 
-// High tier (authentication). Bug caught: a stolen session left free to guess the current password
-// (the hook not on the password route, or wrong guesses not counted), or requests with no session
-// spending the budget (the limit's hook run before the sign-in hook), so anyone on the same address
-// locks the owner out of changing their password. The user is made through the module, so the
-// sign-up budget above is not spent.
-test('password changes have their own limit, wrong current passwords count, and unsigned requests do not', async () => {
+test("High: password changes have their own limit, wrong current passwords count, and unsigned requests do not (bug: a stolen session left free to guess the current password (the hook not on the password route, or wrong guesses not counted), or requests with no session spending the budget (the limit's hook run before the sign-in hook), so anyone on the same address locks the owner out of changing their password. The user is made through the module, so the sign-up budget above is not spent)", async () => {
   const { signUp } = await import('../modules/auth/users');
   const { token } = await signUp(
     { name: 'Ann', email: `${crypto.randomUUID()}@test.local`, password: 'correct horse' },
@@ -81,10 +73,7 @@ test('password changes have their own limit, wrong current passwords count, and 
   expect(answers[3]?.json).toEqual({ error: 'Too many attempts. Try again in a minute.' });
 });
 
-// High tier (authentication). Bug caught: behind the LAN proxy every client counted as the proxy,
-// so one person's wrong passwords lock everyone out of signing in, or the routes' limiter not
-// given the app's key.
-test('behind the proxy each client has its own sign-in budget', async () => {
+test("High: behind the proxy each client has its own sign-in budget (bug: behind the LAN proxy every client counted as the proxy, so one person's wrong passwords lock everyone out of signing in, or the routes' limiter not given the app's key)", async () => {
   const guess = { email: 'nobody@test.local', password: 'a wrong guess' };
   const first = [];
   for (let attempt = 0; attempt < 4; attempt += 1) {

@@ -33,10 +33,7 @@ const failedLogin = async (headers: Record<string, string>): Promise<number> => 
   return response.status;
 };
 
-// High tier (authentication). Bug caught: behind the tunnel every visitor counted as the connector,
-// so one visitor's wrong passwords lock the owner out of signing in; or a visitor choosing their
-// budget with a forged X-Forwarded-For entry before the one Caddy wrote.
-test('through the tunnel each visitor has their own budget, by CF-Connecting-IP', async () => {
+test("High: through the tunnel each visitor has their own budget, by CF-Connecting-IP (bug: behind the tunnel every visitor counted as the connector, so one visitor's wrong passwords lock the owner out of signing in; or a visitor choosing their budget with a forged X-Forwarded-For entry before the one Caddy wrote)", async () => {
   const first = [];
   for (let attempt = 0; attempt < 4; attempt += 1) {
     first.push(
@@ -52,9 +49,7 @@ test('through the tunnel each visitor has their own budget, by CF-Connecting-IP'
   ).toBe(401);
 });
 
-// High tier (authentication). Bug caught: a LAN client, whose own address Caddy writes last,
-// choosing a fresh budget on every guess by forging CF-Connecting-IP.
-test('a LAN client forging CF-Connecting-IP counts under its own address', async () => {
+test('High: a LAN client forging CF-Connecting-IP counts under its own address (bug: a LAN client, whose own address Caddy writes last, choosing a fresh budget on every guess by forging CF-Connecting-IP)', async () => {
   const answers = [];
   for (let attempt = 0; attempt < 4; attempt += 1) {
     answers.push(

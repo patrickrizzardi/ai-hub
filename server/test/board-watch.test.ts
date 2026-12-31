@@ -300,18 +300,13 @@ const newPlan = async (title: string): Promise<number> => {
 };
 
 describe('watching', () => {
-  // Medium tier. Bug caught: the dispatcher not watching the card its worker accepted, so with the
-  // report narrowed it hears nothing.
-  test('a lead watches the card its worker accepted', async () => {
+  test('Medium: a lead watches the card its worker accepted (bug: the dispatcher not watching the card its worker accepted, so with the report narrowed it hears nothing)', async () => {
     const { card, lead } = await workerHolding('wa', 'Build it');
     const watches = await TaskWatch.findAll({ where: { watcherSessionId: lead.sessionId } });
     expect(watches.map((row) => [row.targetKind, Number(row.targetId)])).toEqual([['task', card]]);
   });
 
-  // Medium tier. Bug caught (live smoke): the default watch added after the accept's change was told,
-  // so the dispatcher missed queued to inProgress; or, once fixed, a dispatcher that watched the card
-  // or its plan already woken twice for it.
-  test('the accept wakes its dispatcher once: a new default watch, a card watch, a plan watch', async () => {
+  test("Medium: the accept wakes its dispatcher once: a new default watch, a card watch, a plan watch (bug: the default watch added after the accept's change was told, so the dispatcher missed queued to inProgress; or, once fixed, a dispatcher that watched the card or its plan already woken twice for it (live smoke))", async () => {
     const cases: Array<[string, 'none' | 'task' | 'plan']> = [
       ['ac1', 'none'],
       ['ac2', 'task'],
@@ -339,9 +334,7 @@ describe('watching', () => {
     }
   });
 
-  // Medium tier. Bug caught: the worker's mid-task settle reporting to nobody because it holds a
-  // card (card #1688), or the gate not asking the worker what became of its card.
-  test('a worker settling mid-task is asked by the gate and its lead gets the report', async () => {
+  test("Medium: a worker settling mid-task is asked by the gate and its lead gets the report (bug: the worker's mid-task settle reporting to nobody because it holds a card (card #1688), or the gate not asking the worker what became of its card)", async () => {
     const { card, lead, workerId } = await workerHolding('wb', 'Settle mid-task');
     holdNext(workerId, 'wb-ask');
     release('wb-w');
@@ -354,9 +347,7 @@ describe('watching', () => {
     expect(report).toContain(`Session ${workerId}: finished.`);
   });
 
-  // Medium tier. Bug caught: a status change not reaching the watcher or missing the card,
-  // statuses, reason or mover.
-  test('a status change of a watched card wakes the lead with the statuses, reason and mover', async () => {
+  test('Medium: a status change of a watched card wakes the lead with the statuses, reason and mover (bug: a status change not reaching the watcher or missing the card, statuses, reason or mover)', async () => {
     const held = await workerHolding('wc', 'Build it');
     await finish(held);
     const [woken] = await until(() => (held.lead.sent.length > 0 ? held.lead.sent : undefined));
@@ -366,10 +357,7 @@ describe('watching', () => {
     );
   });
 
-  // Medium tier. Bug caught (card #1688): a watch wake-up for the card's move standing in for the
-  // report of the run that moved it, so the lead heard how the card went and never how the run
-  // ended (a report marked given without being delivered).
-  test('the run that moved the card ends and the lead gets its report after the watch line', async () => {
+  test("Medium: the run that moved the card ends and the lead gets its report after the watch line (bug: a watch wake-up for the card's move standing in for the report of the run that moved it, so the lead heard how the card went and never how the run ended (a report marked given without being delivered) (card #1688))", async () => {
     const held = await workerHolding('wd', 'Build it');
     await finish(held);
     await until(() => (held.lead.sent.length > 0 ? true : undefined));
@@ -382,9 +370,7 @@ describe('watching', () => {
     expect(runsOf(held.workerId)).toHaveLength(1);
   });
 
-  // Medium tier. Bug caught: a session woken by its own move, or a card nobody watches waking
-  // somebody.
-  test('the lead own move and a card nobody watches wake nobody', async () => {
+  test('Medium: the lead own move and a card nobody watches wake nobody (bug: a session woken by its own move, or a card nobody watches waking somebody)', async () => {
     const held = await workerHolding('we', 'Build it');
     const other = await queuedCard('Not watched');
     await held.leadCall('move_task', { id: held.card, to: 'inReview' });
@@ -393,8 +379,7 @@ describe('watching', () => {
     expect(held.lead.sent).toHaveLength(0);
   });
 
-  // Medium tier. Bug caught: the owner's move of a watched card waking nobody.
-  test('the owner move of a watched card wakes the lead', async () => {
+  test("Medium: the owner move of a watched card wakes the lead (bug: the owner's move of a watched card waking nobody)", async () => {
     const held = await workerHolding('wf', 'Build it');
     await ownerMove(held.card, 'done');
     const [woken] = await until(() => (held.lead.sent.length > 0 ? held.lead.sent : undefined));
@@ -408,9 +393,7 @@ describe('watching', () => {
       await TaskWatch.findAll({ where: { watcherSessionId: sessionId }, order: [['id', 'ASC']] })
     ).map((row) => [row.targetKind, Number(row.targetId)]);
 
-  // Medium tier. Bug caught: a plan-scope watch matching nothing, so a lead watching a whole plan
-  // hears none of its cards.
-  test('a plan watch from the watch tool wakes the lead for a card in that plan', async () => {
+  test('Medium: a plan watch from the watch tool wakes the lead for a card in that plan (bug: a plan-scope watch matching nothing, so a lead watching a whole plan hears none of its cards)', async () => {
     const plan = await newPlan('Watched plan');
     const card = await queuedCard('In the plan', plan);
     // a second open card keeps the plan open: with one card, cancelling it would also finish the
@@ -425,9 +408,7 @@ describe('watching', () => {
     );
   });
 
-  // Medium tier. Bug caught: unwatch dropping the wrong watch or none, so a lead keeps hearing a
-  // card it let go of (or loses the one it kept).
-  test('unwatch stops the wake-ups of that card alone', async () => {
+  test('Medium: unwatch stops the wake-ups of that card alone (bug: unwatch dropping the wrong watch or none, so a lead keeps hearing a card it let go of (or loses the one it kept))', async () => {
     const [gone, kept] = [await queuedCard('Let go'), await queuedCard('Kept')];
     const lead = await startOwn(w.leadId, 'GATE uw-l lead');
     const call = toolsOf(lead);
@@ -444,9 +425,7 @@ describe('watching', () => {
     expect(woken).not.toContain(`#${gone} `);
   });
 
-  // Medium tier. Bug caught: a dispatcher whose agent defaults to plan watches the card instead, or
-  // watches nothing, when its worker accepts a card that has a plan.
-  test('a dispatcher whose defaultWatch is plan gets a plan watch when its worker accepts', async () => {
+  test('Medium: a dispatcher whose defaultWatch is plan gets a plan watch when its worker accepts (bug: a dispatcher whose agent defaults to plan watches the card instead, or watches nothing, when its worker accepts a card that has a plan)', async () => {
     const agent = (await h.api(w.user, 'GET', `/api/v1/agents/${w.leadId}`)).json;
     const set = async (defaultWatch: string): Promise<void> => {
       const put = await h.api(w.user, 'PUT', `/api/v1/agents/${w.leadId}`, {
@@ -465,9 +444,7 @@ describe('watching', () => {
     }
   });
 
-  // Medium tier. Bug caught: dispatching to a worker that already holds its card adding the default
-  // watch again (a duplicate row, or a failed insert that logs and drops the dispatch).
-  test('dispatching again to a worker holding a card leaves one default watch', async () => {
+  test('Medium: dispatching again to a worker holding a card leaves one default watch (bug: dispatching to a worker that already holds its card adding the default watch again (a duplicate row, or a failed insert that logs and drops the dispatch))', async () => {
     const held = await workerHolding('dd', 'Dispatched twice');
     const again = await held.leadCall('dispatch_agent', {
       sessionId: held.workerId,
@@ -510,10 +487,7 @@ describe('answering a wait', () => {
     expect(moved.status).toBe(200);
   };
 
-  // Medium tier. Bug caught: the owner's answer to a card blocked on them never reaching the agent
-  // that asked (it sleeps on a card nobody tells it moved), or reaching it twice when it watches
-  // the card.
-  test('the owner’s approval wakes the asker once when it watches the card', async () => {
+  test("Medium: the owner’s approval wakes the asker once when it watches the card (bug: the owner's answer to a card blocked on them never reaching the agent that asked (it sleeps on a card nobody tells it moved), or reaching it twice when it watches the card)", async () => {
     const { id, worker } = await waiting('ansa', 'Watched ask', true);
     await answer(id, 'approved');
     await until(() => (worker.sent.length > 0 ? true : undefined));
@@ -525,8 +499,7 @@ describe('answering a wait', () => {
     expect(worker.sent[0]).toContain('The card is now inProgress');
   });
 
-  // Medium tier. Bug caught: the answer reaching the asker only when it watches the card.
-  test('the owner’s rejection wakes the asker with the note when it does not watch', async () => {
+  test('Medium: the owner’s rejection wakes the asker with the note when it does not watch (bug: the answer reaching the asker only when it watches the card)', async () => {
     const { id, worker } = await waiting('ansb', 'Plain ask', false);
     await answer(id, 'rejected', 'use the prod key');
     await until(() => (worker.sent.length > 0 ? true : undefined));
@@ -535,9 +508,7 @@ describe('answering a wait', () => {
     expect(worker.sent[0]).toContain('You hold it again.');
   });
 
-  // Medium tier. Bug caught: the card coming back unheld so the agent's own moves on it are
-  // refused, or the history losing the decision as the move's note.
-  test('the owner’s decision hands the card back held, with the decision as the history note', async () => {
+  test("Medium: the owner’s decision hands the card back held, with the decision as the history note (bug: the card coming back unheld so the agent's own moves on it are refused, or the history losing the decision as the move's note)", async () => {
     const { id, worker, workerId } = await waiting('ansc', 'Handed back', false);
     await answer(id, 'approved');
     await until(() => (worker.sent.length > 0 ? true : undefined));
@@ -547,8 +518,7 @@ describe('answering a wait', () => {
     expect([last?.actorKind, last?.note]).toEqual(['owner', 'Approved']);
   });
 
-  // Medium tier. Bug caught: the other watcher of the card left out of the owner's answer.
-  test('the owner’s decision wakes the lead that watches the card as usual', async () => {
+  test("Medium: the owner’s decision wakes the lead that watches the card as usual (bug: the other watcher of the card left out of the owner's answer)", async () => {
     const { id, lead } = await waiting('ansd', 'Watched by lead', false);
     await answer(id, 'approved');
     await until(() =>
@@ -592,40 +562,38 @@ describe('reassigning a card its session holds', () => {
     await h.api(w.user, 'GET', '/api/v1/health');
   };
 
-  // High tier (who holds a card). Bug caught: the session that held a reassigned card never told it
-  // lost it (the default is that nobody but its dispatcher watches), so it keeps working on a card
-  // it no longer holds and learns only from a refused move. One row per editor.
   test.each<['the owner' | 'a lead' | 'a board admin', string]>([
     ['the owner', 'Newcomer'],
     ['a lead', 'nobody'],
     ['a board admin', 'Newcomer'],
-  ])('%s reassigning it tells the holder once, naming the new assignee', async (who, assignee) => {
-    const held = await workerHolding(`ra-${who.slice(-3)}`, `Reassign by ${who}`);
-    const { adminId, otherId } = await heldNames();
-    const editor =
-      who === 'the owner'
-        ? ({ kind: 'owner' } as const)
-        : who === 'a lead'
-          ? ({ kind: 'agent', agentId: w.leadId, sessionId: held.lead.sessionId } as const)
-          : ({
-              kind: 'agent',
-              agentId: adminId,
-              sessionId: (await startOwn(adminId, `GATE ra-admin-${held.card} admin`)).sessionId,
-            } as const);
-    await reassign(held.card, editor, assignee === 'nobody' ? null : otherId);
-    await until(() => (held.worker.sent.length > 0 ? true : undefined));
-    await settle();
-    expect(held.worker.sent).toHaveLength(1);
-    expect(held.worker.sent[0]).toContain(
-      `Card #${held.card} "Reassign by ${who}" was reassigned to ${assignee} by`,
-    );
-    expect(held.worker.sent[0]).toContain('back in queued');
-    expect(held.worker.sent[0]).toContain('do not move it');
-  });
+  ])(
+    'High: %s reassigning it tells the holder once, naming the new assignee (bug: the session that held a reassigned card never told it lost it (the default is that nobody but its dispatcher watches), so it keeps working on a card it no longer holds and learns only from a refused move. One row per editor)',
+    async (who, assignee) => {
+      const held = await workerHolding(`ra-${who.slice(-3)}`, `Reassign by ${who}`);
+      const { adminId, otherId } = await heldNames();
+      const editor =
+        who === 'the owner'
+          ? ({ kind: 'owner' } as const)
+          : who === 'a lead'
+            ? ({ kind: 'agent', agentId: w.leadId, sessionId: held.lead.sessionId } as const)
+            : ({
+                kind: 'agent',
+                agentId: adminId,
+                sessionId: (await startOwn(adminId, `GATE ra-admin-${held.card} admin`)).sessionId,
+              } as const);
+      await reassign(held.card, editor, assignee === 'nobody' ? null : otherId);
+      await until(() => (held.worker.sent.length > 0 ? true : undefined));
+      await settle();
+      expect(held.worker.sent).toHaveLength(1);
+      expect(held.worker.sent[0]).toContain(
+        `Card #${held.card} "Reassign by ${who}" was reassigned to ${assignee} by`,
+      );
+      expect(held.worker.sent[0]).toContain('back in queued');
+      expect(held.worker.sent[0]).toContain('do not move it');
+    },
+  );
 
-  // High tier. Bug caught: a holder that also watches the card sent both the reassign message and
-  // the watcher's move line, and the dispatcher, which watches as usual, left out.
-  test('a holder that watches the card gets one message, its dispatcher the move wake', async () => {
+  test("High: a holder that watches the card gets one message, its dispatcher the move wake (bug: a holder that also watches the card sent both the reassign message and the watcher's move line, and the dispatcher, which watches as usual, left out)", async () => {
     const held = await workerHolding('rb', 'Reassign watched');
     await held.workerCall('watch', { kind: 'task', id: held.card });
     const { otherId } = await heldNames();
@@ -643,9 +611,7 @@ describe('reassigning a card its session holds', () => {
 });
 
 describe('the settle report of a watched card', () => {
-  // Medium tier. Bug caught: a run that failed after moving its card being taken for good news
-  // because the watch already woke the dispatcher, so the lead never hears the worker failed.
-  test('a failed run after a move still reports to its dispatcher', async () => {
+  test('Medium: a failed run after a move still reports to its dispatcher (bug: a run that failed after moving its card being taken for good news because the watch already woke the dispatcher, so the lead never hears the worker failed)', async () => {
     const card = await queuedCard('Fail after move');
     const { lead, worker, workerId } = await leadAndWorker('fail-l', 'fail-w');
     const call = toolsOf(worker);
@@ -660,9 +626,7 @@ describe('the settle report of a watched card', () => {
     release('fail-l');
   });
 
-  // Medium tier. Bug caught: a worker the owner stopped while holding a card telling nobody, so the
-  // card sits inProgress with a dead holder and its dispatcher never hears.
-  test('a cancelled worker holding a card reports to its dispatcher', async () => {
+  test('Medium: a cancelled worker holding a card reports to its dispatcher (bug: a worker the owner stopped while holding a card telling nobody, so the card sits inProgress with a dead holder and its dispatcher never hears)', async () => {
     const card = await queuedCard('Stopped holding');
     const { lead, worker, workerId } = await leadAndWorker('stop-l', 'stop-w');
     await acceptWatched(lead, toolsOf(worker), card);
@@ -692,9 +656,7 @@ describe('the end-of-task gate', () => {
     await until(async () => ((await Task.findByPk(card))?.status === 'blocked' ? true : undefined));
   };
 
-  // High tier. Bug caught: a session that ends holding its card never asked (the card sits
-  // inProgress forever), or asked again and again instead of blocked (a loop of hub runs).
-  test('a session ending with its card inProgress is asked once', async () => {
+  test('High: a session ending with its card inProgress is asked once (bug: a session that ends holding its card never asked (the card sits inProgress forever), or asked again and again instead of blocked (a loop of hub runs))', async () => {
     const { card, worker } = await holding('gate-1', 'Gate me');
     release('gate-1');
     await blocked(card);
@@ -707,9 +669,7 @@ describe('the end-of-task gate', () => {
     expect(runsOf(worker.sessionId)).toHaveLength(2);
   });
 
-  // High tier. Bug caught: the card blocked without being asked first, or blocked as the wrong
-  // actor, with the wrong blockedBy or reason.
-  test('after the ask the hub blocks the card as the lead with the ended-without-status reason', async () => {
+  test('High: after the ask the hub blocks the card as the lead with the ended-without-status reason (bug: the card blocked without being asked first, or blocked as the wrong actor, with the wrong blockedBy or reason)', async () => {
     const { card } = await holding('gate-1b', 'Block me');
     release('gate-1b');
     await blocked(card);
@@ -727,9 +687,7 @@ describe('the end-of-task gate', () => {
     ]);
   });
 
-  // High tier. Bug caught: the gate asking a session that did set its card's status before it
-  // ended, which would start a run for nothing on every finished task.
-  test('a session that set its status before ending is not asked', async () => {
+  test("High: a session that set its status before ending is not asked (bug: the gate asking a session that did set its card's status before it ended, which would start a run for nothing on every finished task)", async () => {
     const { card, worker, call } = await holding('gate-2', 'Finish me');
     expect(await call('move_task', { id: card, to: 'needsReview' })).toContain('now needsReview');
     release('gate-2');
@@ -755,17 +713,13 @@ describe('the end-of-task gate', () => {
     return { card, worker, socket };
   };
 
-  // High tier. Bug caught: the hub undoing a stop by starting the stopped session again with its
-  // ask, or blocking a card whose session was stopped mid-task.
-  test('a stop asks and blocks nothing', async () => {
+  test('High: a stop asks and blocks nothing (bug: the hub undoing a stop by starting the stopped session again with its ask, or blocking a card whose session was stopped mid-task)', async () => {
     const { card, worker } = await stopped('gate-3', 'Stop me');
     expect(runsOf(worker.sessionId)).toHaveLength(2);
     expect((await Task.findByPk(card))?.status).toBe('inProgress');
   });
 
-  // High tier. Bug caught: the ask kept across the stop so the next normal settle blocks without
-  // asking again.
-  test('the next normal settle after a stop asks afresh', async () => {
+  test('High: the next normal settle after a stop asks afresh (bug: the ask kept across the stop so the next normal settle blocks without asking again)', async () => {
     const { card, worker, socket } = await stopped('gate-3b', 'Stop me again');
     socket.send({ type: 'send', sessionId: worker.sessionId, text: 'carry on' });
     const again = await until(() => runsOf(worker.sessionId)[3]);
@@ -792,17 +746,13 @@ describe('the end-of-task gate', () => {
     return { card, worker, socket };
   };
 
-  // High tier. Bug caught: the hub asking a paused session, whose ask would sit held until a
-  // resume, or blocking the card of a session the owner paused on purpose.
-  test('a paused session is neither asked nor blocked', async () => {
+  test('High: a paused session is neither asked nor blocked (bug: the hub asking a paused session, whose ask would sit held until a resume, or blocking the card of a session the owner paused on purpose)', async () => {
     const { card, worker } = await paused('gate-4', 'Pause me');
     expect(runsOf(worker.sessionId)).toHaveLength(1);
     expect((await Task.findByPk(card))?.status).toBe('inProgress');
   });
 
-  // High tier. Bug caught: an ask held for a paused session, sent on resume ahead of the owner's
-  // message.
-  test('after a resume the next run of a paused session is the owner message alone', async () => {
+  test("High: after a resume the next run of a paused session is the owner message alone (bug: an ask held for a paused session, sent on resume ahead of the owner's message)", async () => {
     const { card, worker, socket } = await paused('gate-4b', 'Resume me');
     socket.send({ type: 'resume', sessionId: worker.sessionId });
     await until(async () =>

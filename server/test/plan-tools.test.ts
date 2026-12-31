@@ -409,10 +409,7 @@ afterAll(async () => {
 });
 
 describe('routing a small job', () => {
-  // Bug caught: routing that does not end at one card for one area, one agent and nothing open, or
-  // a card without its exit test or steps; a revisit that does not reopen and re-ask, or a deferred
-  // question that blocks routing for good; answers not kept with their times.
-  test('ends at one card, through a revisit and a defer, read back from the stored rows', async () => {
+  test('Medium: ends at one card, through a revisit and a defer, read back from the stored rows (bug: routing that does not end at one card for one area, one agent and nothing open, or a card without its exit test or steps; a revisit that does not reopen and re-ask, or a deferred question that blocks routing for good; answers not kept with their times)', async () => {
     const session = await start();
     await session.answer('R1', KIND);
     await session.answer('R2', OBJECTIVE);
@@ -455,9 +452,7 @@ describe('routing a small job', () => {
 });
 
 describe('the owner question bank in plan_status', () => {
-  // Bug caught: bank questions shown nowhere, so a planner answers QI1 and the rest by key blind
-  // (they are optional, so the current question never lists them).
-  test('lists each unanswered bank question by key and text, one line each, while the session is open', async () => {
+  test('Medium: lists each unanswered bank question by key and text, one line each, while the session is open (bug: bank questions shown nowhere, so a planner answers QI1 and the rest by key blind (they are optional, so the current question never lists them))', async () => {
     const session = await start(planner, { brainstorm: true });
     const status = await planner('plan_status', { planSessionId: session.id });
     const bankLinesShown = status.split('\n').filter((line) => /^Q[IGDPR]\d+ /.test(line));
@@ -476,10 +471,6 @@ describe('the owner question bank in plan_status', () => {
 });
 
 describe('the checks that read outside the answer', () => {
-  // High tier. Bug caught: a quote accepted from the hub's own message or another agent's, so an
-  // agent's words pass as the owner's intent (a task's notification stored with no origin, and a
-  // wake-up carried in the same row as the owner's words, included); a path accepted that is not in
-  // the project's workspace, or one that escapes it.
   test.each([
     ['R3', { quote: 'The hub wrote these words itself' }, 'not in any message the owner wrote'],
     ['R3', { quote: 'Another agent wrote these words here' }, 'not in any message the owner wrote'],
@@ -500,24 +491,23 @@ describe('the checks that read outside the answer', () => {
     ['R4', { areas: [{ path: '../outside', new: true }], agents: 1 }, '. or .. segment'],
     ['R4', { areas: [{ path: 'server/modules/board', new: true }], agents: 1 }, 'exists already'],
     ['R4', { areas: [{ system: 'the board', new: true }], agents: 1 }, 'new goes with a path'],
-  ] as const)('%s %j is refused and asked again', async (key, answer, why) => {
-    const session = await start();
-    await session.answer('R1', KIND);
-    await session.answer('R2', OBJECTIVE);
-    if (key === 'R4') await session.answer('R3', { quote: OWNER_WORDS });
-    const refused = await session.answer(key, answer);
-    expect(refused).toContain('Refused:');
-    expect(refused).toContain(why);
-    expect(refused).toContain(`Current question ${key}`);
-  });
+  ] as const)(
+    "High: %s %j is refused and asked again (bug: a quote accepted from the hub's own message or another agent's, so an agent's words pass as the owner's intent (a task's notification stored with no origin, and a wake-up carried in the same row as the owner's words, included); a path accepted that is not in the project's workspace, or one that escapes it)",
+    async (key, answer, why) => {
+      const session = await start();
+      await session.answer('R1', KIND);
+      await session.answer('R2', OBJECTIVE);
+      if (key === 'R4') await session.answer('R3', { quote: OWNER_WORDS });
+      const refused = await session.answer(key, answer);
+      expect(refused).toContain('Refused:');
+      expect(refused).toContain(why);
+      expect(refused).toContain(`Current question ${key}`);
+    },
+  );
 });
 
 describe('a stored row of several blocks', () => {
-  // High tier. Bug caught: a row an interrupt or a pause made of several messages, which records one
-  // sender for all of them, taken as the owner's words, so a dispatcher's text carried in front of
-  // the owner's passes as the owner's intent; the owner's words behind the interrupt's note alone
-  // refused.
-  test("counts only a row holding one message as the owner's words", async () => {
+  test("High: counts only a row holding one message as the owner's words (bug: a row an interrupt or a pause made of several messages, which records one sender for all of them, taken as the owner's words, so a dispatcher's text carried in front of the owner's passes as the owner's intent; the owner's words behind the interrupt's note alone refused)", async () => {
     const session = await start();
     await session.answer('R1', KIND);
     await session.answer('R2', OBJECTIVE);
@@ -550,11 +540,7 @@ const eventually = <T>(read: () => Promise<T | null | undefined>): Promise<T> =>
   });
 
 describe('words in the message that started the running turn', () => {
-  // High tier. Bug caught: the CLI stores a turn's first message only as the turn ends, so an owner
-  // whose intent is in their first message was refused at R3 ("not in any message the owner wrote")
-  // and every plan fell back to a proposal; the fix must not count the message twice or under two
-  // ids once its row is stored, nor leave the plan row quoted with no link to the message.
-  test('pass R3 inside the first turn, are found once, and link to the stored row when the turn ends', async () => {
+  test('High: pass R3 inside the first turn, are found once, and link to the stored row when the turn ends (bug: the CLI stores a turn\'s first message only as the turn ends, so an owner whose intent is in their first message was refused at R3 ("not in any message the owner wrote") and every plan fell back to a proposal; the fix must not count the message twice or under two ids once its row is stored, nor leave the plan row quoted with no link to the message)', async () => {
     const first = await run(plannerId, `${HOLD}${FIRST_TURN_WORDS}, please. Thanks!`);
     const inTurn = toolsOf(first.options);
     const session = await start(inTurn);
@@ -611,9 +597,7 @@ describe('words in the message that started the running turn', () => {
     expect(linked.intentMessageId).toBe(row.id);
   });
 
-  // High tier. Bug caught: a turn started by a lead's message read as the owner's words, so the
-  // lead's text passes as the owner's intent.
-  test("a lead's first message is never the owner's words", async () => {
+  test("High: a lead's first message is never the owner's words (bug: a turn started by a lead's message read as the owner's words, so the lead's text passes as the owner's intent)", async () => {
     const { dispatch } = await import('../modules/sessions/dispatch');
     const text = `${HOLD}${LEAD_FIRST_WORDS} and tell me`;
     await dispatch(
@@ -650,10 +634,7 @@ describe('words in the message that started the running turn', () => {
 });
 
 describe('a proposed intent', () => {
-  // Bug caught: a proposal recorded as the intent without the owner's say, or no card for the owner
-  // to answer; the session going on while it waits; the owner's approval never reaching the
-  // session, or the approval card left open.
-  test('waits on a card blocked on the owner, and goes on once they approve it', async () => {
+  test("High: waits on a card blocked on the owner, and goes on once they approve it (bug: a proposal recorded as the intent without the owner's say, or no card for the owner to answer; the session going on while it waits; the owner's approval never reaching the session, or the approval card left open)", async () => {
     const session = await start();
     await session.answer('R1', KIND);
     await session.answer('R2', OBJECTIVE);
@@ -679,9 +660,6 @@ describe('a proposed intent', () => {
 });
 
 describe('a proposed intent the owner does not approve', () => {
-  // High tier. Bug caught: the owner's rejection or their moving the card on without deciding left
-  // unread, so the session waits forever or treats the intent as approved; the note not reaching
-  // the agent; the rejected card left open.
   test.each([
     [
       'rejected with a note',
@@ -695,27 +673,30 @@ describe('a proposed intent the owner does not approve', () => {
       'moved the approval card on without deciding: Not now',
       'cancelled',
     ],
-  ] as const)('%s reopens R3 with the note', async (_name, move, note, cardStatus) => {
-    const session = await start();
-    await session.answer('R1', KIND);
-    await session.answer('R2', OBJECTIVE);
-    const taskId = idIn(
-      /proposed intent is on card #(\d+)/,
-      await session.answer('R3', { proposal: 'Agents plan their own work' }),
-    );
-    const { default: Task } = await import('../database/models/Task');
-    const card = await Task.findByPk(taskId);
-    const moved = await h.api(user, 'POST', `/api/v1/tasks/${taskId}/move`, {
-      version: card?.version,
-      ...move,
-    });
-    expect(moved.status).toBe(200);
-    const status = await planner('plan_status', { planSessionId: session.id });
-    expect(status).toContain('did not approve the proposed intent');
-    expect(status).toContain('Current question R3');
-    expect(status).toContain(note);
-    expect((await Task.findByPk(taskId))?.status).toBe(cardStatus);
-  });
+  ] as const)(
+    "High: %s reopens R3 with the note (bug: the owner's rejection or their moving the card on without deciding left unread, so the session waits forever or treats the intent as approved; the note not reaching the agent; the rejected card left open)",
+    async (_name, move, note, cardStatus) => {
+      const session = await start();
+      await session.answer('R1', KIND);
+      await session.answer('R2', OBJECTIVE);
+      const taskId = idIn(
+        /proposed intent is on card #(\d+)/,
+        await session.answer('R3', { proposal: 'Agents plan their own work' }),
+      );
+      const { default: Task } = await import('../database/models/Task');
+      const card = await Task.findByPk(taskId);
+      const moved = await h.api(user, 'POST', `/api/v1/tasks/${taskId}/move`, {
+        version: card?.version,
+        ...move,
+      });
+      expect(moved.status).toBe(200);
+      const status = await planner('plan_status', { planSessionId: session.id });
+      expect(status).toContain('did not approve the proposed intent');
+      expect(status).toContain('Current question R3');
+      expect(status).toContain(note);
+      expect((await Task.findByPk(taskId))?.status).toBe(cardStatus);
+    },
+  );
 });
 
 // The owner approves the card a planning answer filed, and the planner reads on.
@@ -782,10 +763,7 @@ const toRapid = async (as: Call = planner): Promise<Awaited<ReturnType<typeof st
 };
 
 describe('a session in no project', () => {
-  // High tier (data integrity). Bug caught: a session whose run is in no project routed on to the
-  // rapid questions, so O1 writes a plan with no project (the orphan plans the nullable column let
-  // in) or fails there with a database error; or the refusal saving the routing answer anyway.
-  test('is refused the route to a plan, with the routing answer not saved', async () => {
+  test('High: is refused the route to a plan, with the routing answer not saved (bug: a session whose run is in no project routed on to the rapid questions, so O1 writes a plan with no project (the orphan plans the nullable column let in) or fails there with a database error; or the refusal saving the routing answer anyway)', async () => {
     const loose = toolsOf(
       (await run(otherId, 'a run in no project', { inProject: false })).options,
     );
@@ -803,10 +781,7 @@ describe('a session in no project', () => {
 });
 
 describe('O2 lists parked cards from the board', () => {
-  // High tier (data integrity: a silent empty list looks like a real answer). Bug caught: the
-  // parked lookup returning nothing for a session in no project instead of refusing, or listing a
-  // card that is not parked or belongs to another project.
-  test('a session in no project is refused, and one in a project lists only its parked cards', async () => {
+  test('High: a session in no project is refused, and one in a project lists only its parked cards (bug: the parked lookup returning nothing for a session in no project instead of refusing, or listing a card that is not parked or belongs to another project)', async () => {
     const { parkedFor } = await import('../modules/planning/reads');
     const answered = { R4: { areas: [{ path: 'server/modules/planning' }], agents: 1 } };
     const loose = await run(otherId, 'a run in no project for O2', { inProject: false });
@@ -834,11 +809,7 @@ describe('O2 lists parked cards from the board', () => {
 });
 
 describe('a plan in a project whose workspace is empty', () => {
-  // High tier (untrusted input). Bug caught: a greenfield plan that cannot get past R4 and O3
-  // without a committed placeholder file, because a path the plan will create was refused as
-  // missing and O3 refused an empty list; or a path marked new accepted when it exists (the mark
-  // must be true) or a missing path accepted without the mark.
-  test('answers R4 and O3 with paths marked new and reaches O4', async () => {
+  test('High: answers R4 and O3 with paths marked new and reaches O4 (bug: a greenfield plan that cannot get past R4 and O3 without a committed placeholder file, because a path the plan will create was refused as missing and O3 refused an empty list; or a path marked new accepted when it exists (the mark must be true) or a missing path accepted without the mark)', async () => {
     const { id: greenfield } = await h.newHubProject(user, 'greenfield');
     const agentId = await h.newAgent(user, {
       name: 'Greenfield planner',
@@ -890,9 +861,7 @@ describe('a plan in a project whose workspace is empty', () => {
 });
 
 describe('a rapid operational plan', () => {
-  // Bug caught: the overlap calls held up for a confirmation nobody gives; a checkpoint the owner
-  // approved (the read-back, the spikes, the approach) not letting the session go on.
-  test("runs from the overlap check through the owner's three checkpoints", async () => {
+  test("Medium: runs from the overlap check through the owner's three checkpoints (bug: the overlap calls held up for a confirmation nobody gives; a checkpoint the owner approved (the read-back, the spikes, the approach) not letting the session go on)", async () => {
     // routing seeded as it stands once answered (its own tests drive it), to keep this flow short
     const session = await seedRapid(['R1', 'R2', 'R3', 'R4', 'R5', 'R6']);
     const o1 = await planner('plan_status', { planSessionId: session.id });
@@ -954,14 +923,7 @@ describe('a rapid operational plan', () => {
     );
   });
 
-  // Bug caught: a rapid run that cannot reach the owner's review of the whole draft; O12 offering
-  // lenses no allowed verifier carries; O13 suggesting the wrong docs; a card made before the owner
-  // saw the draft. Starts at O9 with the checkpoints before it seeded as the engine stores them
-  // (the test above drives them), so each test is half the round trips of one long flow.
-  // High tier (untrusted input). Bug caught: a card's new path accepted though it exists (the mark
-  // must be true) or with a line range nobody can cite, or a new path refused so a greenfield card
-  // cannot name the file it creates.
-  test('takes a card touching a path it creates, marked new', async () => {
+  test("High: takes a card touching a path it creates, marked new (bug: a rapid run that cannot reach the owner's review of the whole draft; O12 offering lenses no allowed verifier carries; O13 suggesting the wrong docs; a card made before the owner saw the draft. Starts at O9 with the checkpoints before it seeded as the engine stores them (the test above drives them), so each test is half the round trips of one long flow; a card's new path accepted though it exists (the mark must be true) or with a line range nobody can cite, or a new path refused so a greenfield card cannot name the file it creates)", async () => {
     const session = await seedRapid(THROUGH('O8'), {
       O2: REVIEWED['O2'],
       O7: REVIEWED['O7'],
@@ -1083,12 +1045,7 @@ describe('a rapid operational plan', () => {
     expect(await Task.count({ where: { planId } })).toBe(0);
   });
 
-  // Bug caught: the plan row missing its paragraphs, measures, intent or superseded plan once the
-  // owner approved the draft; cards not created, created without their dependencies, spikes or done
-  // criteria, or all queued so a card starts before the card or spike it waits on; O12's picks and
-  // O9's touches not reaching the cards (verifyLenses, links); the commit not held on a finishFirst
-  // plan, or never retried once the owner finishes it.
-  test('commits the reviewed plan with its cards, held on a finishFirst plan', async () => {
+  test('High: commits the reviewed plan with its cards, held on a finishFirst plan (bug: the plan row missing its paragraphs, measures, intent or superseded plan once the owner approved the draft; cards not created, created without their dependencies, spikes or done criteria, or all queued so a card starts before the card or spike it waits on; O12\'s picks and O9\'s touches not reaching the cards (verifyLenses, links); the commit not held on a finishFirst plan, or never retried once the owner finishes it; a commit that asks the owner a second time after the draft review they approved (an "Approve plan" card, a plan left pending), or one that leaves the plan unapproved so the hold refuses its cards; the docs card missing, starting before the cards whose work it describes, missing the docs or the touched files it must read, with criteria that do not bound it, or left to its leader while an allowed verifier carries the docs lens)', async () => {
     await allowVerifiers();
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { default: Task } = await import('../database/models/Task');
@@ -1185,9 +1142,6 @@ describe('a rapid operational plan', () => {
     expect(byTitle.get('Spike: Fifty cards in one write')?.status).toBe('queued');
     expect(byTitle.get('Card C2')?.status).toBe('queued');
     expect(byTitle.get('Card C1')?.status).toBe('backlog');
-    // High tier (permissions). Bug caught: a commit that asks the owner a second time after the
-    // draft review they approved (an "Approve plan" card, a plan left pending), or one that leaves
-    // the plan unapproved so the hold refuses its cards.
     expect(plan?.toJSON()).toMatchObject({ approval: 'approved', approvalTaskId: null });
     expect(committed).not.toContain('Approve plan');
     expect(
@@ -1212,9 +1166,6 @@ describe('a rapid operational plan', () => {
     // the cards that wait are the hub's to queue once what they wait on is done (board-moves.test.ts)
     expect(byTitle.get('Card C1')?.queueWhenReady).toBe(true);
     expect(byTitle.get('Card C2')?.queueWhenReady).toBe(false);
-    // Bug caught: the docs card missing, starting before the cards whose work it describes, missing
-    // the docs or the touched files it must read, with criteria that do not bound it, or left to its
-    // leader while an allowed verifier carries the docs lens.
     const docsCard = byTitle.get(`Docs: fix what plan #${planId} made false or missing`);
     expect(docsCard?.toJSON()).toMatchObject({
       status: 'backlog',
@@ -1247,9 +1198,7 @@ describe('a rapid operational plan', () => {
 });
 
 describe('a rapid plan whose reading is unsure of nothing', () => {
-  // Bug caught: an empty unsure list refused or stored as null, so the Plan page cannot tell "the
-  // planner is sure" from "no reading was written".
-  test('stores the reading with an empty unsure list, and no docs card for a plan needing none', async () => {
+  test('Medium: stores the reading with an empty unsure list, and no docs card for a plan needing none (bug: an empty unsure list refused or stored as null, so the Plan page cannot tell "the planner is sure" from "no reading was written"; a plan answering that no doc changes gets a docs card anyway, or loses the reason)', async () => {
     // everything but the read-back and the docs answer is seeded as the engine stores it (the
     // flow above and the commit's test drive them), so this test is a handful of round trips
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
@@ -1270,7 +1219,6 @@ describe('a rapid plan whose reading is unsure of nothing', () => {
       O7: { spikes: [], approved: true },
       O9: { cards: [REVIEWED_CARD('C1', 'server/modules/board')] },
     });
-    // Bug caught: a plan answering that no doc changes gets a docs card anyway, or loses the reason.
     await session.answer('O13', {
       none: true,
       reason: 'the plan changes nothing anyone documents',
@@ -1379,10 +1327,7 @@ describe('cards for work that ran before the plan committed', () => {
     });
   };
 
-  // High tier (untrusted input, data integrity). Bug caught: a card filed with times or agents the
-  // hub never recorded: a session of another owner, agent or dispatch tree, work still running, or
-  // evidence that is no commit on the default branch, each stored as a card history that lies.
-  test('refuses each way the sessions or the evidence do not show finished work', async () => {
+  test('High: refuses each way the sessions or the evidence do not show finished work (bug: a card filed with times or agents the hub never recorded: a session of another owner, agent or dispatch tree, work still running, or evidence that is no commit on the default branch, each stored as a card history that lies)', async () => {
     const mine = await ranSession(fieldhand, plannerSession, [[0, 30]]);
     const asOther = await ranSession(otherId, plannerSession, [[0, 30]]);
     const outsider = await ranSession(fieldhand, leadSession, [[0, 30]]);
@@ -1424,9 +1369,7 @@ describe('cards for work that ran before the plan committed', () => {
     expect(await refused([mine])).toContain('Current question O10');
   });
 
-  // High tier. Bug caught: a ran-before card committed with no claims, so nothing says where its
-  // proof lives and its verifiers have nothing to check.
-  test('asks O10 for claims on a ranBefore card and on no other', async () => {
+  test('High: asks O10 for claims on a ranBefore card and on no other (bug: a ran-before card committed with no claims, so nothing says where its proof lives and its verifiers have nothing to check)', async () => {
     const mine = await ranSession(fieldhand, plannerSession, [[0, 30]]);
     const session = await seedRapid(THROUGH('O8'), {
       R6: NO_UNKNOWNS,
@@ -1450,11 +1393,7 @@ describe('cards for work that ran before the plan committed', () => {
     );
   });
 
-  // High tier (data integrity). Bug caught: a card of finished work that shows "inProgress under a
-  // minute" (the creation line at commit time), times typed by the planner, the planner as the
-  // actor, claims or the evidence lost, a lensed card done with no verifier round, a dependent card
-  // never queued, and a session that started a new run after O9 answered going unnoticed.
-  test('commits the cards with their history from the run records', async () => {
+  test('High: commits the cards with their history from the run records (bug: a card of finished work that shows "inProgress under a minute" (the creation line at commit time), times typed by the planner, the planner as the actor, claims or the evidence lost, a lensed card done with no verifier round, a dependent card never queued, and a session that started a new run after O9 answered going unnoticed)', async () => {
     await allowVerifiers();
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { default: Task } = await import('../database/models/Task');
@@ -1659,11 +1598,7 @@ const ownerAnswers = async (
 };
 
 describe('hard-to-undo items at planning time', () => {
-  // Medium tier, the one place risk is approved. Bug caught: R5's items going on to a plan with
-  // nobody's say (no card for the owner, or a session that goes on while it waits); the owner's
-  // approval not reaching the session; their rejection and its note not sending the agent back to
-  // R5; the card left open either way; an approval card that does not name each item.
-  test('wait once for the owner: approval goes on, rejection reopens R5 with the note', async () => {
+  test("Medium: wait once for the owner: approval goes on, rejection reopens R5 with the note (bug: R5's items going on to a plan with nobody's say (no card for the owner, or a session that goes on while it waits); the owner's approval not reaching the session; their rejection and its note not sending the agent back to R5; the card left open either way; an approval card that does not name each item)", async () => {
     const { session, taskId } = await toRisk();
     const { default: Task } = await import('../database/models/Task');
     const card = await Task.findByPk(taskId);
@@ -1726,9 +1661,7 @@ const dropPlanOf = async (planSessionId: number): Promise<void> => {
 };
 
 describe('a planning session abandoned before it commits', () => {
-  // High tier (data integrity: rows the hub cancels). Bug caught: an abandoned session leaving a
-  // backlog plan row behind, and a session the planner can never end.
-  test('ends the session and cancels the plan row it made', async () => {
+  test('High: ends the session and cancels the plan row it made (bug: an abandoned session leaving a backlog plan row behind, and a session the planner can never end)', async () => {
     const { session, planId } = await filePlan();
     const ended = await planner('plan_abandon', {
       planSessionId: session.id,
@@ -1744,9 +1677,7 @@ describe('a planning session abandoned before it commits', () => {
     );
   });
 
-  // High tier (as above). Bug caught: an abandon while the owner's card still waits leaving the
-  // card blocked on them for good.
-  test('while the owner is asked, cancels the card', async () => {
+  test("High: while the owner is asked, cancels the card (bug: an abandon while the owner's card still waits leaving the card blocked on them for good)", async () => {
     const { session, taskId } = await toRisk();
     const ended = await planner('plan_abandon', {
       planSessionId: session.id,
@@ -1758,9 +1689,7 @@ describe('a planning session abandoned before it commits', () => {
     expect((await Task.findByPk(taskId))?.status).toBe('cancelled');
   });
 
-  // High tier (as above). Bug caught: an abandon after the owner had already approved dropping that
-  // answer, or describing the closed card as cancelled.
-  test('after an approval was taken in, says the card is done', async () => {
+  test('High: after an approval was taken in, says the card is done (bug: an abandon after the owner had already approved dropping that answer, or describing the closed card as cancelled)', async () => {
     const { session, taskId } = await toRisk();
     await ownerAnswers(taskId, { to: 'inProgress', decision: 'approved' });
     const ended = await planner('plan_abandon', {
@@ -1772,10 +1701,7 @@ describe('a planning session abandoned before it commits', () => {
     expect((await Task.findByPk(taskId))?.status).toBe('done');
   });
 
-  // High tier (data integrity: a plan's status follows its cards, planStatus.ts). Bug caught: the
-  // cards cancelled with the abandoned plan flipping it back to inProgress, or to done over a card
-  // the session had already finished, instead of leaving it cancelled.
-  test('leaves the plan it cancelled cancelled while its cards close', async () => {
+  test('High: leaves the plan it cancelled cancelled while its cards close (bug: the cards cancelled with the abandoned plan flipping it back to inProgress, or to done over a card the session had already finished, instead of leaving it cancelled)', async () => {
     const { session, planId } = await filePlan();
     const { default: Task } = await import('../database/models/Task');
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
@@ -1799,8 +1725,7 @@ describe('a planning session abandoned before it commits', () => {
     expect(after?.statusByHand).toBe(true);
   });
 
-  // High tier (as above). Bug caught: a plan someone else put a card on cancelled under them.
-  test('keeps a plan with a foreign card', async () => {
+  test('High: keeps a plan with a foreign card (bug: a plan someone else put a card on cancelled under them)', async () => {
     const { session, planId } = await filePlan();
     const { default: Task } = await import('../database/models/Task');
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
@@ -1817,9 +1742,7 @@ describe('a planning session abandoned before it commits', () => {
     }
   });
 
-  // High tier (as above). Bug caught: a plan the owner started work on cancelled under them because
-  // the session that made it was abandoned.
-  test('keeps a plan the owner moved on from the backlog', async () => {
+  test('High: keeps a plan the owner moved on from the backlog (bug: a plan the owner started work on cancelled under them because the session that made it was abandoned)', async () => {
     const { session, planId } = await filePlan();
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     try {
@@ -1835,9 +1758,7 @@ describe('a planning session abandoned before it commits', () => {
     }
   });
 
-  // High tier (as above). Bug caught: the abandon counting the cards on the plan before it locked
-  // the row, so a card being written at that moment was missed and the plan cancelled over it.
-  test('waits for a card being written to the plan, counts it, and keeps the plan', async () => {
+  test('High: waits for a card being written to the plan, counts it, and keeps the plan (bug: the abandon counting the cards on the plan before it locked the row, so a card being written at that moment was missed and the plan cancelled over it)', async () => {
     const { session, planId } = await filePlan();
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { inBoardTransaction } = await import('../modules/board/write');
@@ -1879,8 +1800,7 @@ describe('a planning session abandoned before it commits', () => {
   });
 });
 describe("another agent's session", () => {
-  // High tier. Bug caught: one agent reading or answering another agent's planning session.
-  test('answers as a missing one', async () => {
+  test("High: answers as a missing one (bug: one agent reading or answering another agent's planning session)", async () => {
     const session = await start();
     expect(await other('plan_status', { planSessionId: session.id })).toContain(
       `Plan session ${session.id} not found`,
@@ -1895,12 +1815,7 @@ const CHALLENGE = (about: string): string =>
   `This leaves out ${about}, which the plan could still get wrong`;
 
 describe('the brainstorm before routing', () => {
-  // Medium tier, the probe flow. Bug caught: a probe that stands without the owner's words or
-  // without the planner's challenge; the owner's own words on a card lost or stored as the
-  // planner's; the planner's opinion stored as the owner's words; routing reached before all six
-  // probes stand; the owner's brainstorm words left unused, so R3 invents an intent the owner
-  // already gave (a proposal accepted) or cannot quote the words they typed on a card.
-  test("asks six probes in the owner's words, each challenged, and R3 quotes them", async () => {
+  test("Medium: asks six probes in the owner's words, each challenged, and R3 quotes them (bug: a probe that stands without the owner's words or without the planner's challenge; the owner's own words on a card lost or stored as the planner's; the planner's opinion stored as the owner's words; routing reached before all six probes stand; the owner's brainstorm words left unused, so R3 invents an intent the owner already gave (a proposal accepted) or cannot quote the words they typed on a card)", async () => {
     const session = await start(planner, { brainstorm: true });
     const first = await planner('plan_status', { planSessionId: session.id });
     expect(first).toContain('Current question B1 (End state)');
@@ -2198,14 +2113,9 @@ const THROUGH = (last: string): Array<string> => {
 };
 
 describe('the intent read-back', () => {
-  // Medium tier, checkpoint 1. Bug caught: O5 asked before the owner saw the reading; the owner's
-  // answers to the planner's unsure questions lost, or not sent back to rewrite the reading; the
-  // owner's B3 words ignored at O5, so the measures are the planner's invention.
-  test("pauses at O4 for the owner, and the owner's note reopens O4 with their words", async () => {
+  test("Medium: pauses at O4 for the owner, and the owner's note reopens O4 with their words (bug: O5 asked before the owner saw the reading; the owner's answers to the planner's unsure questions lost, or not sent back to rewrite the reading; the owner's B3 words ignored at O5, so the measures are the planner's invention; a reading or an unsure list over the schema's limits, or an unsure item that is a statement, stored on the plan instead of refused by name with the question asked again)", async () => {
     const B3 = { form: 'ownerNote', words: 'I will know when half the plans need no rework' };
     const session = await seedRapid(THROUGH('O3'), { B3 });
-    // Bug caught: a reading or an unsure list over the schema's limits, or an unsure item that is a
-    // statement, stored on the plan instead of refused by name with the question asked again.
     for (const [bad, field] of [
       [{ ...MISSION, reading: 'x'.repeat(1001) }, 'reading'],
       [{ ...MISSION, unsure: ['a?', 'b?', 'c?', 'd?'] }, 'unsure'],
@@ -2254,10 +2164,7 @@ describe('the intent read-back', () => {
 });
 
 describe('the unknowns and spikes check', () => {
-  // Medium tier, checkpoint 3. Bug caught: spikes standing before the owner saw them, or a cut
-  // unknown hidden from them; the owner's request for another spike lost, or a spike the planner
-  // credits to the owner in words the owner never wrote.
-  test('pauses at O7, and the owner adds a spike in their own words', async () => {
+  test("Medium: pauses at O7, and the owner adds a spike in their own words (bug: spikes standing before the owner saw them, or a cut unknown hidden from them; the owner's request for another spike lost, or a spike the planner credits to the owner in words the owner never wrote)", async () => {
     const session = await seedRapid(THROUGH('O6'));
     const filed = await session.answer('O7', {
       spikes: [],
@@ -2304,10 +2211,7 @@ describe('the unknowns and spikes check', () => {
 });
 
 describe('the approach pick', () => {
-  // Medium tier, checkpoint 2. Bug caught: the planner's pick standing without the owner's; the
-  // owner's pick in a note read as a rejection, or not recorded as theirs; a card touching what the
-  // owner's B4 answer put out of scope accepted.
-  test('pauses at O8, and the owner picks another approach in a note', async () => {
+  test("Medium: pauses at O8, and the owner picks another approach in a note (bug: the planner's pick standing without the owner's; the owner's pick in a note read as a rejection, or not recorded as theirs; a card touching what the owner's B4 answer put out of scope accepted)", async () => {
     const B4 = { form: 'quote', words: 'Do not touch server/modules/board at all' };
     const session = await seedRapid(THROUGH('O7'), { B4 });
     expect(
@@ -2348,14 +2252,9 @@ describe('the approach pick', () => {
 });
 
 describe('the owner review of the whole draft', () => {
-  // Medium tier, checkpoint 4. Bug caught: a plan committing, or its cards made, before the owner
-  // saw the whole draft; the owner's note naming a question not reopening it, so the draft goes
-  // back unchanged; the review card left open.
-  test('pauses before the commit, and a note naming O8 reopens it with the review', async () => {
+  test("Medium: pauses before the commit, and a note naming O8 reopens it with the review (bug: a plan committing, or its cards made, before the owner saw the whole draft; the owner's note naming a question not reopening it, so the draft goes back unchanged; the review card left open; a docs card handed to an agent the planner does not lead, or an update of a doc that is not there, accepted instead of refused by name)", async () => {
     const session = await seedRapid(THROUGH('O12'));
     const BOARD = { path: 'docs/board.md', change: 'update', why: 'it names the plan writer' };
-    // Bug caught: a docs card handed to an agent the planner does not lead, or an update of a doc
-    // that is not there, accepted instead of refused by name.
     expect(await session.answer('O13', { owner: otherId, docs: [BOARD] })).toContain(
       `The docs card's owner, agent ${otherId}, is neither you`,
     );
@@ -2386,9 +2285,7 @@ describe('the owner review of the whole draft', () => {
     expect((await Task.findByPk(cardId))?.status).toBe('done');
   });
 
-  // Medium tier. Bug caught: the owner sent a rapid draft whose commit would be refused (here a
-  // card with no done criterion), which plan_answer's text tells the planner cannot happen.
-  test('is refused, with no card for the owner, while the draft fails the commit checks', async () => {
+  test("Medium: is refused, with no card for the owner, while the draft fails the commit checks (bug: the owner sent a rapid draft whose commit would be refused (here a card with no done criterion), which plan_answer's text tells the planner cannot happen)", async () => {
     const session = await seedRapid(THROUGH('O13'), {
       O10: { checks: [{ card: 'C1', checks: [] }] },
     });
@@ -2401,9 +2298,7 @@ describe('the owner review of the whole draft', () => {
     expect(refused).not.toContain('blocked on the owner (O14)');
   });
 
-  // Medium tier. Bug caught: a reply that names the current question without its ask and answer
-  // shape, which plan_answer's text relies on instead of describing each question.
-  test('shows the current question with its ask and answer shape in the reply', async () => {
+  test("Medium: shows the current question with its ask and answer shape in the reply (bug: a reply that names the current question without its ask and answer shape, which plan_answer's text relies on instead of describing each question)", async () => {
     const { questionOf } = await import('../../shared/planning/sequences');
     const review = questionOf('O14');
     if (review === undefined) throw new Error('O14 is not a question');
@@ -2468,11 +2363,7 @@ const LINES = (owner: number) => ({
 });
 
 describe('a goal planned strategically', () => {
-  // Medium tier flow, High tier at the cap. Bug caught: a goal that cannot reach a committed parent
-  // plan; a spend cap the planner sets itself (no source, or words the owner never wrote), or a
-  // proposed one standing without the owner's approval on a card; the parent written with cards,
-  // without its lines' records, cap, measures or intent, or at the wrong level and style.
-  test('routes to the strategic questions and commits a parent plan with its lines and no cards', async () => {
+  test("High: routes to the strategic questions and commits a parent plan with its lines and no cards (bug: a goal that cannot reach a committed parent plan; a spend cap the planner sets itself (no source, or words the owner never wrote), or a proposed one standing without the owner's approval on a card; the parent written with cards, without its lines' records, cap, measures or intent, or at the wrong level and style; a strategic plan whose lines cannot be planned after the owner approved its draft at S8 (left pending, or waiting on a second card they never see))", async () => {
     const session = await start();
     await session.answer('R1', { kind: 'goal' });
     await session.answer('R2', OBJECTIVE);
@@ -2550,8 +2441,6 @@ describe('a goal planned strategically', () => {
     expect(plan?.measures.map((measure) => measure.kind)).toEqual(['effectiveness', 'performance']);
     expect(plan?.body).toContain('L1: find the channel');
     expect(await Task.count({ where: { planId } })).toBe(0);
-    // High tier (permissions). Bug caught: a strategic plan whose lines cannot be planned after the
-    // owner approved its draft at S8 (left pending, or waiting on a second card they never see).
     expect(plan?.toJSON()).toMatchObject({ approval: 'approved', approvalTaskId: null });
     // the hold boundary stays for a parent left pending before the fold (parent.ts openLine)
     await BoardPlan.update({ approval: 'pending' }, { where: { id: planId } });
@@ -2619,12 +2508,7 @@ const roundCard = (key: string, role: string, dependsOn: Array<string>, extra: o
 });
 
 describe('an experiment round on a line of the parent', () => {
-  // Medium tier flow, High tier at the guards. Bug caught: a line planned before the line it comes
-  // after is done, or twice at once; a round over the parent's cap (and one exactly at it refused);
-  // a cell card that runs before its setup card; the child not linked to its parent's line, or its
-  // cards made without their order; a revise that loses the old answer, leaves the version, or does
-  // not flag what was built on it, or tells the owner nothing.
-  test('commits the round with ordered cards, and a revise reopens the parent and flags the round', async () => {
+  test("High: commits the round with ordered cards, and a revise reopens the parent and flags the round (bug: a line planned before the line it comes after is done, or twice at once; a round over the parent's cap (and one exactly at it refused); a cell card that runs before its setup card; the child not linked to its parent's line, or its cards made without their order; a revise that loses the old answer, leaves the version, or does not flag what was built on it, or tells the owner nothing; a round left pending after the owner approved it at E8, or written approved only by its parent's standing (the parent here is not gated at all))", async () => {
     const parentId = await seedParent(400);
     expect(await planner('plan_start', { parentPlanId: parentId, lineKey: 'L2' })).toContain(
       'comes after line L1',
@@ -2686,8 +2570,6 @@ describe('an experiment round on a line of the parent', () => {
     expect(await planner('plan_start', { parentPlanId: parentId, lineKey: 'L1' })).toContain(
       'one round at a time',
     );
-    // High tier (permissions). Bug caught: a round left pending after the owner approved it at E8,
-    // or written approved only by its parent's standing (the parent here is not gated at all).
 
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { default: Task } = await import('../database/models/Task');
@@ -2812,9 +2694,6 @@ describe('a plan an agent edits or cancels', () => {
     return id;
   };
 
-  // High tier (authz). Bug caught: an agent outside the plan's chain, any agent on a plan nobody's
-  // session made, or one on another user's plan editing or cancelling it; the leader or a lead of
-  // the leader locked out; a plan still being planned changed under its session.
   test.each([
     { who: 'its leader', as: () => worker, plan: {}, refused: null },
     { who: 'a lead of its leader', as: () => lead, plan: {}, refused: null },
@@ -2842,31 +2721,30 @@ describe('a plan an agent edits or cancels', () => {
       plan: { other: true },
       refused: 'not found',
     },
-  ])('$who: edit and cancel', async ({ as, plan, refused }) => {
-    const planId = await ledPlan(`Who may ${String(Math.random())}`, {
-      ...('session' in plan ? { session: plan.session } : {}),
-      ...('other' in plan ? { userId: stranger, session: 'none' as const } : {}),
-    });
-    const call = as();
-    const edited = await call('edit_plan', { planId, version: 1, title: 'Renamed' });
-    const cancelled = await call('archive_plan', { planId, reason: 'superseded by plan 9' });
-    const row = await BoardPlan.findByPk(planId);
-    if (refused === null) {
-      expect(edited).toContain('Saved.');
-      expect(cancelled).toContain('is cancelled');
-      expect(row?.toJSON()).toMatchObject({ title: 'Renamed', status: 'cancelled', version: 3 });
-    } else {
-      expect(edited).toContain(refused);
-      expect(cancelled).toContain(refused);
-      expect(row?.toJSON()).toMatchObject({ status: 'backlog', version: 1 });
-    }
-  });
+  ])(
+    "High: $who: edit and cancel (bug: an agent outside the plan's chain, any agent on a plan nobody's session made, or one on another user's plan editing or cancelling it; the leader or a lead of the leader locked out; a plan still being planned changed under its session)",
+    async ({ as, plan, refused }) => {
+      const planId = await ledPlan(`Who may ${String(Math.random())}`, {
+        ...('session' in plan ? { session: plan.session } : {}),
+        ...('other' in plan ? { userId: stranger, session: 'none' as const } : {}),
+      });
+      const call = as();
+      const edited = await call('edit_plan', { planId, version: 1, title: 'Renamed' });
+      const cancelled = await call('archive_plan', { planId, reason: 'superseded by plan 9' });
+      const row = await BoardPlan.findByPk(planId);
+      if (refused === null) {
+        expect(edited).toContain('Saved.');
+        expect(cancelled).toContain('is cancelled');
+        expect(row?.toJSON()).toMatchObject({ title: 'Renamed', status: 'cancelled', version: 3 });
+      } else {
+        expect(edited).toContain(refused);
+        expect(cancelled).toContain(refused);
+        expect(row?.toJSON()).toMatchObject({ status: 'backlog', version: 1 });
+      }
+    },
+  );
 
-  // High tier (data integrity: the owner's intent). Bug caught: an agent changing, dropping or
-  // adding the intent through paragraphs, or turning paragraphs off to lose it; a status or intent
-  // field reaching the write; a stale version overwriting the owner's edit, or refused without the
-  // current plan to merge into.
-  test('keeps the intent, takes no status, and refuses a stale version with the current plan', async () => {
+  test("High: keeps the intent, takes no status, and refuses a stale version with the current plan (bug: an agent changing, dropping or adding the intent through paragraphs, or turning paragraphs off to lose it; a status or intent field reaching the write; a stale version overwriting the owner's edit, or refused without the current plan to merge into)", async () => {
     const planId = await ledPlan('Intent kept');
     const definition = (workerRun.options.hubTools?.tools ?? []).find(
       (candidate: HubToolDefinition) => candidate.name === 'edit_plan',
@@ -2908,10 +2786,7 @@ describe('a plan an agent edits or cancels', () => {
     ).toContain('cannot add one');
   });
 
-  // High tier (data integrity). Bug caught: a plan cancelled under open cards, or the refusal not
-  // naming them; the reason not recorded on the plan; the finished listeners told twice, never, or
-  // as the user's move; a second cancel accepted.
-  test('refuses while a card is open, then cancels once with the reason on the plan', async () => {
+  test("High: refuses while a card is open, then cancels once with the reason on the plan (bug: a plan cancelled under open cards, or the refusal not naming them; the reason not recorded on the plan; the finished listeners told twice, never, or as the user's move; a second cancel accepted; an agent's cancel not recorded as set by hand (planStatus.ts rule 6), so a card added afterwards, with a done card on the plan, moved the plan back to inProgress)", async () => {
     const planId = await ledPlan('Cancel me');
     const [open, done] = await Promise.all([
       Task.create({ userId: user, title: 'Open', projectId: project, planId, status: 'queued' }),
@@ -2936,8 +2811,6 @@ describe('a plan an agent edits or cancels', () => {
       `**Cancelled** by agent Worker #${workerId}: no longer needed`,
     );
     expect(row?.paragraphs?.intent).toBe(PLAN_INTENT);
-    // Bug caught: an agent's cancel not recorded as set by hand (planStatus.ts rule 6), so a card
-    // added afterwards, with a done card on the plan, moved the plan back to inProgress.
     const { createTask } = await import('../modules/board/tasks');
     await createTask(user, { kind: 'owner' }, { title: 'Late card', planId, status: 'queued' });
     expect((await BoardPlan.findByPk(planId))?.toJSON()).toMatchObject({
@@ -2946,10 +2819,7 @@ describe('a plan an agent edits or cancels', () => {
     });
   });
 
-  // Medium tier. Bug caught: read_board still listing cancelled plans (or hiding one asked for by
-  // id); read_cancelled_plans missing one, ignoring the project filter, or losing the reason of a
-  // plan without paragraphs (written to its body).
-  test('read_board hides cancelled plans, read_cancelled_plans lists them by project', async () => {
+  test('Medium: read_board hides cancelled plans, read_cancelled_plans lists them by project (bug: read_board still listing cancelled plans (or hiding one asked for by id); read_cancelled_plans missing one, ignoring the project filter, or losing the reason of a plan without paragraphs (written to its body))', async () => {
     const inProject = await ledPlan('Hand-written', { paragraphs: null });
     expect(
       await worker('archive_plan', { planId: inProject, reason: 'merged into another' }),
@@ -2995,10 +2865,7 @@ describe('the owner asked in chat first, on a card when away', () => {
   const answerInChat = async (id: string, body: { picked: Array<number>; text: string | null }) =>
     h.api(user, 'POST', `/api/v1/questions/${id}/answer`, body);
 
-  // Medium tier. Bug caught: a planning ask put to the card alone while the owner sits in the
-  // session; their chat reply lost, stored as the planner's words, or left for a plan_status call
-  // the agent is never woken for; the card left open in the Inbox after they answered in chat.
-  test("the owner's chat answer is recorded as their words and settles the call; approving works too", async () => {
+  test("Medium: the owner's chat answer is recorded as their words and settles the call; approving works too (bug: a planning ask put to the card alone while the owner sits in the session; their chat reply lost, stored as the planner's words, or left for a plan_status call the agent is never woken for; the card left open in the Inbox after they answered in chat; the options run together in one sentence the owner has to untangle; each answer (the hub's two choices, and Other) gets its own list line)", async () => {
     const socket = h.connect(user);
     await socket.opened;
     try {
@@ -3006,8 +2873,6 @@ describe('the owner asked in chat first, on a card when away', () => {
       const asking = session.answer('B1', { proposal: 'Agents plan alone and nobody asks' });
       const question = await openQuestion();
       expect(question.text).toContain('Agents plan alone and nobody asks');
-      // Bug caught: the options run together in one sentence the owner has to untangle; each
-      // answer (the hub's two choices, and Other) gets its own list line.
       for (const option of [...question.options, 'Other']) {
         expect(question.text).toContain(`\n- **${option}**: `);
       }
@@ -3045,11 +2910,7 @@ describe('the owner asked in chat first, on a card when away', () => {
     }
   });
 
-  // Medium tier. Bug caught: a planning ask that is never put to a card when the chat settles
-  // nothing, so the session waits on no one: the owner has no page open (nothing is asked, and the
-  // call does not stand out the tool wait), or the run ends while they are asked; the card stays,
-  // the session waits on it, and the closed chat question takes no late answer.
-  test('with no page open, or the run ending unanswered, the card stands and the session waits', async () => {
+  test('Medium: with no page open, or the run ending unanswered, the card stands and the session waits (bug: a planning ask that is never put to a card when the chat settles nothing, so the session waits on no one: the owner has no page open (nothing is asked, and the call does not stand out the tool wait), or the run ends while they are asked; the card stays, the session waits on it, and the closed chat question takes no late answer)', async () => {
     const before = (await questionsNow()).length;
     const away = await start(planner, { brainstorm: true });
     const awayReply = await away.answer('B1', { proposal: 'Agents plan alone and nobody asks' });
@@ -3084,10 +2945,7 @@ describe('the owner asked in chat first, on a card when away', () => {
     }
   });
 
-  // Medium tier. Bug caught: the owner answering the card on the board while the chat question is
-  // open, which leaves the call waiting out the whole tool wait and the chat question open to a
-  // second, ignored answer.
-  test('an answer on the card closes the chat question with the same answer and returns the call', async () => {
+  test('Medium: an answer on the card closes the chat question with the same answer and returns the call (bug: the owner answering the card on the board while the chat question is open, which leaves the call waiting out the whole tool wait and the chat question open to a second, ignored answer)', async () => {
     const socket = h.connect(user);
     await socket.opened;
     try {

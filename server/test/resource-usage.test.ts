@@ -150,11 +150,7 @@ const makeSampler = () =>
   });
 
 describe('the live answer', () => {
-  // Bug caught: another user's session or container in an answer; a project's total that is not
-  // its sessions plus its services; CPU read before there are two readings; container memory
-  // counted with its page cache; the no-project sessions lost or merged into a project; the
-  // answer before the first reading not being an answer.
-  test('shows the caller’s own, grouped by project, with the machine', async () => {
+  test("High: shows the caller’s own, grouped by project, with the machine (bug: another user's session or container in an answer; a project's total that is not its sessions plus its services; CPU read before there are two readings; container memory counted with its page cache; the no-project sessions lost or merged into a project; the answer before the first reading not being an answer)", async () => {
     const before = await h.api(owner, 'GET', '/api/v1/resource-usage');
     expect(before.status).toBe(200);
     expect(before.json).toMatchObject({ sampledAt: null, projects: [], machine: null });
@@ -226,11 +222,7 @@ const range = (projectId: number | string, from: string, to: string): string =>
   `/api/v1/resource-usage/history?projectId=${projectId}&from=${from}&to=${to}`;
 
 describe('the history', () => {
-  // Bug caught: a minute never written, written twice for one minute (a restart inside it) as two
-  // rows or as the last half only, rows older than 7 days kept, another user's project (or the
-  // no-project sessions) readable, a quiet minute drawn as a gap or a gap as a quiet minute, and a
-  // bad range answered with data.
-  test('a closed minute is stored once, pruned at 7 days, and read by project', async () => {
+  test("High: a closed minute is stored once, pruned at 7 days, and read by project (bug: a minute never written, written twice for one minute (a restart inside it) as two rows or as the last half only, rows older than 7 days kept, another user's project (or the no-project sessions) readable, a quiet minute drawn as a gap or a gap as a quiet minute, and a bad range answered with data)", async () => {
     await sql(
       `INSERT INTO "resourceSamples" ("minute", "scope", "subjectId", "samples")
        VALUES ('2026-11-22T11:59:00Z', 'machine', '', 1), ('2026-11-23T12:05:00Z', 'machine', '', 1)`,
@@ -333,9 +325,7 @@ describe('the history', () => {
     expect(week.json.times[1] - week.json.times[0]).toBe(300_000);
   });
 
-  // Bug caught: another user's project readable by its id (the id says whether it exists), a range
-  // the server cannot bound, a project id that is not a number reaching the query.
-  test('refuses another user’s project and a bad query', async () => {
+  test("High: refuses another user’s project and a bad query (bug: another user's project readable by its id (the id says whether it exists), a range the server cannot bound, a project id that is not a number reaching the query)", async () => {
     const from = '2026-11-30T12:00:00Z';
     const to = '2026-11-30T13:00:00Z';
     expect((await h.api(owner, 'GET', range(strangerProject, from, to))).status).toBe(404);
@@ -371,9 +361,6 @@ const row = (fields: Partial<HistoryRow>): HistoryRow => ({
 });
 
 describe('a container’s memory', () => {
-  // Bug caught: the raw Engine API usage (it includes the page cache: 2.39 GB shown for a 425 MB
-  // container) reported as the container's memory, on either cgroup version, or a negative figure
-  // when the cache is the larger.
   const shapes: Array<[string, Record<string, number>, number]> = [
     ['cgroup v2: inactive_file', { inactive_file: 600, file: 900 }, 400],
     ['cgroup v1: total_inactive_file', { total_inactive_file: 300, cache: 800 }, 700],
@@ -382,7 +369,7 @@ describe('a container’s memory', () => {
     ['cache larger than usage', { inactive_file: 5000 }, 0],
   ];
   for (const [shape, stats, expected] of shapes) {
-    test(`excludes the page cache, ${shape}`, async () => {
+    test(`High: excludes the page cache, ${shape} (bug: the raw Engine API usage (it includes the page cache: 2.39 GB shown for a 425 MB container) reported as the container's memory, on either cgroup version, or a negative figure when the cache is the larger)`, async () => {
       const found = fake.containers.get(containerName(instance));
       if (found === undefined) throw new Error('the fake container is missing');
       found.stats = {
@@ -397,9 +384,7 @@ describe('a container’s memory', () => {
 });
 
 describe('writing a minute whose project was deleted', () => {
-  // Bug caught: one project or user deleted between a reading and the minute's write failing the
-  // foreign key for the whole batch, so every other project and the machine row lost the minute.
-  test('saves the other rows and skips only those of the deleted project or user', async () => {
+  test("High: saves the other rows and skips only those of the deleted project or user (bug: one project or user deleted between a reading and the minute's write failing the foreign key for the whole batch, so every other project and the machine row lost the minute)", async () => {
     const doomedUser = await h.newUser();
     const doomedProject = await h.newProject(doomedUser, 'Doomed');
     await sql(`DELETE FROM "projects" WHERE "id" = $1`, [doomedProject]);
@@ -435,9 +420,7 @@ describe('writing a minute whose project was deleted', () => {
 });
 
 describe('writing a minute twice', () => {
-  // Bug caught: a restart inside a minute overwriting the first part with the second (the hour
-  // before the restart averaged away), or adding a second row for the minute.
-  test('merges into one row: averaged over both, the higher peak, the readings added', async () => {
+  test('High: merges into one row: averaged over both, the higher peak, the readings added (bug: a restart inside a minute overwriting the first part with the second (the hour before the restart averaged away), or adding a second row for the minute)', async () => {
     const own = { userId: owner, projectId: project };
     await saveRows([
       row({ ...own, cpuCores: 2, memoryBytes: 100, memoryPeakBytes: 150, samples: 3 }),
@@ -457,11 +440,7 @@ describe('writing a minute twice', () => {
 });
 
 describe('the live answer on the websocket', () => {
-  // Medium tier. Bug caught: the usage pushed to a connection that never sent resourceWatch, to
-  // another user's (it would carry their sessions), after a resourceUnwatch or a close, a push
-  // that carries a different answer than GET /resource-usage, or a history `minuteClosed` sent
-  // before the minute's rows were written (the client's re-read would miss them).
-  test('Medium: usage pushed to a connection that never watched, to another user, or after unwatch or close', async () => {
+  test("Medium: usage pushed to a connection that never watched, to another user, or after unwatch or close (bug: the usage pushed to a connection that never sent resourceWatch, to another user's (it would carry their sessions), after a resourceUnwatch or a close, a push that carries a different answer than GET /resource-usage, or a history `minuteClosed` sent before the minute's rows were written (the client's re-read would miss them))", async () => {
     const watcher = h.connect(owner);
     const unwatcher = h.connect(owner);
     const closer = h.connect(owner);

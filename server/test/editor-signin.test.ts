@@ -229,10 +229,7 @@ const rawUpgrade = (
   return { socket, status };
 };
 
-// Bug caught: a trade that leaves the ticket in the redirect or lets it be cached or sent on, sets
-// a cookie a script, another host or another site can read or that a browser refuses in the hub's
-// frame (docs/editor.md has why each attribute), or a cookie the proxy then does not accept.
-test('a ticket is traded for the hub_editor cookie on its launch, and the redirect drops it', async () => {
+test("High: a ticket is traded for the hub_editor cookie on its launch, and the redirect drops it (bug: a trade that leaves the ticket in the redirect or lets it be cached or sent on, sets a cookie a script, another host or another site can read or that a browser refuses in the hub's frame (docs/editor.md has why each attribute), or a cookie the proxy then does not accept)", async () => {
   const a = A();
   const answer = await get(`/${a.id}/?ticket=${ticketFor(a.id)}`, a.host);
   expect(answer.status).toBe(302);
@@ -256,8 +253,7 @@ test('a ticket is traded for the hub_editor cookie on its launch, and the redire
   );
 });
 
-// Bug caught: a ticket that works twice (a leaked url replayed after the owner's load).
-test('a ticket works once', async () => {
+test("High: a ticket works once (bug: a ticket that works twice (a leaked url replayed after the owner's load))", async () => {
   const a = A();
   const ticket = ticketFor(a.id);
   await trade(a.id, a.host, ticket);
@@ -266,8 +262,7 @@ test('a ticket works once', async () => {
   expect(again.headers.get('set-cookie')).toBeNull();
 });
 
-// Bug caught: a ticket honoured past its 30 seconds.
-test('an expired ticket is refused', async () => {
+test('High: an expired ticket is refused (bug: a ticket honoured past its 30 seconds)', async () => {
   const a = A();
   const ticket = ticketFor(a.id);
   clock.advance(TICKET_TTL_MS);
@@ -276,17 +271,14 @@ test('an expired ticket is refused', async () => {
   expect(late.headers.get('set-cookie')).toBeNull();
 });
 
-// Bug caught: a ticket for one editor signing the browser in to another of the owner's.
-test('a ticket for launch A does not open launch B', async () => {
+test("High: a ticket for launch A does not open launch B (bug: a ticket for one editor signing the browser in to another of the owner's)", async () => {
   const b = B();
   const crossed = await get(`/${b.id}/?ticket=${ticketFor(A().id)}`, b.host);
   expect(crossed.status).toBe(401);
   expect(crossed.headers.get('set-cookie')).toBeNull();
 });
 
-// Bug caught: an editor session checked for the user only, so one editor's cookie (which a project's
-// code there can make the browser replay) opens another editor; or a launch served on another host.
-test("launch A's cookie is refused on launch B's path, and on A's path on B's host", async () => {
+test("High: launch A's cookie is refused on launch B's path, and on A's path on B's host (bug: an editor session checked for the user only, so one editor's cookie (which a project's code there can make the browser replay) opens another editor; or a launch served on another host)", async () => {
   const [a, b] = [A(), B()];
   const cookie = await trade(a.id, a.host, ticketFor(a.id));
   expect((await get(`/${b.id}/`, b.host, { cookie })).status).toBe(401);
@@ -294,17 +286,13 @@ test("launch A's cookie is refused on launch B's path, and on A's path on B's ho
   expect((await get(`/${a.id}/`, a.host, { cookie })).status).toBe(200);
 });
 
-// Bug caught: the proxy still reading the hub's own session cookie, which would make every
-// editor's code a page the hub's cookie reaches.
-test('the hub_session cookie alone is not accepted on the editor host', async () => {
+test("High: the hub_session cookie alone is not accepted on the editor host (bug: the proxy still reading the hub's own session cookie, which would make every editor's code a page the hub's cookie reaches)", async () => {
   const a = A();
   const answer = await get(`/${a.id}/`, a.host, { cookie: `hub_session=${hubToken}` });
   expect(answer.status).toBe(401);
 });
 
-// Bug caught: a ticket minted before a sign-out still redeemable after it (the sign-out drops the
-// session's tickets, and redeem checks the session's end).
-test('a ticket whose hub session was signed out is refused and opens nothing', async () => {
+test("High: a ticket whose hub session was signed out is refused and opens nothing (bug: a ticket minted before a sign-out still redeemable after it (the sign-out drops the session's tickets, and redeem checks the session's end))", async () => {
   const a = A();
   const session = await newHubSession();
   const ticket = ticketFor(a.id, session);
@@ -315,9 +303,7 @@ test('a ticket whose hub session was signed out is refused and opens nothing', a
   expect(signIn.held().sessions).toBe(before);
 });
 
-// Bug caught: an editor cookie that outlives the sign-in it came from (signed out elsewhere, the
-// user deleted).
-test("after the hub session is deleted, the editor's cookie is refused", async () => {
+test("High: after the hub session is deleted, the editor's cookie is refused (bug: an editor cookie that outlives the sign-in it came from (signed out elsewhere, the user deleted))", async () => {
   const a = A();
   const session = await newHubSession();
   const cookie = await trade(a.id, a.host, ticketFor(a.id, session));
@@ -327,9 +313,7 @@ test("after the hub session is deleted, the editor's cookie is refused", async (
   expect((await get(`/${a.id}/`, a.host, { cookie })).status).toBe(401);
 });
 
-// Bug caught: a cached read honoured past the hub session's own end, because the cache window (5 s)
-// has not run out.
-test('a cached read is not honoured past the hub session’s own end', async () => {
+test("High: a cached read is not honoured past the hub session’s own end (bug: a cached read honoured past the hub session's own end, because the cache window (5 s) has not run out)", async () => {
   const a = A();
   const session = await newHubSession();
   await endsAt(session, new Date(clock.now() + 3000));
@@ -340,9 +324,7 @@ test('a cached read is not honoured past the hub session’s own end', async () 
   expect((await get(`/${a.id}/`, a.host, { cookie })).status).toBe(401);
 });
 
-// Bug caught: an editor session kept to its hub session's end as first read, so once the hub
-// session is renewed the editor session is still dropped at the old end by the next prune.
-test('a renewed hub session keeps its editor session past the old end', async () => {
+test("High: a renewed hub session keeps its editor session past the old end (bug: an editor session kept to its hub session's end as first read, so once the hub session is renewed the editor session is still dropped at the old end by the next prune)", async () => {
   const a = A();
   const session = await newHubSession();
   await endsAt(session, new Date(clock.now() + 3000));
@@ -355,9 +337,7 @@ test('a renewed hub session keeps its editor session past the old end', async ()
   expect((await get(`/${a.id}/`, a.host, { cookie })).status).toBe(200);
 });
 
-// Bug caught: one cap for everyone, so a user signing in over and over pushes every other user's
-// editor sessions out.
-test("a user past their cap loses their own oldest editor session, never another user's", async () => {
+test("High: a user past their cap loses their own oldest editor session, never another user's (bug: one cap for everyone, so a user signing in over and over pushes every other user's editor sessions out)", async () => {
   const launchId = A().id;
   const otherSession = (await findSession(await createSession(otherUserId)))?.id ?? 0;
   const startFor = async (owner: number, session: number): Promise<string> => {
@@ -373,8 +353,7 @@ test("a user past their cap loses their own oldest editor session, never another
   expect(await signIn.authenticate(first, launchId)).toBeNull();
 });
 
-// Bug caught: cached reads of hub sessions kept for good, one per session ever seen.
-test('cached reads past the cache window are dropped', async () => {
+test('High: cached reads past the cache window are dropped (bug: cached reads of hub sessions kept for good, one per session ever seen)', async () => {
   const a = A();
   clock.advance(HUB_SESSION_CACHE_MS);
   // the trade reads its own hub session afresh, then prunes every other cached read
@@ -382,9 +361,7 @@ test('cached reads past the cache window are dropped', async () => {
   expect(signIn.held().hubSessions).toBe(1);
 });
 
-// Bug caught: an upgrade let through without the cookie or on a ticket, or an open window left
-// running after its sign-in ended (the logout route's endHubSession).
-test('a websocket upgrade needs the cookie, and closes when its hub session ends', async () => {
+test("High: a websocket upgrade needs the cookie, and closes when its hub session ends (bug: an upgrade let through without the cookie or on a ticket, or an open window left running after its sign-in ended (the logout route's endHubSession))", async () => {
   const a = A();
   expect(await rawUpgrade(`/${a.id}/?ticket=${ticketFor(a.id)}`, a.host).status).toBe(401);
   expect(await rawUpgrade(`/${a.id}/`, a.host).status).toBe(401);
@@ -400,10 +377,7 @@ test('a websocket upgrade needs the cookie, and closes when its hub session ends
   expect(await rawUpgrade(`/${a.id}/`, a.host, { cookie }).status).toBe(401);
 });
 
-// Bug caught: a read of the hub session that began before a sign-out and finished after it,
-// writing the session back as live and letting the redeem it served start an editor session, or the
-// upgrade it served open a window that stays until the sweep.
-test('a sign-out during a session read leaves no cached read, editor session or window', async () => {
+test('High: a sign-out during a session read leaves no cached read, editor session or window (bug: a read of the hub session that began before a sign-out and finished after it, writing the session back as live and letting the redeem it served start an editor session, or the upgrade it served open a window that stays until the sweep)', async () => {
   const a = A();
   const session = await newHubSession();
   const ticket = ticketFor(a.id, session);
@@ -433,10 +407,7 @@ test('a sign-out during a session read leaves no cached read, editor session or 
   expect(signIn.held().windows).toBe(0);
 });
 
-// Bug caught: a redeem whose read took the cache window or longer starting an editor session that
-// is already expired (its end looked up in a cache the start had just pruned), so the next start of
-// anyone's drops it and the owner is signed out of the editor while still signed in to the hub.
-test('a redeem whose session read outlasts the cache window still signs the browser in', async () => {
+test("High: a redeem whose session read outlasts the cache window still signs the browser in (bug: a redeem whose read took the cache window or longer starting an editor session that is already expired (its end looked up in a cache the start had just pruned), so the next start of anyone's drops it and the owner is signed out of the editor while still signed in to the hub)", async () => {
   const a = A();
   const ticket = ticketFor(a.id, await newHubSession());
   const hold = holdReads();
@@ -457,10 +428,7 @@ test('a redeem whose session read outlasts the cache window still signs the brow
   expect((await get(`/${a.id}/`, a.host, { cookie })).status).toBe(200);
 });
 
-// Bug caught: a hub session that ends without a sign-out (expired, its user deleted) leaving its
-// open editor windows running, because nothing reads it again while the socket sends no request;
-// or a sweep that never starts.
-test('the sweep closes the windows of a hub session that expired without a sign-out', async () => {
+test('High: the sweep closes the windows of a hub session that expired without a sign-out (bug: a hub session that ends without a sign-out (expired, its user deleted) leaving its open editor windows running, because nothing reads it again while the socket sends no request; or a sweep that never starts)', async () => {
   const b = B();
   const session = await newHubSession();
   const cookie = await trade(b.id, b.host, ticketFor(b.id, session));
@@ -477,10 +445,7 @@ test('the sweep closes the windows of a hub session that expired without a sign-
   expect(signIn.held().windows).toBe(0);
 });
 
-// Last: it moves the clock past the editors' idle timeout. Bug caught: an upgrade whose browser
-// went while its session was read still taking a window and the editor's lease, which then never
-// idles out.
-test('a connection closed during the session read takes no window and no lease', async () => {
+test("High: a connection closed during the session read takes no window and no lease (bug: an upgrade whose browser went while its session was read still taking a window and the editor's lease, which then never idles out)", async () => {
   const c = C();
   const cookie = await trade(c.id, c.host, ticketFor(c.id));
   clock.advance(HUB_SESSION_CACHE_MS);

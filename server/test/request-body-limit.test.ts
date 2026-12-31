@@ -29,10 +29,7 @@ const signInWithPasswordOf = async (
   return { status: response.status, json: await response.json() };
 };
 
-// High tier (untrusted input). Bug caught: a body size left to the library's defaults, which
-// buffered up to 50 MB of an unsigned request and cut the connection (no answer) for a JSON body
-// over 256 KB, or a limit set so low that a 200,000-character note (up to 800 KB) is refused.
-test('a body past the limit is refused with 413 naming the limit; a large legitimate one is read', async () => {
+test("High: a body past the limit is refused with 413 naming the limit; a large legitimate one is read (bug: a body size left to the library's defaults, which buffered up to 50 MB of an unsigned request and cut the connection (no answer) for a JSON body over 256 KB, or a limit set so low that a 200,000-character note (up to 800 KB) is refused)", async () => {
   // 900 KB of JSON is past the library's old 256 KB limit and still under ours: it reaches the
   // sign-in handler, which answers 401 for an unknown email (not a size refusal)
   expect((await signInWithPasswordOf(900 * 1024)).status).toBe(401);

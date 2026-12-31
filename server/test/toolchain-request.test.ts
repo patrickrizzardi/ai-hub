@@ -265,10 +265,7 @@ const refusal = async (run: Run, input: Record<string, unknown>): Promise<string
 };
 
 describe('toolchain_request', () => {
-  // High tier. Bug caught: a tool an agent does not have by default; a request that is not in the
-  // Inbox, or filed for a project the agent did not run in, or a call that waits for the owner; a
-  // second request that leaves the first waiting (an agent has one at a time).
-  test('files a request for the session’s project, answers at once, and a new request replaces the waiting one', async () => {
+  test('High: files a request for the session’s project, answers at once, and a new request replaces the waiting one (bug: a tool an agent does not have by default; a request that is not in the Inbox, or filed for a project the agent did not run in, or a call that waits for the owner; a second request that leaves the first waiting (an agent has one at a time))', async () => {
     const w = await world();
     const first = await ask(w.run, {
       toolchain: 'node',
@@ -303,10 +300,7 @@ describe('toolchain_request', () => {
     expect((await requestOf(w.user, idOf(second))).status).toBe('pending');
   });
 
-  // High tier. Bug caught: an approval that attaches nothing, or replaces the picks the project had
-  // instead of adding to them; a request that stays pending after it; an agent never told; the
-  // project's id not kept as the request's target.
-  test('approving attaches the toolchain, keeps the picks the project has, and tells the agent', async () => {
+  test("High: approving attaches the toolchain, keeps the picks the project has, and tells the agent (bug: an approval that attaches nothing, or replaces the picks the project had instead of adding to them; a request that stays pending after it; an agent never told; the project's id not kept as the request's target)", async () => {
     const w = await world();
     expect(
       (
@@ -331,9 +325,7 @@ describe('toolchain_request', () => {
     expect((await decide(w.user, id, 'approve')).status).toBe(409);
   });
 
-  // High tier. Bug caught: a rejection that attaches the toolchain, or loses the owner's note on its
-  // way to the agent.
-  test('rejecting with a note attaches nothing and the agent gets the note', async () => {
+  test("High: rejecting with a note attaches nothing and the agent gets the note (bug: a rejection that attaches the toolchain, or loses the owner's note on its way to the agent)", async () => {
     const w = await world();
     const id = idOf(await ask(w.run, { toolchain: 'node', version: '26.5.0', reason: 'Why not' }));
     const rejected = await decide(w.user, id, 'reject', { note: 'Use the one in the image.' });
@@ -348,9 +340,7 @@ describe('toolchain_request', () => {
     expect(told).toContain("The user's note:\nUse the one in the image.");
   });
 
-  // High tier. Bug caught: a request for a toolchain or version the owner does not offer accepted
-  // (it would attach something the settings refuse), or refused with no hint of what is available.
-  test('an unknown toolchain, an unknown version and a switched-off toolchain are refused, naming what is available', async () => {
+  test('High: an unknown toolchain, an unknown version and a switched-off toolchain are refused, naming what is available (bug: a request for a toolchain or version the owner does not offer accepted (it would attach something the settings refuse), or refused with no hint of what is available)', async () => {
     const w = await world();
     const unknownToolchain = await refusal(w.run, {
       toolchain: 'cobol',
@@ -372,9 +362,7 @@ describe('toolchain_request', () => {
     expect(await LibraryChange.count({ where: { userId: w.user, kind: 'toolchain' } })).toBe(0);
   });
 
-  // High tier. Bug caught: a request for what the project has attached already filed (the owner is
-  // asked to approve nothing).
-  test('a toolchain version the project has attached already is refused', async () => {
+  test('High: a toolchain version the project has attached already is refused (bug: a request for what the project has attached already filed (the owner is asked to approve nothing))', async () => {
     const w = await world();
     await h.api(w.user, 'PUT', `${api}/projects/${w.project}/toolchains`, {
       picks: [{ toolchain: 'node', version: '26.6.0' }],
@@ -384,9 +372,7 @@ describe('toolchain_request', () => {
     ).toContain('Node.js 26.6.0 is attached to project alpha already');
   });
 
-  // High tier. Bug caught: a session in no project asking for a toolchain (there is nothing to
-  // attach it to), or a blank reason accepted.
-  test('a session with no project, and a blank reason, are refused', async () => {
+  test('High: a session with no project, and a blank reason, are refused (bug: a session in no project asking for a toolchain (there is nothing to attach it to), or a blank reason accepted)', async () => {
     const w = await world();
     const loose = await startSession(w.user, w.agent, null);
     expect(
@@ -397,8 +383,7 @@ describe('toolchain_request', () => {
     );
   });
 
-  // High tier. Bug caught: the cap of 25 waiting changes per agent not applying to this kind.
-  test('an agent with 25 changes waiting is refused', async () => {
+  test('High: an agent with 25 changes waiting is refused (bug: the cap of 25 waiting changes per agent not applying to this kind)', async () => {
     const w = await world();
     const { sequelize } = await import('../database/models');
     // the cap counts the cards the agent wrote to (libraryChangeAuthors), so each row has its author
@@ -418,9 +403,7 @@ describe('toolchain_request', () => {
     ).toContain('25 changes waiting');
   });
 
-  // High tier. Bug caught: an approval that attaches a toolchain the owner switched off after the
-  // request, or one that is refused and then lost (it must stay pending, flagged stale).
-  test('an approval is refused while the toolchain is switched off, and the request stays pending', async () => {
+  test('High: an approval is refused while the toolchain is switched off, and the request stays pending (bug: an approval that attaches a toolchain the owner switched off after the request, or one that is refused and then lost (it must stay pending, flagged stale))', async () => {
     const w = await world();
     const id = idOf(await ask(w.run, { toolchain: 'node', version: '26.7.0', reason: 'Build' }));
     // the switch itself refuses while projects pick the toolchain, so the setting is written under it
@@ -447,9 +430,7 @@ describe('toolchain_request', () => {
     expect(await picksOf(w)).toEqual(['node 26.7.0']);
   });
 
-  // High tier. Bug caught: asking still possible after the owner switched it off for the agent; a
-  // waiting request not withdrawn, or its agent not told; another user's agent reachable.
-  test('the owner’s switch off refuses the next call, withdraws the waiting request and tells the agent', async () => {
+  test("High: the owner’s switch off refuses the next call, withdraws the waiting request and tells the agent (bug: asking still possible after the owner switched it off for the agent; a waiting request not withdrawn, or its agent not told; another user's agent reachable)", async () => {
     const w = await world();
     const id = idOf(await ask(w.run, { toolchain: 'node', version: '26.1.0', reason: 'Build' }));
     const setting = `${api}/agents/${w.agent}/toolchain-request-setting`;
@@ -485,8 +466,7 @@ describe('toolchain_request', () => {
     expect((await h.api(stranger, 'PUT', setting, { canAsk: false })).status).toBe(404);
   });
 
-  // High tier (authorization). Bug caught: another user deciding, or reading, a request.
-  test('another user cannot read or decide a request', async () => {
+  test('High: another user cannot read or decide a request (bug: another user deciding, or reading, a request)', async () => {
     const w = await world();
     const id = idOf(await ask(w.run, { toolchain: 'node', version: '26.1.0', reason: 'Build' }));
     const stranger = await h.newUser();

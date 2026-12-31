@@ -160,10 +160,7 @@ const wokenHead = async (prNumber: number): Promise<string | null> =>
 const { sweepVerdicts } = await import('../modules/doorVerdict/sweep');
 
 describe('the red-CI wake', () => {
-  // Bug caught: an agent that says "waiting for CI" sits idle on a red pull request overnight; the
-  // wake going to the lead or the pusher instead of the opener; the same red head waking again on
-  // every sweep pass; a new red head after a push not waking.
-  test('Medium: red checks wake exactly the opener, once per head, with each failed job named, and a new red head wakes again', async () => {
+  test('Medium: red checks wake exactly the opener, once per head, with each failed job named, and a new red head wakes again (bug: an agent that says "waiting for CI" sits idle on a red pull request overnight; the wake going to the lead or the pusher instead of the opener; the same red head waking again on every sweep pass; a new red head after a push not waking)', async () => {
     const opener = await newSession('Backend Engineer');
     const lead = await newSession('Director');
     const pusher = await newSession('Frontend Engineer');
@@ -194,9 +191,7 @@ describe('the red-CI wake', () => {
     expect(await wokenHead(71)).toBe(second);
   });
 
-  // Bug caught: the wake going to the session that was handed off, which no longer owns the work,
-  // or to nobody once the opener was replaced.
-  test('Medium: a handed-off opener is skipped and its live successor is woken', async () => {
+  test('Medium: a handed-off opener is skipped and its live successor is woken (bug: the wake going to the session that was handed off, which no longer owns the work, or to nobody once the opener was replaced)', async () => {
     const successor = await newSession('Backend Engineer');
     const middle = await newSession('Backend Engineer', successor);
     const opener = await newSession('Backend Engineer', middle);
@@ -296,10 +291,7 @@ const driveAt = async (sha: string, route: string): Promise<void> => {
 };
 
 describe('the green-but-undriven proof nudge', () => {
-  // Bug caught: a builder whose checks are green waits for a merge the hub is holding for a drive
-  // it never made, and drives only after the PR sat HELD (the second drive Chief does not want);
-  // the nudge repeating on every sweep; a drive made before the PR counting too little to stop it.
-  test('Medium: green checks with a held proof message the opener once per head, in one message naming the undriven feature; a drive at the head sends the plain pass message, red checks the failure and no nudge', async () => {
+  test('Medium: green checks with a held proof message the opener once per head, in one message naming the undriven feature; a drive at the head sends the plain pass message, red checks the failure and no nudge (bug: a builder whose checks are green waits for a merge the hub is holding for a drive it never made, and drives only after the PR sat HELD (the second drive Chief does not want); the nudge repeating on every sweep; a drive made before the PR counting too little to stop it)', async () => {
     const opener = await newSession('Backend Engineer');
     await Promise.all([openedBy(opener, 81), openedBy(opener, 82)]);
     const first = await commitWithMap('nudge one');

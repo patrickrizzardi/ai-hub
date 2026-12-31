@@ -11,22 +11,6 @@ import type { ConnectionFolder } from '../modules/hostAccess/workFolder';
 import { loadSshdFixtures } from './sshdFixtures';
 import { tempDirs } from './tempDir';
 
-/*
- * An agent's confined Bash cannot reach a connection's ssh-agent socket. High tier (the boundary
- * that keeps a server's private key from the agents that work next to it). The stand-in for the CLI
- * is a shell script run by the real sandbox (modules/claude/confine.ts), as in
- * worktree-sandbox.test.ts: it looks for the socket, lists the hub-only folder, tries to connect to
- * the socket and looks for the agent process. The same connection attempt outside the sandbox must
- * succeed, or "cannot reach" would prove nothing.
- *
- * Also: the ssh client is not there to run. The image keeps it outside /usr (Dockerfile), because the
- * sandbox mounts /usr; a sandbox that could run it would have a new network client.
- *
- * Bug caught: the ssh programs left under /usr/bin (or on PATH) so every agent can run them; the
- * work folder placed somewhere an agent can see (a project folder, a mounted volume), or the
- * agent's socket reachable through the sandbox's /proc or /tmp.
- */
-
 const temp = tempDirs();
 let agent: SshAgent;
 let folder: ConnectionFolder;
@@ -70,7 +54,7 @@ const connectOutside = async (): Promise<number> =>
     },
   ).exited;
 
-test('the socket answers outside the sandbox and is out of reach inside it', async () => {
+test("High: the socket answers outside the sandbox and is out of reach inside it (bug: the ssh programs left under /usr/bin (or on PATH) so every agent can run them; the work folder placed somewhere an agent can see (a project folder, a mounted volume), or the agent's socket reachable through the sandbox's /proc or /tmp)", async () => {
   expect(await connectOutside()).toBe(0);
   // the control for the client check below: the hub's own copy of ssh is there to run
   expect(await Bun.file(sshBinary('ssh')).exists()).toBe(true);

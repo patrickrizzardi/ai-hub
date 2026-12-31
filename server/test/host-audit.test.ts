@@ -120,9 +120,7 @@ const stored = async (id: number): Promise<StoredRow> => {
 };
 
 describe('the order: the row exists before the command runs', () => {
-  // Bug caught: a command that runs with no row (or a row written after it), so a command that
-  // crashed the hub, or a transport that never answered, leaves no trace. High tier (audit).
-  test('beginCommand leaves a running row with no output and no end', async () => {
+  test('High: beginCommand leaves a running row with no output and no end (bug: a command that runs with no row (or a row written after it), so a command that crashed the hub, or a transport that never answered, leaves no trace)', async () => {
     const id = await begin();
     expect(await stored(id)).toMatchObject({
       status: 'running',
@@ -136,9 +134,7 @@ describe('the order: the row exists before the command runs', () => {
 });
 
 describe('scrubbing', () => {
-  // Bug caught: a known secret stored in the command, the reason or the output, or handed back to
-  // the caller (and so to the agent, the transcript and the websocket) in clear. High tier (secrets).
-  test('a known value is replaced in the stored row, the returned text and the pushed row', async () => {
+  test('High: a known value is replaced in the stored row, the returned text and the pushed row (bug: a known secret stored in the command, the reason or the output, or handed back to the caller (and so to the agent, the transcript and the websocket) in clear)', async () => {
     const id = await begin({
       command: `curl -H "Authorization: ${TEST_GITHUB_TOKEN}" example`,
       reason: `using ${TEST_GITHUB_TOKEN}`,
@@ -160,10 +156,7 @@ describe('scrubbing', () => {
     expect(row.exitCode).toBe(0);
   });
 
-  // Bug caught: the redactor cached from an earlier load, so a value saved while the command was
-  // running comes out in clear; or the command, stored scrubbed with the values held at begin,
-  // shown in clear by the push, the detail or the list once the value is saved. High tier (secrets).
-  test('a value saved after the row was begun is scrubbed from the output and every read', async () => {
+  test('High: a value saved after the row was begun is scrubbed from the output and every read (bug: the redactor cached from an earlier load, so a value saved while the command was running comes out in clear; or the command, stored scrubbed with the values held at begin, shown in clear by the push, the detail or the list once the value is saved)', async () => {
     const projectId = await harness.newProject(owner, 'late');
     const late = `late-secret-${crypto.randomUUID()}`;
     const id = await begin({ command: `echo ${late}`, reason: `uses ${late}` });
@@ -190,9 +183,7 @@ describe('scrubbing', () => {
     expect(JSON.stringify([published.at(-1), detail.json, page.json])).not.toContain(late);
   });
 
-  // Bug caught: the detail showing the stored output as it was written, so a value saved after the
-  // row ended (stored in clear then) stays readable in it. High tier (secrets).
-  test('a value saved after the row ended is hidden in the detail output', async () => {
+  test('High: a value saved after the row ended is hidden in the detail output (bug: the detail showing the stored output as it was written, so a value saved after the row ended (stored in clear then) stays readable in it)', async () => {
     const projectId = await harness.newProject(owner, 'after');
     const after = `zq-after-secret-${crypto.randomUUID()}`;
     const id = await begin();
@@ -212,9 +203,7 @@ describe('scrubbing', () => {
     expect(detail.json.output).toBe('found [secret: AFTER_KEY]');
   });
 
-  // Bug caught: a cut output read back with `text` instead of `settled`: its stored tail, the first
-  // part of a value saved since, no exact match catches, so it stays in clear. High tier (secrets).
-  test("a cut output's tail that starts a value saved since is dropped on read", async () => {
+  test("High: a cut output's tail that starts a value saved since is dropped on read (bug: a cut output read back with `text` instead of `settled`: its stored tail, the first part of a value saved since, no exact match catches, so it stays in clear)", async () => {
     const projectId = await harness.newProject(owner, 'tail');
     const tail = `zq-tail-secret-${crypto.randomUUID()}`;
     const id = await begin();
@@ -237,8 +226,7 @@ describe('scrubbing', () => {
     expect(detail.json).toMatchObject({ output: 'head ', truncated: true });
   });
 
-  // Bug caught: an error message (a transport's, which can echo the command line) stored raw.
-  test('failCommand scrubs the error text it stores and returns', async () => {
+  test("High: failCommand scrubs the error text it stores and returns (bug: an error message (a transport's, which can echo the command line) stored raw)", async () => {
     const id = await begin();
     const failed = await failCommand(id, `ssh refused for ${TEST_GITHUB_TOKEN}`);
     if (!failed.ok) throw failed.error;
@@ -250,9 +238,7 @@ describe('scrubbing', () => {
     });
   });
 
-  // Bug caught: a secret split by the 256 KiB cut: scrubbed after the cut it would no longer match
-  // and its first half would be stored. High tier (secrets).
-  test('the scrub comes before the cut', async () => {
+  test('High: the scrub comes before the cut (bug: a secret split by the 256 KiB cut: scrubbed after the cut it would no longer match and its first half would be stored)', async () => {
     const id = await begin();
     const output = 'a'.repeat(MAX_BYTES - 10) + TEST_GITHUB_TOKEN;
     const finished = await finishCommand(id, { exitCode: 0, output });
@@ -261,10 +247,6 @@ describe('scrubbing', () => {
     expect(finished.value.output.startsWith('a'.repeat(MAX_BYTES - 10))).toBe(true);
   });
 
-  // Bug caught: output the caller cut itself (truncated: true) storing or returning a secret in
-  // clear: the start of one the cut split (no exact match catches it), or a whole one at the end
-  // or inside the text (a cut path that drops the tail but forgets the scrub). High tier (secrets). The boundaries: one character of the
-  // value, all but its last character, the whole value at the end, the whole value mid-text.
   const CUT_CASES: Array<{ name: string; output: () => string; expected: string }> = [
     {
       name: 'its first character',
@@ -288,7 +270,7 @@ describe('scrubbing', () => {
     },
   ];
   for (const { name, output, expected } of CUT_CASES) {
-    test(`a caller's cut at ${name} of a secret keeps none of it`, async () => {
+    test(`High: a caller's cut at ${name} of a secret keeps none of it (bug: output the caller cut itself (truncated: true) storing or returning a secret in clear: the start of one the cut split (no exact match catches it), or a whole one at the end or inside the text (a cut path that drops the tail but forgets the scrub). The boundaries: one character of the value, all but its last character, the whole value at the end, the whole value mid-text)`, async () => {
       const id = await begin();
       const finished = await finishCommand(id, { exitCode: 0, output: output(), truncated: true });
       if (!finished.ok) throw finished.error;
@@ -319,11 +301,8 @@ describe('the 256 KiB cap', () => {
     },
   ];
 
-  // Bug caught: output stored past the cap (the table would refuse the insert and the result be
-  // lost), cut in the middle of a character (invalid UTF-8 / a refused write), or a cut that is not
-  // flagged. High tier (data integrity).
   for (const { name, output, truncated, bytes } of CASES) {
-    test(`${name}`, async () => {
+    test(`High: ${name} (bug: output stored past the cap (the table would refuse the insert and the result be lost), cut in the middle of a character (invalid UTF-8 / a refused write), or a cut that is not flagged)`, async () => {
       const id = await begin();
       const finished = await finishCommand(id, { exitCode: 0, output });
       if (!finished.ok) throw finished.error;
@@ -335,18 +314,14 @@ describe('the 256 KiB cap', () => {
     });
   }
 
-  // Bug caught: a caller that already cut its output losing the flag.
-  test('truncated stays true when the caller cut the output first', async () => {
+  test('High: truncated stays true when the caller cut the output first (bug: a caller that already cut its output losing the flag)', async () => {
     const id = await begin();
     const finished = await finishCommand(id, { exitCode: 0, output: 'short', truncated: true });
     if (!finished.ok) throw finished.error;
     expect(await stored(id)).toMatchObject({ output: 'short', truncated: true });
   });
 
-  // Bug caught: the cap applied to the text as the command wrote it, so a scrub that makes the text
-  // longer (an 8-character value becomes `[secret: <name>]`) pushes a text that fit past 256 KiB,
-  // which the table refuses and the result of a command that ran is lost. High tier (data integrity).
-  test('the cap applies to the scrubbed text', async () => {
+  test('High: the cap applies to the scrubbed text (bug: the cap applied to the text as the command wrote it, so a scrub that makes the text longer (an 8-character value becomes `[secret: <name>]`) pushes a text that fit past 256 KiB, which the table refuses and the result of a command that ran is lost)', async () => {
     const projectId = await harness.newProject(owner, 'cap');
     const shortValue = crypto.randomUUID().slice(0, 8);
     const saved = await harness.api(owner, 'POST', '/api/v1/secrets', {
@@ -372,17 +347,14 @@ describe('the 256 KiB cap', () => {
     expect(row.output).not.toContain(shortValue);
   });
 
-  // Bug caught: the cut helper keeping a half character.
-  test('capUtf8Bytes never splits a character', () => {
+  test('High: capUtf8Bytes never splits a character (bug: the cut helper keeping a half character)', () => {
     expect(capUtf8Bytes('aé', 2)).toEqual({ text: 'a', truncated: true });
     expect(capUtf8Bytes('aé', 3)).toEqual({ text: 'aé', truncated: false });
     expect(capUtf8Bytes('😀', 3)).toEqual({ text: '', truncated: true });
     expect(capUtf8Bytes('abc', 0)).toEqual({ text: '', truncated: true });
   });
 
-  // Bug caught: a NUL in the output (a binary file's) making the insert fail, which loses the
-  // result of a command that ran.
-  test('a NUL character is stored as U+FFFD', async () => {
+  test("High: a NUL character is stored as U+FFFD (bug: a NUL in the output (a binary file's) making the insert fail, which loses the result of a command that ran)", async () => {
     const id = await begin();
     const finished = await finishCommand(id, { exitCode: 0, output: 'a\u0000b' });
     if (!finished.ok) throw finished.error;
@@ -391,16 +363,13 @@ describe('the 256 KiB cap', () => {
 });
 
 describe('a row that ended never changes', () => {
-  // Bug caught: a late or repeated result overwriting the first one in an audit trail, whichever
-  // way the row ended (done, failed, or interrupted by a restart whose command then reports in).
-  // High tier (data integrity).
   const ENDINGS: Array<{ ended: 'done' | 'failed' | 'interrupted'; output: string | null }> = [
     { ended: 'done', output: 'first' },
     { ended: 'failed', output: 'first error' },
     { ended: 'interrupted', output: null },
   ];
   for (const { ended, output } of ENDINGS) {
-    test(`a row ${ended} is refused a later finish and a later fail`, async () => {
+    test(`High: a row ${ended} is refused a later finish and a later fail (bug: a late or repeated result overwriting the first one in an audit trail, whichever way the row ended (done, failed, or interrupted by a restart whose command then reports in))`, async () => {
       const id = await begin();
       if (ended === 'done') await finishCommand(id, { exitCode: 0, output: 'first' });
       else if (ended === 'failed') await failCommand(id, 'first error');
@@ -418,25 +387,19 @@ describe('a row that ended never changes', () => {
     });
   }
 
-  // Bug caught: a result for a command nobody begun being accepted.
-  test('a finish of a missing id is notFound', async () => {
+  test('High: a finish of a missing id is notFound (bug: a result for a command nobody begun being accepted)', async () => {
     const missing = await finishCommand(2_000_000_000, { exitCode: 0, output: 'x' });
     expect(missing.ok ? null : missing.error.kind).toBe('notFound');
   });
 
-  // Bug caught: a detached run's result being refused after the hub restarted, so the result of a
-  // command that did run is never recorded.
-  test('a detachedPending row can still be finished', async () => {
+  test("High: a detachedPending row can still be finished (bug: a detached run's result being refused after the hub restarted, so the result of a command that did run is never recorded)", async () => {
     const id = await begin({ detached: true, jobId: crypto.randomUUID() });
     expect((await stored(id)).status).toBe('detachedPending');
     expect((await finishCommand(id, { exitCode: 0, output: 'late' })).ok).toBe(true);
     expect((await stored(id)).status).toBe('done');
   });
 
-  // Bug caught: a detached run logged as running, so a restart marks it interrupted and its result
-  // is never collected; or a detached row nobody can collect (no job id) or a job id on a command
-  // that is not detached; or a pending row the collector does not find.
-  test('a detached command is begun pending with its job id, and found until it ends', async () => {
+  test('High: a detached command is begun pending with its job id, and found until it ends (bug: a detached run logged as running, so a restart marks it interrupted and its result is never collected; or a detached row nobody can collect (no job id) or a job id on a command that is not detached; or a pending row the collector does not find)', async () => {
     const jobId = crypto.randomUUID();
     const id = await begin({ detached: true, jobId });
     expect(await stored(id)).toMatchObject({ status: 'detachedPending' });
@@ -471,9 +434,7 @@ describe('a row that ended never changes', () => {
 });
 
 describe('interruptRunning', () => {
-  // Bug caught: a row left running for ever after a restart, or a restart that closes a detached
-  // run (which goes on without the hub) or rewrites a command that finished.
-  test('marks only running rows interrupted', async () => {
+  test('High: marks only running rows interrupted (bug: a row left running for ever after a restart, or a restart that closes a detached run (which goes on without the hub) or rewrites a command that finished)', async () => {
     const running = await begin();
     const detached = await begin({ detached: true, jobId: crypto.randomUUID() });
     const done = await begin();
@@ -489,9 +450,7 @@ describe('interruptRunning', () => {
 });
 
 describe('begin refuses input the log cannot hold', () => {
-  // Bug caught: a row with the wrong shape for its level (an observe with no probe, an admin
-  // command with no command), which the command then runs under. Nothing is written.
-  test('a row of the wrong shape for its level is refused and nothing is written', async () => {
+  test('High: a row of the wrong shape for its level is refused and nothing is written (bug: a row with the wrong shape for its level (an observe with no probe, an admin command with no command), which the command then runs under. Nothing is written)', async () => {
     const before = await countRows();
     const noProbe = await beginCommand({
       userId: owner,
@@ -522,12 +481,9 @@ describe('begin refuses input the log cannot hold', () => {
     expect(await countRows()).toBe(before);
   });
 
-  // Bug caught: an exit code the INTEGER column cannot hold (or a non-integer) reaching the
-  // database, which answers a generic 'failed' that names nothing and leaves the row running, so the
-  // result of a command that did run is lost. High tier (input validation, data integrity).
   const BAD_EXIT_CODES = [2 ** 31, -(2 ** 31) - 1, 1.5, Number.NaN, Number.POSITIVE_INFINITY];
   for (const exitCode of BAD_EXIT_CODES) {
-    test(`a finish with exit code ${exitCode} is invalid, names exitCode and leaves the row running`, async () => {
+    test(`High: a finish with exit code ${exitCode} is invalid, names exitCode and leaves the row running (bug: an exit code the INTEGER column cannot hold (or a non-integer) reaching the database, which answers a generic 'failed' that names nothing and leaves the row running, so the result of a command that did run is lost)`, async () => {
       const id = await begin();
       const result = await finishCommand(id, { exitCode, output: 'x' });
       expect(result.ok ? null : result.error.kind).toBe('invalid');
@@ -538,16 +494,14 @@ describe('begin refuses input the log cannot hold', () => {
     });
   }
 
-  // Bug caught: an id that is not a positive integer reaching the database as a bind.
-  test('a finish or fail with a bad id is invalid and names id', async () => {
+  test('High: a finish or fail with a bad id is invalid and names id (bug: an id that is not a positive integer reaching the database as a bind)', async () => {
     const finished = await finishCommand(1.5, { exitCode: 0, output: 'x' });
     expect(finished.ok ? [] : finished.error.issues.map((issue) => issue.path)).toEqual(['id']);
     const failed = await failCommand(0, 'x');
     expect(failed.ok ? [] : failed.error.issues.map((issue) => issue.path)).toEqual(['id']);
   });
 
-  // Bug caught: the validation refusing a code the column does hold.
-  test('the 32-bit limits of exitCode are stored as given', async () => {
+  test('High: the 32-bit limits of exitCode are stored as given (bug: the validation refusing a code the column does hold)', async () => {
     const high = await begin();
     expect((await finishCommand(high, { exitCode: 2 ** 31 - 1, output: 'x' })).ok).toBe(true);
     expect((await stored(high)).exitCode).toBe(2 ** 31 - 1);
@@ -556,9 +510,7 @@ describe('begin refuses input the log cannot hold', () => {
     expect((await stored(low)).exitCode).toBe(-(2 ** 31));
   });
 
-  // Bug caught: a database error thrown past the module boundary (an agent id that is not the
-  // user's) instead of answered as a value.
-  test('a refused write is a value, not a throw', async () => {
+  test("High: a refused write is a value, not a throw (bug: a database error thrown past the module boundary (an agent id that is not the user's) instead of answered as a value)", async () => {
     const result = await beginCommand({
       userId: owner,
       sessionId: null,
@@ -597,10 +549,7 @@ describe('a redactor that cannot be loaded', () => {
     }
   };
 
-  // Bug caught: a read that falls back to the stored text (or an empty redactor) when the values
-  // cannot be loaded, showing text not scrubbed with the current values; or a refusal that still
-  // stores or pushes the end of a row. High tier (secrets).
-  test('a list, a detail and the end of a row answer a failure and show nothing', async () => {
+  test('High: a list, a detail and the end of a row answer a failure and show nothing (bug: a read that falls back to the stored text (or an empty redactor) when the values cannot be loaded, showing text not scrubbed with the current values; or a refusal that still stores or pushes the end of a row)', async () => {
     const ended = await begin({ command: 'echo done-marker' });
     await finishCommand(ended, { exitCode: 0, output: 'done-marker' });
     const toEnd = await begin();
@@ -618,9 +567,7 @@ describe('a redactor that cannot be loaded', () => {
     expect(published).toEqual([]);
   });
 
-  // Bug caught: a command logged although the values to scrub it with could not be loaded, which
-  // would store it unscrubbed; the command must not run. High tier (secrets).
-  test('a begin is refused and writes nothing', async () => {
+  test('High: a begin is refused and writes nothing (bug: a command logged although the values to scrub it with could not be loaded, which would store it unscrubbed; the command must not run)', async () => {
     const before = await countRows();
     await withoutSecretsTable(async () => {
       const result = await beginCommand({
@@ -645,10 +592,7 @@ describe('GET /api/v1/host/commands', () => {
   const list = async (user: number, query = ''): Promise<{ status: number; json: any }> =>
     harness.api(user, 'GET', `/api/v1/host/commands${query}`);
 
-  // Bug caught: the log still limited to one user (the first design), so every other user's own
-  // commands are refused; and a row losing the server and grant it names, or still carrying the
-  // dropped adminSessionId. High tier (authz, data integrity).
-  test('any user reads their own log, rows carry serverId and grantId', async () => {
+  test("High: any user reads their own log, rows carry serverId and grantId (bug: the log still limited to one user (the first design), so every other user's own commands are refused; and a row losing the server and grant it names, or still carrying the dropped adminSessionId)", async () => {
     const id = await begin({ userId: other, serverId: others.server, grantId: others.grant });
     const read = await harness.api(other, 'GET', `/api/v1/host/commands/${id}`);
     expect(read.status).toBe(200);
@@ -668,10 +612,7 @@ describe('GET /api/v1/host/commands', () => {
     });
   });
 
-  // Bug caught: another user's commands in the list or the detail (a second user's rows in the
-  // table). High tier (authz, cross-user). Split from the paging test to stay well inside the
-  // suite's 1 second limit under load.
-  test("a user's list and detail never hold another user's row", async () => {
+  test("High: a user's list and detail never hold another user's row (bug: another user's commands in the list or the detail (a second user's rows in the table). Split from the paging test to stay well inside the suite's 1 second limit under load)", async () => {
     const mine = await begin({ command: 'echo mine' });
     await finishCommand(mine, { exitCode: 0, output: 'out mine' });
     const theirs = await begin({ userId: other, command: 'whoami' });
@@ -694,9 +635,7 @@ describe('GET /api/v1/host/commands', () => {
     expect((await harness.api(other, 'GET', `/api/v1/host/commands/${mine}`)).status).toBe(404);
   });
 
-  // Bug caught: a page that repeats or skips a row, or a cursor that is not the last id shown; a
-  // list that carries outputs (a page of them could weigh megabytes).
-  test('pages newest first by the cursor, without outputs', async () => {
+  test('High: pages newest first by the cursor, without outputs (bug: a page that repeats or skips a row, or a cursor that is not the last id shown; a list that carries outputs (a page of them could weigh megabytes))', async () => {
     const ids = [await begin(), await begin(), await begin()];
     const first = await list(owner, '?limit=2');
     expect(first.status).toBe(200);
@@ -707,8 +646,7 @@ describe('GET /api/v1/host/commands', () => {
     expect(second.json.commands[0].id).toBe(ids[0]);
   });
 
-  // Bug caught: an unbounded or malformed page parameter reaching the query.
-  test('refuses a limit past 100 and a malformed cursor with 400', async () => {
+  test('High: refuses a limit past 100 and a malformed cursor with 400 (bug: an unbounded or malformed page parameter reaching the query)', async () => {
     expect((await list(owner, '?limit=101')).status).toBe(400);
     expect((await list(owner, '?before=abc')).status).toBe(400);
   });

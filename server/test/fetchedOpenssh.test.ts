@@ -23,9 +23,7 @@ afterEach(async () => {
 });
 
 describe('downloading a pinned Debian package', () => {
-  // High tier (untrusted input: downloaded bytes are executed). Bug caught: a download whose bytes
-  // do not match the pinned sha256 being written out to be unpacked and run.
-  test('refuses bytes that do not match the pin and leaves nothing in the folder', async () => {
+  test('High: refuses bytes that do not match the pin and leaves nothing in the folder (bug: a download whose bytes do not match the pinned sha256 being written out to be unpacked and run)', async () => {
     const folder = await newDownloadFolder();
     const fetched = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(SWAPPED_BYTES));
     try {

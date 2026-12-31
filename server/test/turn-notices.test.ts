@@ -200,10 +200,7 @@ const step = (
 };
 
 describe('a turn notice', () => {
-  // Medium tier (a turn's events). Bug caught: a request the safety classifier stopped ending as
-  // an ordinary completed turn that tells the session nothing, while the CLI carried on with a
-  // fallback model and rewrote the cache.
-  test('tells the session a safety stop happened and which model it fell back to', async () => {
+  test('Medium: tells the session a safety stop happened and which model it fell back to (bug: a request the safety classifier stopped ending as an ordinary completed turn that tells the session nothing, while the CLI carried on with a fallback model and rewrote the cache)', async () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const events = await turnEvents([
@@ -247,9 +244,7 @@ describe('a turn notice', () => {
     }
   });
 
-  // Medium tier. Bug caught: a turn that quietly ran on another model than the agent asked for,
-  // with the usage and cache numbers shifting and nothing saying why.
-  test('tells the session when the usage names a model other than the one asked for', async () => {
+  test('Medium: tells the session when the usage names a model other than the one asked for (bug: a turn that quietly ran on another model than the agent asked for, with the usage and cache numbers shifting and nothing saying why)', async () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const events = await turnEvents([
@@ -270,10 +265,7 @@ describe('a turn notice', () => {
     }
   });
 
-  // Medium tier. Bug caught: a notice repeated on every turn of a resumed session, because the
-  // result's modelUsage is cumulative and keeps naming a model an earlier turn used, or sent for a
-  // turn that ran on exactly the model it asked for.
-  test('says nothing when this turn ran on the model it asked for', async () => {
+  test("Medium: says nothing when this turn ran on the model it asked for (bug: a notice repeated on every turn of a resumed session, because the result's modelUsage is cumulative and keeps naming a model an earlier turn used, or sent for a turn that ran on exactly the model it asked for)", async () => {
     const events = await turnEvents([
       init(SONNET_5_5),
       result({
@@ -288,10 +280,7 @@ describe('a turn notice', () => {
 });
 
 describe("a run's plan usage windows", () => {
-  // Medium tier (the turn loop's hand-off to planLimits.ts). Bug caught: the rate_limit_event a
-  // subscription run streams on each request never reaching the account, so the top bar's meters
-  // stay empty however much the agents work. The fixture is the event a live haiku run sent.
-  test('the rate_limit_event a turn streams is stored on its account', async () => {
+  test("Medium: the rate_limit_event a turn streams is stored on its account (bug: the rate_limit_event a subscription run streams on each request never reaching the account, so the top bar's meters stay empty however much the agents work. The fixture is the event a live haiku run sent)", async () => {
     const { planLimitsSettled } = await import('../modules/claude/planLimits');
     const { default: Account } = await import('../database/models/Account');
     await turnEvents([
@@ -328,11 +317,7 @@ describe("a run's plan usage windows", () => {
 });
 
 describe("a run's API requests", () => {
-  // Medium tier (a run's records and events). Bug caught: a model step not recorded or recorded
-  // twice, its counts or CLI version not the stream's, a run's requests not compared with the
-  // session's earlier run, or a cache-miss notice per missed request instead of one per run, or
-  // one sent out of order or for a run that read everything.
-  test('records each model step and sends one cache-miss notice for the run', async () => {
+  test("Medium: records each model step and sends one cache-miss notice for the run (bug: a model step not recorded or recorded twice, its counts or CLI version not the stream's, a run's requests not compared with the session's earlier run, or a cache-miss notice per missed request instead of one per run, or one sent out of order or for a run that read everything)", async () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     const { default: SessionRequest } = await import('../database/models/SessionRequest');
     const id = crypto.randomUUID();
@@ -416,11 +401,7 @@ describe("a run's API requests", () => {
     }
   });
 
-  // Medium tier. Bug caught (card #260): a message_start with no model reached
-  // SessionRequest.findOne({ where: { sessionId, model: undefined } }), which Sequelize rejects
-  // ("WHERE parameter model has invalid undefined value"), surfacing as a background error; it
-  // is now rejected at entry with a named error, and the request after it is still recorded.
-  test('rejects a request that starts with no model by name and records the next one', async () => {
+  test('Medium: rejects a request that starts with no model by name and records the next one (bug: a message_start with no model reached SessionRequest.findOne({ where: { sessionId, model: undefined } }), which Sequelize rejects ("WHERE parameter model has invalid undefined value"), surfacing as a background error; it is now rejected at entry with a named error, and the request after it is still recorded (card #260))', async () => {
     const error = spyOn(console, 'error').mockImplementation(() => undefined);
     const { default: SessionRequest } = await import('../database/models/SessionRequest');
     const id = crypto.randomUUID();
@@ -450,13 +431,7 @@ describe('the messages a turn reports delivered', () => {
     state,
   });
 
-  // Medium tier (a turn's events). Bug caught: a message the stopped turn never delivered reported
-  // delivered because the CLI started it after the interrupted result (the next query would then
-  // never be given it); the messages an interrupt carries into the next turn never reported
-  // delivered, or reported twice; or the first message's blocks sent as one string or reordered,
-  // which merges the hub's note into the user's words. And the first message itself never reported,
-  // so a message another agent sent that starts a turn never shows until the turn ends (seen live).
-  test('reports carried messages once when the first message starts, and nothing after a stop', async () => {
+  test("Medium: reports carried messages once when the first message starts, and nothing after a stop (bug: a message the stopped turn never delivered reported delivered because the CLI started it after the interrupted result (the next query would then never be given it); the messages an interrupt carries into the next turn never reported delivered, or reported twice; or the first message's blocks sent as one string or reordered, which merges the hub's note into the user's words. And the first message itself never reported, so a message another agent sent that starts a turn never shows until the turn ends (seen live))", async () => {
     const opening: Array<SDKUserMessage> = [];
     let queuedId = '';
     let turn: Turn | null = null;
@@ -508,60 +483,57 @@ describe('the messages a turn reports delivered', () => {
     }
   });
 
-  // High tier (delivery idempotency: a message must reach the model exactly once). Bug caught: a
-  // message pushed while the turn was ending, which the CLI then ran as its own turn after the
-  // result, was also listed undelivered and sent again, so the model answered it twice and each
-  // hub notice (a change approved, a card moved) woke the agent again in a loop (seen live: one
-  // approval notice delivered up to six times, a paid turn each). A message the CLI never started
-  // is still the hub's to carry.
   test.each([
     { name: 'started after the result', started: [0], carried: [1] },
     { name: 'several, all started after the result', started: [0, 1], carried: [] },
     { name: 'never started, the CLI ends with its input', started: [], carried: [0, 1] },
-  ])('a message pushed as the turn ends is delivered once: $name', async ({ started, carried }) => {
-    const late = ['first late notice', 'second late notice'];
-    const ids: Array<string> = [];
-    let openingId = '';
-    let turn: Turn | null = null;
-    scripted = async function* (prompt) {
-      const first = await prompt.next();
-      if (first.done === true) return;
-      openingId = first.value.uuid ?? '';
-      yield init(SONNET_5_5);
-      yield lifecycle(openingId, 'started');
-      for (const text of late) ids.push(turn?.send(text) ?? '');
-      for (const id of ids) yield lifecycle(id, 'queued');
-      yield result({ modelUsage: { [SONNET_5_5]: used() } });
-      // the hub ends the CLI's input after the result; the CLI runs what it already holds first
-      for (const index of started) {
-        yield lifecycle(ids[index] ?? '', 'started');
-        yield lifecycle(ids[index] ?? '', 'completed');
+  ])(
+    "High: a message pushed as the turn ends is delivered once: $name (bug: a message pushed while the turn was ending, which the CLI then ran as its own turn after the result, was also listed undelivered and sent again, so the model answered it twice and each hub notice (a change approved, a card moved) woke the agent again in a loop (seen live: one approval notice delivered up to six times, a paid turn each). A message the CLI never started is still the hub's to carry)",
+    async ({ started, carried }) => {
+      const late = ['first late notice', 'second late notice'];
+      const ids: Array<string> = [];
+      let openingId = '';
+      let turn: Turn | null = null;
+      scripted = async function* (prompt) {
+        const first = await prompt.next();
+        if (first.done === true) return;
+        openingId = first.value.uuid ?? '';
+        yield init(SONNET_5_5);
+        yield lifecycle(openingId, 'started');
+        for (const text of late) ids.push(turn?.send(text) ?? '');
+        for (const id of ids) yield lifecycle(id, 'queued');
         yield result({ modelUsage: { [SONNET_5_5]: used() } });
+        // the hub ends the CLI's input after the result; the CLI runs what it already holds first
+        for (const index of started) {
+          yield lifecycle(ids[index] ?? '', 'started');
+          yield lifecycle(ids[index] ?? '', 'completed');
+          yield result({ modelUsage: { [SONNET_5_5]: used() } });
+        }
+        while ((await prompt.next()).done !== true) {
+          // drains the channel to its end
+        }
+      };
+      try {
+        const events: Array<SessionEvent> = [];
+        turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
+          emit: (event) => events.push(event),
+        });
+        const ended = await turn.done;
+        expect(ended.undelivered).toEqual(
+          carried.map((index) => ({ id: ids[index] ?? '', text: late[index] ?? '' })),
+        );
+        expect(
+          events.flatMap((event) => (event.type === 'messageDelivered' ? [event.id] : [])),
+        ).toEqual([openingId, ...started.map((index) => ids[index] ?? '')]);
+        expect(events.at(-1)).toMatchObject({
+          type: 'turnEnd',
+          undelivered: carried.map((index) => ids[index]),
+        });
+      } finally {
+        scripted = null;
       }
-      while ((await prompt.next()).done !== true) {
-        // drains the channel to its end
-      }
-    };
-    try {
-      const events: Array<SessionEvent> = [];
-      turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
-        emit: (event) => events.push(event),
-      });
-      const ended = await turn.done;
-      expect(ended.undelivered).toEqual(
-        carried.map((index) => ({ id: ids[index] ?? '', text: late[index] ?? '' })),
-      );
-      expect(
-        events.flatMap((event) => (event.type === 'messageDelivered' ? [event.id] : [])),
-      ).toEqual([openingId, ...started.map((index) => ids[index] ?? '')]);
-      expect(events.at(-1)).toMatchObject({
-        type: 'turnEnd',
-        undelivered: carried.map((index) => ids[index]),
-      });
-    } finally {
-      scripted = null;
-    }
-  });
+    },
+  );
 
   // High tier (the drain after a result is a live turn). Bug caught: Stop dead while the CLI runs a
   // late message after the turn's result (the hub treated the turn as over, so cancel did nothing
@@ -608,9 +580,7 @@ describe('the messages a turn reports delivered', () => {
       return { turn, began };
     };
 
-    // Bug caught (also): the drain's cancelled result ignored, so the turn ended as a normal finish
-    // and what was pending was sent again after the user pressed Stop.
-    test('Stop interrupts the drained turn, which ends cancelled so nothing is sent again', async () => {
+    test("High: Stop interrupts the drained turn, which ends cancelled so nothing is sent again (bug: the drain's cancelled result ignored, so the turn ended as a normal finish and what was pending was sent again after the user pressed Stop)", async () => {
       const events: Array<SessionEvent> = [];
       try {
         const { turn, began } = startDraining(events);
@@ -633,9 +603,7 @@ describe('the messages a turn reports delivered', () => {
       }
     });
 
-    // Bug caught: a stall in the drain ended as a normal finish with no notice, and what was pending
-    // was sent again instead of dropped.
-    test('a stall in the drained turn ends it stalled, with the notice', async () => {
+    test('High: a stall in the drained turn ends it stalled, with the notice (bug: a stall in the drain ended as a normal finish with no notice, and what was pending was sent again instead of dropped)', async () => {
       const { updateHubSettings } = await import('../modules/settings/hubSettings');
       await updateHubSettings({ stallSeconds: 600 });
       const events: Array<SessionEvent> = [];
@@ -677,11 +645,7 @@ describe('the messages a turn reports delivered', () => {
     });
   });
 
-  // Medium tier (a bug seen live). Bug caught: a cancel made while the CLI was still starting (an
-  // interrupt arriving a second after the turn it stops began) sent before the CLI had taken the
-  // turn's first message, where it is lost and the turn runs to its end, instead of being held
-  // until that message starts.
-  test('holds a cancel made before the first message starts until it does', async () => {
+  test("Medium: holds a cancel made before the first message starts until it does (bug: a cancel made while the CLI was still starting (an interrupt arriving a second after the turn it stops began) sent before the CLI had taken the turn's first message, where it is lost and the turn runs to its end, instead of being held until that message starts)", async () => {
     seen.length = 0;
     scripted = async function* (prompt) {
       const first = await prompt.next();
@@ -765,17 +729,7 @@ describe("a turn's tool calls", () => {
     };
   };
 
-  // Medium tier (a turn's events and the transcript route's entries for them). Bug caught: a tool
-  // call or result missing from the live events or from a reloaded transcript; the two disagreeing
-  // on a label, start time, duration, ok or output, so a page that reloads shows other steps than
-  // it showed live; a subagent's calls shown as the session's own; the dispatch result not naming
-  // its child session live or after a reload; a call's whole input sent; a discuss-first call's words missing from its result, live or after a reload, so the page cannot show them as the agent's reply. And the turn's end not
-  // carrying its time and tokens, or counting only the uncached input (a few tokens on a cached
-  // turn) as the input. And an agent's report handed back by wait_for_agents cut at the 2,048
-  // characters any other output is cut to, live or after a reload, so its end never shows. And a
-  // call announced only once its whole input has streamed, so a long dispatch brief leaves the page
-  // showing nothing for the tens of seconds the model spends writing it (seen live).
-  test('sends each call and its result live, and a reload returns the same entries', async () => {
+  test("Medium: sends each call and its result live, and a reload returns the same entries (bug: a tool call or result missing from the live events or from a reloaded transcript; the two disagreeing on a label, start time, duration, ok or output, so a page that reloads shows other steps than it showed live; a subagent's calls shown as the session's own; the dispatch result not naming its child session live or after a reload; a call's whole input sent; a discuss-first call's words missing from its result, live or after a reload, so the page cannot show them as the agent's reply. And the turn's end not carrying its time and tokens, or counting only the uncached input (a few tokens on a cached turn) as the input. And an agent's report handed back by wait_for_agents cut at the 2,048 characters any other output is cut to, live or after a reload, so its end never shows. And a call announced only once its whole input has streamed, so a long dispatch brief leaves the page showing nothing for the tens of seconds the model spends writing it (seen live))", async () => {
     const sessionId = crypto.randomUUID();
     const child = crypto.randomUUID();
     const report = `Session ${child}: finished. Ran 21.2 s, used 19,487 tokens (input 9, output 4,000, cache read 15,000, cache write 478).\nIts closing reply:\n${'The work, at length. '.repeat(200)}\n- [x] done: the last line`;
@@ -960,10 +914,7 @@ describe("a turn's tool calls", () => {
 });
 
 describe("a turn's usage row", () => {
-  // High tier (money). Bug caught: startTurn recording a resumed process's cumulative modelUsage
-  // against the session's latest total instead of the totals the process was handed, so a turn
-  // started before the previous turn's cost-state was stored was recorded whole.
-  test('holds the result share over the transcript the CLI was handed, not the latest total', async () => {
+  test("High: holds the result share over the transcript the CLI was handed, not the latest total (bug: startTurn recording a resumed process's cumulative modelUsage against the session's latest total instead of the totals the process was handed, so a turn started before the previous turn's cost-state was stored was recorded whole)", async () => {
     const { default: Session } = await import('../database/models/Session');
     const { default: Usage } = await import('../database/models/Usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
@@ -1001,10 +952,7 @@ describe("a turn's usage row", () => {
     expect(rows.map((r) => [r.costMicros, r.cacheReadTokens])).toEqual([[8_000, 56_000]]);
   });
 
-  // High tier (money, and the turn's outcome). Bug caught: the late turn the CLI runs after a
-  // turn's result going unrecorded (its spend in no usage row), turnEnd reporting one result's
-  // duration beside another's tokens, and a clean late turn hiding the first turn's error.
-  test('a drained run records a row per result and reports the worst outcome of them all', async () => {
+  test("High: a drained run records a row per result and reports the worst outcome of them all (bug: the late turn the CLI runs after a turn's result going unrecorded (its spend in no usage row), turnEnd reporting one result's duration beside another's tokens, and a clean late turn hiding the first turn's error)", async () => {
     const { default: Session } = await import('../database/models/Session');
     const { default: Usage } = await import('../database/models/Usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
@@ -1087,11 +1035,7 @@ describe("a turn's usage row", () => {
 });
 
 describe("a turn's account", () => {
-  // High tier (money, authz). Bug caught: a session id of another user run (its transcript loaded,
-  // its row rewritten onto this user's account) instead of refused as not found; a resumed session
-  // refused, or still billed to its first account, after its account changed between turns; an
-  // earlier turn's usage moved onto the new account.
-  test("refuses another user's session, and follows the account from one turn to the next", async () => {
+  test("High: refuses another user's session, and follows the account from one turn to the next (bug: a session id of another user run (its transcript loaded, its row rewritten onto this user's account) instead of refused as not found; a resumed session refused, or still billed to its first account, after its account changed between turns; an earlier turn's usage moved onto the new account)", async () => {
     const { default: Session } = await import('../database/models/Session');
     const { default: Usage } = await import('../database/models/Usage');
     const { default: User } = await import('../database/models/User');
@@ -1149,12 +1093,7 @@ describe("a turn's scrubbing", () => {
     await createSecret(userId, { kind: 'git', value: GIT });
   });
 
-  // High tier (secrets). Bug caught: a secret value reaching a client in an answer streamed across
-  // two deltas, in a tool's result, or in the turn's blocks (what a run stores as its reply); the
-  // transcript the CLI mirrors stored with the value; or a row stored before the value was saved
-  // (written straight into sessionMessages, past the scrubbing store) handed back to the CLI with it
-  // on a resume, which only the store's load can catch.
-  test('keeps the user’s secret values out of the events, the blocks and the stored transcript', async () => {
+  test("High: keeps the user’s secret values out of the events, the blocks and the stored transcript (bug: a secret value reaching a client in an answer streamed across two deltas, in a tool's result, or in the turn's blocks (what a run stores as its reply); the transcript the CLI mirrors stored with the value; or a row stored before the value was saved (written straight into sessionMessages, past the scrubbing store) handed back to the CLI with it on a resume, which only the store's load can catch)", async () => {
     const { default: SessionMessage } = await import('../database/models/SessionMessage');
     const { default: Session } = await import('../database/models/Session');
     const { sessionStore } = await import('../modules/claude/sessionStore');
@@ -1236,13 +1175,6 @@ describe("a turn's scrubbing", () => {
     expect(JSON.stringify(stored)).toContain(`use ${MARK}`);
   });
 
-  /*
-   * High tier (secrets). Bug caught, one per row: a value the label's 120-character cut splits, or
-   * the output's 2,048-character cut, shown in part (the part before the cut no longer matches the
-   * value, so scrubbing after the cut misses it), live or on the reload of a row stored before the
-   * value was saved (the reload cuts in SQL first). The visible part checked is the value's first
-   * eight characters, which a cut at the boundary would leave.
-   */
   test.each([
     [
       'a label cut at 120',
@@ -1259,7 +1191,7 @@ describe("a turn's scrubbing", () => {
       `${'b'.repeat(2040)}${MARK}`.slice(0, 2048),
     ],
   ])(
-    '%s is scrubbed before the cut, live and on reload',
+    "High: %s is scrubbed before the cut, live and on reload (bug: a value the label's 120-character cut splits, or the output's 2,048-character cut, shown in part (the part before the cut no longer matches the value, so scrubbing after the cut misses it), live or on the reload of a row stored before the value was saved (the reload cuts in SQL first). The visible part checked is the value's first eight characters, which a cut at the boundary would leave)",
     async (_case, input, output, field, expected) => {
       const { sessionStore } = await import('../modules/claude/sessionStore');
       const { findTranscript } = await import('../modules/sessions/transcript');
@@ -1303,10 +1235,7 @@ describe("a turn's scrubbing", () => {
     },
   );
 
-  // High tier (secrets). Bug caught: a turn whose stream dies mid-block drops the tail its
-  // redaction held back, so the live view loses the end of the answer the transcript keeps; or the
-  // tail sent after the terminal error, where no client reads it.
-  test('a stream that dies mid-block still sends the held tail, before the error', async () => {
+  test('High: a stream that dies mid-block still sends the held tail, before the error (bug: a turn whose stream dies mid-block drops the tail its redaction held back, so the live view loses the end of the answer the transcript keeps; or the tail sent after the terminal error, where no client reads it)', async () => {
     scripted = async function* () {
       yield init(SONNET_5_5);
       yield textStart;
@@ -1332,10 +1261,7 @@ describe("a turn's scrubbing", () => {
     ).toEqual(['the token starts ', 'ghp_scr', 'error']);
   });
 
-  // High tier (secrets). Bug caught: the snapshots a page that subscribes mid-turn is sent (a block
-  // that closed and the one still open) carrying a secret value the live deltas scrubbed, the start
-  // of one the redaction still holds back, or another session's id.
-  test('the block snapshots are scrubbed as the deltas are, and stamped with their session', async () => {
+  test("High: the block snapshots are scrubbed as the deltas are, and stamped with their session (bug: the snapshots a page that subscribes mid-turn is sent (a block that closed and the one still open) carrying a secret value the live deltas scrubbed, the start of one the redaction still holds back, or another session's id)", async () => {
     const gate = Promise.withResolvers<void>();
     const reached = Promise.withResolvers<void>();
     const stop = streamEvent({ type: 'content_block_stop', index: 0 });
@@ -1450,12 +1376,7 @@ describe("a turn's services", () => {
     return id;
   };
 
-  // High tier (a generated password). Bug caught: the service's password, or the connection URL
-  // that holds it, reaching a client in an answer streamed across deltas or in a tool's result, or
-  // stored in the transcript, as written; the password shown under its sealed secret's name rather
-  // than the variable the agent knows it by; the lease not held while the CLI runs, or kept after
-  // the turn's normal end.
-  test('scrubs the URL and the password from the events and the transcript, and ends the lease', async () => {
+  test("High: scrubs the URL and the password from the events and the transcript, and ends the lease (bug: the service's password, or the connection URL that holds it, reaching a client in an answer streamed across deltas or in a tool's result, or stored in the transcript, as written; the password shown under its sealed secret's name rather than the variable the agent knows it by; the lease not held while the CLI runs, or kept after the turn's normal end)", async () => {
     const { default: SessionMessage } = await import('../database/models/SessionMessage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
     const id = await shopSession();
@@ -1559,11 +1480,7 @@ describe("a turn's services", () => {
     };
   };
 
-  // High tier (a Stop before the agent spawns). Bug caught: a Stop while the turn waits for its
-  // database to start doing nothing until the start ends (a minute, ten with an image pull) and the
-  // turn then running or ending as an error rather than stopped; the lease kept after the Stop; the
-  // start abandoned, or left with no idle timer, once nobody waits on it.
-  test('a Stop while its database starts ends the turn stopped at once, and the start goes on', async () => {
+  test('High: a Stop while its database starts ends the turn stopped at once, and the start goes on (bug: a Stop while the turn waits for its database to start doing nothing until the start ends (a minute, ten with an image pull) and the turn then running or ending as an error rather than stopped; the lease kept after the Stop; the start abandoned, or left with no idle timer, once nobody waits on it)', async () => {
     const { serviceInstances } = await import('../modules/services/services');
     const instances = serviceInstances();
     const cold = await coldStart();
@@ -1602,15 +1519,7 @@ describe("a turn's services", () => {
     }
   });
 
-  // High tier (no message lost). Bug caught: an interrupt that stops a turn still waiting for its
-  // database dropping the turn's first message and what was sent into it meanwhile (the model never
-  // received either, and neither is in the transcript), leaving their senders noted for good, or
-  // starting the next turn with the hub's "your step was interrupted" note for a step the model
-  // never saw. Second, textless interrupt of a turn still waiting (one started by the first
-  // interrupt): taken for a bare stop because nothing was sent meanwhile, so its first message is
-  // dropped; or the ids that opening carried for the turn before it left off the next turn, so
-  // their senders are never told the messages were delivered.
-  test('an interrupt before its agent starts, with text or without, carries the first message, what was sent meanwhile and the ids it carried', async () => {
+  test('High: an interrupt before its agent starts, with text or without, carries the first message, what was sent meanwhile and the ids it carried (bug: an interrupt that stops a turn still waiting for its database dropping the turn\'s first message and what was sent into it meanwhile (the model never received either, and neither is in the transcript), leaving their senders noted for good, or starting the next turn with the hub\'s "your step was interrupted" note for a step the model never saw. Second, textless interrupt of a turn still waiting (one started by the first interrupt): taken for a bare stop because nothing was sent meanwhile, so its first message is dropped; or the ids that opening carried for the turn before it left off the next turn, so their senders are never told the messages were delivered)', async () => {
     const turns = await import('../modules/sessions/turns');
     const { startInterrupted } = await import('../modules/sessions/startInterrupted');
     const { takeSender } = await import('../modules/claude/sessionStore');
@@ -1678,11 +1587,7 @@ describe("a turn's services", () => {
     }
   });
 
-  // High tier (no message lost; a turn of a project with no services). Bug caught: a Stop that
-  // lands while a turn with no services reads its secrets (no service wait to end it) seen only
-  // once the CLI has started, so the agent runs a turn the owner stopped; or the turn ending without
-  // handing back its first message and what was sent into it meanwhile.
-  test('a Stop during a no-services turn’s secrets read ends it unopened, its messages handed back', async () => {
+  test('High: a Stop during a no-services turn’s secrets read ends it unopened, its messages handed back (bug: a Stop that lands while a turn with no services reads its secrets (no service wait to end it) seen only once the CLI has started, so the agent runs a turn the owner stopped; or the turn ending without handing back its first message and what was sent into it meanwhile)', async () => {
     let spawned = false;
     onStartup = async () => {
       spawned = true;
@@ -1707,9 +1612,7 @@ describe("a turn's services", () => {
     }
   });
 
-  // High tier (leases). Bug caught: a turn the owner stops keeping its lease, so the instance it
-  // ran on never idles down.
-  test('a turn that is stopped ends its lease', async () => {
+  test('High: a turn that is stopped ends its lease (bug: a turn the owner stops keeping its lease, so the instance it ran on never idles down)', async () => {
     seen.length = 0;
     const during: Array<Array<string>> = [];
     scripted = async function* (prompt) {

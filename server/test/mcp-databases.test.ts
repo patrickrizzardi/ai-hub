@@ -87,9 +87,7 @@ const addDatabase = async (
 };
 
 describe('a database entry', () => {
-  // High tier (secrets). Bug caught: the password in an answer, list, push or log line, kept as
-  // plain text, or shown to the agent's scrubbing as unknown.
-  test('is created, listed, edited and deleted without the password ever coming back', async () => {
+  test("High: is created, listed, edited and deleted without the password ever coming back (bug: the password in an answer, list, push or log line, kept as plain text, or shown to the agent's scrubbing as unknown)", async () => {
     logged = [];
     const user = await adminUser();
     const created = await addDatabase(user, {}, { password: PASSWORD, caPem: null });
@@ -149,9 +147,7 @@ describe('a database entry', () => {
     for (const secretText of [PASSWORD, NEW_PASSWORD]) expect(said).not.toContain(secretText);
   });
 
-  // High tier (data integrity). Bug caught: a Test result left standing after the address it was
-  // about changed.
-  test('clears its last Test when the address changes', async () => {
+  test('High: clears its last Test when the address changes (bug: a Test result left standing after the address it was about changed)', async () => {
     const user = await adminUser();
     const created = await addDatabase(user);
     const tested = v.parse(
@@ -172,9 +168,7 @@ describe('a database entry', () => {
     expect(view(patched.json)).toMatchObject({ testedAt: null, testResult: null });
   });
 
-  // High tier (secrets). Bug caught: a database that cannot be reached or refuses the login
-  // throwing, hanging or echoing the password.
-  test('has a Test that says why a wrong login or a closed port failed, without the password', async () => {
+  test('High: has a Test that says why a wrong login or a closed port failed, without the password (bug: a database that cannot be reached or refuses the login throwing, hanging or echoing the password)', async () => {
     logged = [];
     const user = await adminUser();
     const wrong = await addDatabase(user, {}, { password: PASSWORD });
@@ -194,9 +188,7 @@ describe('a database entry', () => {
     expect(said).not.toContain(PASSWORD);
   });
 
-  // High tier (data integrity). Bug caught: a Redis entry saved with a made-up username when none
-  // was given (the login would then be ACL user "x", not legacy AUTH), or one the view cannot show.
-  test('keeps a Redis entry without a username as none, left out or null, and edits it back', async () => {
+  test('High: keeps a Redis entry without a username as none, left out or null, and edits it back (bug: a Redis entry saved with a made-up username when none was given (the login would then be ACL user "x", not legacy AUTH), or one the view cannot show)', async () => {
     const user = await adminUser();
     const redis = { kind: 'redis', port: 6379, name: null, tls: false };
     const withoutKey = databaseBody({}, redis);
@@ -215,9 +207,6 @@ describe('a database entry', () => {
     expect(view(cleared.json).database?.username).toBeNull();
   });
 
-  // High tier (untrusted input). Bug caught: a host or name that reaches the hub's dial or an ssh
-  // forward operand with a character that changes where it goes, or an entry that mixes a database
-  // with a url, ssh place or key.
   test.each([
     ['a host with a port in it', { host: 'db.internal:5432' }],
     ['a host with a path', { host: 'db.internal/x' }],
@@ -234,12 +223,20 @@ describe('a database entry', () => {
     ['a MySQL login with no username', { kind: 'mysql', username: null }],
     ['a CA that is not a certificate', { caPem: 'hello' }],
     ['a field it does not know', { sslmode: 'disable' }],
-  ])('refuses %s', async (_what, fields) => {
-    const user = await adminUser();
-    const refused = await harness.api(user, 'POST', `${api}/mcp-servers`, databaseBody({}, fields));
-    expect(refused.status).toBe(400);
-    expect(refused.text).not.toContain(PASSWORD);
-  });
+  ])(
+    "High: refuses %s (bug: a host or name that reaches the hub's dial or an ssh forward operand with a character that changes where it goes, or an entry that mixes a database with a url, ssh place or key)",
+    async (_what, fields) => {
+      const user = await adminUser();
+      const refused = await harness.api(
+        user,
+        'POST',
+        `${api}/mcp-servers`,
+        databaseBody({}, fields),
+      );
+      expect(refused.status).toBe(400);
+      expect(refused.text).not.toContain(PASSWORD);
+    },
+  );
 
   test.each([
     ['a url', { url: FAKE_MCP_URL }],
@@ -252,9 +249,7 @@ describe('a database entry', () => {
     expect(refused.status).toBe(400);
   });
 
-  // High tier (data integrity). Bug caught: a database turned into a hosted server (or the
-  // reverse) through PATCH, leaving a sealed password as an API key header.
-  test('is only edited as a database, and a hosted server only as a hosted server', async () => {
+  test('High: is only edited as a database, and a hosted server only as a hosted server (bug: a database turned into a hosted server (or the reverse) through PATCH, leaving a sealed password as an API key header)', async () => {
     const user = await adminUser();
     const database = await addDatabase(user);
     const hosted = view(
@@ -273,9 +268,7 @@ describe('a database entry', () => {
     expect(attempts.map(({ status }) => status)).toEqual([409, 409, 409]);
   });
 
-  // High tier (authorization). Bug caught: one user reading, changing, testing or deleting another's
-  // entry.
-  test("is another user's 404 on every route, and not in their list", async () => {
+  test("High: is another user's 404 on every route, and not in their list (bug: one user reading, changing, testing or deleting another's entry)", async () => {
     const user = await adminUser();
     const other = await harness.newUser();
     const mine = await addDatabase(user);
@@ -290,9 +283,7 @@ describe('a database entry', () => {
     expect((await harness.api(other, 'GET', `${api}/mcp-servers`)).json).toEqual([]);
   });
 
-  // High tier (authorization). Bug caught: a bastion that is another user's SSH server, or one that
-  // does not exist, reaching the connector.
-  test("refuses a bastion that is not the owner's SSH server", async () => {
+  test("High: refuses a bastion that is not the owner's SSH server (bug: a bastion that is another user's SSH server, or one that does not exist, reaching the connector)", async () => {
     const [user, other] = [await adminUser(), await harness.newUser()];
     const theirs = await harness.api(other, 'POST', `${api}/servers`, {
       name: 'theirs',

@@ -140,9 +140,7 @@ const prettierPasses = async (text: string, path: string, options: Options): Pro
   check(text, { ...options, filepath: path });
 
 describe('the files the hub writes', () => {
-  // Bug caught: rule files that fail the project's own `prettier --check` (the VPM Admin Client's CI
-  // failed on a double-quoted description), or formatted by the hub's style instead of the project's.
-  test('a repository whose config has singleQuote: true gets files that pass its check', async () => {
+  test("High: a repository whose config has singleQuote: true gets files that pass its check (bug: rule files that fail the project's own `prettier --check` (the VPM Admin Client's CI failed on a double-quoted description), or formatted by the hub's style instead of the project's)", async () => {
     const config = { singleQuote: true, semi: false };
     const project = await newProject('Configured', { '.prettierrc': JSON.stringify(config) });
     await saveRule(project.id, 'Configured Rule', BODY);
@@ -156,8 +154,7 @@ describe('the files the hub writes', () => {
     expect(text).toContain('| a                 | b   |');
   });
 
-  // Bug caught: a repository with no Prettier config getting files in no style at all.
-  test('a repository with no config gets the hub’s own: single quotes, semicolons', async () => {
+  test('High: a repository with no config gets the hub’s own: single quotes, semicolons (bug: a repository with no Prettier config getting files in no style at all)', async () => {
     const project = await newProject('Unconfigured', {});
     await saveRule(project.id, 'Plain Rule', BODY);
     const text = textOf(await mainFiles(project), '.claude/rules/plain-rule.md');
@@ -167,9 +164,7 @@ describe('the files the hub writes', () => {
     expect(text).toContain(`description: 'Applies: when it''s about the "rules" # here'`);
   });
 
-  // Bug caught: a repository that runs Prettier with no config file (so its check uses Prettier's
-  // defaults, double quotes) getting the hub's single quotes, which fail its own check.
-  test('a repository with no config that lists prettier gets Prettier’s defaults', async () => {
+  test("High: a repository with no config that lists prettier gets Prettier’s defaults (bug: a repository that runs Prettier with no config file (so its check uses Prettier's defaults, double quotes) getting the hub's single quotes, which fail its own check)", async () => {
     const project = await newProject('Defaults', {
       'package.json': JSON.stringify({ devDependencies: { prettier: '^3.0.0' } }),
       '.editorconfig': '[*]\nindent_style = space\n',
@@ -181,9 +176,7 @@ describe('the files the hub writes', () => {
     readsBackAsSaved(text, '.claude/rules/defaults-rule.md');
   });
 
-  // Bug caught: only devDependencies read as "uses Prettier", so a project listing it in
-  // dependencies got the hub's single quotes, which fail its own check.
-  test('prettier listed in dependencies counts as using Prettier', async () => {
+  test('High: prettier listed in dependencies counts as using Prettier (bug: only devDependencies read as "uses Prettier", so a project listing it in dependencies got the hub\'s single quotes, which fail its own check)', async () => {
     const project = await newProject('Runtime dependency', {
       'package.json': JSON.stringify({ dependencies: { prettier: '^3.0.0' } }),
     });
@@ -193,9 +186,7 @@ describe('the files the hub writes', () => {
     expect(text).toContain('const greeting = "hello";\n');
   });
 
-  // Bug caught: a repository that does not use Prettier (Rust, C++, ...) formatted by its
-  // .editorconfig instead of the hub's standard.
-  test('a repository that does not use Prettier gets the hub’s options whatever its .editorconfig says', async () => {
+  test("High: a repository that does not use Prettier gets the hub’s options whatever its .editorconfig says (bug: a repository that does not use Prettier (Rust, C++, ...) formatted by its .editorconfig instead of the hub's standard)", async () => {
     const project = await newProject('No Prettier', {
       '.editorconfig': '[*]\nindent_style = tab\nmax_line_length = 40\nquote_type = double\n',
     });
@@ -205,8 +196,7 @@ describe('the files the hub writes', () => {
     expect(text).toContain("const greeting = 'hello';\n");
   });
 
-  // Bug caught: the hub reformatting a file the project's .prettierignore says it does not format.
-  test('a path in the repository’s .prettierignore is written unformatted', async () => {
+  test("High: a path in the repository’s .prettierignore is written unformatted (bug: the hub reformatting a file the project's .prettierignore says it does not format)", async () => {
     const project = await newProject('Ignored', {
       '.prettierrc': JSON.stringify({ singleQuote: true }),
       '.prettierignore': '.claude/rules/ignored-rule.md\n',
@@ -227,9 +217,7 @@ describe('the files the hub writes', () => {
 });
 
 describe('the sync and formatting', () => {
-  // Bug caught: a formatted file read as a content edit (the hub's rule rewritten to the formatted
-  // body), or the file written back unformatted: a commit or pull request for every rule.
-  test('a rule whose body Prettier reflows is not imported again or rewritten by the next pass', async () => {
+  test("High: a rule whose body Prettier reflows is not imported again or rewritten by the next pass (bug: a formatted file read as a content edit (the hub's rule rewritten to the formatted body), or the file written back unformatted: a commit or pull request for every rule)", async () => {
     const m = await modules();
     const project = await newProject('Quiet', {});
     const ruleId = await saveRule(project.id, 'Quiet Rule', BODY);
@@ -242,9 +230,7 @@ describe('the sync and formatting', () => {
     expect(await m.Task.count({ where: { userId: user, projectId: project.id } })).toBe(0);
   });
 
-  // Bug caught: the VPM Admin Client's hand-fixed file (single-quoted description) read as different
-  // from the rule: a conflict card, or a write back to double quotes.
-  test('a hand-formatted file equals the rule it was imported as, and is left alone', async () => {
+  test("High: a hand-formatted file equals the rule it was imported as, and is left alone (bug: the VPM Admin Client's hand-fixed file (single-quoted description) read as different from the rule: a conflict card, or a write back to double quotes)", async () => {
     const m = await modules();
     const file =
       "---\nname: Env Protocol\ndescription: 'Applies when it''s about env: variables'\n---\n\n## Env\n\n- one\n- two\n";
@@ -268,9 +254,7 @@ describe('the sync and formatting', () => {
     expect(await m.Task.count({ where: { userId: user, projectId: project.id } })).toBe(0);
   });
 
-  // Bug caught: records agreed before the formatting change hold the old text, so the first edit
-  // after the change read as changed on both sides (a conflict card for every synced rule).
-  test('an edit after the formatting change is exported, not a conflict', async () => {
+  test('High: an edit after the formatting change is exported, not a conflict (bug: records agreed before the formatting change hold the old text, so the first edit after the change read as changed on both sides (a conflict card for every synced rule))', async () => {
     const m = await modules();
     const project = await newProject('Legacy', {});
     const ruleId = await saveRule(project.id, 'Legacy Rule', 'Old.');
@@ -302,10 +286,7 @@ describe('the sync and formatting', () => {
 });
 
 describe('a Prettier configuration the hub cannot use', () => {
-  // Bug caught: the owner's fix of an unimportable file, saved before the answer compares files,
-  // answering an error (the comparison threw on a refused Prettier setup) for a fix that was already
-  // imported and whose card was closed.
-  test('the owner’s fix is answered as not published yet, not as an error', async () => {
+  test("High: the owner’s fix is answered as not published yet, not as an error (bug: the owner's fix of an unimportable file, saved before the answer compares files, answering an error (the comparison threw on a refused Prettier setup) for a fix that was already imported and whose card was closed)", async () => {
     const m = await modules();
     const long = `Too long ${'and more words '.repeat(22)}`.trim();
     const path = '.claude/rules/fixme.md';
@@ -334,8 +315,6 @@ describe('a Prettier configuration the hub cannot use', () => {
     expect(await mainTipOf(project)).toBe(tip);
   });
 
-  // Bug caught: the hub running a repository's configuration script, or falling back to its own
-  // style behind the project's back.
   test.each([
     ['a script', 'prettier.config.js', 'export default { singleQuote: true };', 'is a script'],
     [
@@ -345,26 +324,26 @@ describe('a Prettier configuration the hub cannot use', () => {
       'names a shared Prettier configuration',
     ],
     ['unreadable options', '.prettierrc', '{ not json', 'cannot be read'],
-  ])('%s: nothing is written and the owner is told', async (_, configFile, content, said) => {
-    const m = await modules();
-    const project = await newProject('Refused', { [configFile]: content });
-    const tip = await mainTipOf(project);
-    await saveRule(project.id, `Refused ${configFile}`, 'Body.');
-    await m.withProjectLock(project.id, async () => undefined);
-    expect(await mainTipOf(project)).toBe(tip);
-    expect(await m.Task.count({ where: { userId: user, projectId: project.id } })).toBe(0);
-    await refresh(project);
-    expect(await mainTipOf(project)).toBe(tip);
-    const cards = await m.Task.findAll({ where: { userId: user, projectId: project.id } });
-    expect(cards.map((card) => card.title)).toEqual([m.PUBLISH_FAILED_TITLE]);
-    expect(JSON.stringify(cards[0]?.notes)).toContain(said);
-    expect(JSON.stringify(cards[0]?.notes)).toContain(`project ${project.id} (Refused)`);
-  });
+  ])(
+    "High: %s: nothing is written and the owner is told (bug: the hub running a repository's configuration script, or falling back to its own style behind the project's back)",
+    async (_, configFile, content, said) => {
+      const m = await modules();
+      const project = await newProject('Refused', { [configFile]: content });
+      const tip = await mainTipOf(project);
+      await saveRule(project.id, `Refused ${configFile}`, 'Body.');
+      await m.withProjectLock(project.id, async () => undefined);
+      expect(await mainTipOf(project)).toBe(tip);
+      expect(await m.Task.count({ where: { userId: user, projectId: project.id } })).toBe(0);
+      await refresh(project);
+      expect(await mainTipOf(project)).toBe(tip);
+      const cards = await m.Task.findAll({ where: { userId: user, projectId: project.id } });
+      expect(cards.map((card) => card.title)).toEqual([m.PUBLISH_FAILED_TITLE]);
+      expect(JSON.stringify(cards[0]?.notes)).toContain(said);
+      expect(JSON.stringify(cards[0]?.notes)).toContain(`project ${project.id} (Refused)`);
+    },
+  );
 
-  // Bug caught: Prettier's config search walking up out of the scratch copy (a repository with no
-  // config of its own, or getFileInfo's own resolve for the .prettierignore check) and importing a
-  // prettier.config.js or .editorconfig found above it, in the temp folder, inside the hub.
-  test('nothing above the scratch copy is loaded or run', async () => {
+  test("High: nothing above the scratch copy is loaded or run (bug: Prettier's config search walking up out of the scratch copy (a repository with no config of its own, or getFileInfo's own resolve for the .prettierignore check) and importing a prettier.config.js or .editorconfig found above it, in the temp folder, inside the hub)", async () => {
     const { writeFile, readdir } = await import('node:fs/promises');
     const { join } = await import('node:path');
     const planted = await temp.make('planted-');
@@ -397,8 +376,7 @@ describe('a Prettier configuration the hub cannot use', () => {
     }
   });
 
-  // Bug caught: a plugin named by the repository loaded (its code run) or crashing a markdown format.
-  test('plugins are dropped and the rest of the config applies', async () => {
+  test('High: plugins are dropped and the rest of the config applies (bug: a plugin named by the repository loaded (its code run) or crashing a markdown format)', async () => {
     const project = await newProject('Plugins', {
       '.prettierrc': JSON.stringify({
         plugins: ['prettier-plugin-not-installed'],
@@ -411,9 +389,7 @@ describe('a Prettier configuration the hub cannot use', () => {
     expect(text).toContain('const greeting = "hello";');
   });
 
-  // Bug caught: the nearest config not winning (a root config applied to a folder that has its own),
-  // or a package.json "prettier" key ignored.
-  test('the nearest config wins, and a package.json "prettier" key counts', async () => {
+  test('High: the nearest config wins, and a package.json "prettier" key counts (bug: the nearest config not winning (a root config applied to a folder that has its own), or a package.json "prettier" key ignored)', async () => {
     const nearest = await newProject('Nearest', {
       '.prettierrc': JSON.stringify({ singleQuote: true }),
       '.claude/.prettierrc': JSON.stringify({ singleQuote: false }),

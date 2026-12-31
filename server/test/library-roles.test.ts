@@ -86,11 +86,7 @@ const setTokens = async (
 
 // First in the file on purpose: measureMissing measures every row the database holds.
 describe('the "row updated" push', () => {
-  // High tier (data integrity: what a client believes about a row). Bug caught: a count that lands
-  // after a save never reaching the open client, a push sent to one connection only, or to another
-  // user's connections (a leak of row contents), or sent twice for one row, or an agent's prompt
-  // total left stale when the count of a rule it gets lands.
-  test("a measured count reaches every connection of the owner once, and nobody else's", async () => {
+  test("High: a measured count reaches every connection of the owner once, and nobody else's (bug: a count that lands after a save never reaching the open client, a push sent to one connection only, or to another user's connections (a leak of row contents), or sent twice for one row, or an agent's prompt total left stale when the count of a rule it gets lands)", async () => {
     const owner = await h.newUser();
     await h.newAccount(owner);
     const stranger = await h.newUser();
@@ -142,11 +138,7 @@ describe('the "row updated" push', () => {
 });
 
 describe('the roles endpoints', () => {
-  // Medium tier (an endpoint and the error state a caller handles differently). Bug caught: a
-  // duplicate name that differs only in case answering 201 (or 500), a rename that cannot keep a
-  // role's own name, a list in the database's collation order, and a name taken by another user
-  // blocking this one.
-  test('create, list, get, rename and delete, with names unique per user ignoring case', async () => {
+  test("Medium: create, list, get, rename and delete, with names unique per user ignoring case (bug: a duplicate name that differs only in case answering 201 (or 500), a rename that cannot keep a role's own name, a list in the database's collation order, and a name taken by another user blocking this one)", async () => {
     const user = await h.newUser();
     const other = await h.newUser();
     const created = await create(user, 'roles', { name: '  Front   end ' });
@@ -175,10 +167,7 @@ describe('the roles endpoints', () => {
     expect((await h.api(user, 'GET', `/api/v1/roles/${qa.id}`)).status).toBe(404);
   });
 
-  // High tier (authorization). Bug caught: a roles endpoint, a role link or an exclusion that
-  // forgets to scope by user, so user B reads, renames, deletes or links user A's role (an IDOR),
-  // or links user A's rule as an exclusion, silently or as a 500 from the database key.
-  test("user B cannot reach user A's roles, join them, or exclude A's rules", async () => {
+  test("High: user B cannot reach user A's roles, join them, or exclude A's rules (bug: a roles endpoint, a role link or an exclusion that forgets to scope by user, so user B reads, renames, deletes or links user A's role (an IDOR), or links user A's rule as an exclusion, silently or as a 500 from the database key)", async () => {
     const a = await h.newUser();
     const b = await h.newUser();
     const theirs = await role(a, 'Theirs');
@@ -244,10 +233,7 @@ describe('the roles endpoints', () => {
     expect((await h.api(a, 'GET', item)).status).toBe(200);
   });
 
-  // High tier (data integrity). Bug caught: a role delete that leaves the role on an agent, rule or
-  // runbook (a ghost id the client cannot resolve), takes items an agent still gets through another
-  // role, or erases an agent's own exclusions with it.
-  test('deleting a role detaches it everywhere and touches nothing else', async () => {
+  test("High: deleting a role detaches it everywhere and touches nothing else (bug: a role delete that leaves the role on an agent, rule or runbook (a ghost id the client cannot resolve), takes items an agent still gets through another role, or erases an agent's own exclusions with it)", async () => {
     const user = await h.newUser();
     const [r1, r2] = [await role(user, 'One'), await role(user, 'Two')];
     const viaOne = await rule(user, 'Via one', { roleIds: [r1] });
@@ -276,10 +262,7 @@ describe('the roles endpoints', () => {
     expect((await h.api(user, 'GET', `/api/v1/roles/${r1}`)).status).toBe(404);
   });
 
-  // Medium tier (an endpoint's answer the client shows before a destructive step). Bug caught: an
-  // impact that lists items the agent keeps (by hand, or through its other role) or already
-  // excluded, or that counts them in the delta.
-  test('delete-impact lists only what an agent would really stop getting', async () => {
+  test('Medium: delete-impact lists only what an agent would really stop getting (bug: an impact that lists items the agent keeps (by hand, or through its other role) or already excluded, or that counts them in the delta)', async () => {
     const user = await h.newUser();
     const [dev, qa] = [await role(user, 'Dev'), await role(user, 'QA')];
     const onlyDev = await rule(user, 'Only dev', { roleIds: [dev] });
@@ -306,9 +289,7 @@ describe('the roles endpoints', () => {
     expect((await getAgent(user, hit)).roleIds).toEqual([dev, qa]);
   });
 
-  // Medium tier (an endpoint). Bug caught: a join preview that lists agents that already get the
-  // item (by hand, by another role) or exclude it, prices an unsaved item, or writes.
-  test('join-preview lists the agents the role would newly give an item, and prices it', async () => {
+  test('Medium: join-preview lists the agents the role would newly give an item, and prices it (bug: a join preview that lists agents that already get the item (by hand, by another role) or exclude it, prices an unsaved item, or writes)', async () => {
     const user = await h.newUser();
     const [dev, qa] = [await role(user, 'Dev'), await role(user, 'QA')];
     const item = await rule(user, 'Item', { roleIds: [qa], trigger: { by: 'RELEVANCE' } });
@@ -343,12 +324,7 @@ describe('the roles endpoints', () => {
 });
 
 describe('the rules and runbooks an agent gets', () => {
-  // High tier (the rule that decides what an agent is sent). Bug caught: an agent detail whose
-  // groups, flags, also-roles or totals disagree with who actually gets an item: an excluded rule
-  // counted, a rule in two roles counted twice or shown in the wrong group, an unmeasured count
-  // read as zero, or a hand-attached rule hidden. Also the agent list's prompt total against the
-  // GET's: a list that totals the prompt another way than the breakdown does, or per agent.
-  test("the agent's detail groups every item by why it is there, and totals each once", async () => {
+  test("High: the agent's detail groups every item by why it is there, and totals each once (bug: an agent detail whose groups, flags, also-roles or totals disagree with who actually gets an item: an excluded rule counted, a rule in two roles counted twice or shown in the wrong group, an unmeasured count read as zero, or a hand-attached rule hidden. Also the agent list's prompt total against the GET's: a list that totals the prompt another way than the breakdown does, or per agent)", async () => {
     const user = await h.newUser();
     await h.newAccount(user);
     const [qa, dev, ops] = [
@@ -441,9 +417,7 @@ describe('the rules and runbooks an agent gets', () => {
     expect(free).toBeGreaterThan(0);
   });
 
-  // High tier (what an agent is sent). Bug caught: a turn built from the hand-attached items alone,
-  // so a role has no effect on the agent, or that still sends a rule the agent excluded.
-  test('a turn is built from hand-attached items plus what the roles bring, minus exclusions', async () => {
+  test('High: a turn is built from hand-attached items plus what the roles bring, minus exclusions (bug: a turn built from the hand-attached items alone, so a role has no effect on the agent, or that still sends a rule the agent excluded)', async () => {
     const user = await h.newUser();
     const dev = await role(user, 'Dev');
     const viaRole = await rule(user, 'Via role', { roleIds: [dev] });
@@ -465,10 +439,7 @@ describe('the rules and runbooks an agent gets', () => {
     expect(runbooks.map((r) => r.id)).toEqual([book]);
   });
 
-  // High tier (what an agent is sent, read the other way round). Bug caught: a rule's "used by"
-  // list or the list row's agentCount counting only hand attachments, or counting an agent that
-  // excluded the rule, so the panel and the sidebar disagree with what the turn is built from.
-  test('a rule lists the agents that get it, by hand or by role and not excluded, and the count agrees', async () => {
+  test('High: a rule lists the agents that get it, by hand or by role and not excluded, and the count agrees (bug: a rule\'s "used by" list or the list row\'s agentCount counting only hand attachments, or counting an agent that excluded the rule, so the panel and the sidebar disagree with what the turn is built from)', async () => {
     const user = await h.newUser();
     const dev = await role(user, 'Dev');
     const shared = await rule(user, 'Shared', { roleIds: [dev] });
@@ -503,11 +474,7 @@ describe('bulk edit of agents', () => {
   const bulk = async (user: number, agentIds: Array<number>, changes: object, path = 'bulk') =>
     h.api(user, path === 'bulk' ? 'PUT' : 'POST', `/api/v1/agents/${path}`, { agentIds, changes });
 
-  // High tier (data integrity). Bug caught: a review that disagrees with the save, a save that
-  // writes anything for an agent a change does not touch (updatedAt moves), an untick that
-  // detaches a rule a role still brings, a second identical request that changes something, and a
-  // preview that writes.
-  test('review and save apply the same changes, an untick under a role excludes, and a repeat does nothing', async () => {
+  test('High: review and save apply the same changes, an untick under a role excludes, and a repeat does nothing (bug: a review that disagrees with the save, a save that writes anything for an agent a change does not touch (updatedAt moves), an untick that detaches a rule a role still brings, a second identical request that changes something, and a preview that writes)', async () => {
     const user = await h.newUser();
     const qa = await role(user, 'QA');
     const item = await rule(user, 'Item', { roleIds: [qa] });
@@ -575,9 +542,7 @@ describe('bulk edit of agents', () => {
     expect(lift.json.agents[0]).toMatchObject({ ruleIds: [item], excludedRuleIds: [] });
   });
 
-  // High tier (data integrity). Bug caught: a bulk add of a rule an agent already gets through a
-  // role writes a hand link while the review says "No change", so the save does what it never showed.
-  test('adding a rule an agent already gets through a role is reviewed as attached by hand, once', async () => {
+  test('High: adding a rule an agent already gets through a role is reviewed as attached by hand, once (bug: a bulk add of a rule an agent already gets through a role writes a hand link while the review says "No change", so the save does what it never showed)', async () => {
     const user = await h.newUser();
     const qa = await role(user, 'QA');
     const item = await rule(user, 'Item', { roleIds: [qa] });
@@ -606,10 +571,7 @@ describe('bulk edit of agents', () => {
     expect(again.agents[0].changes).toEqual([]);
   });
 
-  // High tier (authorization, data integrity). Bug caught: a bulk request that writes the caller's
-  // own agents before it notices one of the ids is another user's, or that accepts another user's
-  // role, rule, runbook or project id inside the changes.
-  test("another user's agent, role, rule, runbook or project in the request is a 404 and nothing is written", async () => {
+  test("High: another user's agent, role, rule, runbook or project in the request is a 404 and nothing is written (bug: a bulk request that writes the caller's own agents before it notices one of the ids is another user's, or that accepts another user's role, rule, runbook or project id inside the changes)", async () => {
     const a = await h.newUser();
     const b = await h.newUser();
     const theirAgent = await agent(a, 'Theirs');
@@ -637,11 +599,7 @@ describe('bulk edit of agents', () => {
     expect((await getAgent(a, theirAgent)).defaultEffort).toBe('low');
   });
 
-  // High tier (the all-or-nothing transaction, Patrick's decision). Bug caught: a save that applies
-  // the agents before the failing one and leaves them changed, so a failed request is a partly
-  // applied one the user cannot tell from the review. The failure is the database's own: a trigger
-  // refuses the second agent's role link.
-  test('a failure part-way through leaves every agent as it was, and the same request then succeeds', async () => {
+  test("High: a failure part-way through leaves every agent as it was, and the same request then succeeds (bug: a save that applies the agents before the failing one and leaves them changed, so a failed request is a partly applied one the user cannot tell from the review. The failure is the database's own: a trigger refuses the second agent's role link)", async () => {
     const user = await h.newUser();
     const dev = await role(user, 'Dev');
     const first = await agent(user, 'First');
@@ -672,9 +630,7 @@ describe('bulk edit of agents', () => {
     expect((retried.json.agents as Array<Json>).map((a) => a.roleIds)).toEqual([[dev], [dev]]);
   });
 
-  // High tier (untrusted input). Bug caught: a bulk body with no agents, more than 100, or no
-  // change, reaching the transaction.
-  test('refuses no agents, more than 100, and no change', async () => {
+  test('High: refuses no agents, more than 100, and no change (bug: a bulk body with no agents, more than 100, or no change, reaching the transaction)', async () => {
     const user = await h.newUser();
     const mine = await agent(user, 'Mine');
     expect((await bulk(user, [], { defaultEffort: 'high' })).status).toBe(400);
@@ -697,11 +653,7 @@ describe.each(itemKinds)('bulk edit of the roles of %s', (_name, path, make) => 
     h.api(user, suffix === '' ? 'PUT' : 'POST', `/api/v1/${path}/bulk${suffix}`, { ids, roles });
   const table = path;
 
-  // High tier (data integrity). Bug caught: a review that disagrees with the save (wrong agents or
-  // tokens joined), a save that returns anything but the full updated rows, a preview that writes,
-  // a second identical request that changes something, or a changed row never pushed to the
-  // owner's open clients.
-  test('review and save agree, the save returns the full rows and pushes them, and a repeat does nothing', async () => {
+  test("High: review and save agree, the save returns the full rows and pushes them, and a repeat does nothing (bug: a review that disagrees with the save (wrong agents or tokens joined), a save that returns anything but the full updated rows, a preview that writes, a second identical request that changes something, or a changed row never pushed to the owner's open clients)", async () => {
     const user = await h.newUser();
     const [dev, qa] = [await role(user, 'Dev'), await role(user, 'QA')];
     const first = await make(user, 'First', { roleIds: [qa] });
@@ -757,10 +709,7 @@ describe.each(itemKinds)('bulk edit of the roles of %s', (_name, path, make) => 
     expect(after.items.map((entry: Json) => entry.changes)).toEqual([[], []]);
   });
 
-  // High tier (the all-or-nothing transaction, Patrick's decision; authorization). Bug caught: a
-  // save that applies the items before the bad one and leaves them changed, or that accepts
-  // another user's item or role, or a deleted one, inside a request.
-  test('one bad id, in the items or the roles, is a 404 and nothing is written', async () => {
+  test("High: one bad id, in the items or the roles, is a 404 and nothing is written (bug: a save that applies the items before the bad one and leaves them changed, or that accepts another user's item or role, or a deleted one, inside a request)", async () => {
     const a = await h.newUser();
     const b = await h.newUser();
     const theirItem = await make(a, 'Theirs');
@@ -782,10 +731,7 @@ describe.each(itemKinds)('bulk edit of the roles of %s', (_name, path, make) => 
     expect((await h.api(a, 'GET', `/api/v1/${path}/${theirItem}`)).json.roleIds).toEqual([]);
   });
 
-  // High tier (the all-or-nothing transaction). Bug caught: a failure part-way through the writes
-  // leaves the items before it changed, so a failed request is a partly applied one. The failure
-  // is the database's own: a trigger refuses the second item's role link.
-  test('a failure part-way through leaves every item as it was, and the same request then succeeds', async () => {
+  test("High: a failure part-way through leaves every item as it was, and the same request then succeeds (bug: a failure part-way through the writes leaves the items before it changed, so a failed request is a partly applied one. The failure is the database's own: a trigger refuses the second item's role link)", async () => {
     const user = await h.newUser();
     const dev = await role(user, 'Dev');
     const first = await make(user, 'First');
@@ -815,9 +761,7 @@ describe.each(itemKinds)('bulk edit of the roles of %s', (_name, path, make) => 
     expect((retried.json[path] as Array<Json>).map((row) => row.roleIds)).toEqual([[dev], [dev]]);
   });
 
-  // High tier (untrusted input). Bug caught: a body with no items, more than 100, no change, or
-  // the same role on both sides, reaching the transaction.
-  test('refuses no items, more than 100, no change, and a role added and removed at once', async () => {
+  test('High: refuses no items, more than 100, no change, and a role added and removed at once (bug: a body with no items, more than 100, no change, or the same role on both sides, reaching the transaction)', async () => {
     const user = await h.newUser();
     const mine = await make(user, 'Mine');
     expect((await bulk(user, [], { add: [1] })).status).toBe(400);
@@ -845,11 +789,7 @@ describe("an agent's description", () => {
       ...extra,
     });
 
-  // Medium tier (an endpoint and the error a caller handles differently). Bug caught: a description
-  // lost by a save path (an update that leaves it out clearing it, a bulk save overwriting it), kept
-  // untrimmed or across lines (rules and runbooks hold one trimmed line), or missing from the list
-  // and the GET that a client reads it from.
-  test('round-trips through create, update, the list and the GET, as one trimmed line, and a bulk save leaves it', async () => {
+  test('Medium: round-trips through create, update, the list and the GET, as one trimmed line, and a bulk save leaves it (bug: a description lost by a save path (an update that leaves it out clearing it, a bulk save overwriting it), kept untrimmed or across lines (rules and runbooks hold one trimmed line), or missing from the list and the GET that a client reads it from)', async () => {
     const user = await h.newUser();
     const id = await agent(user, 'Described', { description: '  Runs one phase  ' });
     const listed = async (): Promise<Json> =>
@@ -884,9 +824,7 @@ describe("an agent's description", () => {
 });
 
 describe('the tool catalog', () => {
-  // Medium tier (an endpoint). Bug caught: a tool the hub offers missing from the picker or listed
-  // in two groups, or a tool with no label or a label another tool already has.
-  test('lists every tool the hub offers exactly once', async () => {
+  test('Medium: lists every tool the hub offers exactly once (bug: a tool the hub offers missing from the picker or listed in two groups, or a tool with no label or a label another tool already has)', async () => {
     const user = await h.newUser();
     const { alwaysOnHubTools, claudeTools, hubTools, sshFeatureHubTools } =
       await import('../../shared/validation/Claude');
@@ -988,11 +926,6 @@ describe('project rules and runbooks', () => {
     w.agent = await getAgent(w.user, worker);
   });
 
-  // High tier (what a session is sent). Bug caught, one row per kind of session: a project item
-  // reaching a session in another project or in none, missing from its own project's sessions
-  // under any trigger, a global item the agent has attached lost once a session has a project, an
-  // unattached global item reaching a session, or a project item a stray hand link sends into
-  // another project's session.
   const sessions: Array<
     [
       where: string,
@@ -1032,7 +965,7 @@ describe('project rules and runbooks', () => {
     ],
   ];
   test.each(sessions)(
-    'a session %s gets its project’s items, if any, and its agent’s global ones',
+    "High: a session %s gets its project’s items, if any, and its agent’s global ones (bug: a project item reaching a session in another project or in none, missing from its own project's sessions under any trigger, a global item the agent has attached lost once a session has a project, an unattached global item reaching a session, or a project item a stray hand link sends into another project's session)",
     async (_where, project, expected) => {
       const { loadContextRows, loadRelevanceRules } =
         await import('../modules/claude/context/loadContext');
@@ -1050,10 +983,7 @@ describe('project rules and runbooks', () => {
     },
   );
 
-  // High tier (authorization). Bug caught: a rule or runbook created in, or moved to, another
-  // user's project, which would put the creator's text into that user's sessions; or the database
-  // key answering 500 where the ownership check answers 404.
-  test('a rule or runbook cannot be put in another user’s project', async () => {
+  test("High: a rule or runbook cannot be put in another user’s project (bug: a rule or runbook created in, or moved to, another user's project, which would put the creator's text into that user's sessions; or the database key answering 500 where the ownership check answers 404)", async () => {
     const intruder = await h.newUser();
     for (const path of ['rules', 'runbooks']) {
       const body = {
@@ -1077,11 +1007,6 @@ describe('project rules and runbooks', () => {
     expect((await h.api(w.user, 'GET', `/api/v1/rules?projectId=${w.here}`)).json).toHaveLength(3);
   });
 
-  // High tier (data integrity: a project item is never attached). Bug caught, one row per write
-  // path, each with its own check: a project item given roles, attached by hand, excluded, staged
-  // by either bulk edit, or made out of an item an agent still has by hand or excludes, any of which
-  // would leave a link the resolver ignores and the Library page shows as real. Seven cases past the
-  // tripwire because each path is separate code a regression could drop on its own.
   const refusals: Array<
     [what: string, request: () => [method: string, path: string, body: object], message: string]
   > = [
@@ -1137,30 +1062,30 @@ describe('project rules and runbooks', () => {
       'Detach it from them first',
     ],
   ];
-  test.each(refusals)('a project item cannot be %s', async (_what, request, message) => {
-    const [method, path, body] = request();
-    const refused = await h.api(w.user, method, `/api/v1/${path}`, body);
-    expect([refused.status, refused.json.error]).toEqual([409, expect.stringContaining(message)]);
-    // nothing moved: the agent's links and the two global rules are as they were
-    expect(await getAgent(w.user, w.agent.id)).toMatchObject({
-      ruleIds: w.agent.ruleIds,
-      excludedRuleIds: [],
-    });
-    const globals = (await h.api(w.user, 'GET', '/api/v1/rules?projectId=none')).json as Json;
-    expect(globals.map((rule: Json) => rule.name).sort()).toEqual([
-      'Global always',
-      'Global glob',
-      'Global relevance',
-      'Unattached',
-    ]);
-  });
+  test.each(refusals)(
+    'High: a project item cannot be %s (bug: a project item given roles, attached by hand, excluded, staged by either bulk edit, or made out of an item an agent still has by hand or excludes, any of which would leave a link the resolver ignores and the Library page shows as real. Seven cases past the tripwire because each path is separate code a regression could drop on its own)',
+    async (_what, request, message) => {
+      const [method, path, body] = request();
+      const refused = await h.api(w.user, method, `/api/v1/${path}`, body);
+      expect([refused.status, refused.json.error]).toEqual([409, expect.stringContaining(message)]);
+      // nothing moved: the agent's links and the two global rules are as they were
+      expect(await getAgent(w.user, w.agent.id)).toMatchObject({
+        ruleIds: w.agent.ruleIds,
+        excludedRuleIds: [],
+      });
+      const globals = (await h.api(w.user, 'GET', '/api/v1/rules?projectId=none')).json as Json;
+      expect(globals.map((rule: Json) => rule.name).sort()).toEqual([
+        'Global always',
+        'Global glob',
+        'Global relevance',
+        'Unattached',
+      ]);
+    },
+  );
 });
 
 describe('a project rule or runbook over HTTP', () => {
-  // Medium tier (an endpoint). Bug caught: projectId dropped on create or update, an update that
-  // leaves it out clearing it, the list filter returning the wrong items, a project item's
-  // agentCount not counting its project's agents, or a project's delete leaving its items behind.
-  test('is created, listed by project, kept or cleared on update, and deleted with its project', async () => {
+  test("Medium: is created, listed by project, kept or cleared on update, and deleted with its project (bug: projectId dropped on create or update, an update that leaves it out clearing it, the list filter returning the wrong items, a project item's agentCount not counting its project's agents, or a project's delete leaving its items behind)", async () => {
     const user = await h.newUser();
     const project = await h.newProject(user, 'Site');
     await h.newAgent(user, { name: 'Builder', projectIds: [project] });

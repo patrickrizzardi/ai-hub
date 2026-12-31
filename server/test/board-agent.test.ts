@@ -215,10 +215,6 @@ const statusOf = async (id: number): Promise<TaskStatus> => {
 describe('an agent finishing a card', () => {
   type Steps = 'none' | 'open' | 'ticked';
   type Row = [string, TaskStatus, 'agent' | 'owner', Steps, string | undefined, string | 'refused'];
-  // High tier (data integrity of the board's history). Bug caught: a worker ending a card with no
-  // steps and no stated reason, so the board shows work nobody can see was planned; or noSteps
-  // overriding a card that has steps, or binding the owner; or a worker finishing with a step it
-  // never ticked, so the owner's live view of the work shows nothing was done.
   test.each<Row>([
     ['zero steps, no reason: to needsReview', 'needsReview', 'agent', 'none', undefined, 'refused'],
     ['zero steps, no reason: to done', 'done', 'agent', 'none', undefined, 'refused'],
@@ -232,35 +228,37 @@ describe('an agent finishing a card', () => {
     ['one ticked step: noSteps is ignored', 'done', 'agent', 'ticked', 'unused', 'allowed'],
     ['the owner with zero steps', 'done', 'owner', 'none', undefined, 'allowed'],
     ['the owner with an unticked step', 'done', 'owner', 'open', undefined, 'allowed'],
-  ])('%s', async (...[_name, to, who, steps, noSteps, expected]) => {
-    const card = await cardAt('inProgress');
-    if (steps !== 'none') await addStep(card.id, steps === 'ticked');
-    const request = { to, ...(noSteps === undefined ? {} : { noSteps }) };
-    const move = moves.moveTask(
-      w.user,
-      who === 'owner' ? owner : actorOf(w.worker),
-      card.id,
-      request,
-    );
-    if (expected === 'refused') {
-      expect(await attempt(move)).toBe('refused');
-      expect(await statusOf(card.id)).toBe('inProgress');
-      return;
-    }
-    await move;
-    expect(await statusOf(card.id)).toBe(to);
-    const { default: TaskEvent } = await import('../database/models/TaskEvent');
-    const event = await TaskEvent.findOne({ where: { taskId: card.id }, order: [['id', 'DESC']] });
-    expect(event?.note ?? null).toBe(expected === 'allowed' ? null : expected);
-  });
+  ])(
+    "High: %s (bug: a worker ending a card with no steps and no stated reason, so the board shows work nobody can see was planned; or noSteps overriding a card that has steps, or binding the owner; or a worker finishing with a step it never ticked, so the owner's live view of the work shows nothing was done)",
+    async (...[_name, to, who, steps, noSteps, expected]) => {
+      const card = await cardAt('inProgress');
+      if (steps !== 'none') await addStep(card.id, steps === 'ticked');
+      const request = { to, ...(noSteps === undefined ? {} : { noSteps }) };
+      const move = moves.moveTask(
+        w.user,
+        who === 'owner' ? owner : actorOf(w.worker),
+        card.id,
+        request,
+      );
+      if (expected === 'refused') {
+        expect(await attempt(move)).toBe('refused');
+        expect(await statusOf(card.id)).toBe('inProgress');
+        return;
+      }
+      await move;
+      expect(await statusOf(card.id)).toBe(to);
+      const { default: TaskEvent } = await import('../database/models/TaskEvent');
+      const event = await TaskEvent.findOne({
+        where: { taskId: card.id },
+        order: [['id', 'DESC']],
+      });
+      expect(event?.note ?? null).toBe(expected === 'allowed' ? null : expected);
+    },
+  );
 });
 
 describe('an agent finishing a card with unticked steps', () => {
-  // High tier (board history integrity). Bug caught: the refusal not naming each open step, so the
-  // agent cannot tick or skip it; a skip that is not kept in the history, or that ticks the step
-  // (hiding that it was not done); a skip naming a step of another card, a ticked step or no reason
-  // passing; a lead moving a card on from needsReview being held to the worker's gate.
-  test('the refusal lists each open step with its id and text', async () => {
+  test("High: the refusal lists each open step with its id and text (bug: the refusal not naming each open step, so the agent cannot tick or skip it; a skip that is not kept in the history, or that ticks the step (hiding that it was not done); a skip naming a step of another card, a ticked step or no reason passing; a lead moving a card on from needsReview being held to the worker's gate)", async () => {
     const card = await cardAt('inProgress');
     const first = await addStep(card.id, false, 'write the gate');
     const second = await addStep(card.id, false, 'decided: use skippedSteps');
@@ -356,11 +354,6 @@ describe('an agent moving a card', () => {
     | 'queuedGrant'
     | 'blockedGrant'
   >;
-  // Bug caught: a rule that lets an agent move a card it has no claim on (a lead of someone else's
-  // report, a stranger, a grant on a neighbouring status), or refuses one it should (the
-  // assignee's finishing moves, a lead's any-to-any, a grant's move out), or lets queued to
-  // inProgress through move_task, which would start work without accept's checks, or any agent
-  // releasing a card blocked on Patrick (the assignee that blocked it, or its lead).
   test.each<
     [
       string,
@@ -464,21 +457,24 @@ describe('an agent moving a card', () => {
       'onPatrick',
     ],
     // a rest parameter: with one more named parameter than the shorter rows, bun takes it for done
-  ])('%s', async (...[_name, who, from, to, assigned, expected, onPatrick]) => {
-    const card =
-      onPatrick === undefined
-        ? await cardAt(from, assigned ? w.worker : null)
-        : await moves.moveTask(w.user, actorOf(w.worker), (await cardAt('inProgress')).id, {
-            to: 'blocked',
-            reason: 'needs a call',
-            blockedBy: 'owner',
-          });
-    // this table is about who may move, not about steps (the table below)
-    await addStep(card.id, true);
-    const agent = w[who];
-    expect(await attempt(moveBy(agent, card, to))).toBe(expected);
-    expect(await statusOf(card.id)).toBe(expected === 'allowed' ? to : from);
-  });
+  ])(
+    "High: %s (bug: a rule that lets an agent move a card it has no claim on (a lead of someone else's report, a stranger, a grant on a neighbouring status), or refuses one it should (the assignee's finishing moves, a lead's any-to-any, a grant's move out), or lets queued to inProgress through move_task, which would start work without accept's checks, or any agent releasing a card blocked on Patrick (the assignee that blocked it, or its lead))",
+    async (...[_name, who, from, to, assigned, expected, onPatrick]) => {
+      const card =
+        onPatrick === undefined
+          ? await cardAt(from, assigned ? w.worker : null)
+          : await moves.moveTask(w.user, actorOf(w.worker), (await cardAt('inProgress')).id, {
+              to: 'blocked',
+              reason: 'needs a call',
+              blockedBy: 'owner',
+            });
+      // this table is about who may move, not about steps (the table below)
+      await addStep(card.id, true);
+      const agent = w[who];
+      expect(await attempt(moveBy(agent, card, to))).toBe(expected);
+      expect(await statusOf(card.id)).toBe(expected === 'allowed' ? to : from);
+    },
+  );
 });
 
 describe('a card waiting on Patrick', () => {
@@ -489,15 +485,12 @@ describe('a card waiting on Patrick', () => {
       blockedBy: 'owner',
     });
 
-  // Bug caught: a grant on blocked letting its holder release a blockedBy owner card, which only
-  // the owner moves.
-  test('a grant holder on blocked cannot release it', async () => {
+  test('High: a grant holder on blocked cannot release it (bug: a grant on blocked letting its holder release a blockedBy owner card, which only the owner moves)', async () => {
     const blocked = await onPatrick();
     expect(await attempt(moveBy(w.blockedGrant, blocked, 'queued'))).toBe('refused');
   });
 
-  // Bug caught: the owner refused the release of a card waiting on them.
-  test('the owner releases it', async () => {
+  test('High: the owner releases it (bug: the owner refused the release of a card waiting on them)', async () => {
     const blocked = await onPatrick();
     const released = await moves.moveTask(w.user, owner, blocked.id, { to: 'queued' });
     expect(released.status).toBe('queued');
@@ -505,17 +498,14 @@ describe('a card waiting on Patrick', () => {
 });
 
 describe('the dependency gate for an agent', () => {
-  // Bug caught: a lead moving a card into inProgress while its dependency is short, round the
-  // accept the gate used to guard.
-  test('a lead cannot move a card into inProgress while a dependency is short', async () => {
+  test('High: a lead cannot move a card into inProgress while a dependency is short (bug: a lead moving a card into inProgress while its dependency is short, round the accept the gate used to guard)', async () => {
     const dependency = await cardAt('backlog');
     const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
     expect(await attempt(moveBy(w.lead, card, 'inProgress'))).toBe('refused');
     expect(await statusOf(card.id)).toBe('backlog');
   });
 
-  // Bug caught: the gate still refusing once the dependency is done.
-  test('a lead can once the dependency is done', async () => {
+  test('High: a lead can once the dependency is done (bug: the gate still refusing once the dependency is done)', async () => {
     const dependency = await cardAt('backlog');
     const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
     await moves.moveTask(w.user, owner, dependency.id, { to: 'done' });
@@ -524,29 +514,19 @@ describe('the dependency gate for an agent', () => {
 });
 
 describe('accept', () => {
-  // Bug caught: a card started while a dependency is short of the gate.
-  test('accept is refused while a dependency is short', async () => {
+  test('High: accept is refused while a dependency is short (bug: a card started while a dependency is short of the gate)', async () => {
     const dependency = await cardAt('inReview');
     const card = await cardAt('queued', w.worker, { dependsOn: [dependency.id] });
     expect(await attempt(moves.acceptTask(w.user, actorOf(w.worker), card.id))).toBe('refused');
   });
 
-  // Bug caught: a card started by an agent it is not assigned to.
-  test('only the assigned agent accepts: a stranger finds no card, a lead is refused', async () => {
+  test('High: only the assigned agent accepts: a stranger finds no card, a lead is refused (bug: a card started by an agent it is not assigned to)', async () => {
     const card = await cardAt('queued');
     expect(await attempt(moves.acceptTask(w.user, actorOf(w.stranger), card.id))).toBe('notFound');
     expect(await attempt(moves.acceptTask(w.user, actorOf(w.lead), card.id))).toBe('refused');
   });
 
-  // Bug caught: two sessions of one agent both taking a card (the accept's row lock dropped), or the
-  // loser failing with anything but the conflict, or the accepting session not recorded. The test
-  // holds the card's row itself, starts both accepts, and lets go as soon as one of them has reached
-  // the card, so the wait ends however slowly the second accept arrives. An accept that locks the
-  // row is found waiting in its SELECT ... FOR UPDATE; one that reads the card without the lock is
-  // found in its transaction with a plain read of the card, and the test fails on it.
-  // The second accept may overlap the first or arrive after it commits: either way it finds the
-  // card accepted.
-  test('two sessions racing to accept: one wins and is recorded, the other is refused', async () => {
+  test("High: two sessions racing to accept: one wins and is recorded, the other is refused (bug: two sessions of one agent both taking a card (the accept's row lock dropped), or the loser failing with anything but the conflict, or the accepting session not recorded. The test holds the card's row itself, starts both accepts, and lets go as soon as one of them has reached the card, so the wait ends however slowly the second accept arrives. An accept that locks the row is found waiting in its SELECT ... FOR UPDATE; one that reads the card without the lock is found in its transaction with a plain read of the card, and the test fails on it. The second accept may overlap the first or arrive after it commits: either way it finds the card accepted)", async () => {
     const { sequelize } = await import('../database/models');
     const card = await queuedCard();
     const locked = Promise.withResolvers<void>();
@@ -600,9 +580,7 @@ describe('accept', () => {
     ]);
   });
 
-  // Bug caught: the accepting session still recorded after the card leaves inProgress (the
-  // database check would also refuse that).
-  test('the accepting session clears when the card leaves inProgress', async () => {
+  test('High: the accepting session clears when the card leaves inProgress (bug: the accepting session still recorded after the card leaves inProgress (the database check would also refuse that))', async () => {
     const card = await queuedCard();
     await moves.acceptTask(w.user, actorOf(w.worker), card.id);
     await addStep(card.id, true);
@@ -610,17 +588,14 @@ describe('accept', () => {
     expect(done).toMatchObject({ status: 'done', acceptedSessionId: null });
   });
 
-  // Bug caught: an unblock that leaves no session on the card.
-  test('an assignee unblocks a card it blocked itself and holds it again', async () => {
+  test('High: an assignee unblocks a card it blocked itself and holds it again (bug: an unblock that leaves no session on the card)', async () => {
     const own = await cardAt('inProgress');
     await moveBy(w.worker, own, 'blocked');
     const back = await moveBy(w.worker, own, 'inProgress');
     expect(back).toMatchObject({ status: 'inProgress', acceptedSessionId: w.worker.session });
   });
 
-  // Bug caught: an assignee unblocking a card somebody else blocked (the lead, or the hub's
-  // end-of-task gate).
-  test('an assignee cannot unblock a card its lead blocked, the lead can', async () => {
+  test("High: an assignee cannot unblock a card its lead blocked, the lead can (bug: an assignee unblocking a card somebody else blocked (the lead, or the hub's end-of-task gate))", async () => {
     const theirs = await cardAt('inProgress');
     await moves.moveTask(w.user, actorOf(w.lead), theirs.id, { to: 'blocked', reason: 'hold' });
     expect(await attempt(moveBy(w.worker, theirs, 'inProgress'))).toBe('refused');
@@ -631,33 +606,34 @@ describe('accept', () => {
 type Who2 = 'worker' | 'lead' | 'stranger' | 'triage' | 'depends';
 
 describe('an agent editing a card', () => {
-  // Bug caught: an agent that merely sees a card (its dependency, an `all` scope) rewriting it, or
-  // a role the contract names (assignee, lead, creator, grant holder) refused.
   test.each<[string, Who2, boolean]>([
     ['assignee', 'worker', true],
     ['lead', 'lead', true],
     ['creator', 'stranger', true],
     ['grant holder on its status', 'triage', true],
     ['an agent that only sees it as a dependency', 'depends', false],
-  ])('edit by %s: %p', async (_name, who, allowed) => {
-    const edited = await {
-      worker: async () => cardAt('backlog'),
-      lead: async () => cardAt('backlog'),
-      stranger: async () => tasks.createTask(w.user, actorOf(w.stranger), { title: 'made' }),
-      triage: async () => cardAt('backlog', null),
-      depends: async () => cardAt('backlog', null),
-    }[who]();
-    const asker = who === 'depends' ? w.worker : w[who];
-    // the worker's own card depends on it, so the worker sees it without any claim on it
-    if (who === 'depends') await cardAt('backlog', w.worker, { dependsOn: [edited.id] });
-    const result = await attempt(
-      tasks.updateTaskAsAgent(w.user, actorOf(asker), edited.id, {
-        fields: { exitTest: 'proof' },
-        todos: {},
-      }),
-    );
-    expect(result).toBe(allowed ? 'allowed' : 'refused');
-  });
+  ])(
+    'High: edit by %s: %p (bug: an agent that merely sees a card (its dependency, an `all` scope) rewriting it, or a role the contract names (assignee, lead, creator, grant holder) refused)',
+    async (_name, who, allowed) => {
+      const edited = await {
+        worker: async () => cardAt('backlog'),
+        lead: async () => cardAt('backlog'),
+        stranger: async () => tasks.createTask(w.user, actorOf(w.stranger), { title: 'made' }),
+        triage: async () => cardAt('backlog', null),
+        depends: async () => cardAt('backlog', null),
+      }[who]();
+      const asker = who === 'depends' ? w.worker : w[who];
+      // the worker's own card depends on it, so the worker sees it without any claim on it
+      if (who === 'depends') await cardAt('backlog', w.worker, { dependsOn: [edited.id] });
+      const result = await attempt(
+        tasks.updateTaskAsAgent(w.user, actorOf(asker), edited.id, {
+          fields: { exitTest: 'proof' },
+          todos: {},
+        }),
+      );
+      expect(result).toBe(allowed ? 'allowed' : 'refused');
+    },
+  );
 
   // The agent's own edits to a card the owner has since given notes: the version it read, the
   // owner's notes, and the agent that holds the card.
@@ -670,16 +646,14 @@ describe('an agent editing a card', () => {
     return { card, ownerEdit, actor: actorOf(w.worker) };
   };
 
-  // Bug caught: an agent's notes edit going through with no version to check.
-  test('a notes edit without the version it read is refused', async () => {
+  test("High: a notes edit without the version it read is refused (bug: an agent's notes edit going through with no version to check)", async () => {
     const { card, actor } = await ownerNoted();
     await expect(
       tasks.updateTaskAsAgent(w.user, actor, card.id, { fields: { notes: 'mine' }, todos: {} }),
     ).rejects.toMatchObject({ kind: 'invalid' });
   });
 
-  // Bug caught: an agent's notes edit silently overwriting a newer owner edit.
-  test('a notes edit against a stale version conflicts and carries the owner notes', async () => {
+  test("High: a notes edit against a stale version conflicts and carries the owner notes (bug: an agent's notes edit silently overwriting a newer owner edit)", async () => {
     const { card, ownerEdit, actor } = await ownerNoted();
     await expect(
       tasks.updateTaskAsAgent(w.user, actor, card.id, {
@@ -693,8 +667,7 @@ describe('an agent editing a card', () => {
     });
   });
 
-  // Bug caught: other fields refused for want of a version, or an agent's write never published.
-  test('other fields and new steps need no version, bump it, and are published', async () => {
+  test("High: other fields and new steps need no version, bump it, and are published (bug: other fields refused for want of a version, or an agent's write never published)", async () => {
     const { card, ownerEdit, actor } = await ownerNoted();
     published = [];
     const plain = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
@@ -708,9 +681,7 @@ describe('an agent editing a card', () => {
     expect(published.filter((message) => message.kind === 'taskTodo').length).toBeGreaterThan(0);
   });
 
-  // Bug caught: a checklist tick bumping the card's version (and so making the owner's open edit
-  // stale).
-  test('a checklist tick and reorder leave the card version alone', async () => {
+  test("High: a checklist tick and reorder leave the card version alone (bug: a checklist tick bumping the card's version (and so making the owner's open edit stale))", async () => {
     const { card, actor } = await ownerNoted();
     const added = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
       fields: {},
@@ -730,8 +701,7 @@ describe('an agent editing a card', () => {
     expect(published.filter((message) => message.kind === 'task')).toHaveLength(0);
   });
 
-  // Bug caught: a notes edit with the current version refused, or saved without bumping it.
-  test('a notes edit with the current version is saved and published', async () => {
+  test('High: a notes edit with the current version is saved and published (bug: a notes edit with the current version refused, or saved without bumping it)', async () => {
     const card = await cardAt('inProgress');
     published = [];
     const saved = await tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card.id, {
@@ -743,8 +713,7 @@ describe('an agent editing a card', () => {
     expect(published.filter((message) => message.kind === 'task')).toHaveLength(1);
   });
 
-  // Bug caught: a tick of a todo that is not on the card going through.
-  test('a tick of an unknown todo is refused', async () => {
+  test('High: a tick of an unknown todo is refused (bug: a tick of a todo that is not on the card going through)', async () => {
     const card = await cardAt('inProgress');
     await expect(
       tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card.id, {
@@ -757,10 +726,6 @@ describe('an agent editing a card', () => {
 
 describe('assigning and depending', () => {
   type Outcome = 'allowed' | 'refused' | 'notFound';
-  // Bug caught: an agent taking a card by assigning it to itself (as creator or grant holder),
-  // clearing its own card's dependencies to skip the gate, or naming a card it cannot see in
-  // dependsOn to read it; a lead refused the assigning and depending the contract gives it. A card
-  // the agent cannot see answers as a missing one, so a probe learns nothing.
   test.each<[string, () => Promise<Outcome>, Outcome]>([
     [
       'creator reassigns its card to itself',
@@ -867,27 +832,29 @@ describe('assigning and depending', () => {
       },
       'allowed',
     ],
-  ])('%s', async (_name, run, expected) => {
-    expect(await run()).toBe(expected);
-  });
+  ])(
+    "High: %s (bug: an agent taking a card by assigning it to itself (as creator or grant holder), clearing its own card's dependencies to skip the gate, or naming a card it cannot see in dependsOn to read it; a lead refused the assigning and depending the contract gives it. A card the agent cannot see answers as a missing one, so a probe learns nothing)",
+    async (_name, run, expected) => {
+      expect(await run()).toBe(expected);
+    },
+  );
 
-  // Bug caught: create_task as a way round update_task's rule, assigning a card to an agent the
-  // creator does not lead, itself included.
   test.each([
     ['another agent', 'stranger'],
     ['itself', 'worker'],
-  ] as const)('an agent cannot create a card assigned to %s', async (_name, who) => {
-    await expect(
-      tasks.createTask(w.user, actorOf(w.stranger), {
-        title: 'new',
-        assignedAgentId: w[who].id,
-      }),
-    ).rejects.toMatchObject({ kind: 'invalid' });
-  });
+  ] as const)(
+    "High: an agent cannot create a card assigned to %s (bug: create_task as a way round update_task's rule, assigning a card to an agent the creator does not lead, itself included)",
+    async (_name, who) => {
+      await expect(
+        tasks.createTask(w.user, actorOf(w.stranger), {
+          title: 'new',
+          assignedAgentId: w[who].id,
+        }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+    },
+  );
 
-  // Bug caught: the refusal for an unseen dependency differing from a missing one, so an agent
-  // could tell which card ids exist.
-  test('an unseen dependency answers as a missing one', async () => {
+  test('High: an unseen dependency answers as a missing one (bug: the refusal for an unseen dependency differing from a missing one, so an agent could tell which card ids exist)', async () => {
     const unseen = await cardAt('inProgress', w.stranger);
     const card = await cardAt('backlog', w.worker);
     const ask = async (id: number) =>
@@ -918,11 +885,6 @@ describe('a board admin', () => {
     return (await Task.findByPk(id))?.assignedAgentId ?? null;
   };
 
-  // High tier (permissions). Bug caught: the lead-line checks still binding an admin (the exit
-  // check: a card reassigned to another agent plus a dependency edit, by an agent that leads
-  // nobody); or the same calls opening to an agent that is no admin (a grant holder that sees the
-  // card, or a stranger that does not). One row per caller and call; the card is the worker's,
-  // which neither the admin nor the grant holder leads.
   test.each<
     [
       name: string,
@@ -969,24 +931,26 @@ describe('a board admin', () => {
       () => ({ assignedAgentId: w.otherLead.id }),
       'notFound',
     ],
-  ])('%s', async (_name, who, fields, expected) => {
-    const dependency = await cardAt('backlog', w.stranger);
-    const card = await cardAt('backlog', w.worker);
-    const outcome = await attempt(
-      tasks.updateTaskAsAgent(w.user, actorOf(w[who]), card.id, {
-        fields: fields(dependency.id),
-        todos: {},
-      }),
-    );
-    expect(outcome).toBe(expected);
-    if (expected !== 'allowed') {
-      expect(await assigneeOf(card.id)).toBe(w.worker.id);
-      expect(await dependsOnOf(card.id)).toEqual([]);
-    }
-  });
+  ])(
+    "High: %s (bug: the lead-line checks still binding an admin (the exit check: a card reassigned to another agent plus a dependency edit, by an agent that leads nobody); or the same calls opening to an agent that is no admin (a grant holder that sees the card, or a stranger that does not). One row per caller and call; the card is the worker's, which neither the admin nor the grant holder leads)",
+    async (_name, who, fields, expected) => {
+      const dependency = await cardAt('backlog', w.stranger);
+      const card = await cardAt('backlog', w.worker);
+      const outcome = await attempt(
+        tasks.updateTaskAsAgent(w.user, actorOf(w[who]), card.id, {
+          fields: fields(dependency.id),
+          todos: {},
+        }),
+      );
+      expect(outcome).toBe(expected);
+      if (expected !== 'allowed') {
+        expect(await assigneeOf(card.id)).toBe(w.worker.id);
+        expect(await dependsOnOf(card.id)).toEqual([]);
+      }
+    },
+  );
 
-  // Bug caught: the admin's assign power missing on create, where the check runs with no card yet.
-  test('an admin creates a card assigned to any agent, depending on a card it did not make', async () => {
+  test("High: an admin creates a card assigned to any agent, depending on a card it did not make (bug: the admin's assign power missing on create, where the check runs with no card yet)", async () => {
     const dependency = await cardAt('backlog', w.stranger);
     const made = await tasks.createTask(w.user, actorOf(w.admin), {
       title: 'made',
@@ -997,9 +961,7 @@ describe('a board admin', () => {
     expect(await dependsOnOf(made.id)).toEqual([dependency.id]);
   });
 
-  // Bug caught: "any card" without sight, so assertSees refuses the admin's call as "not found", or
-  // the board it reads leaves a card out.
-  test('an admin sees every card', async () => {
+  test('High: an admin sees every card (bug: "any card" without sight, so assertSees refuses the admin\'s call as "not found", or the board it reads leaves a card out)', async () => {
     const unrelated = await cardAt('inProgress', w.stranger);
     const read = await reads.readTaskAs(w.user, w.admin.id, unrelated.id);
     expect(read.task.id).toBe(unrelated.id);
@@ -1008,8 +970,6 @@ describe('a board admin', () => {
     ).toContain(unrelated.id);
   });
 
-  // Bug caught: board admin read as a move power, so an admin starts a card for another agent,
-  // releases one that waits on the owner, or moves a card it leads nothing of.
   test.each<[string, () => Promise<unknown>]>([
     [
       'accept_task on a queued card assigned to someone else',
@@ -1031,9 +991,12 @@ describe('a board admin', () => {
         return moveBy(w.admin, blocked, 'queued');
       },
     ],
-  ])('an admin is refused %s', async (_name, attemptMove) => {
-    expect(await attempt(attemptMove())).toBe('refused');
-  });
+  ])(
+    'High: an admin is refused %s (bug: board admin read as a move power, so an admin starts a card for another agent, releases one that waits on the owner, or moves a card it leads nothing of)',
+    async (_name, attemptMove) => {
+      expect(await attempt(attemptMove())).toBe('refused');
+    },
+  );
 });
 
 describe('reassigning a card that is being worked', () => {
@@ -1060,10 +1023,6 @@ describe('reassigning a card that is being worked', () => {
     return TaskEvent.findOne({ where: { taskId: id }, order: [['id', 'DESC']] });
   };
 
-  // High tier (data integrity of who holds a card). Bug caught: the assignee of an inProgress card
-  // changing while the card stays inProgress, held by the old agent's session, so the old agent can
-  // no longer finish it (it is not the assignee) and the new assignee holds a card it never accepted.
-  // One row per kind of editor: the owner, a lead (of the old assignee, clearing it) and a board admin.
   test.each<[string, (card: TaskView) => Promise<unknown>, 'owner' | 'agent']>([
     [
       'the owner',
@@ -1092,23 +1051,25 @@ describe('reassigning a card that is being worked', () => {
         }),
       'agent',
     ],
-  ])('%s puts the card back in queued, released by its holder', async (_name, edit, actorKind) => {
-    const card = await heldByWorker();
-    await edit(card);
-    const row = await rowOf(card.id);
-    expect(row.status).toBe('queued');
-    expect(row.acceptedSessionId).toBeNull();
-    const event = await lastEvent(card.id);
-    expect([event?.fromStatus, event?.toStatus, event?.actorKind]).toEqual([
-      'inProgress',
-      'queued',
-      actorKind,
-    ]);
-    expect(event?.note).toContain('Reassigned');
-  });
+  ])(
+    "High: %s puts the card back in queued, released by its holder (bug: the assignee of an inProgress card changing while the card stays inProgress, held by the old agent's session, so the old agent can no longer finish it (it is not the assignee) and the new assignee holds a card it never accepted. One row per kind of editor: the owner, a lead (of the old assignee, clearing it) and a board admin)",
+    async (_name, edit, actorKind) => {
+      const card = await heldByWorker();
+      await edit(card);
+      const row = await rowOf(card.id);
+      expect(row.status).toBe('queued');
+      expect(row.acceptedSessionId).toBeNull();
+      const event = await lastEvent(card.id);
+      expect([event?.fromStatus, event?.toStatus, event?.actorKind]).toEqual([
+        'inProgress',
+        'queued',
+        actorKind,
+      ]);
+      expect(event?.note).toContain('Reassigned');
+    },
+  );
 
-  // Bug caught: a requeued card nobody can start, or the old holder still able to finish it.
-  test('the new assignee starts it with accept_task, the old one cannot finish it', async () => {
+  test('High: the new assignee starts it with accept_task, the old one cannot finish it (bug: a requeued card nobody can start, or the old holder still able to finish it)', async () => {
     const card = await heldByWorker();
     await tasks.updateTask(w.user, card.id, {
       version: card.version,
@@ -1125,21 +1086,22 @@ describe('reassigning a card that is being worked', () => {
     ]);
   });
 
-  // Bug caught: a card requeued by an edit that leaves its assignee as it is, or one in any other
-  // status pulled back to queued by a reassign.
   test.each<[string, TaskStatus, boolean]>([
     ['inProgress, same assignee sent again', 'inProgress', true],
     ['blocked', 'blocked', false],
     ['needsReview', 'needsReview', false],
     ['queued', 'queued', false],
-  ])('a %s card keeps its status', async (_name, status, sameAssignee) => {
-    const card = await cardAt(status);
-    await tasks.updateTask(w.user, card.id, {
-      version: card.version,
-      assignedAgentId: sameAssignee ? w.worker.id : w.stranger.id,
-    });
-    expect((await rowOf(card.id)).status).toBe(status);
-  });
+  ])(
+    'High: a %s card keeps its status (bug: a card requeued by an edit that leaves its assignee as it is, or one in any other status pulled back to queued by a reassign)',
+    async (_name, status, sameAssignee) => {
+      const card = await cardAt(status);
+      await tasks.updateTask(w.user, card.id, {
+        version: card.version,
+        assignedAgentId: sameAssignee ? w.worker.id : w.stranger.id,
+      });
+      expect((await rowOf(card.id)).status).toBe(status);
+    },
+  );
 });
 
 describe('what an agent sees', () => {
@@ -1267,9 +1229,6 @@ describe("a plan held for the owner's approval", () => {
     return 'allowed';
   };
 
-  // High tier (permissions). Bug caught: a path into work that skips the hold, so a card starts on
-  // a plan the owner has not approved: the assignee's accept, the owner's own start, a lead's
-  // unblock (queued to blocked, then on into inProgress), a grant holder moving it on to needsReview.
   test.each<[string, (card: number) => Promise<unknown>]>([
     [
       'the assignee accepting it',
@@ -1290,34 +1249,36 @@ describe("a plan held for the owner's approval", () => {
       'a grant holder moving it on',
       async (card) => moveBy(w.queuedGrant, { id: card }, 'needsReview'),
     ],
-  ])('%s is refused while the plan awaits approval', async (_name, start) => {
-    const { card, asks } = await planWith('pending');
-    expect(await refusal(start(card))).toContain(
-      `awaits the owner's approval in their Inbox (card #${asks ?? 0}). Do nothing on this card`,
-    );
-  });
+  ])(
+    "High: %s is refused while the plan awaits approval (bug: a path into work that skips the hold, so a card starts on a plan the owner has not approved: the assignee's accept, the owner's own start, a lead's unblock (queued to blocked, then on into inProgress), a grant holder moving it on to needsReview)",
+    async (_name, start) => {
+      const { card, asks } = await planWith('pending');
+      expect(await refusal(start(card))).toContain(
+        `awaits the owner's approval in their Inbox (card #${asks ?? 0}). Do nothing on this card`,
+      );
+    },
+  );
 
-  // Bug caught: the hold read only on the card's own plan, so a plan carrying a held parent starts;
-  // or an approved parent taken as approving its child, which is gated on its own commit.
   test.each<[string, Approval, Approval, string]>([
     ['an ungated child of a held parent', 'pending', null, 'carries plan #'],
     ['a held child of an approved parent', 'approved', 'pending', 'its plan #'],
-  ])('%s does not start', async (_name, parentState, childState, says) => {
-    const parent = await planWith(parentState);
-    const child = await planWith(childState, parent.plan);
-    const said = await refusal(moves.acceptTask(w.user, actorOf(w.worker), child.card));
-    expect(said).toContain(says);
-    expect(said).toContain("awaits the owner's approval");
-  });
+  ])(
+    "High: %s does not start (bug: the hold read only on the card's own plan, so a plan carrying a held parent starts; or an approved parent taken as approving its child, which is gated on its own commit)",
+    async (_name, parentState, childState, says) => {
+      const parent = await planWith(parentState);
+      const child = await planWith(childState, parent.plan);
+      const said = await refusal(moves.acceptTask(w.user, actorOf(w.worker), child.card));
+      expect(said).toContain(says);
+      expect(said).toContain("awaits the owner's approval");
+    },
+  );
 
-  // Bug caught: the hold applied to plans that are not gated (every plan from before migration 94).
-  test('a plan that is not gated holds nothing', async () => {
+  test('High: a plan that is not gated holds nothing (bug: the hold applied to plans that are not gated (every plan from before migration 94))', async () => {
     const { card } = await planWith(null);
     expect(await refusal(moves.acceptTask(w.user, actorOf(w.worker), card))).toBe('allowed');
   });
 
-  // Bug caught: an agent taking a held card off its plan (planId null) to start it unapproved.
-  test('an agent cannot move a held card off its plan', async () => {
+  test('High: an agent cannot move a held card off its plan (bug: an agent taking a held card off its plan (planId null) to start it unapproved)', async () => {
     const { card } = await planWith('pending');
     const moved = tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card, {
       fields: { planId: null },
@@ -1331,10 +1292,8 @@ describe("a plan held for the owner's approval", () => {
     await Task.update({ status }, { where: { id: card } });
   };
 
-  // High tier (permissions). Bug caught: a card already done when its plan came to hold (re-parented
-  // by the owner) reopened to work, because the hold looked only at moves from before work.
   test.each(['pending', 'rejected'] as const)(
-    'a done card on a %s plan cannot be reopened to work',
+    'High: a done card on a %s plan cannot be reopened to work (bug: a card already done when its plan came to hold (re-parented by the owner) reopened to work, because the hold looked only at moves from before work)',
     async (approval) => {
       const { card } = await planWith(approval);
       await setStatusDirect(card, 'done');
@@ -1345,8 +1304,7 @@ describe("a plan held for the owner's approval", () => {
     },
   );
 
-  // Bug caught: the fix holding approved plans too, which must run without the owner.
-  test('a done card on an approved plan can still be reopened', async () => {
+  test('High: a done card on an approved plan can still be reopened (bug: the fix holding approved plans too, which must run without the owner)', async () => {
     const { card } = await planWith('approved');
     await setStatusDirect(card, 'done');
     expect(await refusal(moves.moveTask(w.user, owner, card, { to: 'inProgress' }))).toBe(
@@ -1368,10 +1326,8 @@ describe("a plan held for the owner's approval", () => {
       }),
     );
 
-  // High tier (permissions). Bug caught: an agent moving a card whose work started onto a held plan,
-  // so a later rejection cancels work the owner never saw on the plan's approval card.
   test.each(['pending', 'rejected'] as const)(
-    'an agent cannot move an inProgress card onto a %s plan',
+    "High: an agent cannot move an inProgress card onto a %s plan (bug: an agent moving a card whose work started onto a held plan, so a later rejection cancels work the owner never saw on the plan's approval card)",
     async (approval) => {
       const { plan } = await planWith(approval);
       const card = await startedCard();
@@ -1380,9 +1336,7 @@ describe("a plan held for the owner's approval", () => {
     },
   );
 
-  // Bug caught: the fix holding approved plans, or a card not yet started (a plan's own cards are
-  // attached while it awaits approval).
-  test('an agent can still move a card onto an approved plan, or a queued card onto a held one', async () => {
+  test("High: an agent can still move a card onto an approved plan, or a queued card onto a held one (bug: the fix holding approved plans, or a card not yet started (a plan's own cards are attached while it awaits approval))", async () => {
     const approved = await planWith('approved');
     expect(await ontoPlan(await startedCard(), approved.plan)).toBe('allowed');
     const held = await planWith('pending');
@@ -1412,11 +1366,8 @@ describe("a board admin and a plan held for the owner's approval", () => {
     return { card: card.id };
   };
 
-  // High tier (permissions). Bug caught: board admin read as a way past the owner's plan approval:
-  // an admin taking a card off a held plan (pending or rejected) to start it unapproved, or starting
-  // a held card assigned to itself.
   test.each(['pending', 'rejected'] as const)(
-    'an admin cannot move a card off a %s plan, nor accept it',
+    "High: an admin cannot move a card off a %s plan, nor accept it (bug: board admin read as a way past the owner's plan approval: an admin taking a card off a held plan (pending or rejected) to start it unapproved, or starting a held card assigned to itself)",
     async (approval) => {
       const { card } = await heldPlan(approval);
       const off = tasks.updateTaskAsAgent(w.user, actorOf(w.admin), card, {
@@ -1534,9 +1485,7 @@ describe('a session sent for a card', () => {
     expect(await attempt(edited)).toBe('refused');
   });
 
-  // Bug caught: a watch the sent-for session may set (it sees the card) never waking it, because the
-  // wake filtered watchers by what their agent sees, not what their session sees.
-  test('the wake sees the card for the session sent for it only', async () => {
+  test('High: the wake sees the card for the session sent for it only (bug: a watch the sent-for session may set (it sees the card) never waking it, because the wake filtered watchers by what their agent sees, not what their session sees)', async () => {
     const { sightsOf } = await import('../modules/board/watches');
     const sights = await sightsOf(w.user, [
       { sessionId: sentSession, agentId: w.stranger.id },

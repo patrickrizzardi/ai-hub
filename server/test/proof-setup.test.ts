@@ -81,10 +81,7 @@ const newDrive = async (): Promise<string> =>
   });
 
 describe('proof setup timing', () => {
-  // Medium tier. Bug caught: a drive's setup read back wrong: coding time counted (only marked
-  // calls count), a failed call dropped, a phase with no call missing instead of recorded as not
-  // measured, or the next drive inheriting the earlier drive's setup (it must read all not measured).
-  test('marked calls become the next drive phases and the rest read not measured', async () => {
+  test("Medium: marked calls become the next drive phases and the rest read not measured (bug: a drive's setup read back wrong: coding time counted (only marked calls count), a failed call dropped, a phase with no call missing instead of recorded as not measured, or the next drive inheriting the earlier drive's setup (it must read all not measured))", async () => {
     const hooks = proofSetupCallbacks(world.session, clock(0, 250, 1000, 1400, 2000, 2100));
     await callMarked(hooks, 'use-migrate-1', 'HUB_PROOF_PHASE=database_migrate bun run migrate');
     await callMarked(

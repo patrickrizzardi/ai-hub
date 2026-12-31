@@ -156,9 +156,6 @@ describe('audience query', () => {
     >;
   }
 
-  // Bug caught (High tier, authorization): a note reaching a session it must not (a private note
-  // read by another agent, a project's note leaking into another project, an archived or expired
-  // note still loaded), or one withheld from a session that must have it.
   const cases: Array<Case> = [
     {
       name: "an agent's own private note is seen by it, and never by another agent",
@@ -243,16 +240,19 @@ describe('audience query', () => {
     },
   ];
 
-  test.each(cases)('$name', async ({ by, note, looks }) => {
-    const created = await createNote(w.user, w[by], note(w));
-    for (const [viewer, project, expected] of looks) {
-      expect([
-        viewer,
-        project,
-        await seen(created.id, w[viewer], project === null ? null : w[project]),
-      ]).toEqual([viewer, project, expected]);
-    }
-  });
+  test.each(cases)(
+    "High: $name (bug: a note reaching a session it must not (a private note read by another agent, a project's note leaking into another project, an archived or expired note still loaded), or one withheld from a session that must have it)",
+    async ({ by, note, looks }) => {
+      const created = await createNote(w.user, w[by], note(w));
+      for (const [viewer, project, expected] of looks) {
+        expect([
+          viewer,
+          project,
+          await seen(created.id, w[viewer], project === null ? null : w[project]),
+        ]).toEqual([viewer, project, expected]);
+      }
+    },
+  );
 
   test('an archived note is seen by no one, and is seen again once restored', async () => {
     const created = await createNote(w.user, w.viewer, { share: 'all' });
@@ -284,10 +284,7 @@ describe('audience query', () => {
 });
 
 describe('budget use', () => {
-  // Bug caught (High tier, economy): the always-on budget counting notes the session does not
-  // load, missing ones it does, counting a RELEVANCE note, applying a project's override to
-  // another project, or reporting use as complete while a header is not measured.
-  test("used tokens are the summed header tokens of the always-on notes a session loads, and a project's override replaces the hub budget for that project only", async () => {
+  test("High: used tokens are the summed header tokens of the always-on notes a session loads, and a project's override replaces the hub budget for that project only (bug: the always-on budget counting notes the session does not load, missing ones it does, counting a RELEVANCE note, applying a project's override to another project, or reporting use as complete while a header is not measured)", async () => {
     const w = await world();
     const alwaysOn = (title: string, extra: object = {}): Promise<Json> =>
       createNote(w.user, w.viewer, { trigger: 'ALWAYS', title, ...extra });
@@ -362,9 +359,7 @@ describe('budget use', () => {
 });
 
 describe('budget overview', () => {
-  // Bug caught (High tier, authorization): the overview listing another user's agents or projects,
-  // or counting their notes toward the caller's agents.
-  test("never returns another user's agents or projects", async () => {
+  test("High: never returns another user's agents or projects (bug: the overview listing another user's agents or projects, or counting their notes toward the caller's agents)", async () => {
     const w = await world();
     const [strangerAgent, strangerProject] = await Promise.all([
       h.newAgent(w.other, { name: 'Stranger agent' }),
@@ -385,9 +380,7 @@ describe('budget overview', () => {
     expect(rows.every((row) => ownAgents.has(row.agentId))).toBe(true);
   });
 
-  // Bug caught (Medium tier, contract): the page's per-agent numbers drifting from the single-pair
-  // route the agent tools' rule is built on, or a (agent, project) pair missing from the answer.
-  test('answers every agent in every project and in none, each as the single-pair route does', async () => {
+  test("Medium: answers every agent in every project and in none, each as the single-pair route does (bug: the page's per-agent numbers drifting from the single-pair route the agent tools' rule is built on, or a (agent, project) pair missing from the answer)", async () => {
     const w = await world();
     await Promise.all([
       createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'Own' }),
@@ -421,10 +414,7 @@ describe('budget overview', () => {
 });
 
 describe('budget overview queries', () => {
-  // Bug caught (Medium tier, load): the overview running a query per (agent, project) pair, so the
-  // Budget tab's one call grows with agents x projects; also the in-memory audience rule drifting
-  // from the audience query for a role-shared note.
-  test('the query count does not grow with agents and projects, and role-shared notes count', async () => {
+  test("Medium: the query count does not grow with agents and projects, and role-shared notes count (bug: the overview running a query per (agent, project) pair, so the Budget tab's one call grows with agents x projects; also the in-memory audience rule drifting from the audience query for a role-shared note)", async () => {
     const { sequelize } = await import('../database/models');
     const w = await world();
     await createNote(w.user, w.peer, {
@@ -468,10 +458,7 @@ describe('budget overview queries', () => {
 });
 
 describe('budget use and the audience query', () => {
-  // Bug caught (High tier, the always-on budget): budgetBulk.ts, the one computation of the use,
-  // applying the audience rule in memory differently from the audience query that loads the notes
-  // (role-shared, global, project, expired, archived, another agent's private note, an override).
-  test('the use of every agent in every project is the audience query’s always-on notes', async () => {
+  test("High: the use of every agent in every project is the audience query’s always-on notes (bug: budgetBulk.ts, the one computation of the use, applying the audience rule in memory differently from the audience query that loads the notes (role-shared, global, project, expired, archived, another agent's private note, an override))", async () => {
     const { findAudienceNotes } = await import('../modules/notes/audience');
     const { noteBudgetUses } = await import('../modules/notes/budgetBulk');
     const w = await world();
@@ -525,9 +512,7 @@ describe('budget use and the audience query', () => {
     }
   });
 
-  // Bug caught (High tier): a project override of 0 (Off) read as "no override" and replaced by the
-  // hub-wide budget.
-  test('an override of 0 is the project’s budget, not the hub-wide one', async () => {
+  test('High: an override of 0 is the project’s budget, not the hub-wide one (bug: a project override of 0 (Off) read as "no override" and replaced by the hub-wide budget)', async () => {
     const w = await world();
     await h.api(w.user, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, { tokens: 0 });
     const res = await h.api(
@@ -540,9 +525,7 @@ describe('budget use and the audience query', () => {
 });
 
 describe('expiry pass', () => {
-  // Bug caught (High tier, data integrity): the pass archiving a note with no or a future expiry,
-  // missing one that is due, or a restored note being archived again at the next pass.
-  test('archives only the notes past their expiry, and the owner can restore one', async () => {
+  test('High: archives only the notes past their expiry, and the owner can restore one (bug: the pass archiving a note with no or a future expiry, missing one that is due, or a restored note being archived again at the next pass)', async () => {
     const w = await world();
     const { archiveExpiredNotes } = await import('../modules/notes/expiry');
     // notes other tests left past their expiry are archived first, so this pass counts its own
@@ -575,9 +558,7 @@ describe('expiry pass', () => {
 });
 
 describe('REST', () => {
-  // Bug caught (High tier, data integrity): an edit made on a copy of a note that has since
-  // changed overwriting the newer text, and a write that does not reach the owner's other clients.
-  test('a stale version is refused naming the conflict, and every write pushes rowUpdated', async () => {
+  test("High: a stale version is refused naming the conflict, and every write pushes rowUpdated (bug: an edit made on a copy of a note that has since changed overwriting the newer text, and a write that does not reach the owner's other clients)", async () => {
     const w = await world();
     const socket = h.connect(w.user);
     await socket.opened;
@@ -626,9 +607,7 @@ describe('REST', () => {
     await socket.close();
   });
 
-  // Bug caught (High tier, data integrity): a check-then-write on the version that lets two edits
-  // of the same version both land, the second silently overwriting the first.
-  test('two simultaneous edits of one version: one lands, the other is a conflict', async () => {
+  test('High: two simultaneous edits of one version: one lands, the other is a conflict (bug: a check-then-write on the version that lets two edits of the same version both land, the second silently overwriting the first)', async () => {
     const w = await world();
     const created = await createNote(w.user, w.viewer);
     const edit = (title: string): Promise<Awaited<ReturnType<Harness['api']>>> =>
@@ -646,9 +625,7 @@ describe('REST', () => {
     expect(stored).toMatchObject({ version: 2, title: landed?.json.title });
   });
 
-  // Bug caught (High tier, authorization): one user reading, editing, archiving, restoring or
-  // listing another user's note (an IDOR), or learning that it exists.
-  test("another user's note answers not found on every route, and is not listed", async () => {
+  test("High: another user's note answers not found on every route, and is not listed (bug: one user reading, editing, archiving, restoring or listing another user's note (an IDOR), or learning that it exists)", async () => {
     const w = await world();
     const mine = await createNote(w.user, w.viewer);
     const path = `/api/v1/notes/${mine.id}`;
@@ -681,9 +658,6 @@ describe('REST', () => {
     });
   });
 
-  // Bug caught (High tier, untrusted input): a note stored with roles that do nothing, shared by
-  // role with a role that is another user's, owned by another user's agent, or in another user's
-  // project, and fields past their limits.
   test.each([
     ['a role share with no role', { share: 'role', roleIds: [] }, 'roleIds'],
     ['roles on a note that is not role-shared', { share: 'all', roleIds: [1] }, 'roleIds'],
@@ -703,12 +677,15 @@ describe('REST', () => {
     ['an expiry in year 0000', { expiresAt: '0000-01-01T00:00:00Z' }, 'expiresAt'],
     // Date would roll 2027-02-29 into March: an expiry stored on a day the owner never wrote
     ['an expiry on a day that does not exist', { expiresAt: '2027-02-29T00:00:00Z' }, 'expiresAt'],
-  ])('is refused as invalid input: %s', async (_name, extra, field) => {
-    const w = await world();
-    const res = await h.api(w.user, 'POST', '/api/v1/notes', noteBody(w.viewer, extra));
-    expect(res.status).toBe(400);
-    expect(res.json.issues.map((issue: Json) => issue.path)).toContain(field);
-  });
+  ])(
+    "High: is refused as invalid input: %s (bug: a note stored with roles that do nothing, shared by role with a role that is another user's, owned by another user's agent, or in another user's project, and fields past their limits)",
+    async (_name, extra, field) => {
+      const w = await world();
+      const res = await h.api(w.user, 'POST', '/api/v1/notes', noteBody(w.viewer, extra));
+      expect(res.status).toBe(400);
+      expect(res.json.issues.map((issue: Json) => issue.path)).toContain(field);
+    },
+  );
 
   test('the limits are inclusive: 80-character title, 300-character read-when, 60,000-character body', async () => {
     const w = await world();
@@ -822,9 +799,7 @@ describe('paging GET /notes', () => {
   const idsOf = (res: { json: Json }): Array<number> =>
     (res.json.notes as Array<{ id: number }>).map((note) => note.id);
 
-  // Bug caught: a page that repeats or skips a note, loses the cursor, or says there is more when
-  // there is not (a last page that still carries nextBefore makes a client loop forever).
-  test('first, next and last page, newest first, with the cursor of the next', async () => {
+  test('Medium: first, next and last page, newest first, with the cursor of the next (bug: a page that repeats or skips a note, loses the cursor, or says there is more when there is not (a last page that still carries nextBefore makes a client loop forever))', async () => {
     const w = await world();
     const ids: Array<number> = [];
     for (let made = 0; made < 5; made += 1) ids.push((await createNote(w.user, w.viewer)).id);
@@ -846,9 +821,7 @@ describe('paging GET /notes', () => {
     expect(idsOf(await get(''))).toEqual(newestFirst);
   });
 
-  // Bug caught: a filter applied before the cursor on one page and after it on another, so a page
-  // skips matching notes or lists notes the filter excludes.
-  test('filters narrow every page, and the cursor pages within them', async () => {
+  test('Medium: filters narrow every page, and the cursor pages within them (bug: a filter applied before the cursor on one page and after it on another, so a page skips matching notes or lists notes the filter excludes)', async () => {
     const w = await world();
     const inProject = { projectIds: [w.p1] };
     const oldest = (await createNote(w.user, w.viewer, inProject)).id as number;
@@ -873,9 +846,7 @@ describe('paging GET /notes', () => {
     expect(idsOf(await get(`agentId=${w.peer}&projectId=none&limit=2`))).toHaveLength(2);
   });
 
-  // Bug caught (High tier, untrusted input): a limit or cursor that is not a whole number in range
-  // reaching the query, or another user's notes listed through a cursor.
-  test("refuses a bad limit or cursor naming the field, and lists only the caller's notes", async () => {
+  test("High: refuses a bad limit or cursor naming the field, and lists only the caller's notes (bug: a limit or cursor that is not a whole number in range reaching the query, or another user's notes listed through a cursor)", async () => {
     const w = await world();
     await createNote(w.user, w.viewer);
     for (const query of ['limit=0', 'limit=201', 'limit=x', 'before=0', 'before=x']) {
@@ -892,10 +863,7 @@ describe('audit fields over REST', () => {
     return (await Note.findByPk(id))?.get({ plain: true });
   };
 
-  // High tier (data integrity). Bugs caught: an owner write that records no editor or the agent as
-  // editor, an owner archive that invents a reason, a restore that keeps the old archive record, and
-  // a note the hub's expiry archived that reads as unarchived-by-anyone.
-  test('the owner is recorded as editor and archiver, a restore clears the archive, expiry is the hub', async () => {
+  test("High: the owner is recorded as editor and archiver, a restore clears the archive, expiry is the hub (bug: an owner write that records no editor or the agent as editor, an owner archive that invents a reason, a restore that keeps the old archive record, and a note the hub's expiry archived that reads as unarchived-by-anyone)", async () => {
     const w = await world();
     const made = await createNote(w.user, w.viewer, { expiresAt: future() });
     expect(made).toMatchObject({
@@ -949,9 +917,7 @@ describe('audit fields over REST', () => {
     });
   });
 
-  // Bug caught: the database accepting an archive record on a live note or a reason over 500
-  // characters, which the module would then have to catch alone.
-  test('the database refuses an archive record on a live note and a reason past 500 characters', async () => {
+  test('High: the database refuses an archive record on a live note and a reason past 500 characters (bug: the database accepting an archive record on a live note or a reason over 500 characters, which the module would then have to catch alone)', async () => {
     const w = await world();
     const made = await createNote(w.user, w.viewer);
     const { default: Note } = await import('../database/models/Note');
@@ -968,9 +934,7 @@ describe('audit fields over REST', () => {
 });
 
 describe('token counts', () => {
-  // Bug caught (High tier, data integrity): a count that is not filled after a save, one that
-  // stays after the text it measured changed, or an edit of the body wiping the header's count.
-  test("the count worker fills a note's counts, an edit nulls only the counts of the text it changed", async () => {
+  test("High: the count worker fills a note's counts, an edit nulls only the counts of the text it changed (bug: a count that is not filled after a save, one that stays after the text it measured changed, or an edit of the body wiping the header's count)", async () => {
     const w = await world();
     const note = await createNote(w.user, w.viewer, {
       title: 'Counted',

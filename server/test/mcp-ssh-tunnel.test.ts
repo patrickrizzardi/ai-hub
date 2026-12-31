@@ -228,10 +228,7 @@ const textOf = (result: unknown): string =>
   JSON.stringify((result as { content: unknown }).content);
 
 describe('a work turn with an MCP server on an SSH server', () => {
-  // High tier (authorization, forwarding). Bug caught: the service's tools missing from the run's
-  // list, a call that does not reach the service, the request reaching it with another Host than
-  // 127.0.0.1:<its port>, or the agent being given a shell or an ssh tool along with them.
-  test('gives the run the service tools and reaches the service through the tunnel', async () => {
+  test("High: gives the run the service tools and reaches the service through the tunnel (bug: the service's tools missing from the run's list, a call that does not reach the service, the request reaching it with another Host than 127.0.0.1:<its port>, or the agent being given a shell or an ssh tool along with them)", async () => {
     const options = await turnOptions('unreal_a');
     let listed: Array<string> = [];
     let placed: unknown = null;
@@ -255,9 +252,7 @@ describe('a work turn with an MCP server on an SSH server', () => {
     expect(new Set(service.hosts)).toEqual(new Set([`127.0.0.1:${service.port}`]));
   });
 
-  // High tier (untrusted input). Bug caught: a megabyte of base64 handed to the model as text, or
-  // the picture dropped, when the service answers an image as JSON text.
-  test('gives the agent a captured image as an image block with no base64 in the text', async () => {
+  test('High: gives the agent a captured image as an image block with no base64 in the text (bug: a megabyte of base64 handed to the model as text, or the picture dropped, when the service answers an image as JSON text)', async () => {
     const options = await turnOptions('unreal_b');
     let captured: Awaited<ReturnType<Client['callTool']>> | null = null;
     asCli('unreal_b', async (client) => {
@@ -275,9 +270,7 @@ describe('a work turn with an MCP server on an SSH server', () => {
     expect(JSON.stringify(text)).not.toContain(PIXEL_PNG);
   });
 
-  // High tier (failure handling). Bug caught: a lost connection (the master killed) or a restarted
-  // service (every session gone, answered 404) failing the call for good instead of coming back.
-  test('comes back after the connection is killed and the service restarts', async () => {
+  test('High: comes back after the connection is killed and the service restarts (bug: a lost connection (the master killed) or a restarted service (every session gone, answered 404) failing the call for good instead of coming back)', async () => {
     const options = await turnOptions('unreal_c');
     let after: unknown = null;
     asCli('unreal_c', async (client) => {
@@ -297,9 +290,7 @@ describe('a work turn with an MCP server on an SSH server', () => {
     ).toHaveLength(1);
   });
 
-  // High tier (failure handling). Bug caught: an unreachable service stopping the turn, or its tools
-  // dropped with no line telling the agent, or one line per attempt.
-  test('runs the turn with one failed line when the service is not listening', async () => {
+  test('High: runs the turn with one failed line when the service is not listening (bug: an unreachable service stopping the turn, or its tools dropped with no line telling the agent, or one line per attempt)', async () => {
     const dead = startLoopbackMcp();
     const closedPort = dead.port;
     await dead.stop();
@@ -314,9 +305,7 @@ describe('a work turn with an MCP server on an SSH server', () => {
     expect(lines[0]).toContain('could not be reached, so you have none of its tools this turn');
   });
 
-  // High tier (authorization). Bug caught: a tunnel opened, or the service reached, with the owner's
-  // SSH switch off.
-  test('refuses with the SSH switch off, opens no connection and sends the service nothing', async () => {
+  test("High: refuses with the SSH switch off, opens no connection and sends the service nothing (bug: a tunnel opened, or the service reached, with the owner's SSH switch off)", async () => {
     const options = await turnOptions('unreal_e');
     const before = service.hosts.length;
     await setSwitch(false);
@@ -334,9 +323,7 @@ describe('a work turn with an MCP server on an SSH server', () => {
     expect(service.hosts.length).toBe(before);
   });
 
-  // High tier (authorization). Bug caught: a key that may not forward (the observe account's, which
-  // has no port forwarding) giving the agent a tunnel anyway, or an unclear failure.
-  test('refuses cleanly through a server whose key may not forward', async () => {
+  test("High: refuses cleanly through a server whose key may not forward (bug: a key that may not forward (the observe account's, which has no port forwarding) giving the agent a tunnel anyway, or an unclear failure)", async () => {
     const observe = await makeSshServer(userId, fixtures.keys.observe, fixtures.users.observe);
     const options = await turnOptions('unreal_f', { serverId: observe.id });
     const before = service.hosts.length;
@@ -352,9 +339,7 @@ describe('a work turn with an MCP server on an SSH server', () => {
 });
 
 describe('the tunnel of an MCP server', () => {
-  // High tier (authorization). Bug caught: the forward reaching a port the owner did not name: the
-  // sshd's key allows 127.0.0.1 only, and the hub asks for the saved port and nothing else.
-  test('reaches only the saved port of the server loopback', async () => {
+  test("High: reaches only the saved port of the server loopback (bug: the forward reaching a port the owner did not name: the sshd's key allows 127.0.0.1 only, and the hub asks for the saved port and nothing else)", async () => {
     const other = startLoopbackMcp();
     try {
       const options = await turnOptions('unreal_g');
@@ -371,10 +356,7 @@ describe('the tunnel of an MCP server', () => {
     }
   });
 
-  // High tier (data integrity: no leftover process or file). Bug caught: a forward, ssh master or
-  // connection folder outliving its MCP server or the hub's connections; an SSH server deleted
-  // while an MCP server runs on it.
-  test('ends with its MCP server and the connections, and its SSH server cannot be deleted while used', async () => {
+  test("High: ends with its MCP server and the connections, and its SSH server cannot be deleted while used (bug: a forward, ssh master or connection folder outliving its MCP server or the hub's connections; an SSH server deleted while an MCP server runs on it)", async () => {
     const { createMcpServer, deleteMcpServer } = await import('../modules/mcp/servers');
     const { deleteServer } = await import('../modules/hostAccess/servers');
     const { closeAllServerConnections } = await import('../modules/hostAccess/serverConnector');

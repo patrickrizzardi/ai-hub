@@ -117,15 +117,7 @@ const reviewedCard = async (
 };
 
 describe('Quality', () => {
-  /*
-   * Two done cards, one passing its first round and one its second, and a third first reviewed in
-   * the range before. Bug caught: first pass read from rounds rather than failed rounds, by round
-   * 2 excluding the second-round pass, the review-to-pass time measured to the last round or to
-   * done rather than the round that passed, a card counted in the range of a later review, the
-   * lens's rounds counting every round rather than those up to its pass, or its tokens read from
-   * the worker.
-   */
-  test('first pass against a second-round pass, per worker and per lens', async () => {
+  test("High: first pass against a second-round pass, per worker and per lens (bug: first pass read from rounds rather than failed rounds, by round 2 excluding the second-round pass, the review-to-pass time measured to the last round or to done rather than the round that passed, a card counted in the range of a later review, the lens's rounds counting every round rather than those up to its pass, or its tokens read from the worker)", async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const reviewer = await h.newAgent(world.userId, { name: 'checker' });
@@ -199,14 +191,7 @@ describe('Quality', () => {
     expect(lens?.perRun).toBeCloseTo(2 / 3, 10);
   });
 
-  /*
-   * One card still in review and one past the review loop, waiting on the owner. Bug caught: a card
-   * not done counted in the first-pass rate's whole (or as a pass), a missing pass time read as 0,
-   * a card waiting on the owner before the loop gave out counted as needing him, or a 'none' run's
-   * reason counted as a finding or the run counted as finished (it reviewed nothing, so it would
-   * dilute findings per run and the share that found something).
-   */
-  test('cards not done yet', async () => {
+  test("High: cards not done yet (bug: a card not done counted in the first-pass rate's whole (or as a pass), a missing pass time read as 0, a card waiting on the owner before the loop gave out counted as needing him, or a 'none' run's reason counted as a finding or the run counted as finished (it reviewed nothing, so it would dilute findings per run and the share that found something))", async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const reviewer = await h.newAgent(world.userId, { name: 'checker' });
@@ -271,11 +256,7 @@ describe('Quality', () => {
     expect([answer.reviewers[0]?.perRun, answer.reviewers[0]?.foundAny]).toEqual([1, 1]);
   });
 
-  /*
-   * Bug caught: a spread over one value that differs from the value (an interpolated percentile, or
-   * an average over the wrong count).
-   */
-  test('a worker with one task', async () => {
+  test('High: a worker with one task (bug: a spread over one value that differs from the value (an interpolated percentile, or an average over the wrong count))', async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const reviewer = await h.newAgent(world.userId, { name: 'checker' });
@@ -298,13 +279,7 @@ describe('Quality', () => {
     expect(row?.workerTokens).toEqual({ total: 700, perTask: { avg: 700, median: 700, p95: 700 } });
   });
 
-  /*
-   * One reviewer raises the same finding twice against one worker's cards and once against
-   * another's; a second reviewer raises it once against the first worker. Bug caught: groups keyed
-   * on the text alone (or without the worker), a single raise shown as recurring, or another
-   * finding's text counted in.
-   */
-  test('a finding recurs per reviewer and worker', async () => {
+  test("High: a finding recurs per reviewer and worker (bug: groups keyed on the text alone (or without the worker), a single raise shown as recurring, or another finding's text counted in)", async () => {
     const world = await newWorld();
     const first = await h.newAgent(world.userId, { name: 'first' });
     const second = await h.newAgent(world.userId, { name: 'second' });
@@ -336,15 +311,7 @@ describe('Quality', () => {
     ]);
   });
 
-  /*
-   * Raises either side of the boundary between the last two weeks, one before the four weeks, and
-   * an approved definition change of the worker after the first raise (with a rejected one and a
-   * rule change beside it). Bug caught: a raise at the boundary counted in the earlier week, the
-   * weeks cut to the range, the history on `week` not reaching back four weeks (or reaching past
-   * them), the change figure's halves swapped, or the marker read from a rejected change or another
-   * kind's.
-   */
-  test('per-week counts across a week boundary, the change and the definition marker', async () => {
+  test("High: per-week counts across a week boundary, the change and the definition marker (bug: a raise at the boundary counted in the earlier week, the weeks cut to the range, the history on `week` not reaching back four weeks (or reaching past them), the change figure's halves swapped, or the marker read from a rejected change or another kind's)", async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const checker = await h.newAgent(world.userId, { name: 'checker' });
@@ -390,12 +357,7 @@ describe('Quality', () => {
     expect(all?.raised.length).toBe(5);
   });
 
-  /*
-   * The card's worker spends 100 tokens of it on the first account and 300 on the second, and a
-   * card no worker spent on. Bug caught: a card counted on the account it was first or last worked
-   * on, on both, or (with no worker usage) on none, or its worker's tokens cut to one account.
-   */
-  test('a card worked on two accounts belongs to the one with most of its tokens', async () => {
+  test("High: a card worked on two accounts belongs to the one with most of its tokens (bug: a card counted on the account it was first or last worked on, on both, or (with no worker usage) on none, or its worker's tokens cut to one account)", async () => {
     const first = await newWorld();
     const second: World = { userId: first.userId, accountId: await h.newAccount(first.userId) };
     const coder = await h.newAgent(first.userId, { name: 'coder' });
@@ -424,14 +386,7 @@ describe('Quality', () => {
     expect([waitSecond.noWorker, waitSecond.workers[0]?.cards]).toEqual([null, 1]);
   });
 
-  /*
-   * The worker's last turn sends the card to review and its usage row, on the second account, is
-   * written a minute after the move, inside the turn's run. Bug caught (shipped): the card's account
-   * and its worker tokens reading the row's instant alone, so the turn that finished the card counts
-   * for no card, the card stays on the first account, and its worker tokens fall short; or the two
-   * using a different rule from the Tasks lens.
-   */
-  test("the turn that sends its card to review counts in the card's account and worker tokens", async () => {
+  test("High: the turn that sends its card to review counts in the card's account and worker tokens (bug: the card's account and its worker tokens reading the row's instant alone, so the turn that finished the card counts for no card, the card stays on the first account, and its worker tokens fall short; or the two using a different rule from the Tasks lens (shipped))", async () => {
     const first = await newWorld();
     const second: World = { userId: first.userId, accountId: await h.newAccount(first.userId) };
     const coder = await h.newAgent(first.userId, { name: 'coder' });
@@ -458,13 +413,7 @@ describe('Quality', () => {
     expect([onFirst.workers.length, onSecond.workers[0]?.workerTokens.total]).toEqual([0, 400]);
   });
 
-  /*
-   * The verifier fails the card, the hub blocks it, and the leader sends it back to inProgress; the
-   * worker's next run spends 300 on it. Bug caught (shipped): the leader counted as the card's worker
-   * because it moved the card into inProgress, and the worker's turns after the send-back missing
-   * from its worker tokens, Quality reading a different holder from the Tasks lens.
-   */
-  test('a leader sending a card back is not its worker, and the worker keeps its turns', async () => {
+  test("High: a leader sending a card back is not its worker, and the worker keeps its turns (bug: the leader counted as the card's worker because it moved the card into inProgress, and the worker's turns after the send-back missing from its worker tokens, Quality reading a different holder from the Tasks lens (shipped))", async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const lead = await h.newAgent(world.userId, { name: 'lead' });
@@ -509,14 +458,7 @@ describe('Quality', () => {
 });
 
 describe('Waiting', () => {
-  /*
-   * Five blocks: ended by the owner's approval, by his rejection, by the lead, by the owner without
-   * a decision (to cancelled), and two still open (one on the owner, one on the lead). Bug caught:
-   * a block put on the owner because he moved the card or because the card is blocked now, an
-   * open block cut short or left out, the waits not ordered longest first (newest first on a tie),
-   * or the history missing.
-   */
-  test('whom a block waited on', async () => {
+  test('High: whom a block waited on (bug: a block put on the owner because he moved the card or because the card is blocked now, an open block cut short or left out, the waits not ordered longest first (newest first on a tie), or the history missing)', async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const worker = await newSession(world, coder);
@@ -587,12 +529,7 @@ describe('Waiting', () => {
     ]);
   });
 
-  /*
-   * One card in progress across the range's start and done inside it, and one queued since a day
-   * ago and still waiting. Bug caught: an interval counted whole rather than cut at the range's
-   * start, an open interval not run to now, or the range before reading this range's part.
-   */
-  test('time in a status is cut to the range', async () => {
+  test("High: time in a status is cut to the range (bug: an interval counted whole rather than cut at the range's start, an open interval not run to now, or the range before reading this range's part)", async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const worker = await newSession(world, coder);
@@ -614,13 +551,7 @@ describe('Waiting', () => {
     });
   });
 
-  /*
-   * A card created nine days ago and done six days ago, read on `week` (seven days), and one done
-   * twice in the range. Bug caught: cycle time measured from the range's start or the card's first
-   * move into the range, a card done twice counted twice in finished, or a done card outside the
-   * last four weeks' edges counted in them.
-   */
-  test('cycle time of a card created before the range', async () => {
+  test("High: cycle time of a card created before the range (bug: cycle time measured from the range's start or the card's first move into the range, a card done twice counted twice in finished, or a done card outside the last four weeks' edges counted in them)", async () => {
     const world = await newWorld();
     const old = await newTask(world, 'old', { status: 'done', createdAt: ago(9 * DAY) });
     await move(world, old, 'backlog', { by: null, at: ago(9 * DAY) });
@@ -641,15 +572,7 @@ describe('Waiting', () => {
     expect(answer.finishedPerWeek.map((week) => week.cards)).toEqual([0, 0, 0, 2]);
   });
 
-  /*
-   * A card through every status, created before the range and done inside it, with a block the
-   * owner's approval ended and one the hub ended, and one card still open. Bug caught: a status left
-   * out of the figures (so the parts fall short of the card's life), time after done counted, the
-   * same stretch counted under two statuses, or an event dropped or merged with its neighbour, which
-   * moves its stretch into the status before it (each status's total is asserted, so the stretch
-   * shows up where it went); and a block put on the wrong party.
-   */
-  test("a card's status times add up to its life inside the range", async () => {
+  test("High: a card's status times add up to its life inside the range (bug: a status left out of the figures (so the parts fall short of the card's life), time after done counted, the same stretch counted under two statuses, or an event dropped or merged with its neighbour, which moves its stretch into the status before it (each status's total is asserted, so the stretch shows up where it went); and a block put on the wrong party)", async () => {
     const world = await newWorld();
     const coder = await h.newAgent(world.userId, { name: 'coder' });
     const worker = await newSession(world, coder);
@@ -708,14 +631,7 @@ describe('Waiting', () => {
   });
 });
 
-/*
- * Another user's cards, card moves, blocks with reasons, verifications with findings, runs, sessions
- * and usage, in the same hours as the caller's own card. Bug caught: a query of Quality or Waiting
- * joining a table without the caller's user, so another user's cards, card titles, block reasons,
- * findings or worker tokens join the caller's (a stranger with no data, as the endpoint tests seed,
- * proves only the 404).
- */
-test("another user's data reaches neither Quality nor Waiting", async () => {
+test("High: another user's data reaches neither Quality nor Waiting (bug: a query of Quality or Waiting joining a table without the caller's user, so another user's cards, card titles, block reasons, findings or worker tokens join the caller's (a stranger with no data, as the endpoint tests seed, proves only the 404))", async () => {
   const world = await newWorld();
   const coder = await h.newAgent(world.userId, { name: 'coder' });
   const reviewer = await h.newAgent(world.userId, { name: 'checker' });
@@ -744,13 +660,8 @@ describe('the endpoints', () => {
   const path = (tab: string, query: Record<string, string>): string =>
     `/api/v1/usage/tabs/${tab}?${new URLSearchParams({ range: 'all', tz: 'UTC', ...query }).toString()}`;
 
-  /*
-   * Medium tier, one per tab. Bug caught: the route not reached or not counting the caller's
-   * default account when the read names none, a bad range answered with anything but a 400 on its
-   * field, or another user's account readable (and told apart from a missing one).
-   */
   for (const tab of ['quality', 'waiting'] as const) {
-    test(`${tab}: the default account, a bad range and another user's account`, async () => {
+    test(`Medium: ${tab}: the default account, a bad range and another user's account (bug: the route not reached or not counting the caller's default account when the read names none, a bad range answered with anything but a 400 on its field, or another user's account readable (and told apart from a missing one))`, async () => {
       const mine = await newWorld();
       const stranger = await newWorld();
       const reviewer = await h.newAgent(mine.userId, { name: 'checker' });

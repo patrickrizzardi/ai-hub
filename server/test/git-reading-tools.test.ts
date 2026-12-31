@@ -167,8 +167,7 @@ const committed = async (
 };
 
 describe('git_log with bodies', () => {
-  // Bug caught: the body field ignored, or a body leaking into the default answer. Tier: Medium.
-  test('bodies true adds each message body, fenced; left out it is the subject lines as before', async () => {
+  test('Medium: bodies true adds each message body, fenced; left out it is the subject lines as before (bug: the body field ignored, or a body leaking into the default answer)', async () => {
     const { session } = await committed(
       'agent/bodies',
       'Fix thing\n\nBecause the old way lost rows.\nSecond line.',
@@ -185,18 +184,14 @@ describe('git_log with bodies', () => {
     );
   });
 
-  // Bug caught: a body holding the old record separator (0x1e) splitting one commit into two
-  // entries. Tier: High (parser of untrusted text).
-  test('a body holding control characters stays inside its own commit', async () => {
+  test('High: a body holding control characters stays inside its own commit (bug: a body holding the old record separator (0x1e) splitting one commit into two entries)', async () => {
     const { session } = await committed('agent/ctrl', 'Odd\n\nbefore\x1eafter\x1fend');
     const log = await session.call('mcp__hub__git_log', { limit: 1, bodies: true });
     expect(log.text).toContain('before\x1eafter\x1fend');
     expect(log.text).toContain('The last 1 commits');
   });
 
-  // Bug caught: bodies past the 1 MiB read cap read as a truncated or empty log, or as a raw
-  // internal error, instead of a refusal naming the cause and the cure. Tier: Medium.
-  test('bodies past what the hub reads at once are refused, naming the cure; without bodies it still answers', async () => {
+  test('Medium: bodies past what the hub reads at once are refused, naming the cure; without bodies it still answers (bug: bodies past the 1 MiB read cap read as a truncated or empty log, or as a raw internal error, instead of a refusal naming the cause and the cure)', async () => {
     const { session, path } = await committed('agent/hugebody', 'Small');
     // a message past the cap, made with git directly: git_commit takes 10,000 characters at most
     const huge = Bun.spawn(
@@ -226,9 +221,7 @@ describe('git_log with bodies', () => {
 });
 
 describe('git_show', () => {
-  // Bug caught: the message cut to its subject, the author or date missing, or the diff not the
-  // commit's own. Tier: Medium.
-  test('shows a commit by branch name, full sha and short sha, with message, author and diff', async () => {
+  test("Medium: shows a commit by branch name, full sha and short sha, with message, author and diff (bug: the message cut to its subject, the author or date missing, or the diff not the commit's own)", async () => {
     const { session } = await committed(
       'agent/show',
       'Change shared\n\nWhy: the second line was wrong.',
@@ -252,17 +245,14 @@ describe('git_show', () => {
     );
   });
 
-  // Bug caught: git_show needing a worktree, though it reads the project's repository. Tier: Medium.
-  test('needs no worktree: a session with none shows the default branch', async () => {
+  test("Medium: needs no worktree: a session with none shows the default branch (bug: git_show needing a worktree, though it reads the project's repository)", async () => {
     const session = await caller();
     const shown = await session.call('mcp__hub__git_show', { ref: 'main' });
     expect(shown.error).toBe(false);
     expect(shown.text).toContain('+two');
   });
 
-  // Bug caught: paths ignored, or a commit with nothing under the paths shown as an empty answer.
-  // Tier: Medium.
-  test('paths limit the diff, and a commit with nothing under them says so', async () => {
+  test('Medium: paths limit the diff, and a commit with nothing under them says so (bug: paths ignored, or a commit with nothing under the paths shown as an empty answer)', async () => {
     const { session } = await committed('agent/paths', 'Only shared', 'x\n');
     const same = await session.call('mcp__hub__git_show', {
       ref: 'agent/paths',
@@ -284,9 +274,6 @@ describe('git_show', () => {
     ]);
   });
 
-  // Bug caught: a ref starting with - reaching git as an option (--output=<file> writes a file;
-  // -p, --help and others change what is read), or a ref syntax the hub cannot resolve safely.
-  // Tier: High (untrusted input into a git argv).
   test.each([
     '-p',
     '--output=/tmp/pwned',
@@ -301,11 +288,14 @@ describe('git_show', () => {
     'refs/../x',
     '',
     'no spaces allowed',
-  ])('refuses the ref %j before git sees it', async (ref) => {
-    const session = await caller();
-    const refused = await session.call('mcp__hub__git_show', { ref });
-    expect(refused.error).toBe(true);
-  });
+  ])(
+    'High: refuses the ref %j before git sees it (bug: a ref starting with - reaching git as an option (--output=<file> writes a file; -p, --help and others change what is read), or a ref syntax the hub cannot resolve safely)',
+    async (ref) => {
+      const session = await caller();
+      const refused = await session.call('mcp__hub__git_show', { ref });
+      expect(refused.error).toBe(true);
+    },
+  );
 
   test('a name that is no commit here is refused naming it', async () => {
     const session = await caller();
@@ -316,9 +306,7 @@ describe('git_show', () => {
     ]).toEqual([true, true]);
   });
 
-  // Bug caught: a huge commit overrunning the answer's 60,000-character cap with the generic cut
-  // instead of git_diff's, or reading all of it. Tier: Medium.
-  test("a diff past the cap is cut with git_diff's message, inside 60,000 characters", async () => {
+  test("Medium: a diff past the cap is cut with git_diff's message, inside 60,000 characters (bug: a huge commit overrunning the answer's 60,000-character cap with the generic cut instead of git_diff's, or reading all of it)", async () => {
     const big = Array.from({ length: 6000 }, (_, i) => `line ${i} of a very long file`).join('\n');
     const { session } = await committed('agent/big', 'Big change', `${big}\n`);
     const shown = await session.call('mcp__hub__git_show', { ref: 'agent/big' });
@@ -331,9 +319,7 @@ describe('git_show', () => {
 });
 
 describe('git_read', () => {
-  // Bug caught: a file read at the default branch's tip (recon's only place) instead of the branch
-  // named, or one needing a worktree. Tier: Medium.
-  test('reads a file at another branch, numbered, with no worktree', async () => {
+  test("Medium: reads a file at another branch, numbered, with no worktree (bug: a file read at the default branch's tip (recon's only place) instead of the branch named, or one needing a worktree)", async () => {
     await committed('agent/read', 'Change shared', 'one\nbranch two\nthree\n');
     const reader = await caller();
     const onBranch = await reader.call('mcp__hub__git_read', {
@@ -350,8 +336,7 @@ describe('git_read', () => {
     expect(onMain.text).not.toContain('branch two');
   });
 
-  // Bug caught: fromLine ignored, or a folder not listed. Tier: Medium.
-  test('fromLine pages a file and a folder lists its entries', async () => {
+  test('Medium: fromLine pages a file and a folder lists its entries (bug: fromLine ignored, or a folder not listed)', async () => {
     const lines = Array.from({ length: 250 }, (_, i) => `row ${i + 1}`).join('\n');
     await commitToBranch(world.repo, 'main', {
       'dir/long.txt': `${lines}\n`,
@@ -372,7 +357,6 @@ describe('git_read', () => {
     expect(listed.text).toContain('  long.txt\n  sub/');
   });
 
-  // Bug caught: a ref or path the hub should refuse reaching git or the file system. Tier: High.
   test.each<[string, Record<string, unknown>, string]>([
     [
       'a ref starting with -',
@@ -389,14 +373,16 @@ describe('git_read', () => {
     ['an absolute path', { ref: 'main', path: '/etc/passwd' }, 'refused'],
     ['a path that is not there', { ref: 'main', path: 'missing.txt' }, 'Nothing is at that path'],
     ['fromLine past the end', { ref: 'main', path: 'shared.txt', fromLine: 99 }, 'past the end'],
-  ])('refuses %s', async (_name, input, why) => {
-    const reader = await caller();
-    const refused = await reader.call('mcp__hub__git_read', input);
-    expect([refused.error, refused.text.includes(why)]).toEqual([true, true]);
-  });
+  ])(
+    'High: refuses %s (bug: a ref or path the hub should refuse reaching git or the file system)',
+    async (_name, input, why) => {
+      const reader = await caller();
+      const refused = await reader.call('mcp__hub__git_read', input);
+      expect([refused.error, refused.text.includes(why)]).toEqual([true, true]);
+    },
+  );
 
-  // Bug caught: a binary file's bytes printed. Tier: Medium.
-  test('a binary file is reported, not shown', async () => {
+  test("Medium: a binary file is reported, not shown (bug: a binary file's bytes printed)", async () => {
     await commitToBranch(world.repo, 'main', { 'bin.dat': 'a\0b\0c' });
     const reader = await caller();
     const read = await reader.call('mcp__hub__git_read', { ref: 'main', path: 'bin.dat' });

@@ -192,9 +192,7 @@ const takeCard = async (): Promise<number> => {
 };
 
 describe('the board tools', () => {
-  // Bug caught: a card the lead planned and queued missing from the worker's board, or listed
-  // without what it waits on.
-  test('a queued card is on the worker board as ready to start', async () => {
+  test("Medium: a queued card is on the worker board as ready to start (bug: a card the lead planned and queued missing from the worker's board, or listed without what it waits on)", async () => {
     const id = await takeCard();
     const listed = textOf(await w.worker('read_board', {}));
     expect(listed).toContain(`#${id} queued "Build it"`);
@@ -202,16 +200,13 @@ describe('the board tools', () => {
     expect(listed).not.toContain('parked:');
   });
 
-  // Bug caught: accept wired to the wrong identity, a lead accepting its worker's card, or a refusal
-  // that does not say why.
-  test('the lead cannot accept its worker card, and is told only the agent card can', async () => {
+  test("Medium: the lead cannot accept its worker card, and is told only the agent card can (bug: accept wired to the wrong identity, a lead accepting its worker's card, or a refusal that does not say why)", async () => {
     const refused = await w.lead('accept_task', { id: await takeCard() });
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain('Only the agent card');
   });
 
-  // Bug caught: a second accept by the holder starting the card again instead of saying it is held.
-  test('the worker accepts its card, and a second accept says it is already accepted', async () => {
+  test('Medium: the worker accepts its card, and a second accept says it is already accepted (bug: a second accept by the holder starting the card again instead of saying it is held)', async () => {
     const id = await takeCard();
     const accepted = textOf(await w.worker('accept_task', { id }));
     expect(accepted).toContain('now inProgress');
@@ -220,8 +215,7 @@ describe('the board tools', () => {
     expect(again).toContain('already accepted');
   });
 
-  // Bug caught: an agent write that never reaches the owner's open board.
-  test('an accept reaches the owner board socket with the holding session', async () => {
+  test("Medium: an accept reaches the owner board socket with the holding session (bug: an agent write that never reaches the owner's open board)", async () => {
     const id = await takeCard();
     const board = h.connect(w.user);
     await board.opened;
@@ -237,10 +231,7 @@ describe('the board tools', () => {
     await board.close();
   });
 
-  // Bug caught: finishing a card as the wrong actor, or the board and the history not showing it;
-  // a card with an exit test finished with no claims (or an empty list), or claims that are not kept
-  // on the card for the board and a later verifier to read.
-  test('the worker finishes its card with claims: refused without them, kept with them', async () => {
+  test('Medium: the worker finishes its card with claims: refused without them, kept with them (bug: finishing a card as the wrong actor, or the board and the history not showing it; a card with an exit test finished with no claims (or an empty list), or claims that are not kept on the card for the board and a later verifier to read)', async () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     await addTickedStep(id, 'do it');
@@ -265,9 +256,7 @@ describe('the board tools', () => {
     expect(textOf(await w.worker('read_task', { id }))).toContain('inProgress to done by Worker');
   });
 
-  // Medium tier. Bug caught: the tool's own input schema still cutting evidence at the old 2,000
-  // characters while the shared claim limit is 4,000, so a long finding is refused before the board.
-  test('move_task takes claim evidence of 4,000 characters and refuses 4,001', async () => {
+  test("Medium: move_task takes claim evidence of 4,000 characters and refuses 4,001 (bug: the tool's own input schema still cutting evidence at the old 2,000 characters while the shared claim limit is 4,000, so a long finding is refused before the board)", async () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     await addTickedStep(id, 'do it');
@@ -284,9 +273,7 @@ describe('the board tools', () => {
     expect((await Task.findByPk(id))?.claims).toEqual(claims);
   });
 
-  // Medium tier. Bug caught: move_task's input schema dropping skippedSteps, so the gate's way past
-  // an open step does not reach the board, or the refusal not naming the open step to the agent.
-  test('move_task refuses an unticked step by name, and skippedSteps finishes it with the reason kept', async () => {
+  test("Medium: move_task refuses an unticked step by name, and skippedSteps finishes it with the reason kept (bug: move_task's input schema dropping skippedSteps, so the gate's way past an open step does not reach the board, or the refusal not naming the open step to the agent)", async () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     const added = textOf(await w.worker('update_task', { id, addSteps: ['2026-12-06 decisions'] }));
@@ -301,9 +288,7 @@ describe('the board tools', () => {
     expect(textOf(await w.lead('read_task', { id }))).toContain('a decision, kept in the notes');
   });
 
-  // Medium tier. Bug caught: move_task's blockedBy "owner" stored under the wrong name or not at
-  // all (the card then waits on the lead, not the owner).
-  test('blockedBy "owner" blocks the card on the owner, and every tool says owner', async () => {
+  test('Medium: blockedBy "owner" blocks the card on the owner, and every tool says owner (bug: move_task\'s blockedBy "owner" stored under the wrong name or not at all (the card then waits on the lead, not the owner))', async () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     const blocked = await w.worker('move_task', {
@@ -323,8 +308,7 @@ describe('the board tools', () => {
     expect(textOf(refused)).toContain('waits on the owner');
   });
 
-  // Bug caught: a notes edit that overwrites a newer one without sending the current text back.
-  test('a worker edit against a stale version is refused with the owner current notes', async () => {
+  test('Medium: a worker edit against a stale version is refused with the owner current notes (bug: a notes edit that overwrites a newer one without sending the current text back)', async () => {
     const { user, worker } = w;
     const id = await takeCard();
     await worker('accept_task', { id });
@@ -340,9 +324,7 @@ describe('the board tools', () => {
     expect(textOf(stale)).toContain(`version ${ownerEdit.json.version}`);
   });
 
-  // Bug caught: update_task's input dropping a date trigger (the tool's schema not carrying it),
-  // or the seen-card rule of cardDone refusing a trigger that names no card.
-  test('a lead parks its worker card on a date with update_task, and read_task shows it', async () => {
+  test("Medium: a lead parks its worker card on a date with update_task, and read_task shows it (bug: update_task's input dropping a date trigger (the tool's schema not carrying it), or the seen-card rule of cardDone refusing a trigger that names no card)", async () => {
     const id = await takeCard();
     expect(textOf(await w.lead('move_task', { id, to: 'parked' }))).toContain('now parked');
     const at = '2099-01-01T00:00:00.000Z';
@@ -351,8 +333,7 @@ describe('the board tools', () => {
     expect(textOf(await w.lead('read_task', { id }))).toContain(`Trigger: the time ${at} comes`);
   });
 
-  // Bug caught: a block with no reason accepted.
-  test('a block with no reason is refused and says a reason is needed', async () => {
+  test('Medium: a block with no reason is refused and says a reason is needed (bug: a block with no reason accepted)', async () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     expect(textOf(await w.worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
@@ -362,10 +343,7 @@ describe('the board tools', () => {
 describe('read_plan', () => {
   const readPlan = async (id: number): Promise<string> => textOf(await w.lead('read_plan', { id }));
 
-  // Bug caught: read_plan on by default (granted by the board settings or to every agent), or
-  // reaching a plan outside the caller's projects or another user's, or telling
-  // those apart from a missing plan; or the Plan page's body and fields not reaching the agent.
-  test('an attached agent reads a plan in its project whole; every other plan is Plan not found', async () => {
+  test("High: an attached agent reads a plan in its project whole; every other plan is Plan not found (bug: read_plan on by default (granted by the board settings or to every agent), or reaching a plan outside the caller's projects or another user's, or telling those apart from a missing plan; or the Plan page's body and fields not reaching the agent)", async () => {
     const { user, project } = w;
     const planned = await h.api(user, 'POST', '/api/v1/plans', {
       title: 'Ship the pool',
@@ -429,10 +407,7 @@ describe('executing a card', () => {
     return { id: project.id, base, land };
   };
 
-  // Bug caught: a worker handed a card without its plan's intent or its parent's, or one told to
-  // re-read a citation that did not change (or not told about one that did), so it re-reads
-  // everything or trusts a stale file.
-  test('accept hands the worker the card, the intents, and only the citations that changed', async () => {
+  test("Medium: accept hands the worker the card, the intents, and only the citations that changed (bug: a worker handed a card without its plan's intent or its parent's, or one told to re-read a citation that did not change (or not told about one that did), so it re-reads everything or trusts a stale file)", async () => {
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const parent = await BoardPlan.create({
       userId: w.user,
@@ -470,9 +445,7 @@ describe('executing a card', () => {
     expect(reread).not.toContain('example.com');
   });
 
-  // Bug caught: an accept refused or crashed because git could not compare (the stamp is a commit the
-  // repository does not hold), or a spike accepted without the time box and fallback it must apply.
-  test('a spike states its box, and a citation check that cannot run never refuses the accept', async () => {
+  test('Medium: a spike states its box, and a citation check that cannot run never refuses the accept (bug: an accept refused or crashed because git could not compare (the stamp is a commit the repository does not hold), or a spike accepted without the time box and fallback it must apply)', async () => {
     const { predictedLine, timeBoxLine } = await import('../modules/board/spike');
     const { id: projectId } = await repo();
     const id = await filed({
@@ -502,10 +475,7 @@ describe('executing a card', () => {
     expect(read).toContain('Findings:\n- Is the cache safe?: No: test/cache.test.ts:40 races');
   });
 
-  // Bug caught: report_understanding refused for a worker with nothing unclear, or messaging the
-  // dispatcher when nothing was unclear, or never reaching it when something was; the line missing
-  // from the card's history where the leader reads it; the call changing the card's status.
-  test('a restatement is logged on the card, and only unclear points message the dispatcher', async () => {
+  test("Medium: a restatement is logged on the card, and only unclear points message the dispatcher (bug: report_understanding refused for a worker with nothing unclear, or messaging the dispatcher when nothing was unclear, or never reaching it when something was; the line missing from the card's history where the leader reads it; the call changing the card's status)", async () => {
     const { default: TaskEvent } = await import('../database/models/TaskEvent');
     const out = textOf(
       await w.lead('dispatch_agent', { agentId: w.workerId, projectId: w.project, text: 'fans' }),
@@ -568,13 +538,7 @@ describe('lessons', () => {
   const idOf = (text: string): number => Number(/Lesson (\d+)/.exec(text)?.[1]);
   const lessonUrl = (id: number): string => `/api/v1/lessons/${id}`;
 
-  // Medium tier. Bug caught: a fourth lesson on one plan stored as pending (the three-lesson
-  // default not held); an archive with no reason let through; an archived lesson gone from the
-  // owner's reads or read without its reason; an owner edit against a stale version overwriting
-  // the lead's review; an agent's lesson write never reaching the owner's open clients; the
-  // owner's apply overwriting the lead who approved it, and an apply or a restore with no reason
-  // wiping the reason a review gave; an applied lesson with no applied plan link.
-  test('four lessons on one plan park the fourth, a lead reviews them, the owner applies one', async () => {
+  test("Medium: four lessons on one plan park the fourth, a lead reviews them, the owner applies one (bug: a fourth lesson on one plan stored as pending (the three-lesson default not held); an archive with no reason let through; an archived lesson gone from the owner's reads or read without its reason; an owner edit against a stale version overwriting the lead's review; an agent's lesson write never reaching the owner's open clients; the owner's apply overwriting the lead who approved it, and an apply or a restore with no reason wiping the reason a review gave; an applied lesson with no applied plan link)", async () => {
     const { user, worker, lead, leadId } = w;
     const plan = await newPlan('Reviewed');
     const socket = h.connect(user);
@@ -662,10 +626,7 @@ describe('lessons', () => {
     expect(unparked.json).toMatchObject({ status: 'approved', statusReason: null });
   });
 
-  // High tier (authorization). Bug caught: an agent reviewing a lesson whose writer it does not
-  // lead (here the worker reviewing its own lead's), so a writer's report can bury the lesson; or
-  // another user reading or moving the owner's lesson through /lessons/:id.
-  test('a lesson is refused to an agent that does not lead its writer, and to another user', async () => {
+  test("High: a lesson is refused to an agent that does not lead its writer, and to another user (bug: an agent reviewing a lesson whose writer it does not lead (here the worker reviewing its own lead's), so a writer's report can bury the lesson; or another user reading or moving the owner's lesson through /lessons/:id)", async () => {
     const plan = await newPlan('Led');
     const id = idOf(textOf(await w.lead('record_lesson', lesson(plan, 1))));
     const refused = await w.worker('review_lesson', { lessonId: id, status: 'approved' });
@@ -700,10 +661,7 @@ describe('lessons', () => {
     return { id, sessionId: run.sessionId, call: toolsOf(run.options) };
   };
 
-  // Medium tier. Bug caught: the agent a lesson was sent to cannot close it (the owner flips it by
-  // hand); the approver overwritten by the agent that applied it; the owner's open clients not told;
-  // a repeat call erroring or bumping the version; a hand_off successor of the session locked out.
-  test('the agent a lesson was sent to marks it applied, keeping the approver, and so may its successor', async () => {
+  test("Medium: the agent a lesson was sent to marks it applied, keeping the approver, and so may its successor (bug: the agent a lesson was sent to cannot close it (the owner flips it by hand); the approver overwritten by the agent that applied it; the owner's open clients not told; a repeat call erroring or bumping the version; a hand_off successor of the session locked out)", async () => {
     const { user, workerId } = w;
     const plan = await newPlan('Applied');
     const socket = h.connect(user);
@@ -745,11 +703,7 @@ describe('lessons', () => {
     ).toContain('is now applied');
   });
 
-  // High tier (authorization). Bug caught: an agent that was not given the lesson closing it (a
-  // lead, another session of the worker, a session of the worker that was sent a different lesson);
-  // a lesson never sent closed by an agent; a lesson that is not approved moved to applied; a
-  // missing lesson answered as one that exists.
-  test('every other caller of mark_lesson_applied is refused, and only approved lessons move', async () => {
+  test('High: every other caller of mark_lesson_applied is refused, and only approved lessons move (bug: an agent that was not given the lesson closing it (a lead, another session of the worker, a session of the worker that was sent a different lesson); a lesson never sent closed by an agent; a lesson that is not approved moved to applied; a missing lesson answered as one that exists)', async () => {
     const plan = await newPlan('Refused');
     const mine = await sentLesson(plan, 1);
     const other = await sentLesson(plan, 2);
@@ -783,12 +737,7 @@ describe('lessons', () => {
     expect(kept.json).toMatchObject({ status: 'approved', appliedByAgentId: null });
   });
 
-  // Medium tier (the send route through HTTP), with its High-tier authorization negatives. Bug
-  // caught: a send that does not approve a pending lesson, does not reach the agent as a new
-  // session's first message, or is not stored on the lesson; a second send of one lesson handed
-  // over again; a stale version sent anyway; another user's session taking the owner's message, or
-  // a refused target still approving the lesson.
-  test('the owner sends a pending lesson to a new session once, and nowhere not theirs', async () => {
+  test("High: the owner sends a pending lesson to a new session once, and nowhere not theirs (bug: a send that does not approve a pending lesson, does not reach the agent as a new session's first message, or is not stored on the lesson; a second send of one lesson handed over again; a stale version sent anyway; another user's session taking the owner's message, or a refused target still approving the lesson)", async () => {
     const plan = await newPlan('Sent');
     const [id, staleId] = [
       idOf(textOf(await w.worker('record_lesson', lesson(plan, 1)))),
@@ -868,10 +817,7 @@ describe('the retired create_plan tool', () => {
     return agent.id;
   };
 
-  // High tier (data integrity: stored lists the owner has not cleaned yet). Bug caught: a stored
-  // create_plan reaching a launch (as an unknown SDK tool, or a served hub tool), failing the
-  // agent's read, or being accepted again on a save.
-  test('an agent row holding it reads and launches without it, and a write naming it is refused with plan_start', async () => {
+  test("High: an agent row holding it reads and launches without it, and a write naming it is refused with plan_start (bug: a stored create_plan reaching a launch (as an unknown SDK tool, or a served hub tool), failing the agent's read, or being accepted again on a save)", async () => {
     const agentId = await oldAgent('Old');
     const socket = h.connect(w.user);
     await socket.opened;
@@ -909,9 +855,7 @@ describe('the retired create_plan tool', () => {
     expect(refused.text).toContain('plan_start');
   });
 
-  // High tier (data integrity). Bug caught: a pending change or a history snapshot made while the
-  // tool existed failing to load, or approving it putting the retired name back on the agent.
-  test('a change that holds it reads without it, and approving it does not write it back', async () => {
+  test('High: a change that holds it reads without it, and approving it does not write it back (bug: a pending change or a history snapshot made while the tool existed failing to load, or approving it putting the retired name back on the agent)', async () => {
     const agentId = await oldAgent('Changed');
     const { default: LibraryChange } = await import('../database/models/LibraryChange');
     const fields = {

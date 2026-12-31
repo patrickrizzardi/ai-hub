@@ -168,12 +168,7 @@ describe('the artifact flow', () => {
 });
 
 describe('listing artifacts by project and by session tree', () => {
-  /*
-   * Medium tier, one flow. Bug caught: the project filter leaking another project's artifacts, the
-   * session list missing a grandchild's or a hand-off predecessor's artifact or including an
-   * unrelated session's, and another user's session or artifacts being readable.
-   */
-  test('filters by project, and lists a session tree with its hand-off chain', async () => {
+  test("Medium: filters by project, and lists a session tree with its hand-off chain (bug: the project filter leaking another project's artifacts, the session list missing a grandchild's or a hand-off predecessor's artifact or including an unrelated session's, and another user's session or artifacts being readable)", async () => {
     const [{ createArtifact }, { default: Session }] = await Promise.all([
       import('../modules/artifacts/artifacts'),
       import('../database/models/Session'),

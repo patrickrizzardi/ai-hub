@@ -107,11 +107,7 @@ const ask = async (
 
 const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
 
-// Bug caught: the owner's answer never reaching the waiting call (or reaching it twice), another
-// user reading or answering the owner's question, a second answer replacing the first, or a
-// question that stays answerable after the agent's run ended. Tier: Medium (the endpoint's flow;
-// its 404 is the one cross-user negative for the question resource).
-test('the owner answers over HTTP and the waiting call returns it; nobody else can, nor twice, nor after the run ends', async () => {
+test("Medium: the owner answers over HTTP and the waiting call returns it; nobody else can, nor twice, nor after the run ends (bug: the owner's answer never reaching the waiting call (or reaching it twice), another user reading or answering the owner's question, a second answer replacing the first, or a question that stays answerable after the agent's run ended)", async () => {
   const owner = await h.newUser();
   const stranger = await h.newUser();
   await h.newAccount(owner);
@@ -191,10 +187,7 @@ test('the owner answers over HTTP and the waiting call returns it; nobody else c
   expect((await h.api(owner, 'GET', '/api/v1/board/waiting')).json).toEqual([]);
 });
 
-// Bug caught (the description's refusals): a session another agent dispatched reaching the owner
-// past the agent above it, and a second question opened while one waits, which would make the
-// owner's single answer ambiguous or leave the first call blocked. Tier: High (authorization).
-test('a dispatched session is refused, and a second question is refused while one is open', async () => {
+test("High: a dispatched session is refused, and a second question is refused while one is open (bug: a session another agent dispatched reaching the owner past the agent above it, and a second question opened while one waits, which would make the owner's single answer ambiguous or leave the first call blocked (the description's refusals))", async () => {
   const owner = await h.newUser();
   await h.newAccount(owner);
   const project = await h.newProject(owner, 'beta');
@@ -272,13 +265,7 @@ const startAsker = async (
   return { owner, sessionId, run };
 };
 
-// Bug caught: the agent's pushback before a question card (the incident of card #4371) reaching the
-// owner as nothing, because a question call that holds words either asked anyway, asked nothing and
-// said nothing the page could show, or left the agent free to ask again before the owner replied;
-// and the hold outliving the owner's next message. One filled call must post the words in the
-// result's _meta (read live and on reload as discussFirst), create no question, and refuse both
-// tools until the owner's next chat message, after which a null call asks as before. Tier: Medium.
-test('a filled discussFirst asks nothing, refuses both question tools until the owner writes, then null asks again', async () => {
+test("Medium: a filled discussFirst asks nothing, refuses both question tools until the owner writes, then null asks again (bug: the agent's pushback before a question card (the incident of card #4371) reaching the owner as nothing, because a question call that holds words either asked anyway, asked nothing and said nothing the page could show, or left the agent free to ask again before the owner replied; and the hold outliving the owner's next message. One filled call must post the words in the result's _meta (read live and on reload as discussFirst), create no question, and refuse both tools until the owner's next chat message, after which a null call asks as before)", async () => {
   const { owner, sessionId, run } = await startAsker('Discusser');
 
   const posted = await ask(run, {
@@ -331,11 +318,7 @@ test('a filled discussFirst asks nothing, refuses both question tools until the 
   expect(textOf(await asking)).toContain('Gina');
 });
 
-// Bug caught: an owner's chat message sent while a question is open being queued into the turn,
-// where the CLI rejects the pending call ('User rejected tool use') and writes a synthetic reply, so
-// the question ended unanswered (incident of card #4371). It must answer the question with the typed
-// text, marked typedInChat, close it answered, and start or feed no turn. Tier: Medium.
-test('a plain chat message while a question is open answers it, marked as typed in chat, and reaches no turn', async () => {
+test("Medium: a plain chat message while a question is open answers it, marked as typed in chat, and reaches no turn (bug: an owner's chat message sent while a question is open being queued into the turn, where the CLI rejects the pending call ('User rejected tool use') and writes a synthetic reply, so the question ended unanswered (incident of card #4371). It must answer the question with the typed text, marked typedInChat, close it answered, and start or feed no turn)", async () => {
   const { owner, sessionId, run } = await startAsker('Chatty');
   const asking = ask(run, {
     kind: 'choice',

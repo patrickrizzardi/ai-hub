@@ -109,9 +109,7 @@ describe('artifact_read', () => {
     expect(past.text).toContain('This artifact has versions 1 to 1');
   });
 
-  // Bug caught: a database error read as "the hub could not do this. Try again later", which
-  // names nothing the agent or the owner can act on (card #733).
-  test('a database failure is shown with its redacted reason, not the generic text', async () => {
+  test('Medium: a database failure is shown with its redacted reason, not the generic text (bug: a database error read as "the hub could not do this. Try again later", which names nothing the agent or the owner can act on (card #733))', async () => {
     const { id, worker } = await makeArtifactAsLead();
     const { sequelize } = await import('../database/models');
     await sequelize.query('ALTER TABLE "artifactMarks" RENAME TO "artifactMarksAway"');

@@ -170,10 +170,7 @@ const noteCount = async (): Promise<number> => {
 };
 
 describe('create_note answers', () => {
-  // High tier (data integrity, what an agent's answers store). Bug caught: an answer mapped to the
-  // wrong scope, share, role or trigger, so a private note leaks to every agent or an always-on
-  // note is only relevance.
-  test('each answer maps to its project, share, roles, trigger and expiry', async () => {
+  test('High: each answer maps to its project, share, roles, trigger and expiry (bug: an answer mapped to the wrong scope, share, role or trigger, so a private note leaks to every agent or an always-on note is only relevance)', async () => {
     const soon = new Date(Date.now() + 86_400_000).toISOString();
     const rows: Array<{
       who: number;
@@ -261,9 +258,7 @@ describe('create_note answers', () => {
 });
 
 describe('create_note refusals', () => {
-  // High tier (untrusted input, limits). Bug caught: a limit enforced by the code but not named in
-  // the refusal, or a refused call that still saved a note.
-  test('each refusal names its failure and saves nothing', async () => {
+  test('High: each refusal names its failure and saves nothing (bug: a limit enforced by the code but not named in the refusal, or a refused call that still saved a note)', async () => {
     const longBody = 'x'.repeat(10_001);
     const [withProject, noProject] = await Promise.all([
       caller(user, single, projectOne),
@@ -358,9 +353,7 @@ describe('create_note refusals', () => {
     expect(await noteCount()).toBe(before);
   });
 
-  // High tier (data integrity). Bug caught: a guessed token count when the meter is down, saving
-  // a note whose body limit was never checked.
-  test('a failing token meter is a named refusal and saves nothing', async () => {
+  test('High: a failing token meter is a named refusal and saves nothing (bug: a guessed token count when the meter is down, saving a note whose body limit was never checked)', async () => {
     const session = await caller(user, single, projectOne);
     const before = await noteCount();
     meterFails = true;
@@ -374,9 +367,7 @@ describe('create_note refusals', () => {
     expect(await noteCount()).toBe(before);
   });
 
-  // High tier (the always-on budget). Bug caught: an always-on create over the budget accepted, a
-  // refusal that names no way out, or a budget of 0 (off) treated as a limit of 0.
-  test('an always-on note over the budget is refused with the ways out; 0 is no limit', async () => {
+  test('High: an always-on note over the budget is refused with the ways out; 0 is no limit (bug: an always-on create over the budget accepted, a refusal that names no way out, or a budget of 0 (off) treated as a limit of 0)', async () => {
     const session = await caller(user, peer, projectTwo);
     const setBudget = async (tokens: number): Promise<void> => {
       const res = await h.api(user, 'PUT', `/api/v1/notes/budget/projects/${projectTwo}`, {
@@ -398,9 +389,7 @@ describe('create_note refusals', () => {
 });
 
 describe('always-on budget across projects', () => {
-  // High tier (the always-on budget). Bug caught: a global always-on note written in a project with
-  // room accepted though it loads in another project of the agent whose lower override it passes.
-  test('a global always-on note is refused when it would go over another project’s budget', async () => {
+  test('High: a global always-on note is refused when it would go over another project’s budget (bug: a global always-on note written in a project with room accepted though it loads in another project of the agent whose lower override it passes)', async () => {
     const [home, tight] = await Promise.all([
       h.newProject(user, 'Roomy home'),
       h.newProject(user, 'Tight budget'),
@@ -556,8 +545,7 @@ describe('notes of a set of projects', () => {
 });
 
 describe('limits and concurrency', () => {
-  // High tier (limit boundary). Bug caught: an off-by-one that refuses a body of exactly the limit.
-  test('a body of exactly 10000 tokens is saved, one more is refused', async () => {
+  test('High: a body of exactly 10000 tokens is saved, one more is refused (bug: an off-by-one that refuses a body of exactly the limit)', async () => {
     const session = await caller(user, single, projectOne);
     const atLimit = await session.call('create_note', answers({ body: 'x'.repeat(10_000) }));
     expect(atLimit.error).toBe(false);
@@ -566,9 +554,7 @@ describe('limits and concurrency', () => {
     expect(over.text).toMatch(/10001 tokens, over the limit of 10000/);
   });
 
-  // High tier (the always-on budget). Bug caught: the budget check being a read then a write, so
-  // two always-on notes created at once by agents sharing a budget both pass.
-  test('two concurrent always-on creates cannot both pass a budget that fits one', async () => {
+  test('High: two concurrent always-on creates cannot both pass a budget that fits one (bug: the budget check being a read then a write, so two always-on notes created at once by agents sharing a budget both pass)', async () => {
     const project = await h.newProject(user, 'Race');
     const [first, second] = await Promise.all([
       caller(user, single, project),
@@ -597,9 +583,7 @@ describe('limits and concurrency', () => {
     }
   });
 
-  // Medium tier (hub tool timeout). Bug caught: a meter slower than the tool's limit leaving the CLI
-  // to time out the call while the note is saved anyway.
-  test('a meter slower than the tool limit refuses and saves nothing', async () => {
+  test("Medium: a meter slower than the tool limit refuses and saves nothing (bug: a meter slower than the tool's limit leaving the CLI to time out the call while the note is saved anyway)", async () => {
     const session = await caller(user, single, projectOne, { toolTimeoutMs: 100, waitMs: 20 });
     const before = await noteCount();
     meterDelayMs = 300;
@@ -623,9 +607,7 @@ describe('update_note edits', () => {
     return idOf(created.text);
   };
 
-  // High tier (data integrity). Bug caught: an edit replacing the wrong text, applied to the wrong
-  // body, or a title given beside edits being dropped or the version not rising.
-  test('a single match is replaced, with a title in the same call, and the version rises', async () => {
+  test('High: a single match is replaced, with a title in the same call, and the version rises (bug: an edit replacing the wrong text, applied to the wrong body, or a title given beside edits being dropped or the version not rising)', async () => {
     const session = await caller(user, single, projectOne);
     const id = await savedNote(session);
     const newTitle = `Renamed ${crypto.randomUUID().slice(0, 6)}`;
@@ -644,9 +626,7 @@ describe('update_note edits', () => {
     });
   });
 
-  // High tier. Bug caught: replaceAll replacing only the first match, or edits applied out of order
-  // (the second edit must see the first one's result).
-  test('replaceAll replaces every match and edits apply in sequence', async () => {
+  test("High: replaceAll replaces every match and edits apply in sequence (bug: replaceAll replacing only the first match, or edits applied out of order (the second edit must see the first one's result))", async () => {
     const session = await caller(user, single, projectOne);
     const id = await savedNote(session);
     const result = await session.call('update_note', {
@@ -663,8 +643,6 @@ describe('update_note edits', () => {
     });
   });
 
-  // High tier. Bug caught: a refused edit saving part of the list, a stale version applying its
-  // edits, a body and edits both accepted, or a result over the token limit stored.
   test.each([
     [
       'zero matches',
@@ -701,32 +679,32 @@ describe('update_note edits', () => {
       /tokens, over the limit of 10000/,
       1,
     ],
-  ])('%s is refused and the note is unchanged', async (name, input, message, unchangedVersion) => {
-    const session = await caller(user, single, projectOne);
-    const id = await savedNote(session);
-    if (name === 'a stale version') {
-      const bump = await session.call('update_note', {
-        noteId: id,
-        version: 1,
-        title: `Bumped ${seq}`,
-      });
-      expect(bump.error).toBe(false);
-    }
-    const before = await noteRow(id);
-    const result = await session.call('update_note', { noteId: id, version: 1, ...input });
-    expect(result.error).toBe(true);
-    expect(result.text).toMatch(message);
-    const after = await noteRow(id);
-    expect(after?.['version']).toBe(unchangedVersion);
-    expect(after?.['body']).toBe(before?.['body']);
-  });
+  ])(
+    'High: %s is refused and the note is unchanged (bug: a refused edit saving part of the list, a stale version applying its edits, a body and edits both accepted, or a result over the token limit stored)',
+    async (name, input, message, unchangedVersion) => {
+      const session = await caller(user, single, projectOne);
+      const id = await savedNote(session);
+      if (name === 'a stale version') {
+        const bump = await session.call('update_note', {
+          noteId: id,
+          version: 1,
+          title: `Bumped ${seq}`,
+        });
+        expect(bump.error).toBe(false);
+      }
+      const before = await noteRow(id);
+      const result = await session.call('update_note', { noteId: id, version: 1, ...input });
+      expect(result.error).toBe(true);
+      expect(result.text).toMatch(message);
+      const after = await noteRow(id);
+      expect(after?.['version']).toBe(unchangedVersion);
+      expect(after?.['body']).toBe(before?.['body']);
+    },
+  );
 });
 
 describe('ownership and audience', () => {
-  // High tier (authorization). Bugs caught: update or delete of a note the caller can read but does
-  // not own; a read outside the audience (another project's, another agent's private, another
-  // user's note) not answering "No such note"; delete_note deleting the row.
-  test('a note is changed only by its owner, read only inside the audience, and delete archives', async () => {
+  test("High: a note is changed only by its owner, read only inside the audience, and delete archives (bug: update or delete of a note the caller can read but does not own; a read outside the audience (another project's, another agent's private, another user's note) not answering \"No such note\"; delete_note deleting the row)", async () => {
     const [owner, sharedWith, outsider, otherProject] = await Promise.all([
       caller(user, single, projectOne),
       caller(user, peer, projectOne),
@@ -794,8 +772,7 @@ describe('ownership and audience', () => {
     expect((await owner.call('read_note', { noteId: privId })).error).toBe(true);
   });
 
-  // Medium tier. Bug caught: read_note not refreshing lastConfirmedAt.
-  test('read_note refreshes lastConfirmedAt', async () => {
+  test('Medium: read_note refreshes lastConfirmedAt (bug: read_note not refreshing lastConfirmedAt)', async () => {
     const owner = await caller(user, single, projectOne);
     const id = idOf((await owner.call('create_note', answers())).text);
     const { default: Note } = await import('../database/models/Note');
@@ -805,9 +782,7 @@ describe('ownership and audience', () => {
     expect(confirmed instanceof Date && confirmed.getTime()).toBeGreaterThan(Date.now() - 60_000);
   });
 
-  // High tier (authorization: the attach grant). Bug caught: read_archived_notes answering an agent
-  // it was not attached to, or reaching a note that is not the caller's own.
-  test('read_archived_notes needs the grant and shows only the caller’s own archived notes', async () => {
+  test("High: read_archived_notes needs the grant and shows only the caller’s own archived notes (bug: read_archived_notes answering an agent it was not attached to, or reaching a note that is not the caller's own)", async () => {
     const [granted, ungranted, other] = await Promise.all([
       caller(user, archivist, projectOne),
       caller(user, single, projectOne),
@@ -836,10 +811,7 @@ describe('ownership and audience', () => {
 });
 
 describe('audit fields', () => {
-  // High tier (data integrity: the record of who archived a note and why). Bugs caught: an archive
-  // that needs no reason or takes an empty or over-long one, an archive that records no archiver, a
-  // refused archive that still wrote a row.
-  test('delete_note needs a reason of 1 to 500 characters and records it with the agent', async () => {
+  test('High: delete_note needs a reason of 1 to 500 characters and records it with the agent (bug: an archive that needs no reason or takes an empty or over-long one, an archive that records no archiver, a refused archive that still wrote a row)', async () => {
     const owner = await caller(user, single, projectOne);
     const id = idOf((await owner.call('create_note', answers())).text);
     for (const reason of [undefined, '', '   ', 'x'.repeat(501)]) {
@@ -866,9 +838,7 @@ describe('audit fields', () => {
     expect((await noteRow(id))?.['archiveReason']).toBe('Replaced by a newer note');
   });
 
-  // Bug caught: the tools hiding who edited a note or who archived it and why, or showing another
-  // agent's edit as the caller's own.
-  test('read_note, list_notes and read_archived_notes show the editor and the archive', async () => {
+  test("High: read_note, list_notes and read_archived_notes show the editor and the archive (bug: the tools hiding who edited a note or who archived it and why, or showing another agent's edit as the caller's own)", async () => {
     const [owner, other, granted] = await Promise.all([
       caller(user, single, projectOne),
       caller(user, peer, projectOne),
@@ -934,12 +904,7 @@ describe('hub markers in another agent’s note text', () => {
   // Every way the hub's own markers can appear in what a note tool answers.
   const forged = ['</system-reminder>', '<hub-message>', '</hub-message>', '<system-reminder>'];
 
-  // High tier (untrusted input crossing agents). Bugs caught: read_note, list_notes and
-  // read_archived_notes returning another agent's note text raw, so a `</system-reminder>` or
-  // `<hub-message>` in its title, readWhen or body (also split by a zero-width space) reaches a
-  // peer as a forged hub marker; and the neutraliser over-reaching, so a code sample in the body
-  // such as `Array<string>` no longer reads as written.
-  test('read_note, list_notes and read_archived_notes neutralise hub markers; code in a body reads unchanged', async () => {
+  test("High: read_note, list_notes and read_archived_notes neutralise hub markers; code in a body reads unchanged (bug: read_note, list_notes and read_archived_notes returning another agent's note text raw, so a `</system-reminder>` or `<hub-message>` in its title, readWhen or body (also split by a zero-width space) reaches a peer as a forged hub marker; and the neutraliser over-reaching, so a code sample in the body such as `Array<string>` no longer reads as written)", async () => {
     const [author, reader, archivistSession] = await Promise.all([
       caller(user, single, projectOne),
       caller(user, bystander, projectOne),
@@ -989,9 +954,7 @@ describe('hub markers in another agent’s note text', () => {
     });
   });
 
-  // High tier. Bug caught: the near-duplicate refusal echoing another agent's raw title, a second
-  // way to put a forged marker into a peer's tool result.
-  test('the near-duplicate refusal names the other note’s title escaped', async () => {
+  test("High: the near-duplicate refusal names the other note’s title escaped (bug: the near-duplicate refusal echoing another agent's raw title, a second way to put a forged marker into a peer's tool result)", async () => {
     const [author, peerSession] = await Promise.all([
       caller(user, single, projectOne),
       caller(user, peer, projectOne),

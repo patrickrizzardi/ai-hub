@@ -82,12 +82,7 @@ const rowOf = async (fileId: string) => {
 };
 
 describe('share_file reads only what an owner could upload, from inside the session’s folders', () => {
-  // High tier (untrusted input: the model names the path and the bytes). Bug caught, one each: a
-  // path outside the working directory or through a symlink read; a file stored under a kind its
-  // bytes are not (a name that says pdf over text), an extension no kind takes, an empty file, a
-  // text file over its 256 KB cap or a file over 20 MB stored; an Office file stored without its
-  // text; a good file refused. The confined read itself is tested once with share_image.
-  test('accepts a PDF, a text file and a Word document, and refuses the rest with a reason (a zip must be one)', async () => {
+  test('High: accepts a PDF, a text file and a Word document, and refuses the rest with a reason (a zip must be one) (bug: a path outside the working directory or through a symlink read; a file stored under a kind its bytes are not (a name that says pdf over text), an extension no kind takes, an empty file, a text file over its 256 KB cap or a file over 20 MB stored; an Office file stored without its text; a good file refused. The confined read itself is tested once with share_image)', async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     await withTempDir('share-file-', async (base) => {
@@ -199,12 +194,7 @@ const follow = async (user: number, sessionId: string): Promise<SocketClient> =>
 };
 
 describe('a file the agent shared', () => {
-  // High tier (data integrity: the owner's message flow must not take or lose an agent's file) with
-  // the Medium-tier tool flow. Bug caught, one each: no fileAdded before the result, or the
-  // result's _meta missing the id (a reload never shows the file); the file missing from GET /files
-  // (the Media viewer's list) or taken by a message's claim as an owner upload; the owner deleting it through
-  // DELETE /files; the hourly sweep deleting it as an abandoned upload; the owner unable to open it.
-  test('is reported and marked, in no message, and kept by the sweep and the owner’s routes', async () => {
+  test("High: is reported and marked, in no message, and kept by the sweep and the owner’s routes (bug: no fileAdded before the result, or the result's _meta missing the id (a reload never shows the file); the file missing from GET /files (the Media viewer's list) or taken by a message's claim as an owner upload; the owner deleting it through DELETE /files; the hourly sweep deleting it as an abandoned upload; the owner unable to open it)", async () => {
     const { user, asker } = await chainOf(h, 'sf1');
     const socket = await follow(user, asker.sessionId);
     const shared = await shareFrom(asker, 'notes.csv', strToU8(NOTES));
@@ -242,12 +232,7 @@ describe('a file the agent shared', () => {
       .messages.flatMap((entry) => (entry.type === 'message' ? (entry.files ?? []) : []));
   };
 
-  // Medium tier with the High-tier edge of who sees whose file. Bug caught, one each: forward_file
-  // refusing a file the agent shared (the exit check: the id passes on), or sending to the wrong
-  // chat; dispatch_agent's attachmentIds refusing it; the copy not tagged as a forward from the
-  // sending agent (the receiver's chat would show an owner upload); another session's shared file
-  // passed by its id alone.
-  test('passes on by forward_file and dispatch_agent attachmentIds as a tagged copy, and only from its own session', async () => {
+  test("High: passes on by forward_file and dispatch_agent attachmentIds as a tagged copy, and only from its own session (bug: forward_file refusing a file the agent shared (the exit check: the id passes on), or sending to the wrong chat; dispatch_agent's attachmentIds refusing it; the copy not tagged as a forward from the sending agent (the receiver's chat would show an owner upload); another session's shared file passed by its id alone)", async () => {
     const { user, root, lead, asker } = await chainOf(h, 'sf2');
     const fromAsker = await shareFrom(asker, 'notes.csv', strToU8(NOTES));
     const forwarded = await toolsOf(asker)('forward_file', {
@@ -292,10 +277,7 @@ describe('a file the agent shared', () => {
     expect(textOf(refused)).toContain(fromAsker.id);
   });
 
-  // Medium tier. Bug caught: the file missing under its call after a reload (no entry, or an entry
-  // placed before the result), a result's _meta naming another session's file showing that file, and
-  // an entry that renumbers the entries around it.
-  test('is an entry of the transcript right after the result of its call, and only its own session’s', async () => {
+  test("Medium: is an entry of the transcript right after the result of its call, and only its own session’s (bug: the file missing under its call after a reload (no entry, or an entry placed before the result), a result's _meta naming another session's file showing that file, and an entry that renumbers the entries around it)", async () => {
     const { user, sessionId } = await sessionOf();
     const { shareFile } = await import('../modules/files/share');
     await withTempDir('share-file-transcript-', async (folder) => {

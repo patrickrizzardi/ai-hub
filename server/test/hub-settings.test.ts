@@ -30,9 +30,6 @@ afterEach(() => {
 });
 
 describe('the bounds of each setting', () => {
-  // High tier (a validator). Bug caught: an edge let through or refused (0 where it means "off",
-  // 0 where it would make every limit or timeout zero, one under or over a bound, a fraction, a
-  // string), or null not accepted as "clear".
   test.each([
     ['maxRunningSessions', 1, true],
     ['maxRunningSessions', 0, false],
@@ -96,17 +93,16 @@ describe('the bounds of each setting', () => {
     ['stallSeconds', '600', false],
     ['stallSeconds', null, true],
     ['nonsense', 5, false],
-  ])('%s = %p is allowed: %p', (name, value, allowed) => {
-    expect(v.safeParse(HubSettingsPatchSchema, { [name]: value }).success).toBe(allowed);
-  });
+  ])(
+    'High: %s = %p is allowed: %p (bug: an edge let through or refused (0 where it means "off", 0 where it would make every limit or timeout zero, one under or over a bound, a fraction, a string), or null not accepted as "clear")',
+    (name, value, allowed) => {
+      expect(v.safeParse(HubSettingsPatchSchema, { [name]: value }).success).toBe(allowed);
+    },
+  );
 });
 
 describe('reading and changing the settings', () => {
-  // Medium tier (the settings endpoints). Bug caught: a setting still read from an environment
-  // variable, the stored value not winning over the default, null not clearing an override, a
-  // PATCH answering with less than the full settings or with values a GET would not show, or an
-  // invalid PATCH writing part of itself.
-  test('a stored value wins, then the default; the environment is not read; null clears', async () => {
+  test('Medium: a stored value wins, then the default; the environment is not read; null clears (bug: a setting still read from an environment variable, the stored value not winning over the default, null not clearing an override, a PATCH answering with less than the full settings or with values a GET would not show, or an invalid PATCH writing part of itself)', async () => {
     const user = await h.newUser();
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -255,9 +251,7 @@ describe('reading and changing the settings', () => {
     ]);
   });
 
-  // Medium tier. Bug caught: Max turns defaulting to anything but 50, the toggle defaulting to on,
-  // the stored value not winning, or null not clearing the stored value.
-  test('Max turns defaults to 50 and the refusal toggle to off; a stored value wins', async () => {
+  test('Medium: Max turns defaults to 50 and the refusal toggle to off; a stored value wins (bug: Max turns defaulting to anything but 50, the toggle defaulting to on, the stored value not winning, or null not clearing the stored value)', async () => {
     const user = await h.newUser();
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {

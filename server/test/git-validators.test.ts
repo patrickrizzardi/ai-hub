@@ -10,9 +10,6 @@ import { checkPath, TRAILER } from '../modules/sessions/hubGitContext';
  */
 
 describe('isBranchName', () => {
-  // Bug caught: a name git reads as an option, a revision expression, a path outside refs/heads,
-  // or a ref git itself refuses (so a create or push fails half done), or HEAD, which git reads as
-  // the current commit. Tier: High.
   test.each([
     ['agent/fix-login', true],
     ['a', true],
@@ -39,14 +36,15 @@ describe('isBranchName', () => {
     ['a^', false],
     ['a@{1}', false],
     ['a\nb', false],
-  ])('%j -> %p', (name, allowed) => {
-    expect(isBranchName(name)).toBe(allowed);
-  });
+  ])(
+    'High: %j -> %p (bug: a name git reads as an option, a revision expression, a path outside refs/heads, or a ref git itself refuses (so a create or push fails half done), or HEAD, which git reads as the current commit)',
+    (name, allowed) => {
+      expect(isBranchName(name)).toBe(allowed);
+    },
+  );
 });
 
 describe('checkPath', () => {
-  // Bug caught: a path that leaves the worktree (.., absolute), reaches the repository's own files
-  // (a .git segment) or is cut short at a NUL, passed to git as a pathspec. Tier: High.
   test.each([
     ['src/a.ts', 'src/a.ts'],
     ['./a.ts', 'a.ts'],
@@ -62,15 +60,16 @@ describe('checkPath', () => {
     ['.git', null],
     ['.git/config', null],
     ['a/.git/hooks/pre-commit', null],
-  ])('%j -> %j', (path, clean) => {
-    if (clean === null) expect(() => checkPath(path)).toThrow('is not one in your worktree');
-    else expect(checkPath(path)).toBe(clean);
-  });
+  ])(
+    "High: %j -> %j (bug: a path that leaves the worktree (.., absolute), reaches the repository's own files (a .git segment) or is cut short at a NUL, passed to git as a pathspec)",
+    (path, clean) => {
+      if (clean === null) expect(() => checkPath(path)).toThrow('is not one in your worktree');
+      else expect(checkPath(path)).toBe(clean);
+    },
+  );
 });
 
 describe('a commit trailer', () => {
-  // Bug caught: a trailer that carries a newline, writing more lines (another trailer, a forged
-  // sign-off) into the commit message than the one the agent was allowed. Tier: High.
   test.each([
     ['Co-Authored-By: Owner <owner@example.com>', true],
     [`K${'a'.repeat(59)}: v`, true],
@@ -85,7 +84,10 @@ describe('a commit trailer', () => {
     ['1Key: v', false],
     ['-Key: v', false],
     ['Ke y: v', false],
-  ])('%j -> %p', (trailer, allowed) => {
-    expect(TRAILER.test(trailer)).toBe(allowed);
-  });
+  ])(
+    'High: %j -> %p (bug: a trailer that carries a newline, writing more lines (another trailer, a forged sign-off) into the commit message than the one the agent was allowed)',
+    (trailer, allowed) => {
+      expect(TRAILER.test(trailer)).toBe(allowed);
+    },
+  );
 });

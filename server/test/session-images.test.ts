@@ -250,12 +250,7 @@ const upload = async (
 };
 
 describe('a chunked upload', () => {
-  // High tier (data integrity). Bug caught: chunks joined out of order or one dropped (a
-  // different image is stored), the bytes mangled on their way in or out (the framework's
-  // text decoding), the type served from what a request named instead of the bytes, the security
-  // headers missing (an image opened as a page could run), or a client that lost the last answer
-  // never learning its upload finished.
-  test('joins its chunks in order into the exact bytes, served with the image headers', async () => {
+  test("High: joins its chunks in order into the exact bytes, served with the image headers (bug: chunks joined out of order or one dropped (a different image is stored), the bytes mangled on their way in or out (the framework's text decoding), the type served from what a request named instead of the bytes, the security headers missing (an image opened as a page could run), or a client that lost the last answer never learning its upload finished)", async () => {
     const { user, sessionId } = await setUp();
     const png = noisePng(640);
     expect(png.length).toBeGreaterThan(2 * 512 * 1024);
@@ -308,10 +303,7 @@ describe('a chunked upload', () => {
     expect(await again.json()).toEqual({ image: stored });
   });
 
-  // High tier (data integrity, untrusted input). Bug caught: a chunk sent twice stored twice (the
-  // image shifts by a chunk), a chunk past the announced size or over the cap taken, or a refusal
-  // that does not say where the upload is, so the client cannot resume.
-  test('takes a chunk only at the offset it is at, within the size and the cap', async () => {
+  test('High: takes a chunk only at the offset it is at, within the size and the cap (bug: a chunk sent twice stored twice (the image shifts by a chunk), a chunk past the announced size or over the cap taken, or a refusal that does not say where the upload is, so the client cannot resume)', async () => {
     const { user, sessionId } = await setUp();
     const png = noisePng(64);
     const started = await h.api(user, 'POST', `/api/v1/sessions/${sessionId}/uploads`, {
@@ -348,11 +340,7 @@ describe('a chunked upload', () => {
     });
   });
 
-  // High tier (untrusted input). Bug caught: an SVG or other type taken, an image over 10 MB
-  // announced and taken, bytes of one type stored as another, an image that does not decode whole
-  // stored (one such block in a session fails every later turn), a small file whose header claims
-  // over 50 megapixels decoded, a refused upload left behind, or a GIF or WebP refused.
-  test('refuses what is not a PNG, JPEG, GIF or WebP image that decodes whole', async () => {
+  test('High: refuses what is not a PNG, JPEG, GIF or WebP image that decodes whole (bug: an SVG or other type taken, an image over 10 MB announced and taken, bytes of one type stored as another, an image that does not decode whole stored (one such block in a session fails every later turn), a small file whose header claims over 50 megapixels decoded, a refused upload left behind, or a GIF or WebP refused)', async () => {
     const { user, sessionId } = await setUp();
     const announce = async (
       mime: string,
@@ -420,9 +408,7 @@ describe('a chunked upload', () => {
     }
   });
 
-  // High tier (untrusted input). Bug caught: a body sent with no Content-Length (chunked) read
-  // whole however large, past the 512 KiB cap the declared length is checked against.
-  test('refuses a chunk with no length that runs past the cap', async () => {
+  test('High: refuses a chunk with no length that runs past the cap (bug: a body sent with no Content-Length (chunked) read whole however large, past the 512 KiB cap the declared length is checked against)', async () => {
     const { user, sessionId } = await setUp();
     const started = await h.api(user, 'POST', `/api/v1/sessions/${sessionId}/uploads`, {
       name: 'a.png',
@@ -452,9 +438,7 @@ describe('a chunked upload', () => {
     expect((await h.api(user, 'GET', `/api/v1/uploads/${id}`)).json.upload.received).toBe(0);
   });
 
-  // High tier (data integrity: storage a user could fill). Bug caught: a client, or a script,
-  // starting uploads without end and none ever finishing.
-  test('takes at most 16 unfinished uploads per user', async () => {
+  test('High: takes at most 16 unfinished uploads per user (bug: a client, or a script, starting uploads without end and none ever finishing)', async () => {
     const { user, sessionId } = await setUp();
     const start = async (): Promise<{ status: number; json: { error?: string } }> =>
       h.api(user, 'POST', `/api/v1/sessions/${sessionId}/uploads`, {
@@ -471,11 +455,7 @@ describe('a chunked upload', () => {
 });
 
 describe("one user's images, reached by another", () => {
-  // High tier (authorization), the cross-user negative for uploads and images, and the media
-  // listener's own sign-in and origin checks. Bug caught: any route that lets B start an upload in
-  // A's session, read where A's upload is, write into it, read A's image or list, or delete it; a
-  // media request with no sign-in served; a chunk written from another site's page.
-  test('answers 404 for every one of them, 401 unsigned and 403 from a foreign origin', async () => {
+  test("High: answers 404 for every one of them, 401 unsigned and 403 from a foreign origin (bug: any route that lets B start an upload in A's session, read where A's upload is, write into it, read A's image or list, or delete it; a media request with no sign-in served; a chunk written from another site's page)", async () => {
     const a = await setUp();
     const b = await setUp();
     const png = noisePng(16);
@@ -519,9 +499,7 @@ describe("one user's images, reached by another", () => {
 });
 
 describe('the media listener limits', () => {
-  // High tier (abuse of a route outside the framework's rate limiter). Bug caught: the per-user
-  // limit never applied, so one user's script floods the hub with chunk writes or image reads.
-  test("answers 429 past a user's requests a minute, each kind counted apart", async () => {
+  test("High: answers 429 past a user's requests a minute, each kind counted apart (bug: the per-user limit never applied, so one user's script floods the hub with chunk writes or image reads)", async () => {
     const { user } = await setUp();
     const other = await setUp();
     const { createMediaListener } = await import('../modules/images/media');
@@ -562,12 +540,7 @@ describe('the media listener limits', () => {
 });
 
 describe('a message with images', () => {
-  // High tier (data integrity) with the Medium-tier send flow. Bug caught: an image sent without
-  // reaching the agent's prompt as its base64 bytes in order, an images-only message refused or
-  // not answered `sent`, the image's messageId not the id the sender is told (the client pairs
-  // them), no imageAdded, one image taken by two messages, another session's image taken, an image
-  // deleted once in the conversation, or an unsent one listed in the gallery.
-  test('carries the images to the agent once, under the id the sender is told', async () => {
+  test("High: carries the images to the agent once, under the id the sender is told (bug: an image sent without reaching the agent's prompt as its base64 bytes in order, an images-only message refused or not answered `sent`, the image's messageId not the id the sender is told (the client pairs them), no imageAdded, one image taken by two messages, another session's image taken, an image deleted once in the conversation, or an unsent one listed in the gallery)", async () => {
     const { user, accountId, agentId, sessionId } = await setUp();
     const first = noisePng(24);
     const second = noisePng(20);
@@ -622,12 +595,7 @@ describe('a message with images', () => {
 });
 
 describe('a message with images, carried', () => {
-  // High tier (data integrity), through dispatch, turns.ts and the interrupt's carry with the hub's
-  // own prompt channel and image linking (the CLI alone replaced). Bug caught: an interrupt that
-  // carries an earlier message's images with its own leaves them under two message ids, or with
-  // clashing positions (a reload then interleaves them or drops one), or the agent not getting
-  // every image in the order sent.
-  test("links every carried image to the new turn's first message, in order", async () => {
+  test("High: links every carried image to the new turn's first message, in order (bug: an interrupt that carries an earlier message's images with its own leaves them under two message ids, or with clashing positions (a reload then interleaves them or drops one), or the agent not getting every image in the order sent)", async () => {
     const { user, sessionId } = await setUp();
     const { sequelize } = await import('../database/models');
     const [a = '', b = '', c = ''] = await Promise.all(
@@ -676,9 +644,7 @@ describe('a message with images, carried', () => {
     }
   });
 
-  // High tier (untrusted input), the socket schema. Bug caught: a ninth image taken on one message,
-  // or one image named twice (a message that shows it twice, or a claim that miscounts).
-  test('refuses a ninth image and an image named twice', async () => {
+  test('High: refuses a ninth image and an image named twice (bug: a ninth image taken on one message, or one image named twice (a message that shows it twice, or a claim that miscounts))', async () => {
     const { user, sessionId } = await setUp();
     const socket = h.connect(user);
     await socket.opened;
@@ -702,10 +668,7 @@ describe('a message with images, carried', () => {
     }
   });
 
-  // High tier (data integrity). Bug caught: a send that fails before its message is handed over
-  // keeping its images (they could never be sent or deleted again), or one that fails after
-  // handing it over giving them back while the agent has them.
-  test('gives the images back when the send fails before its hand-over, and only then', async () => {
+  test('High: gives the images back when the send fails before its hand-over, and only then (bug: a send that fails before its message is handed over keeping its images (they could never be sent or deleted again), or one that fails after handing it over giving them back while the agent has them)', async () => {
     const { user, sessionId } = await setUp();
     const { handOverWithAttachments } = await import('../modules/images/send');
     const { sequelize } = await import('../database/models');
@@ -742,11 +705,7 @@ describe('a message with images, carried', () => {
 });
 
 describe("a session's transcript with images", () => {
-  // Medium tier (an endpoint). Bug caught: a message of images alone missing from a reload, a
-  // message's images not on it or out of the order they were attached, an agent's shared image
-  // not right after the result of the call that shared it, an entry renumbered by the images, or
-  // image bytes copied into the answer.
-  test('puts the images on their messages and an agent image under its call', async () => {
+  test("Medium: puts the images on their messages and an agent image under its call (bug: a message of images alone missing from a reload, a message's images not on it or out of the order they were attached, an agent's shared image not right after the result of the call that shared it, an entry renumbered by the images, or image bytes copied into the answer)", async () => {
     const { user, sessionId } = await setUp();
     const { sessionStore } = await import('../modules/claude/sessionStore');
     const { storeAgentImage } = await import('../modules/images/store');
@@ -878,13 +837,7 @@ describe("a session's transcript with images", () => {
 });
 
 describe('share_image', () => {
-  // High tier (untrusted input: the model names the path, and the hub reads files of every user).
-  // Bug caught: a path that climbs out with .., an absolute path outside, a sibling folder whose
-  // name starts with the working directory's (`<root>-evil`), a symlink pointing outside (or into
-  // another session's folder), a climb out of the sandbox /tmp, the /tmp of no running agent, a
-  // directory or a file that is not an image read into the session; or a good file refused, by
-  // either form of path in the working directory, or in the running agent's /tmp or HOME.
-  test('reads only an image file inside the working directory or the run scratch', async () => {
+  test("High: reads only an image file inside the working directory or the run scratch (bug: a path that climbs out with .., an absolute path outside, a sibling folder whose name starts with the working directory's (`<root>-evil`), a symlink pointing outside (or into another session's folder), a climb out of the sandbox /tmp, the /tmp of no running agent, a directory or a file that is not an image read into the session; or a good file refused, by either form of path in the working directory, or in the running agent's /tmp or HOME)", async () => {
     const { user, sessionId } = await setUp();
     const { shareImage } = await import('../modules/images/share');
     await withTempDir('share-', async (base) => {
@@ -974,11 +927,7 @@ describe('share_image', () => {
 });
 
 describe("share_image from the run's tool-results folder", () => {
-  // High tier (untrusted input: the hub reads the file with its own privileges). Bug caught: an
-  // image the agent's MCP tool returned, saved by the SDK under its own resume directory's
-  // tool-results folder, refused; or another run's resume directory, a symlinked file or folder, a
-  // `..` climb, or any other folder of the resume directory read.
-  test("reads only the running agent's own tool-results images", async () => {
+  test("High: reads only the running agent's own tool-results images (bug: an image the agent's MCP tool returned, saved by the SDK under its own resume directory's tool-results folder, refused; or another run's resume directory, a symlinked file or folder, a `..` climb, or any other folder of the resume directory read)", async () => {
     const { user, sessionId } = await setUp();
     const { shareImage } = await import('../modules/images/share');
     await withTempDir('share-results-', async (base) => {
@@ -1049,10 +998,7 @@ describe("share_image from the run's tool-results folder", () => {
 });
 
 describe("the run's resume directory in its scratch record", () => {
-  // Medium tier (glue that feeds the High-tier confinement above). Bug caught: confinedSpawn not
-  // noting the run's CLAUDE_CONFIG_DIR, so share_image never reads tool-results; a run with none
-  // given one; an earlier run's exit removing the record a later run of the session noted.
-  test("is noted at launch and removed only by its own run's exit", async () => {
+  test("High: is noted at launch and removed only by its own run's exit (bug: confinedSpawn not noting the run's CLAUDE_CONFIG_DIR, so share_image never reads tool-results; a run with none given one; an earlier run's exit removing the record a later run of the session noted)", async () => {
     const { confinedSpawn } = await import('../modules/claude/confine');
     const { runScratchOf } = await import('../modules/claude/runScratch');
     const { makeScratch } = await import('../modules/projects/workspace');
@@ -1115,11 +1061,7 @@ describe("the run's resume directory in its scratch record", () => {
 });
 
 describe('the share_image tool', () => {
-  // Medium tier (the tool's flow), with its grant. Bug caught: the image's id missing from the
-  // result's _meta (a reload then never shows it), no imageAdded before the result, the file read
-  // from anywhere but the session's own folder, or the call refused for an agent whose tool list
-  // names nothing (every agent has the tool; the grant itself is hub-tools.test.ts's).
-  test("shares a file from the session's folder, reported and marked for the transcript", async () => {
+  test("Medium: shares a file from the session's folder, reported and marked for the transcript (bug: the image's id missing from the result's _meta (a reload then never shows it), no imageAdded before the result, the file read from anywhere but the session's own folder, or the call refused for an agent whose tool list names nothing (every agent has the tool; the grant itself is hub-tools.test.ts's))", async () => {
     const user = await h.newUser();
     const accountId = await h.newAccount(user);
     const agentId = await h.newAgent(user, { name: 'Shooter', tools: [] });
@@ -1153,9 +1095,7 @@ describe('the share_image tool', () => {
 });
 
 describe('the sweep of abandoned uploads', () => {
-  // High tier (data integrity). Bug caught: an upload or unsent image kept for good (storage that
-  // only grows), or one still in use (fresh, or in a message) deleted.
-  test('deletes uploads and unsent images over a day old, and nothing else', async () => {
+  test('High: deletes uploads and unsent images over a day old, and nothing else (bug: an upload or unsent image kept for good (storage that only grows), or one still in use (fresh, or in a message) deleted)', async () => {
     const { user, sessionId } = await setUp();
     const { sweepAbandoned } = await import('../modules/images/store');
     const { sequelize } = await import('../database/models');

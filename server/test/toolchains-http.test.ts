@@ -119,12 +119,7 @@ afterAll(async () => {
 });
 
 describe('the toolchain settings', () => {
-  // Medium tier. Bug caught: a version saved without its vendor lookup, or one the vendor does not
-  // have saved anyway; a vendor that could not be asked refusing the version instead of saving it
-  // unverified; the answer not naming the vendor; a version listed twice, or one outside the
-  // toolchain's form accepted; the switch not saved, or answered as less than the full row; another
-  // signed-in client never told (the settings are the hub's); an unknown toolchain not 404.
-  test('add a version, switch on, and every client is told', async () => {
+  test("Medium: add a version, switch on, and every client is told (bug: a version saved without its vendor lookup, or one the vendor does not have saved anyway; a vendor that could not be asked refusing the version instead of saving it unverified; the answer not naming the vendor; a version listed twice, or one outside the toolchain's form accepted; the switch not saved, or answered as less than the full row; another signed-in client never told (the settings are the hub's); an unknown toolchain not 404)", async () => {
     const before = await h.api(owner, 'GET', '/api/v1/toolchains');
     expect(before.status).toBe(200);
     // each image tool is read, or says why it was not: never a version-less, error-less entry
@@ -214,12 +209,7 @@ describe('the toolchain settings', () => {
     expect(listed.json.toolchains[0]).toEqual(on.json);
   });
 
-  // Medium tier. Bug caught: the check-before-save route saving the version it only looks up (or
-  // publishing a row), so the Add version dialog's preview changes the list; the route not asking
-  // the vendor (found, notFound and unverified collapsing into one answer) or not naming the
-  // vendor it asked; a version already on the list, outside the toolchain's form, or of an unknown
-  // toolchain answered with a lookup instead of the refusal an add gives.
-  test('a version check answers what the vendor says and saves nothing', async () => {
+  test("Medium: a version check answers what the vendor says and saves nothing (bug: the check-before-save route saving the version it only looks up (or publishing a row), so the Add version dialog's preview changes the list; the route not asking the vendor (found, notFound and unverified collapsing into one answer) or not naming the vendor it asked; a version already on the list, outside the toolchain's form, or of an unknown toolchain answered with a lookup instead of the refusal an add gives)", async () => {
     const before = await h.api(owner, 'GET', '/api/v1/toolchains');
     const checks = await Promise.all(
       [
@@ -250,9 +240,7 @@ describe('the toolchain settings', () => {
     expect((await h.api(owner, 'GET', '/api/v1/toolchains')).json).toEqual(before.json);
   });
 
-  // Medium tier. Bug caught: Python's `+` read as a space (or refused) once a client encodes the
-  // version into the path, so a Python version could never leave the list.
-  test("a version's path keeps Python's +", async () => {
+  test("Medium: a version's path keeps Python's + (bug: Python's `+` read as a space (or refused) once a client encodes the version into the path, so a Python version could never leave the list)", async () => {
     const { default: ToolchainVersion } = await import('../database/models/ToolchainVersion');
     await ToolchainVersion.create({
       toolchain: 'python',
@@ -269,13 +257,7 @@ describe('the toolchain settings', () => {
 });
 
 describe("a project's picks and the removal rules", () => {
-  // Medium tier (the guards keep a project from picking what the sandbox will not mount). Bug
-  // caught: a pick of a version not on the list, or of a toolchain that is off, saved (or half
-  // saved); a switch turned off, or a version taken off the list, while a project picks it, or the
-  // refusal not naming the project; a replace that does not replace; the toolchain's row not
-  // naming who uses a version, or no client told when that changes; the project's owner not told
-  // of the new picks.
-  test('pick, refuse what the settings do not allow, and guard the settings', async () => {
+  test("Medium: pick, refuse what the settings do not allow, and guard the settings (bug: a pick of a version not on the list, or of a toolchain that is off, saved (or half saved); a switch turned off, or a version taken off the list, while a project picks it, or the refusal not naming the project; a replace that does not replace; the toolchain's row not naming who uses a version, or no client told when that changes; the project's owner not told of the new picks)", async () => {
     const project = await h.newProject(owner, 'Storefront');
     const path = `/api/v1/projects/${project}/toolchains`;
     expect((await h.api(owner, 'GET', path)).json).toEqual({ projectId: project, picks: [] });
@@ -336,9 +318,7 @@ describe("a project's picks and the removal rules", () => {
     expect([gone.status, gone.json.versions]).toEqual([200, []]);
   });
 
-  // Cross-user negative, one per resource type. Bug caught: another user reading or replacing a
-  // project's picks (an IDOR).
-  test("another user's project answers 404", async () => {
+  test("High: another user's project answers 404 (bug: another user reading or replacing a project's picks (an IDOR))", async () => {
     const project = await h.newProject(owner, 'Game server');
     const path = `/api/v1/projects/${project}/toolchains`;
     const answers = await Promise.all([
@@ -351,10 +331,7 @@ describe("a project's picks and the removal rules", () => {
     ]);
   });
 
-  // Medium tier. Bug caught: deleting a project removes its picks through the cascade without
-  // pushing the toolchain rows, so an open Settings page keeps "used by <deleted project>" on the
-  // version and keeps blocking Turn off and Remove from the list.
-  test('deleting a project pushes the toolchain rows it picked, without it', async () => {
+  test('Medium: deleting a project pushes the toolchain rows it picked, without it (bug: deleting a project removes its picks through the cascade without pushing the toolchain rows, so an open Settings page keeps "used by <deleted project>" on the version and keeps blocking Turn off and Remove from the list)', async () => {
     await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', { version: '26.13.0' });
     const project = await h.newProject(owner, 'Doomed');
     await h.api(owner, 'PUT', `/api/v1/projects/${project}/toolchains`, {
@@ -383,14 +360,7 @@ describe("a project's picks and the removal rules", () => {
 });
 
 describe('installs', () => {
-  // Medium tier. Bug caught: an install that blocks the request, or whose end never reaches the
-  // clients; an installed version without its size on disk, or a disk total that does not sum
-  // them; a failure without its stable code, or remembered past a retry that succeeded; an install
-  // row's order stamp not growing with the install's start and end (a late "installing" response
-  // then overwrites the pushed "failed"); an install of a version not on the list started; files removed while a session holds the version, or
-  // while it installs, or the refusal not naming the session; a removal that leaves the version
-  // reading installed; an install whose version left the list hidden from the row and the total.
-  test('install, fail, retry, hold, and remove files', async () => {
+  test('Medium: install, fail, retry, hold, and remove files (bug: an install that blocks the request, or whose end never reaches the clients; an installed version without its size on disk, or a disk total that does not sum them; a failure without its stable code, or remembered past a retry that succeeded; an install row\'s order stamp not growing with the install\'s start and end (a late "installing" response then overwrites the pushed "failed"); an install of a version not on the list started; files removed while a session holds the version, or while it installs, or the refusal not naming the session; a removal that leaves the version reading installed; an install whose version left the list hidden from the row and the total)', async () => {
     let open = (): void => undefined;
     const gate = new Promise<void>((resolve) => {
       open = resolve;
@@ -478,10 +448,7 @@ describe('installs', () => {
     expect(left.json.diskBytes).toBe(versionOf(left.json, '26.11.0')?.['diskBytes']);
   });
 
-  // Medium tier. Bug caught: a version saved unverified that its vendor does not have failing as a
-  // vague vendor error, so the owner is never told the version does not exist; one that installs
-  // still reading unverified.
-  test('an unverified version is settled by its first install', async () => {
+  test('Medium: an unverified version is settled by its first install (bug: a version saved unverified that its vendor does not have failing as a vague vendor error, so the owner is never told the version does not exist; one that installs still reading unverified)', async () => {
     const { default: ToolchainVersion } = await import('../database/models/ToolchainVersion');
     // saved while nodejs.org could not be asked
     await ToolchainVersion.bulkCreate([
@@ -506,10 +473,7 @@ describe('installs', () => {
     });
   });
 
-  // Medium tier. Bug caught: a failed install remembered past the version's removal from the list,
-  // so the version added again still reads failed with the old error and a launch skips it until
-  // Retry.
-  test('a failure is forgotten when the version leaves the list', async () => {
+  test("Medium: a failure is forgotten when the version leaves the list (bug: a failed install remembered past the version's removal from the list, so the version added again still reads failed with the old error and a launch skips it until Retry)", async () => {
     serveNode('26.8.0', { sums: `${'f'.repeat(64)}  node-v26.8.0-linux-x64.tar.gz\n` });
     await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', { version: '26.8.0' });
     await h.api(owner, 'POST', '/api/v1/toolchains/node/versions/26.8.0/install');
