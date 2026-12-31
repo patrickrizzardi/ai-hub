@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -25,7 +25,7 @@ import { DebounceDelay } from '@/lib/useDebounced';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { useToolchainsSocket } from './api/useToolchainsSocket';
-import { json } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Toolchains screens' flow tests. The network is mocked at the HTTP
@@ -516,12 +516,7 @@ export const ToolchainsHarness = ({
   /** How long the Add version dialog waits for the field to hold still; a test waits on the answer. */
   readonly debounce?: number | null;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

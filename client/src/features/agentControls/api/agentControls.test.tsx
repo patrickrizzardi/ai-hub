@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
 import type { ReactElement, ReactNode } from 'react';
+import { withProviders } from '@/test/kit';
 
 import type { SocketLike, Transport } from '../../library/api/http';
-import { TransportProvider } from '../../library/api/http';
+
 import { useControlsWatch } from './agentControls';
 
 afterEach(cleanup);
@@ -34,11 +35,7 @@ const mount = (): {
     },
   };
   const client = new QueryClient();
-  const wrapper = ({ children }: { readonly children: ReactNode }): ReactElement => (
-    <QueryClientProvider client={client}>
-      <TransportProvider transport={transport}>{children}</TransportProvider>
-    </QueryClientProvider>
-  );
+  const wrapper = withProviders({ client, transport });
   return { frames, wrapper };
 };
 

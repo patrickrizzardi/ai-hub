@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
 import type { ReactElement } from 'react';
@@ -8,7 +8,7 @@ import { TransportProvider } from '../library/api/http';
 import type { Transport } from '../library/api/http';
 import { ArtifactsPage } from './ArtifactsPage';
 import { artifactRow } from './testRows';
-import { json } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 interface Lists {
   readonly agents: () => Promise<Response>;
@@ -41,13 +41,7 @@ const held = (): { readonly promise: Promise<void>; readonly release: () => void
 };
 
 const Page = ({ transport }: { readonly transport: Transport }): ReactElement => (
-  <QueryClientProvider
-    client={
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      })
-    }
-  >
+  <QueryClientProvider client={testQueryClient()}>
     <TransportProvider transport={transport}>
       <MemoryRouter>
         <ArtifactsPage />

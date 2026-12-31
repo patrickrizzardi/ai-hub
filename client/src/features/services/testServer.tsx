@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -19,7 +19,7 @@ import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { useServicesSocket } from './api/useServicesSocket';
 import { ServicesPage } from './ServicesPage';
-import { json } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for Settings › Services' flow test. The network is mocked at the HTTP
@@ -352,12 +352,7 @@ export const ServicesHarness = ({
   /** The typing pauses' length: 0 sends at once; null keeps each caller's own, for fake timers. */
   readonly debounce?: number | null;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

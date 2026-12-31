@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
@@ -11,7 +11,7 @@ import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import type { SshAccess } from '../api/types';
 import { SshGrantGroup } from './SshGrantGroup';
-import { json } from '@/test/kit';
+import { json, testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -98,13 +98,7 @@ const fakeHub = (): { transport: Transport; puts: Array<SshAccessPut> } => {
 
 const renderGroup = (transport: Transport): void => {
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({
-          defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-        })
-      }
-    >
+    <QueryClientProvider client={testQueryClient()}>
       <TransportProvider transport={transport}>
         <MemoryRouter>
           <SshGrantGroup agentId={7} agentName="Ops Engineer" />

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -38,7 +38,7 @@ import { ArtifactsPage } from '../artifacts/ArtifactsPage';
 import { fakeEditor, json } from './fakeEditor';
 import { pauseAllOf } from './fakePauseAll';
 import { ProjectsPage } from './ProjectsPage';
-import { later, settle } from '@/test/kit';
+import { later, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the Projects page's flow tests. The network is mocked at the HTTP
@@ -565,12 +565,7 @@ export const ProjectsHarness = ({
   readonly transport: Transport;
   readonly entry?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

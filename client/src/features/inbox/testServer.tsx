@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { TaskView } from '@shared/validation/Board';
 import type { ChangeReach } from '@shared/validation/ChangeReach';
 import type { LessonView } from '@shared/validation/Lesson';
@@ -30,7 +30,7 @@ import type { RuleSyncFake } from './ruleSyncFake';
 import { fakeSocketHub } from './fakeSocketHub';
 import type { FakeSocketHub } from './fakeSocketHub';
 import { fakeRuleSync } from './ruleSyncFake';
-import { json, owner } from '@/test/kit';
+import { json, owner, testQueryClient } from '@/test/kit';
 
 // the signed-in user the shell's avatar names
 
@@ -689,12 +689,7 @@ export const InboxHarness = ({
   readonly transport: Transport;
   readonly initialPath?: string;
 }): ReactElement => {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      }),
-  );
+  const [client] = useState(() => testQueryClient());
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

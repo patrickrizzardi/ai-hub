@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
@@ -17,6 +17,7 @@ import { useSessions } from '../sessions/api/queries';
 import { sessionEntry } from '../sessions/testServer';
 import { fakeSocketHub } from './fakeSocketHub';
 import { useInboxSocket } from './api/useInboxSocket';
+import { testQueryClient } from '@/test/kit';
 
 const realSetTimeout = globalThis.setTimeout;
 const realRandom = Math.random;
@@ -128,9 +129,7 @@ const mount = (): ReturnType<typeof countingTransport> & {
   const hub = fakeSocketHub(true);
   const counted = countingTransport(hub);
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={testQueryClient()}>
       <TransportProvider transport={counted.transport}>
         <Shell />
       </TransportProvider>

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
 import { MemoryRouter } from 'react-router';
@@ -9,6 +9,7 @@ import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import { appendCommandOutput, swapCommand } from '../api/cache';
 import { CommandOutput } from './CommandOutput';
+import { testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -56,7 +57,7 @@ test('a running row shows its output as pieces arrive, reads again after a misse
       });
     },
   };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = testQueryClient();
   render(
     <QueryClientProvider client={client}>
       <TransportProvider transport={transport}>
