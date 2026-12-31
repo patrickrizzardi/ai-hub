@@ -101,3 +101,30 @@ export const fakeSocket = (): BareSocket => ({
   send: () => undefined,
   close: () => undefined,
 });
+
+export const recordScrollIntoView = (scrolled: Array<string>): (() => void) => {
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element): void {
+    scrolled.push(this.id);
+  };
+  return () => {
+    Element.prototype.scrollIntoView = original;
+  };
+};
+
+export type ElementSizeSide = 'clientWidth' | 'clientHeight';
+
+export const stubElementSize = (side: ElementSizeSide, px: number): (() => void) => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, side);
+  Object.defineProperty(HTMLElement.prototype, side, {
+    configurable: true,
+    get: () => px,
+  });
+  return () => {
+    if (original === undefined) {
+      Reflect.deleteProperty(HTMLElement.prototype, side);
+      return;
+    }
+    Object.defineProperty(HTMLElement.prototype, side, original);
+  };
+};

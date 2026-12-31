@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, jest, test } from 'bun:test';
 
+import { recordScrollIntoView } from '@/test/kit';
 import { fakeServicesServer, instanceOf, ServicesHarness } from './testServer';
 
 afterEach(cleanup);
@@ -358,10 +359,7 @@ test('Medium: the wipe confirm says when the list of databases could not be read
 
 test("Medium: a #service-instance link scrolls to its row once the page has loaded, failed or not (bug: a Settings › Services link to an instance's row (an attachment's See why, the Attach wait) lands at the top of the page: nothing scrolls to the hash once the page has loaded, or the row it names carries no anchor because it is not failed)", async () => {
   const scrolled: Array<string> = [];
-  const original = Element.prototype.scrollIntoView;
-  Element.prototype.scrollIntoView = function scrollIntoView(this: Element): void {
-    scrolled.push(this.id);
-  };
+  const restoreScrollIntoView = recordScrollIntoView(scrolled);
   try {
     const server = fakeServicesServer();
     render(
@@ -375,7 +373,7 @@ test("Medium: a #service-instance link scrolls to its row once the page has load
     await waitFor(() => expect(scrolled).toEqual(['service-instance-2']));
     expect(screen.getByRole('row', { name: 'ai-hub' }).id).toBe('service-instance-2');
   } finally {
-    Element.prototype.scrollIntoView = original;
+    restoreScrollIntoView();
   }
 });
 

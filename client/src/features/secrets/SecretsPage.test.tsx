@@ -5,7 +5,7 @@ import { afterEach, expect, test } from 'bun:test';
 import type { Project } from '../library/api/types';
 import { accountView, fakeSecretsServer, secretView, SecretsHarness } from './testServer';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
-import { testQueryClient } from '@/test/kit';
+import { recordScrollIntoView, testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -357,10 +357,7 @@ test('Medium: a pushed secret and account land on the page, and a failed re-read
 
 test('Medium: a #hash in the address scrolls to its group once the page has loaded, not before (bug: a link to /settings/secrets#git-access lands at the top because the page is a spinner while its data loads and nothing looks at the hash afterwards)', async () => {
   const scrolled: Array<string> = [];
-  const original = Element.prototype.scrollIntoView;
-  Element.prototype.scrollIntoView = function scrollIntoView(this: Element): void {
-    scrolled.push(this.id);
-  };
+  const restoreScrollIntoView = recordScrollIntoView(scrolled);
   try {
     const server = fakeSecretsServer(
       { accounts: [accountView(1, 'Claude · Personal', { isDefault: true })], secrets: [gitToken] },
@@ -371,7 +368,7 @@ test('Medium: a #hash in the address scrolls to its group once the page has load
     await screen.findByRole('article', { name: 'GitHub token' });
     await waitFor(() => expect(scrolled).toEqual(['git-access']));
   } finally {
-    Element.prototype.scrollIntoView = original;
+    restoreScrollIntoView();
   }
 });
 

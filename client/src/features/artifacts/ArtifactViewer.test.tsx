@@ -14,7 +14,7 @@ import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
-import { fakeHub, heldGate, json, testQueryClient } from '@/test/kit';
+import { fakeHub, heldGate, json, stubElementSize, testQueryClient } from '@/test/kit';
 
 /*
  * The viewer's one user flow through the real component tree, with the network mocked at the HTTP
@@ -235,12 +235,8 @@ const viewerHub = (
 
 beforeAll(() => {
   // the DOM has no layout: every element reports one size, and pointer capture is a no-op
-  for (const side of ['clientWidth', 'clientHeight'] as const) {
-    Object.defineProperty(HTMLElement.prototype, side, {
-      configurable: true,
-      get: () => (side === 'clientWidth' ? BOX.width : BOX.height),
-    });
-  }
+  stubElementSize('clientWidth', BOX.width);
+  stubElementSize('clientHeight', BOX.height);
   Object.assign(Element.prototype, {
     setPointerCapture: () => undefined,
     releasePointerCapture: () => undefined,
