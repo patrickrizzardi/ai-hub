@@ -71,7 +71,7 @@
       "client/src/features/sessions/reactions/{EmojiPicker.tsx,ReactMenu.tsx,ReactableText.tsx,ReactionBubble.tsx,ReactionFooter.tsx,ReactionsContext.tsx,emojiData.ts,emojiSearch.ts,recentEmoji.ts}",
       "client/src/features/sessions/walkthroughs/**",
       "client/src/features/sessions/{useAnchorHold.ts,useEndTracking.ts,useOpenSession.ts,useRowWindow.ts,useSessionActions.ts}",
-      "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,focus.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,tokens.ts,upsertRow.ts,useAfterDelay.ts,useCopy.ts,useElementSize.ts,useMediaQuery.ts,useViewportFit.ts,words.ts}",
+      "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,focus.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,readAgainWhenOut.ts,socketGate.ts,sort.ts,tokens.ts,upsertRow.ts,useAfterDelay.ts,useCopy.ts,useElementSize.ts,useMediaQuery.ts,useViewportFit.ts,words.ts}",
       "shared/utils/{promptTags.ts,sessionList.ts}",
       "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,ApiExchanges.ts,Artifact.ts,ArtifactCsp.ts,ArtifactShare.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LessonReview.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,PlanReview.ts,Project.ts,PullList.ts,Reaction.ts,RepoRender.ts,ResourceUsage.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
@@ -195,7 +195,7 @@
       "client/src/features/scheduler/logic/{history.ts,words.ts}",
       "client/src/features/sessions/api/{keys.ts,queries.ts,types.ts}",
       "client/src/features/usage/api/queries.ts",
-      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,tokens.ts,upsertRow.ts,useCopy.ts,useDebounced.ts,usePersistedChoice.ts,words.ts}",
+      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,readAgainWhenOut.ts,socketGate.ts,sort.ts,tokens.ts,upsertRow.ts,useCopy.ts,useDebounced.ts,usePersistedChoice.ts,words.ts}",
       "shared/utils/{orgChart.ts,orgEdits.ts}",
       "shared/validation/{Agent.ts,AgentControls.ts,AgentLibrary.ts,Board.ts,ChangeReach.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,HostCommand.ts,IdList.ts,ItemAgents.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,Project.ts,Role.ts,RoleImpact.ts,Rule.ts,RuleSync.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Session.ts,SshAccess.ts,SshUntil.ts,Verification.ts}"
     ],
@@ -215,7 +215,7 @@
       "client/src/features/plan/api/**",
       "client/src/features/plan/components/Atoms.tsx",
       "client/src/features/plan/logic/labels.ts",
-      "client/src/lib/{background.ts,clamp.ts,cx.ts,failure.ts,liveCache.ts,socketGate.ts,sort.ts,useCopy.ts,words.ts}",
+      "client/src/lib/{background.ts,clamp.ts,cx.ts,failure.ts,liveCache.ts,readAgainWhenOut.ts,socketGate.ts,sort.ts,useCopy.ts,words.ts}",
       "shared/validation/{Aar.ts,Agent.ts,Board.ts,Claude.ts,HubSuggestion.ts,Lesson.ts,LessonReview.ts,PlanReview.ts,Project.ts}"
     ],
     "own": ["client/src/features/lessons/**"]
@@ -250,7 +250,7 @@
       "client/src/features/org/api/{cache.ts,queries.ts}",
       "client/src/features/org/verifiers/VerifiersView.tsx",
       "client/src/features/sessions/api/keys.ts",
-      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,duration.ts,failure.ts,liveCache.ts,mixed.ts,socketGate.ts,sort.ts,tokens.ts,upsertRow.ts,useCopy.ts,useMediaQuery.ts,useViewportFit.ts,words.ts}",
+      "client/src/lib/{background.ts,cards.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,duration.ts,failure.ts,liveCache.ts,mixed.ts,readAgainWhenOut.ts,socketGate.ts,sort.ts,tokens.ts,upsertRow.ts,useCopy.ts,useMediaQuery.ts,useViewportFit.ts,words.ts}",
       "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,BoardTools.ts,BulkAgent.ts,BulkItemRoles.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,ItemAgents.ts,Lesson.ts,LessonReview.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,PlanReview.ts,Project.ts,PromptText.ts,PullList.ts,Reaction.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,ToolCatalog.ts,Toolchains.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
     "own": ["client/src/features/library/**"]
@@ -305,7 +305,7 @@
       "client/src/features/settings/components/{EditorStrip.tsx,LedgerRow.tsx,NumberEditor.tsx,NumberSetting.tsx}",
       "client/src/features/settings/logic/settingsText.ts",
       "client/src/features/settings/useSettingEditor.ts",
-      "client/src/lib/{background.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,failure.ts,focus.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,upsertRow.ts,useCopy.ts,words.ts}",
+      "client/src/lib/{background.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,failure.ts,focus.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,readAgainWhenOut.ts,socketGate.ts,sort.ts,upsertRow.ts,useCopy.ts,words.ts}",
       "shared/utils/libraryText.ts",
       "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LessonReview.ts,LibraryChange.ts,LibraryItem.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,PlanReview.ts,Project.ts,PullList.ts,Reaction.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionQuestion.ts,SshAccess.ts,SshUntil.ts,Toolchains.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
@@ -339,7 +339,7 @@
       "client/src/features/sessions/api/{boundedCache.ts,boundedReads.ts,cache.ts,files.ts,images.ts,keys.ts,queries.ts,questions.ts,reactions.ts,types.ts,useSessionSocket.ts,walkthroughs.ts}",
       "client/src/features/sessions/checklist/api.ts",
       "client/src/features/sessions/logic/{live.ts,liveBuilders.ts,liveItems.ts,liveSends.ts,liveStore.ts,messageKey.ts,ownerStarted.ts,present.ts,reactions.ts,tools.ts,viewer.ts}",
-      "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,duration.ts,failure.ts,focus.ts,liveCache.ts,socketGate.ts,sort.ts,upsertRow.ts,useCopy.ts,useViewportFit.ts,words.ts}",
+      "client/src/lib/{assertNever.ts,background.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,duration.ts,failure.ts,focus.ts,liveCache.ts,readAgainWhenOut.ts,socketGate.ts,sort.ts,upsertRow.ts,useCopy.ts,useViewportFit.ts,words.ts}",
       "shared/utils/{orgChart.ts,sessionList.ts}",
       "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LessonReview.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,PlanReview.ts,Project.ts,PullList.ts,Reaction.ts,ResourceUsage.ts,Role.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
@@ -414,7 +414,7 @@
       "client/src/features/toolchains/api/{cache.ts,queries.ts,useTickPicks.ts}",
       "client/src/features/toolchains/components/{MissingToolchainStrip.tsx,ProjectToolchains.tsx,StateBadge.tsx}",
       "client/src/features/toolchains/logic/{catalogText.tsx,format.ts,missing.ts,picks.ts,refusals.ts}",
-      "client/src/lib/{assertNever.ts,background.ts,cards.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,failure.ts,focus.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,splitter.ts,tokens.ts,upsertRow.ts,useAfterDelay.ts,useCopy.ts,useElementSize.ts,useMediaQuery.ts,useViewportFit.ts,words.ts}",
+      "client/src/lib/{assertNever.ts,background.ts,cards.ts,clamp.ts,clock.ts,combobox.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,failure.ts,focus.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,readAgainWhenOut.ts,socketGate.ts,sort.ts,splitter.ts,tokens.ts,upsertRow.ts,useAfterDelay.ts,useCopy.ts,useElementSize.ts,useMediaQuery.ts,useViewportFit.ts,words.ts}",
       "shared/utils/{lanes.ts,promptTags.ts,sessionList.ts}",
       "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,AutoMergeReadiness.ts,Backup.ts,Board.ts,BrowserAllowedHost.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,ErrorResponse.ts,HostCommand.ts,HubSettings.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LessonReview.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,PlanPlanning.ts,PlanReview.ts,Project.ts,PullList.ts,Reaction.ts,ResourceUsage.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,RuleSync.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionPulls.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,SuggestionTexts.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
@@ -559,7 +559,7 @@
       "client/src/features/sessions/reactions/{EmojiPicker.tsx,ReactMenu.tsx,ReactableText.tsx,ReactionBubble.tsx,ReactionFooter.tsx,ReactionsContext.tsx,emojiData.ts,emojiSearch.ts,recentEmoji.ts}",
       "client/src/features/sessions/walkthroughs/**",
       "client/src/features/sessions/{SessionsPage.tsx,handOffState.tsx,useAnchorHold.ts,useAttachments.ts,useEndTracking.ts,useFollowHandOff.ts,useNames.ts,useObserverPanel.ts,useOpenSession.ts,useRowWindow.ts,useSessionActions.ts,useStickyDefault.ts}",
-      "client/src/lib/{assertNever.ts,background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,socketGate.ts,sort.ts,tokens.ts,upsertRow.ts,useAfterDelay.ts,useCopy.ts,useMediaQuery.ts,words.ts}",
+      "client/src/lib/{assertNever.ts,background.ts,cards.ts,clamp.ts,clock.ts,cx.ts,diffLines.ts,duration.ts,emojiChecklist.ts,failure.ts,htmlAsCode.ts,hubPathLinks.ts,liveCache.ts,readAgainWhenOut.ts,socketGate.ts,sort.ts,tokens.ts,upsertRow.ts,useAfterDelay.ts,useCopy.ts,useMediaQuery.ts,words.ts}",
       "shared/utils/{promptTags.ts,sessionList.ts}",
       "shared/validation/{Aar.ts,Account.ts,Agent.ts,AgentControls.ts,AgentLibrary.ts,Artifact.ts,Backup.ts,Board.ts,ClaimEvidence.ts,Claude.ts,ContextBreakdown.ts,DoorVerdict.ts,Editor.ts,HostCommand.ts,HubSuggestion.ts,IdList.ts,Lesson.ts,LessonReview.ts,LibraryChange.ts,LibraryItem.ts,LiveWork.ts,McpServer.ts,Note.ts,NoteCleanup.ts,Org.ts,PauseAll.ts,PlanLimits.ts,PlanReview.ts,Project.ts,PullList.ts,Reaction.ts,ResourceUsage.ts,Role.ts,RoleImpact.ts,RowUpdated.ts,Rule.ts,Run.ts,Runbook.ts,Scheduler.ts,Secret.ts,Server.ts,ServiceAttachment.ts,Services.ts,Session.ts,SessionChecklist.ts,SessionEvent.ts,SessionFile.ts,SessionImage.ts,SessionPulls.ts,SessionQuestion.ts,Socket.ts,SshAccess.ts,SshUntil.ts,SuggestionTexts.ts,ToolEvent.ts,Toolchains.ts,Transcript.ts,Verification.ts,Walkthrough.ts,Worktree.ts}"
     ],
