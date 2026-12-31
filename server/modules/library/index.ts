@@ -1,2 +1,2 @@
-export { hasListener, publishRowUpdated } from './rowUpdated';
+export { hasListener, publishRow } from './rowUpdated';
 export { LibraryError } from './errors';
