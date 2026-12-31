@@ -55,6 +55,7 @@ import {
 } from '../server/modules/backup/objects';
 import { clientFor, downloadStream, listObjects, sizeInBucket } from '../server/modules/backup/s3';
 import type { S3Target } from '../server/modules/backup/s3';
+import { errorText } from '../shared/utils/errorText';
 
 class UsageError extends Error {}
 
@@ -149,7 +150,7 @@ const sourceFromHub = async (): Promise<BucketSource> => {
   } catch (error) {
     if (error instanceof UsageError) throw error;
     throw new UsageError(
-      `Could not read the backup settings from the hub database: ${error instanceof Error ? error.message : String(error)}`,
+      `Could not read the backup settings from the hub database: ${errorText(error)}`,
     );
   } finally {
     await sequelize.close();

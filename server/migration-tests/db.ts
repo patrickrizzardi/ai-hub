@@ -1,5 +1,6 @@
 import type { Sequelize, Transaction } from 'sequelize';
 import type { Migration } from '../database/migration-utils';
+import { errorText } from '../../shared/utils/errorText';
 
 /*
  * What a migration step reaches the scratch database through. Every statement is raw SQL, written
@@ -47,7 +48,7 @@ type LoadMigration = (name: string) => Promise<Migration>;
 const reasonOf = (error: unknown): string => {
   const constraint = (error as { parent?: { constraint?: unknown } }).parent?.constraint;
   if (typeof constraint === 'string') return constraint;
-  return error instanceof Error ? error.message : String(error);
+  return errorText(error);
 };
 
 const queriesOn = (

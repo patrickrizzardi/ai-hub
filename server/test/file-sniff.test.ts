@@ -4,6 +4,7 @@ import { TEXT_MAX_BYTES } from '../../shared/validation/SessionFile';
 import type { AttachableFileKind } from '../../shared/validation/SessionFile';
 import { inspectFile, requestedKind } from '../modules/files/sniff';
 import { docxBytes, pdfBytes, pptxBytes, xlsxBytes } from './fileFixtures';
+import { errorText } from '../../shared/utils/errorText';
 
 /*
  * What a file's bytes really are (modules/files/sniff.ts and convert.ts). High tier (untrusted
@@ -12,10 +13,7 @@ import { docxBytes, pdfBytes, pptxBytes, xlsxBytes } from './fileFixtures';
  */
 
 const refusal = async (name: string, bytes: Uint8Array): Promise<string> =>
-  inspectFile(name, bytes).then(
-    () => 'accepted',
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
+  inspectFile(name, bytes).then(() => 'accepted', errorText);
 
 const text = (value: string): Uint8Array => strToU8(value);
 

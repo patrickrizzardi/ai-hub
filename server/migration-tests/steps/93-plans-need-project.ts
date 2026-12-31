@@ -1,6 +1,7 @@
 import { expect } from 'bun:test';
 import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
+import { errorText } from '../../../shared/utils/errorText';
 
 /*
  * Migration 93 (every plan belongs to a project: boardPlans.projectId NOT NULL, and its key refuses
@@ -35,10 +36,7 @@ const step: Step = {
       await q.rows(`INSERT INTO "boardPlans" ("userId", "title") VALUES ($1, 'Orphan')`, [
         fixture.owner,
       ]);
-      const refused = await q.migrate(MIGRATION, 'up').then(
-        () => null,
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      );
+      const refused = await q.migrate(MIGRATION, 'up').then(() => null, errorText);
       expect(refused).toContain('1 board plan(s) have no project');
       expect(
         await q.count(

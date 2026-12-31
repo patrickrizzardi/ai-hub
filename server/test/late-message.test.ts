@@ -7,6 +7,7 @@ import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
 import { until } from './polling';
+import { errorText } from '../../shared/utils/errorText';
 
 /*
  * A hub message (the wake-up a lead gets when a worker reports) sent into a lead's running turn in
@@ -454,10 +455,9 @@ describe('a hub message sent into a turn in its last moments', () => {
       expect(reported[0]).toContain('REPORT-B task B is done');
       expect(reported[0]).toContain('REPORT-A task A is done');
     } catch (error) {
-      throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\nstate: ${JSON.stringify(stateOfRuns())}`,
-        { cause: error },
-      );
+      throw new Error(`${errorText(error)}\nstate: ${JSON.stringify(stateOfRuns())}`, {
+        cause: error,
+      });
     }
   });
 

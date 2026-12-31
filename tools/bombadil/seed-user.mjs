@@ -1,4 +1,5 @@
 import { signUp } from '../../server/modules/auth/users';
+import { errorText } from '../../shared/utils/errorText';
 
 const readRequired = (name) => {
   const value = process.env[name];
@@ -19,7 +20,7 @@ try {
   process.exit(0);
 } catch (error) {
   console.error(
-    `Creating the exploring account failed: ${error instanceof Error ? error.message : String(error)} The run needs this account to sign in. Use an empty database: reusing an existing one is not a fix.`,
+    `Creating the exploring account failed: ${errorText(error)} The run needs this account to sign in. Use an empty database: reusing an existing one is not a fix.`,
   );
   process.exit(1);
 }
