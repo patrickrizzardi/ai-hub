@@ -119,11 +119,6 @@
       "count": 5
     }
   },
-  "client/src/components/ui/ChipInput.tsx": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/components/ui/CodeBlock.tsx": {
     "local/no-prose-comments": {
       "count": 5
