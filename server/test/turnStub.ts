@@ -7,6 +7,7 @@ import type { Message, TurnPrompt } from '../modules/claude/turnInput';
 import { pushStamper } from '../modules/images/send';
 import type { Harness } from './harness';
 import { withDispatchCard } from './dispatchCard';
+import { untilFound } from './polling';
 
 type TurnResult = Awaited<ReturnType<typeof startTurn>['done']>;
 
@@ -151,13 +152,8 @@ export const settleRuns = async (): Promise<void> => {
 };
 
 // Polls the stub's own state, never a timer standing in for it.
-export const until = async <T>(find: () => T | undefined): Promise<T> => {
-  for (;;) {
-    const found = find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
+export const until = async <T>(find: () => T | undefined): Promise<T> =>
+  untilFound(find, { unlimited: true, intervalMs: 2 });
 
 export const toolsOf =
   (run: Run) =>

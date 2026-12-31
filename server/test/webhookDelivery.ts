@@ -1,5 +1,6 @@
 import { receiveDelivery } from '../modules/githubWebhook/receive';
 import type { DeliveryAnswer } from '../modules/githubWebhook/receive';
+import * as polling from './polling';
 import { signatureOf } from '../modules/githubWebhook/signature';
 import { ensureWebhookSecret } from '../modules/secrets/webhookSecret';
 
@@ -13,13 +14,8 @@ export const deliverSigned = async (
   return receiveDelivery({ event, signature: signatureOf(secret, rawBody), rawBody });
 };
 
-export const until = async (done: () => boolean, withinMs = 5_000): Promise<void> => {
-  const deadline = Date.now() + withinMs;
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error('the awaited event did not come in time');
-    await Bun.sleep(25);
-  }
-};
+export const until = async (done: () => boolean, withinMs = 5_000): Promise<void> =>
+  polling.until(done, { timeoutMs: withinMs, intervalMs: 25, what: 'the awaited event' });
 
 export const settleDeliveries = async (): Promise<void> => {
   const { whenCoalescedWorkSettles } = await import('../modules/githubEvents');

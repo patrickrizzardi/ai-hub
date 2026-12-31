@@ -42,6 +42,7 @@ import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
+import { until } from './polling';
 
 /*
  * Sessions over the websocket (/api/v1/ws) and REST (/api/v1/sessions), through the real app and a
@@ -1657,13 +1658,8 @@ describe('relevance-triggered rules', () => {
 
   // Waits until `check` holds: the usage row is written after the message is handed over, which
   // the client sees no event for.
-  const eventually = async (check: () => Promise<boolean>): Promise<void> => {
-    const deadline = Date.now() + 5000;
-    while (!(await check())) {
-      if (Date.now() > deadline) throw new Error('condition never held');
-      await Bun.sleep(10);
-    }
-  };
+  const eventually = (check: () => Promise<boolean>): Promise<void> =>
+    until(check, { timeoutMs: 5000, intervalMs: 10 });
 
   const rowCount = async (sessionId: string, n: number): Promise<void> =>
     eventually(async () => (await usageRows(sessionId)).length === n);
