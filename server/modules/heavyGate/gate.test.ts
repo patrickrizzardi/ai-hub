@@ -158,12 +158,9 @@ describe('heavy core slots (gate.sh)', () => {
         join(work, `${name}.release`),
       ]);
       queued.push({ name, proc });
-      let noticeText = '';
-      void (async () => {
-        for await (const chunk of proc.stderr) noticeText += new TextDecoder().decode(chunk);
-      })();
+      const noticeText = collectStderr(proc);
       await until(
-        () => noticeText.includes('waiting in line'),
+        () => noticeText().includes('waiting in line'),
         `run ${name} to say it waits in line`,
       );
     }
@@ -375,29 +372,22 @@ describe('heavy core slots (gate.sh)', () => {
     const slotZeroHolder = holders.find(
       ({ announced }) => readFileSync(announced, 'utf8').trim() === coresOf([0]),
     );
-    const heard = (proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>): { text: () => string } => {
-      let text = '';
-      void (async () => {
-        for await (const chunk of proc.stderr) text += new TextDecoder().decode(chunk);
-      })();
-      return { text: () => text };
-    };
     const first = runGated(['sh', '-c', 'exit 0']);
-    const firstHeard = heard(first);
-    await until(() => firstHeard.text().includes('\n'), 'the first run to join the line');
+    const firstHeard = collectStderr(first);
+    await until(() => firstHeard().includes('\n'), 'the first run to join the line');
     const second = runGated(['sh', '-c', 'exit 0']);
-    const secondHeard = heard(second);
-    await until(() => secondHeard.text().includes('\n'), 'the second run to join the line');
+    const secondHeard = collectStderr(second);
+    await until(() => secondHeard().includes('\n'), 'the second run to join the line');
     await Bun.sleep(3500);
 
     writeFileSync(slotZeroHolder?.release ?? '', '');
     await first.exited;
     await second.exited;
-    expect(firstHeard.text().trim().split('\n')).toEqual([
+    expect(firstHeard().trim().split('\n')).toEqual([
       'hub: waiting in line for a core slot (0 ahead)',
       `hub: started on cores ${coresOf([0])}`,
     ]);
-    expect(secondHeard.text().trim().split('\n')).toEqual([
+    expect(secondHeard().trim().split('\n')).toEqual([
       'hub: waiting in line for a core slot (1 ahead)',
       `hub: started on cores ${coresOf([0])}`,
     ]);
