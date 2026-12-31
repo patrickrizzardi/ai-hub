@@ -60,6 +60,12 @@ interface PinGripProps {
   readonly onMove: (move: PinMove) => void;
 }
 
+const unavailable = (label: string, isUnavailable: boolean, onSelect: () => void): MenuItem => ({
+  label: isUnavailable ? <span className="text-faint">{label}</span> : label,
+  busy: isUnavailable,
+  onSelect,
+});
+
 const moveItems = (
   index: number,
   count: number,
@@ -68,10 +74,10 @@ const moveItems = (
   const first = index === 0;
   const last = index === count - 1;
   return [
-    { label: 'Move to top', disabled: first, onSelect: () => onMove('top') },
-    { label: 'Move up', disabled: first, onSelect: () => onMove('up') },
-    { label: 'Move down', disabled: last, onSelect: () => onMove('down') },
-    { label: 'Move to bottom', disabled: last, onSelect: () => onMove('bottom') },
+    unavailable('Move to top', first, () => onMove('top')),
+    unavailable('Move up', first, () => onMove('up')),
+    unavailable('Move down', last, () => onMove('down')),
+    unavailable('Move to bottom', last, () => onMove('bottom')),
     { label: 'Unpin', separatorBefore: true, onSelect: () => onMove('unpin') },
   ];
 };
@@ -109,7 +115,6 @@ export const PinGrip = ({
     <Menu
       aria-label={`Move ${name}`}
       plain
-      floating
       width="w-[168px]"
       items={moveItems(index, count, onMove)}
       trigger={

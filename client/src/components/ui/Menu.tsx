@@ -30,7 +30,6 @@ export interface MenuItem {
   readonly keepOpen?: boolean;
   /** The row is shown but choosing it does nothing, such as while its action is under way. */
   readonly busy?: boolean;
-  readonly disabled?: boolean;
   readonly reach?: ReactNode;
   readonly onSelect: () => void;
 }
@@ -58,7 +57,6 @@ interface MenuProps {
   readonly filled?: boolean;
   /** Under the items, in `dim` text on its own divider, for a line the caller lays out. */
   readonly footer?: ReactNode;
-  readonly floating?: boolean;
   /** Called as the menu opens and closes. */
   readonly onOpenChange?: (open: boolean) => void;
 }
@@ -78,7 +76,7 @@ const rowColumns = (plain: boolean, filled: boolean): string => {
 };
 
 const firstItem = (root: HTMLElement | null): HTMLElement | null =>
-  root?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? null;
+  root?.querySelector<HTMLElement>('[role="menuitem"]') ?? null;
 
 const Separator = (): ReactElement => <div role="separator" className="-mx-1 my-1 h-px bg-line" />;
 
@@ -97,7 +95,6 @@ export const Menu = ({
   plain = false,
   filled = false,
   footer,
-  floating = false,
   onOpenChange,
   ...rest
 }: MenuProps): ReactElement => {
@@ -133,7 +130,7 @@ export const Menu = ({
     event.preventDefault();
     const buttons = [
       ...event.currentTarget.querySelectorAll<HTMLElement>(
-        '[role="menuitem"]:not(:disabled), [data-menu-reach], [role="radio"][aria-checked="true"]',
+        '[role="menuitem"], [data-menu-reach], [role="radio"][aria-checked="true"]',
       ),
     ];
     const index = buttons.indexOf(document.activeElement as HTMLElement);
@@ -165,7 +162,6 @@ export const Menu = ({
           collisionPadding={8}
           className={cx(
             menuSurface,
-            floating && 'shadow-float',
             'z-30 max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-32px)] overflow-auto',
             width,
           )}
@@ -189,7 +185,6 @@ export const Menu = ({
                   role="menuitem"
                   tabIndex={-1}
                   aria-disabled={item.busy === true ? true : undefined}
-                  disabled={item.disabled === true}
                   onClick={() => {
                     if (item.busy === true) {
                       return;
@@ -204,7 +199,6 @@ export const Menu = ({
                     menuRow,
                     rowColumns(plain, filled),
                     'hover:bg-hover focus:bg-hover focus:outline-none',
-                    'disabled:cursor-default disabled:text-faint disabled:hover:bg-transparent',
                     filled && 'focus:ring-2 focus:ring-acc focus:ring-inset',
                     item.tone === 'danger' && 'text-crit',
                   )}
