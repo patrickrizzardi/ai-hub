@@ -17,7 +17,7 @@ import type { HubCaller, HubOps } from '../claude/tools/contract';
 import type { OwnerAskOutcome, OwnerQuestionInput } from '../claude/tools/ownerQuestionOps';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { stillGranted } from './hubGrant';
 import { answerText, checkAnswer, checkQuestion } from './ownerQuestionRules';
 import { holdQuestions, refuseWhileHeld } from './questionHold';
@@ -86,7 +86,7 @@ const toView = (row: Row): SessionQuestionView => ({
 });
 
 const publish = (row: Row): void => {
-  publishRowUpdated(row.userId, { type: 'rowUpdated', kind: 'question', row: toView(row) });
+  publishRow(row.userId, 'question', toView(row));
 };
 
 const questionWaiters = waiterRegistry<string>();

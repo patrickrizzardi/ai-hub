@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { EditorView } from '../../../shared/validation/Editor';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { heldPresence, onPresence } from '../liveWork/liveWork';
 import { removeTree } from '../sandbox/removeTree';
 import { createLocks } from '../services/instances';
@@ -571,7 +571,7 @@ export const editors = (): Editors => {
       origin: originOfProject,
       writeWorkspace,
       publish: (userId, row) => {
-        publishRowUpdated(userId, { type: 'rowUpdated', kind: 'editor', row });
+        publishRow(userId, 'editor', row);
       },
       presence,
     });

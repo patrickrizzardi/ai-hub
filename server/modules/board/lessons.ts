@@ -16,7 +16,7 @@ import type {
   LessonUpdate,
   LessonView,
 } from '../../../shared/validation/Lesson';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { delegateReach } from '../org/reach';
 import { hasItem, itemLines } from './aarItems';
 import { BoardError } from './errors';
@@ -146,7 +146,7 @@ export const viewOf = async (
   );
 
 export const publishLesson = (userId: number, row: LessonView): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'lesson', row });
+  publishRow(userId, 'lesson', row);
 };
 
 const assertItemExists = (planId: number, aar: StoredAar | null, item: AarItemRef): void => {

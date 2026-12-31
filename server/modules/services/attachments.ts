@@ -11,7 +11,7 @@ import type {
   DetachResult,
   ServiceVariableView,
 } from '../../../shared/validation/ServiceAttachment';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { updateAttachment } from './attachmentEdit';
 import { planAttach } from './attachmentPlan';
 import type { Plan } from './attachmentPlan';
@@ -361,10 +361,9 @@ const detachLocked = async (
       deleteRows(transaction, attachment),
     ),
   );
-  publishRowUpdated(attachment.userId, {
-    type: 'rowUpdated',
-    kind: 'serviceAttachmentRemoved',
-    row: { id: attachment.id, projectId: attachment.projectId },
+  publishRow(attachment.userId, 'serviceAttachmentRemoved', {
+    id: attachment.id,
+    projectId: attachment.projectId,
   });
   return {
     id: attachment.id,

@@ -9,7 +9,7 @@ import { unwrapNote } from '../notes/errors';
 import { oneView } from '../oneView';
 import { isAgentLive, onLiveChange } from '../sessions/liveAgents';
 import { findAgent, viewsOf } from './agents';
-import { hasListener, publishRowUpdated } from './rowUpdated';
+import { hasListener, publishRow } from './rowUpdated';
 
 export const statusOf = (
   agentId: number,
@@ -63,7 +63,7 @@ export const pushAgents = async (userId: number, agentIds: Array<number>): Promi
   if (agentIds.length === 0 || !hasListener(userId)) return;
   const agents = await Agent.findAll({ where: { id: agentIds, userId } });
   for (const row of await withStatus(userId, await viewsOf(agents))) {
-    publishRowUpdated(userId, { type: 'rowUpdated', kind: 'agent', row });
+    publishRow(userId, 'agent', row);
   }
 };
 

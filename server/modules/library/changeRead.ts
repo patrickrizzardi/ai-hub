@@ -17,7 +17,7 @@ import { authorsOf } from './changeAuthors';
 import { isFoldable, reapplyForApproval } from './changeFold';
 import { specs } from './changeKinds';
 import { LibraryError } from './errors';
-import { publishRowUpdated } from './rowUpdated';
+import { publishRow } from './rowUpdated';
 
 export const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."targetId",
   COALESCE("c"."base"->>'name', "c"."proposed"->>'name') AS "targetName",
@@ -202,9 +202,5 @@ export const findChangeForOwner = async (
 };
 
 export const publishChange = async (userId: number, id: number): Promise<void> => {
-  publishRowUpdated(userId, {
-    type: 'rowUpdated',
-    kind: 'libraryChange',
-    row: await findEntry(userId, id),
-  });
+  publishRow(userId, 'libraryChange', await findEntry(userId, id));
 };

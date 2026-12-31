@@ -1,6 +1,6 @@
 import TaskTodo from '../../database/models/TaskTodo';
 import type { TaskTodoRemoved, TaskTodoView } from '../../../shared/validation/Board';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { publishRow } from '../library/rowUpdated';
 import { BoardError } from './errors';
 import { viewOfTodo } from './views';
 import { inBoardTransaction, lockTask } from './write';
@@ -34,7 +34,7 @@ export const addTodo = async (
     );
   });
   const row = viewOfTodo(todo);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'taskTodo', row });
+  publishRow(userId, 'taskTodo', row);
   return row;
 };
 
@@ -59,7 +59,7 @@ export const changeTodo = async (
     ...(input.position === undefined ? {} : { position: input.position }),
   });
   const row = viewOfTodo(todo);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'taskTodo', row });
+  publishRow(userId, 'taskTodo', row);
   return row;
 };
 
@@ -67,7 +67,7 @@ export const removeTodo = async (userId: number, id: number): Promise<TaskTodoRe
   const todo = await findTodo(userId, id);
   await todo.destroy();
   const row = { id: todo.id, taskId: todo.taskId };
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'taskTodoRemoved', row });
+  publishRow(userId, 'taskTodoRemoved', row);
   return row;
 };
 
@@ -137,7 +137,7 @@ export const applyTodoChanges = async (
 };
 
 export const publishTodos = (userId: number, todos: ReadonlyArray<TaskTodoView>): void => {
-  for (const row of todos) publishRowUpdated(userId, { type: 'rowUpdated', kind: 'taskTodo', row });
+  for (const row of todos) publishRow(userId, 'taskTodo', row);
 };
 
 // A card's checklist in order.

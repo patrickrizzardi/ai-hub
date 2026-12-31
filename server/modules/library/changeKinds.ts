@@ -47,7 +47,7 @@ import { pushAgents } from './agentStatus';
 import { assertOwned, deleteAgent, saveAgent, updateAgent, viewsOf } from './agents';
 import { LibraryError } from './errors';
 import { assertProjectItem } from './projectItems';
-import { publishRowUpdated } from './rowUpdated';
+import { publishRow } from './rowUpdated';
 import { deleteRule, findRule, saveRule, updateRule, viewOfRule } from './rules';
 import { deleteRole, findRole, renameRole, roleDeleteImpact, saveRole } from './roles';
 import { deleteRunbook, findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runbooks';
@@ -326,11 +326,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
         : await updateRule(userId, targetId, fields, transaction)
       ).id,
     push: async (userId, id) => {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'rule',
-        row: await findRule(userId, id),
-      });
+      publishRow(userId, 'rule', await findRule(userId, id));
     },
     remove: async (userId, id, transaction) => deleteRule(userId, id, transaction),
     impact: async (userId, id) => ({
@@ -365,11 +361,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
         : await updateRunbook(userId, targetId, fields, transaction)
       ).id,
     push: async (userId, id) => {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'runbook',
-        row: await findRunbook(userId, id),
-      });
+      publishRow(userId, 'runbook', await findRunbook(userId, id));
     },
     remove: async (userId, id, transaction) => deleteRunbook(userId, id, transaction),
     impact: async (userId, id) => ({
@@ -393,11 +385,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
         : await renameRole(userId, targetId, fields, transaction)
       ).id,
     push: async (userId, id) => {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'role',
-        row: (await findRole(userId, id)).get({ plain: true }),
-      });
+      publishRow(userId, 'role', (await findRole(userId, id)).get({ plain: true }));
     },
     remove: async (userId, id, transaction) => deleteRole(userId, id, transaction),
     impact: async (userId, id) => ({ kind: 'role', ...(await roleDeleteImpact(userId, id)) }),
@@ -425,11 +413,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
       return (await updateProject(userId, targetId, { name, description }, transaction)).id;
     },
     push: async (userId, id) => {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'project',
-        row: (await findProject(userId, id)).get({ plain: true }),
-      });
+      publishRow(userId, 'project', (await findProject(userId, id)).get({ plain: true }));
     },
     remove: async () => Promise.reject(notByRequest('deleted')),
     impact: async () => Promise.reject(notByRequest('deleted')),
@@ -467,11 +451,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
       return userId;
     },
     push: async (userId) => {
-      publishRowUpdated(userId, {
-        type: 'rowUpdated',
-        kind: 'orgChart',
-        row: await findChart(userId),
-      });
+      publishRow(userId, 'orgChart', await findChart(userId));
     },
     remove: async () => Promise.reject(orgNotByRequest('deleted')),
     impact: async () => Promise.reject(orgNotByRequest('deleted')),
