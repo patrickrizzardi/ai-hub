@@ -153,7 +153,6 @@ test("Medium: with the setting off, no title call is made and the title stays th
   titleWith = async () => Promise.resolve(answering('Login redirect loop'));
   const before = titleCalls.length;
   const sessionId = await startSession(owner);
-  // the namer runs in the background after the start: give it the time it would need
   await Bun.sleep(50);
   expect(titleCalls.length).toBe(before);
   expect(await titleOf(owner.user, sessionId)).toBe(FIRST_TITLE);
@@ -334,7 +333,6 @@ describe('parseTitle', () => {
   test("High: an answer longer than a title may be loses whole words, never half a word (bug: a title cut mid-phrase ('Removing CoS, moving Tessa to', 'Fix login redirect loop and') by a hard 5-word cut)", () => {
     const word = 'x'.repeat(30);
     const long = Array.from({ length: 5 }, () => word).join(' ');
-    // 30 + 1 + 30 = 61 characters fit and a third word would make 92
     expect(parseTitle(long)).toBe(`${word} ${word}`);
   });
 
