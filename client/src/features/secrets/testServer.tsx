@@ -28,7 +28,7 @@ import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { SettingsLayout } from '../settings/SettingsLayout';
 import { useSecretsSocket } from './api/useSecretsSocket';
 import { SecretsPage } from './SecretsPage';
-import { settle, testQueryClient } from '@/test/kit';
+import { heldGate, settle, testQueryClient } from '@/test/kit';
 
 /*
  * A small in-memory hub for the secrets flows. The network is mocked at the HTTP boundary (the
@@ -542,10 +542,7 @@ export const fakeSecretsServer = (
     ...hub,
     library,
     holdNext: (method, path) => {
-      let release = (): void => undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: gate, release } = heldGate();
       holds.push({ method, path, gate });
       return release;
     },

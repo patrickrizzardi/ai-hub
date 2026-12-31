@@ -11,7 +11,7 @@ import { HandOffProvider } from './handOffState';
 import { createLiveStore } from './logic/liveStore';
 import type { SessionsServer } from './testServer';
 import { fakeSessionsServer, HubHarness, rootId, sessionEntry } from './testServer';
-import { testQueryClient } from '@/test/kit';
+import { heldGate, testQueryClient } from '@/test/kit';
 
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
@@ -224,10 +224,7 @@ test('Medium: a new suggestion target blanks the texts already shown while its r
   const hub = server(transcripts);
   let holdTextsRequests = false;
   let heldTextsRequests = 0;
-  let release = (): void => undefined;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: gate, release } = heldGate();
   const transport: SessionsServer['transport'] = {
     ...hub.transport,
     fetch: async (input, init) => {

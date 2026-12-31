@@ -6,6 +6,7 @@ import type { Project } from '../library/api/types';
 import { fakeSessionsServer } from '../sessions/testServer';
 import { fakeProjectsServer, joinHubs, ProjectsHarness } from './testServer';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
+import { heldGate } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -358,10 +359,7 @@ test('/projects waits for the sessions, then opens the project a session is work
   });
   const joined = joinHubs(projects, fakeSessionsServer());
   // the sessions answer only once the test lets them
-  let releaseSessions: () => void = () => undefined;
-  const sessionsHeld = new Promise<void>((resolve) => {
-    releaseSessions = resolve;
-  });
+  const { promise: sessionsHeld, release: releaseSessions } = heldGate();
   render(
     <ProjectsHarness
       transport={{

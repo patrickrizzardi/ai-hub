@@ -14,7 +14,7 @@ import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { sessionsReadFake } from '../sessions/sessionsReadFake';
-import { testQueryClient } from '@/test/kit';
+import { heldGate, testQueryClient } from '@/test/kit';
 
 /*
  * The viewer's one user flow through the real component tree, with the network mocked at the HTTP
@@ -409,10 +409,7 @@ test('versions open as tabs, a mark saves on its own version, and Side by side m
 });
 
 test('Low: a loading agent list read as "Made by Unknown agent"; the bar says the agent is loading, never "Unknown agent", until the agent list answers', async () => {
-  let release: () => void = () => undefined;
-  const ready = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: ready, release } = heldGate();
   const hub = fakeHub(false, { list: [{ id: 7, name: 'Frontend Engineer' }], ready });
   render(<Harness transport={hub.transport} />);
 
