@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
@@ -18,6 +17,7 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { loadSshdFixtures } from './sshdFixtures';
 import type { SshdFixtures } from './sshdFixtures';
+import { tempDirs } from './tempDir';
 
 /*
  * The ssh tool (claude/tools/ssh.ts, sessions/hubSsh.ts, hostAccess/) called through the handler a run
@@ -848,13 +848,19 @@ describe('a detached command', () => {
 });
 
 describe('ssh_fetch', () => {
+  const temp = tempDirs();
+
+  afterAll(async () => {
+    await temp.removeAll();
+  });
+
   // A 1 x 1 PNG, the smallest file share_image decodes
   const PNG_BASE64 =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
   // the sandbox /tmp this run's agent would have, noted for the world's session
   const sandboxOf = async (w: World): Promise<RunScratch> => {
-    const root = await mkdtemp(join(tmpdir(), 'ssh-fetch-test-'));
+    const root = await temp.make('ssh-fetch-test-');
     const scratch = {
       tmp: join(root, 'tmp'),
       home: { inside: '/home/agent', outside: join(root, 'home') },

@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, stat, utimes, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { tempDirs } from './tempDir';
 
 /*
  * Proof recordings: video and screenshot frames only the hub writes (migration 153,
@@ -20,6 +20,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const SHA = 'abc1234def5678abc1234def5678abc1234def56';
 
 let h: Harness;
+const temp = tempDirs();
 let proofRoot = '';
 let user = 0;
 let accountId = 0;
@@ -28,7 +29,7 @@ let agentId = 0;
 
 beforeAll(async () => {
   h = await startHarness();
-  proofRoot = await mkdtemp(join(tmpdir(), 'proof-'));
+  proofRoot = await temp.make('proof-');
   Bun.env['PROOF_DATA_ROOT'] = proofRoot;
   user = await h.newUser();
   accountId = await h.newAccount(user);
@@ -41,6 +42,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await h.stop();
+  await temp.removeAll();
 });
 
 const newSession = async (userId = user): Promise<string> => {

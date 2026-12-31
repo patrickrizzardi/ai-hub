@@ -10,7 +10,7 @@ import type { SessionPullRow, SessionPulls } from '@shared/validation/SessionPul
 import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import { SessionPullsButton } from './SessionPullsButton';
-import { minutesAgo, testQueryClient } from '@/test/kit';
+import { fakeHub, json, minutesAgo, testQueryClient } from '@/test/kit';
 
 const SESSION_ID = 'session-parent';
 
@@ -95,28 +95,16 @@ const mergedPull = pullRow({
   endedAt: '2026-12-08T09:00:00.000Z',
 });
 
-const fakeHub = (answer: SessionPulls): { transport: Transport; reads: () => number } => {
+const pullsHub = (answer: SessionPulls): { transport: Transport; reads: () => number } => {
   let served = 0;
-  return {
-    reads: () => served,
-    transport: {
-      openSocket: null,
-      fetch: async (input) => {
-        await Promise.resolve();
-        if (input !== `/api/v1/sessions/${SESSION_ID}/pulls`) {
-          return new Response(JSON.stringify({ error: `No fake route for ${input}` }), {
-            status: 404,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        served += 1;
-        return new Response(JSON.stringify(answer), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      },
-    },
-  };
+  const { transport } = fakeHub(({ path }) => {
+    if (path !== `/sessions/${SESSION_ID}/pulls`) {
+      return null;
+    }
+    served += 1;
+    return json(answer);
+  });
+  return { transport, reads: () => served };
 };
 
 afterEach(cleanup);
@@ -140,7 +128,7 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
 
 test('Medium: the PRs popover opening on every PR, hiding a draft or a held one, or opening a row somewhere else than its proof: one Open filter by default holding every open PR with its own chip, Merged one click away, a row to the proof and its own GitHub link', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub(withPulls([ownPull, draftPull, failingPull, mergedPull]));
+  const hub = pullsHub(withPulls([ownPull, draftPull, failingPull, mergedPull]));
   render(<Harness transport={hub.transport} />);
 
   const button = await screen.findByRole('button', {
@@ -182,7 +170,7 @@ test('Medium: the PRs popover opening on every PR, hiding a draft or a held one,
 
 test('Medium: the PRs button hidden for a session with no PRs, or an empty popover reading like a failure: PRs 0 opens a popover that says what shows here', async () => {
   const user = userEvent.setup({ delay: null });
-  const hub = fakeHub(withPulls([]));
+  const hub = pullsHub(withPulls([]));
   render(<Harness transport={hub.transport} />);
 
   await user.click(
@@ -198,7 +186,7 @@ test('Medium: a stale or failing sync greying the rows, hiding its age or asking
     pulls: [ownPull],
     projects: [{ ...okProject, syncedAt: minutesAgo(40), syncFailing: true }],
   };
-  render(<Harness transport={fakeHub(failing).transport} />);
+  render(<Harness transport={pullsHub(failing).transport} />);
   await user.click(
     await screen.findByRole('button', { name: '1 open pull request this session opened' }),
   );
@@ -213,7 +201,7 @@ test('Medium: a stale or failing sync greying the rows, hiding its age or asking
     pulls: [ownPull],
     projects: [{ ...okProject, syncedAt: minutesAgo(40) }],
   };
-  render(<Harness transport={fakeHub(stale).transport} />);
+  render(<Harness transport={pullsHub(stale).transport} />);
   await user.click(
     await screen.findByRole('button', { name: '1 open pull request this session opened' }),
   );

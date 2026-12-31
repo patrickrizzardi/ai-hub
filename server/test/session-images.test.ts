@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -18,6 +18,7 @@ import { pushStamper } from '../modules/images/send';
 import { startHarness, TEST_ORIGIN } from './harness';
 import type { Harness } from './harness';
 import { storeConversationMarker } from './storingTranscript';
+import { withTempDir } from './tempDir';
 
 /*
  * A session's images (modules/images/, shared/validation/SessionImage.ts) through the real app, the
@@ -886,8 +887,7 @@ describe('share_image', () => {
   test('reads only an image file inside the working directory or the run scratch', async () => {
     const { user, sessionId } = await setUp();
     const { shareImage } = await import('../modules/images/share');
-    const base = await mkdtemp(join(tmpdir(), 'share-'));
-    try {
+    await withTempDir('share-', async (base) => {
       const root = join(base, 'cwd');
       const other = join(base, 'other');
       const scratch = join(base, 'scratch');
@@ -969,9 +969,7 @@ describe('share_image', () => {
           .map((name) => `agent ${name} null`)
           .sort(),
       );
-    } finally {
-      await rm(base, { recursive: true, force: true });
-    }
+    });
   });
 });
 
@@ -983,8 +981,7 @@ describe("share_image from the run's tool-results folder", () => {
   test("reads only the running agent's own tool-results images", async () => {
     const { user, sessionId } = await setUp();
     const { shareImage } = await import('../modules/images/share');
-    const base = await mkdtemp(join(tmpdir(), 'share-results-'));
-    try {
+    await withTempDir('share-results-', async (base) => {
       const cwd = join(base, 'cwd');
       const resume = join(base, 'claude-resume-own');
       const otherResume = join(base, 'claude-resume-other');
@@ -1047,9 +1044,7 @@ describe("share_image from the run's tool-results folder", () => {
           () => 'refused',
         ),
       ).toBe('refused');
-    } finally {
-      await rm(base, { recursive: true, force: true });
-    }
+    });
   });
 });
 

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { machineDir } from '../modules/editor/settings';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { tempDirs } from './tempDir';
 
 /*
  * What a sandbox's write to the machine settings file does to the owner's stored row (settings.ts
@@ -12,15 +12,16 @@ import type { Harness } from './harness';
  */
 
 let h: Harness;
+const temp = tempDirs();
 let scratchRoot = '';
 
 beforeAll(async () => {
   h = await startHarness();
-  scratchRoot = await mkdtemp(join(tmpdir(), 'editor-settings-sync-'));
+  scratchRoot = await temp.make('editor-settings-sync-');
 });
 
 afterAll(async () => {
-  await rm(scratchRoot, { recursive: true, force: true });
+  await temp.removeAll();
 });
 
 const STORED = {
@@ -36,7 +37,7 @@ const rowAfterSandboxWrites = async (fileText: string): Promise<unknown> => {
   const { seedSettings } = await import('../modules/editor/settings');
   const userId = await h.newUser();
   await EditorSettings.create({ userId, settings: STORED });
-  const scratch = await mkdtemp(join(scratchRoot, 'launch-'));
+  const scratch = await temp.make('launch-', scratchRoot);
   const sync = await seedSettings(userId, scratch);
   await writeFile(join(machineDir(scratch), 'settings.json'), fileText);
   await sync.finish();
@@ -73,7 +74,7 @@ test('a write to the settings file is saved while the editor runs, with no timer
   const { seedSettings } = await import('../modules/editor/settings');
   const userId = await h.newUser();
   await EditorSettings.create({ userId, settings: STORED });
-  const scratch = await mkdtemp(join(scratchRoot, 'launch-'));
+  const scratch = await temp.make('launch-', scratchRoot);
   const sync = await seedSettings(userId, scratch);
   sync.startWatching();
   await writeFile(

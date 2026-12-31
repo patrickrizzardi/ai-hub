@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { chmod, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 import { pathsListedIn } from '../modules/rulesSync/syncPullRequest';
+import { tempDirs } from './tempDir';
 
 /*
  * The rules sync of a project on GitHub (rulesSync/publish.ts), against git's own smart HTTP server
@@ -21,6 +21,7 @@ const FIRST_PULL = 7;
 let h: Harness;
 let host: GitHost;
 let api: FakeGithub;
+const temp = tempDirs();
 
 beforeAll(async () => {
   host = await startGitHost(TEST_GITHUB_TOKEN);
@@ -32,6 +33,7 @@ afterAll(async () => {
   await h.stop();
   await host.stop();
   await api.stop();
+  await temp.removeAll();
 });
 
 // Sequential steps of one project's story, one test each so every step keeps to the per-test limit.
@@ -195,7 +197,7 @@ describe('a project on GitHub', () => {
   // Bug caught: the pull request body listed every file the default branch gained since the sync
   // branch was cut (a two-dot diff against the moved tip), not the files the pull request changes.
   test('the body lists only the synced files after the default branch gains unrelated commits', async () => {
-    const clone = await mkdtemp(join(tmpdir(), 'rules-sync-unrelated-'));
+    const clone = await temp.make('rules-sync-unrelated-');
     await git(clone, ['clone', '--quiet', world.bare, 'work']);
     await writeFile(join(clone, 'work', 'unrelated.ts'), 'export {};\n');
     await git(join(clone, 'work'), ['add', 'unrelated.ts']);

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { confinedSpawn } from '../modules/claude/confine';
 import { makeScratch } from '../modules/projects/workspace';
@@ -10,6 +9,7 @@ import { sshBinary, sshBinDir } from '../modules/hostAccess/sshBinaries';
 import { openWorkFolder } from '../modules/hostAccess/workFolder';
 import type { ConnectionFolder } from '../modules/hostAccess/workFolder';
 import { loadSshdFixtures } from './sshdFixtures';
+import { tempDirs } from './tempDir';
 
 /*
  * An agent's confined Bash cannot reach a connection's ssh-agent socket. High tier (the boundary
@@ -27,6 +27,7 @@ import { loadSshdFixtures } from './sshdFixtures';
  * agent's socket reachable through the sandbox's /proc or /tmp.
  */
 
+const temp = tempDirs();
 let agent: SshAgent;
 let folder: ConnectionFolder;
 let scratch = '';
@@ -34,15 +35,13 @@ let connectScript = '';
 
 beforeAll(async () => {
   const fixtures = await loadSshdFixtures();
-  folder = openWorkFolder(
-    join(await mkdtemp(join(tmpdir(), 'confine-')), 'root'),
-  ).connectionFolder();
+  folder = openWorkFolder(join(await temp.make('confine-'), 'root')).connectionFolder();
   const started = await startAgent(folder.path);
   if (!started.ok) throw new Error(`agent: ${JSON.stringify(started.error)}`);
   agent = started.value;
   const loaded = await loadKey(agent, fixtures.keys.admin);
   if (!loaded.ok) throw new Error(`key: ${JSON.stringify(loaded.error)}`);
-  Bun.env['PROJECTS_ROOT'] = await mkdtemp(join(tmpdir(), 'projects-'));
+  Bun.env['PROJECTS_ROOT'] = await temp.make('projects-');
   scratch = makeScratch(crypto.randomUUID());
   connectScript = join(scratch, 'connect.ts');
   await writeFile(
@@ -59,6 +58,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await agent.stop();
   folder.remove();
+  await temp.removeAll();
 });
 
 const connectOutside = async (): Promise<number> =>

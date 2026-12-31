@@ -10,7 +10,7 @@ import type { Transport } from '../../library/api/http';
 import { TransportProvider } from '../../library/api/http';
 import { makeLibrary } from '../../library/testServer';
 import { OrgPage } from '../OrgPage';
-import { json, testQueryClient } from '@/test/kit';
+import { fakeHub, json, testQueryClient } from '@/test/kit';
 
 afterEach(cleanup);
 
@@ -18,7 +18,7 @@ afterEach(cleanup);
  * GET and PUT /org/verifiers and GET /agents over the injected fetch: the PUT replaces the stored
  * list, refuses an id that is not an agent with 404 as the server does, and every body is kept.
  */
-const fakeHub = (): { transport: Transport; puts: Array<unknown> } => {
+const verifiersHub = (): { transport: Transport; puts: Array<unknown> } => {
   const library = makeLibrary();
   const agents = library.agents.map((agent, index) => ({
     ...agent,
@@ -26,35 +26,29 @@ const fakeHub = (): { transport: Transport; puts: Array<unknown> } => {
   }));
   let stored = { verifierAgentIds: [1, 2], updatedAt: '2026-11-07T12:00:00.000Z' };
   const puts: Array<unknown> = [];
-  const transport: Transport = {
-    openSocket: null,
-    fetch: async (input, init) => {
-      await Promise.resolve();
-      const path = new URL(input, 'http://localhost').pathname.replace(/^\/api\/v1/, '');
-      const method = init?.method ?? 'GET';
-      if (method === 'GET' && path === '/agents') {
-        return json(agents);
+  const { transport } = fakeHub(({ method, path, body: sent }) => {
+    if (method === 'GET' && path === '/agents') {
+      return json(agents);
+    }
+    if (method === 'GET' && path === '/org/verifiers') {
+      return json(stored);
+    }
+    if (method === 'PUT' && path === '/org/verifiers' && sent !== undefined) {
+      const body = sent as { verifierAgentIds: Array<number> };
+      puts.push(body);
+      if (!body.verifierAgentIds.every((id) => agents.some((agent) => agent.id === id))) {
+        return json({ error: 'No such agent' }, 404);
       }
-      if (method === 'GET' && path === '/org/verifiers') {
-        return json(stored);
-      }
-      if (method === 'PUT' && path === '/org/verifiers' && typeof init?.body === 'string') {
-        const body = JSON.parse(init.body) as { verifierAgentIds: Array<number> };
-        puts.push(body);
-        if (!body.verifierAgentIds.every((id) => agents.some((agent) => agent.id === id))) {
-          return json({ error: 'No such agent' }, 404);
-        }
-        stored = { ...stored, verifierAgentIds: body.verifierAgentIds };
-        return json(stored);
-      }
-      return json({ error: `No fake route for ${method} ${path}` }, 404);
-    },
-  };
+      stored = { ...stored, verifierAgentIds: body.verifierAgentIds };
+      return json(stored);
+    }
+    return null;
+  });
   return { transport, puts };
 };
 
 test("Medium: adding and removing a verifier each saves the whole list at once (bug: an add or a remove on the Org page's Verifiers view sends only the agent it changed, or a list without the ones already allowed, and since the PUT replaces the whole list the org loses its other verifiers)", async () => {
-  const { transport, puts } = fakeHub();
+  const { transport, puts } = verifiersHub();
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={testQueryClient()}>

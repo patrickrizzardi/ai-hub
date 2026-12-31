@@ -5566,7 +5566,7 @@
   },
   "server/migration-tests/chain.migration.ts": {
     "local/no-prose-comments": {
-      "count": 10
+      "count": 3
     }
   },
   "server/migration-tests/db.ts": {

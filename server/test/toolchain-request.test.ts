@@ -1,7 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
@@ -14,6 +11,7 @@ import type { Registry } from '../modules/toolchains/registry';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { untilFound } from './polling';
+import { tempDirs } from './tempDir';
 
 /*
  * An agent's request for a toolchain (toolchain_request: claude/tools/toolchainRequest.ts, the op in
@@ -114,6 +112,8 @@ const registryOf = (definitions: ReadonlyArray<ToolchainDefinition>): Registry =
 const NODE_VERSIONS = ['26.1.0', '26.2.0', '26.3.0', '26.4.0', '26.5.0', '26.6.0', '26.7.0'];
 const GO_VERSION = '1.26.0';
 
+const temp = tempDirs();
+
 beforeAll(async () => {
   const { useToolchainsForTests } = await import('../modules/toolchains/toolchains');
   const { createVersionChecker } = await import('../modules/toolchains/versions');
@@ -124,7 +124,7 @@ beforeAll(async () => {
       createGoDefinition({ site: 'http://127.0.0.1:9', downloads: 'http://127.0.0.1:9' }),
     ]),
     checker: createVersionChecker(),
-    installer: createInstaller({ root: mkdtempSync(join(tmpdir(), 'toolchain-request-')) }),
+    installer: createInstaller({ root: temp.makeSync('toolchain-request-') }),
   });
   h = await startHarness({
     runner: stubRunner,
@@ -149,6 +149,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const run of runs) run.cancel();
   await h.stop();
+  await temp.removeAll();
 });
 
 // Polls the hub's own state, never a timer standing in for it.

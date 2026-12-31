@@ -1,4 +1,4 @@
-import { hasListener, publishRowUpdated } from '../library';
+import { hasListener, publishRow } from '../library';
 import { storedPullOf, storedPullsByNumber } from './store';
 
 export const publishPullNumbers = async (
@@ -8,10 +8,6 @@ export const publishPullNumbers = async (
 ): Promise<void> => {
   if (numbers.length === 0 || !hasListener(userId)) return;
   for (const pull of await storedPullsByNumber(userId, projectId, numbers)) {
-    publishRowUpdated(userId, {
-      type: 'rowUpdated',
-      kind: 'pull',
-      row: { projectId, pull: storedPullOf(pull) },
-    });
+    publishRow(userId, 'pull', { projectId, pull: storedPullOf(pull) });
   }
 };
