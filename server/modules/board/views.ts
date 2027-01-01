@@ -9,6 +9,7 @@ import type TaskTodo from '../../database/models/TaskTodo';
 import type {
   BoardPlanPageView,
   BoardPlanView,
+  PlanRollup,
   TaskTodoView,
   TaskView,
 } from '../../../shared/validation/Board';
@@ -35,11 +36,18 @@ export const viewOfTodo = (todo: TaskTodo): TaskTodoView => ({
   updatedAt: todo.updatedAt.toISOString(),
 });
 
-export const viewOfPlan = (plan: BoardPlan): BoardPlanView => ({
+const intentOf = (plan: BoardPlan): string | null => {
+  const intent = plan.paragraphs?.intent?.trim();
+  return intent === undefined || intent === '' ? null : intent;
+};
+
+export const viewOfPlan = (plan: BoardPlan, rollup: PlanRollup): BoardPlanView => ({
   id: plan.id,
   userId: plan.userId,
   projectId: plan.projectId,
   title: plan.title,
+  intent: intentOf(plan),
+  rollup,
   status: plan.status,
   level: plan.level,
   style: plan.style,
@@ -54,8 +62,8 @@ export const viewOfPlan = (plan: BoardPlan): BoardPlanView => ({
   updatedAt: plan.updatedAt.toISOString(),
 });
 
-export const pageOfPlan = (plan: BoardPlan): BoardPlanPageView => ({
-  ...viewOfPlan(plan),
+export const pageOfPlan = (plan: BoardPlan, rollup: PlanRollup): BoardPlanPageView => ({
+  ...viewOfPlan(plan, rollup),
   body: plan.body,
   noParentReason: plan.noParentReason,
   paragraphs: plan.paragraphs,

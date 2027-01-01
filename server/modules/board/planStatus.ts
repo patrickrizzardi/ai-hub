@@ -3,6 +3,7 @@ import BoardPlan from '../../database/models/BoardPlan';
 import { sequelize } from '../../database/models';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import { publishPlan, tellFinished } from './planEvents';
+import { STARTED_CARD } from './planRollup';
 import type { Write } from './write';
 
 /*
@@ -37,7 +38,6 @@ import type { Write } from './write';
  */
 
 const CLOSED_CARD: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
-const STARTED_CARD: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'done'];
 const DERIVED_FROM: ReadonlyArray<TaskStatus> = ['backlog', 'queued', 'inProgress'];
 
 export interface CardCounts {
@@ -141,8 +141,8 @@ const syncPlan = async (write: Write, planId: number, reopened: boolean): Promis
     { status: next, statusByHand: false, version: plan.version + 1 },
     { transaction: write.transaction },
   );
-  write.transaction.afterCommit(() => {
-    publishPlan(write.userId, plan);
+  write.transaction.afterCommit(async () => {
+    await publishPlan(write.userId, plan);
     tellFinished(write.userId, plan, from, PLAN_MOVED_BY);
   });
 };

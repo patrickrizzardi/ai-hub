@@ -1,6 +1,7 @@
 import type BoardPlan from '../../database/models/BoardPlan';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import { publishRow } from '../library/rowUpdated';
+import { loadRollups, rollupOf } from './planRollup';
 import { viewOfPlan } from './views';
 
 /*
@@ -10,10 +11,23 @@ import { viewOfPlan } from './views';
  * planStatus.ts (a card move). It imports no write module, so write.ts can reach it.
  */
 
-// Tells the user's clients a plan changed, without its body or record fields.
-export const publishPlan = (userId: number, plan: BoardPlan): void => {
-  publishRow(userId, 'boardPlan', viewOfPlan(plan));
+export const publishPlans = async (
+  userId: number,
+  plans: ReadonlyArray<BoardPlan>,
+): Promise<void> => {
+  if (plans.length === 0) return;
+  try {
+    const rollups = await loadRollups(userId);
+    for (const plan of plans) {
+      publishRow(userId, 'boardPlan', viewOfPlan(plan, rollupOf(rollups, plan.id)));
+    }
+  } catch (error) {
+    console.error(`Publishing plans ${plans.map((plan) => plan.id).join(', ')} failed`, error);
+  }
 };
+
+export const publishPlan = async (userId: number, plan: BoardPlan): Promise<void> =>
+  publishPlans(userId, [plan]);
 
 // A plan an edit moved into done or cancelled, told once the edit has committed, with who moved it
 // in the words a message says it ("the user", or "agent Lead #12" for archive_plan).

@@ -123,7 +123,7 @@ export const linkIntentMessages = async (userId: number, sessionId: string): Pro
       });
       return written;
     });
-    publishPlan(userId, plan);
+    await publishPlan(userId, plan);
   }
 };
 

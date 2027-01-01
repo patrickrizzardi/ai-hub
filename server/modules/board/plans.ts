@@ -15,13 +15,14 @@ import type {
 import { sequelize } from '../../database/models';
 import { ownAgentIds } from '../org/verifiers';
 import { BoardError } from './errors';
-import { publishPlan, tellFinished } from './planEvents';
+import { publishPlan, publishPlans, tellFinished } from './planEvents';
 import { assertSlot, moveOnLines, sameSlot, slotAfter } from './planLine';
+import { loadRollups, rollupOf } from './planRollup';
 import { pageOfPlan } from './views';
 import { defined } from './write';
 import { findOwned } from '../findOwned';
 
-export { onPlanFinished, publishPlan, tellFinished } from './planEvents';
+export { onPlanFinished, publishPlan, publishPlans, tellFinished } from './planEvents';
 export type { FinishedPlan } from './planEvents';
 
 /*
@@ -47,7 +48,7 @@ export const pageOf = async (
   plan: BoardPlan,
   transaction?: Transaction,
 ): Promise<BoardPlanPageView> => {
-  const page = pageOfPlan(plan);
+  const page = pageOfPlan(plan, rollupOf(await loadRollups(plan.userId, transaction), plan.id));
   return page.verifierAgentIds === null
     ? page
     : {
@@ -220,7 +221,7 @@ export const createPlan = async (
   const plan = await sequelize.transaction(async (transaction) =>
     insertPlan(transaction, userId, input),
   );
-  publishPlan(userId, plan);
+  await publishPlan(userId, plan);
   return pageOf(plan);
 };
 
@@ -326,8 +327,7 @@ export const updatePlan = async (
       ...(check === undefined ? {} : { check }),
     }),
   );
-  publishPlan(userId, plan);
-  for (const parent of linked) publishPlan(userId, parent);
+  await publishPlans(userId, [plan, ...linked]);
   tellFinished(userId, plan, from);
   return pageOf(plan);
 };
@@ -367,7 +367,7 @@ export const dropPlanVerifier = async (
     );
   }
   if (plans.length === 0) return;
-  transaction.afterCommit(() => {
-    for (const plan of plans) publishPlan(userId, plan);
+  transaction.afterCommit(async () => {
+    await publishPlans(userId, plans);
   });
 };

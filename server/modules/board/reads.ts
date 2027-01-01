@@ -8,6 +8,7 @@ import Agent from '../../database/models/Agent';
 import User from '../../database/models/User';
 import type { BoardView, TaskEventView, TaskView } from '../../../shared/validation/Board';
 import { BoardError } from './errors';
+import { loadRollups, rollupOf } from './planRollup';
 import { viewOfPlan, viewOfTodo, viewsOfTasks } from './views';
 
 /*
@@ -38,8 +39,9 @@ export const findBoard = async (
             ['id', 'ASC'],
           ],
         });
+  const rollups = await loadRollups(userId);
   return {
-    plans: plans.map(viewOfPlan),
+    plans: plans.map((plan) => viewOfPlan(plan, rollupOf(rollups, plan.id))),
     tasks: await viewsOfTasks(userId, tasks),
     todos: todos.map(viewOfTodo),
   };
