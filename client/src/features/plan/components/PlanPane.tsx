@@ -1,18 +1,18 @@
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
-import { ItemId } from '@/components/ui/ItemId';
 import { cx } from '@/lib/cx';
 
 import { AgentMark } from '../../board/components/Atoms';
 import { usePlanPage, usePlanPages, usePlanPlanning } from '../api/queries';
-import { planKind, runsCardsAsPhases } from '../logic/labels';
 import type { PlanNode, PlanTree } from '../logic/tree';
 import { cardsUnder, chainOf, progressOf } from '../logic/tree';
+import { linesOf } from '../logic/lines';
 import { Muted, Section, Tag } from './Atoms';
-import { ExecutionRow, Intent, Paragraph, PlanFacts, PlanMeta, Review, Risks } from './OrderParts';
+import { ExecutionPart } from './ExecutionPart';
+import { hasIntentContext, IntentContext, Paragraph, Review, Risks } from './OrderParts';
 import type { Go } from './PaneParts';
-import { PaneHead, WhereItSits } from './PaneParts';
+import { PlanHead } from './PlanHead';
 import { Verifiers } from './VerifiersPart';
 
 /*
@@ -23,8 +23,6 @@ import { Verifiers } from './VerifiersPart';
 const sections = [
   ['sit', 'Situation'],
   ['mis', 'Mission'],
-  ['int', 'Intent'],
-  ['exe', 'Execution'],
   ['rsk', 'Risks'],
   ['sup', 'Support'],
   ['cmd', 'Command'],
@@ -157,22 +155,29 @@ export const PlanPane = ({
   const abovePages = usePlanPages(above.map((rung) => rung.plan));
   const body = useRef<HTMLElement>(null);
   const [current, jump] = useSpy(scroller, body, node.key, page.data !== undefined);
-  const progress = progressOf(cardsUnder(tree, node.key));
+  const { waiting } = progressOf(cardsUnder(tree, node.key));
   const [parent] = above;
   const { data } = page;
+  const carried = above.map((rung, at) => ({ node: rung, page: abovePages[at] }));
   return (
     <section ref={body} aria-label={plan.title}>
-      <PaneHead
-        eyebrow={planKind(plan, null)}
-        title={plan.title}
-        titleId={<ItemId id={plan.id} kind="plan" />}
-        meta={<PlanMeta plan={plan} progress={progress} />}
-      >
-        <PlanFacts plan={plan} parent={parent} onGo={onGo} />
-      </PaneHead>
+      <PlanHead
+        node={node}
+        parent={parent}
+        parentLines={linesOf(abovePages[0])}
+        waiting={waiting}
+        page={data}
+        onGo={onGo}
+      />
+      <ExecutionPart tree={tree} node={node} page={data} onGo={onGo} />
+      {data !== undefined && hasIntentContext(data, carried) ? (
+        <Section title="How the intent was read">
+          <IntentContext page={data} carried={carried} onGo={onGo} />
+        </Section>
+      ) : null}
       <nav
         aria-label="Sections of the order"
-        className="sticky top-0 z-[3] flex flex-wrap gap-0.5 border-b border-line bg-[color-mix(in_srgb,var(--color-surface)_94%,transparent)] px-3.5 py-[7px] backdrop-blur-[8px] max-[720px]:top-12 max-[720px]:grid max-[720px]:grid-cols-5 max-[720px]:px-2.5 max-[720px]:py-1.5"
+        className="sticky top-0 z-[3] flex flex-wrap gap-0.5 border-b border-line bg-[color-mix(in_srgb,var(--color-surface)_94%,transparent)] px-3.5 py-[7px] backdrop-blur-[8px] max-[720px]:top-12 max-[720px]:grid max-[720px]:grid-cols-4 max-[720px]:px-2.5 max-[720px]:py-1.5"
       >
         {sections.map(([id, name], at) => (
           <button
@@ -199,7 +204,6 @@ export const PlanPane = ({
           </button>
         ))}
       </nav>
-      <WhereItSits tree={tree} node={node} onGo={onGo} />
       {data === undefined ? (
         <Section>
           <Muted>{page.isError ? 'The plan could not be read.' : 'Reading the plan…'}</Muted>
@@ -212,42 +216,13 @@ export const PlanPane = ({
           <OrderSection id="mis" number={2} title="Mission">
             <Paragraph text={data.paragraphs?.mission} missing="No mission written yet." />
           </OrderSection>
-          <OrderSection id="int" number={3} title="Intent">
-            <Intent
-              page={data}
-              carried={above.map((rung, at) => ({ node: rung, page: abovePages[at] }))}
-              onGo={onGo}
-            />
-          </OrderSection>
-          <OrderSection id="exe" number={4} title="Execution">
-            {data.paragraphs?.execution === undefined ? null : (
-              <Paragraph text={data.paragraphs.execution} missing="" />
-            )}
-            <Muted>
-              {runsCardsAsPhases(plan)
-                ? 'Its cards are its phases, in dependency order.'
-                : 'Its child plans, then any cards of its own in dependency order.'}
-            </Muted>
-            {node.children.length === 0 ? (
-              <Muted>Nothing filed under it yet.</Muted>
-            ) : (
-              <ul className="m-0 grid list-none gap-0.5 p-0">
-                {node.children.map((child) => {
-                  const row = tree.nodes.get(child);
-                  return row === undefined ? null : (
-                    <ExecutionRow key={child} tree={tree} node={row} onGo={onGo} />
-                  );
-                })}
-              </ul>
-            )}
-          </OrderSection>
-          <OrderSection id="rsk" number={5} title="Risks and hard to undo">
+          <OrderSection id="rsk" number={3} title="Risks and hard to undo">
             <Risks planning={planning.data} />
           </OrderSection>
-          <OrderSection id="sup" number={6} title="Support">
+          <OrderSection id="sup" number={4} title="Support">
             <Paragraph text={data.paragraphs?.support} missing="No support written yet." />
           </OrderSection>
-          <OrderSection id="cmd" number={7} title="Command and signal">
+          <OrderSection id="cmd" number={5} title="Command and signal">
             <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-3 max-[720px]:grid-cols-2">
               <div className="grid min-w-0 gap-1">
                 <small className="text-meta leading-none text-faint">Leads</small>
@@ -273,7 +248,7 @@ export const PlanPane = ({
               <Paragraph text={data.paragraphs.commandSignal} missing="" />
             )}
           </OrderSection>
-          <OrderSection id="ms" number={8} title="Measures">
+          <OrderSection id="ms" number={6} title="Measures">
             {data.measures.length === 0 ? (
               <Muted>No measures set.</Muted>
             ) : (
@@ -292,7 +267,7 @@ export const PlanPane = ({
               </div>
             )}
           </OrderSection>
-          <OrderSection id="aar" number={9} title="After action review">
+          <OrderSection id="aar" number={7} title="After action review">
             <Review page={data} />
           </OrderSection>
         </>

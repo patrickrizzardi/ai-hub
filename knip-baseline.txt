@@ -73,7 +73,6 @@ exports client/src/features/org/running/sessionTrees.ts isLead
 exports client/src/features/org/verifiers/VerifiersView.tsx lensPath
 exports client/src/features/plan/api/queries.ts planKeys
 exports client/src/features/plan/components/Atoms.tsx ProgressBar
-exports client/src/features/plan/logic/tree.ts crumbOf
 exports client/src/features/plan/logic/tree.ts isLive
 exports client/src/features/projects/AgentAttachList.tsx AgentAttachList
 exports client/src/features/projects/CardSessionLink.tsx sessionOnCard
