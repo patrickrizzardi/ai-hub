@@ -8600,11 +8600,8 @@
     }
   },
   "server/modules/planning/lineage.ts": {
-    "boundaries/module-boundaries": {
-      "count": 1
-    },
     "local/no-prose-comments": {
-      "count": 4
+      "count": 2
     }
   },
   "server/modules/planning/lookups.ts": {

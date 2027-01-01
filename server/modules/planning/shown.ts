@@ -4,7 +4,7 @@ import { DriversAnswerSchema } from '../../../shared/planning/strategic';
 import { questionOf } from '../../../shared/planning/sequences';
 import type { PlanSessionView, PlanShown, PlanStep } from '../../../shared/validation/PlanSession';
 import type { PlanCaller } from './finish';
-import { parentLineOf, shownLessons } from './parent';
+import { parentLineOf, shownLessons, strategicParents } from './parent';
 import { docCandidatesFor, docsVerifiers, lensesFor, overlapFlags, parkedFor } from './reads';
 import type { PlanContext } from './reads';
 
@@ -62,6 +62,12 @@ const shownFor = async (caller: PlanCaller, view: PlanSessionView): Promise<Plan
   if (shows === 'lenses') return { kind: 'lenses', lenses: await lensesFor(ctx) };
   if (shows === 'lessons') return { kind: 'lessons', lessons: await shownLessons(caller.userId) };
   if (shows === 'parentLine') return parentLineShown(caller.userId, view);
+  if (shows === 'strategicParents') {
+    return {
+      kind: 'strategicParents',
+      plans: await strategicParents(caller.userId, view.parentPlanId),
+    };
+  }
   if (shows === 'docs') {
     const [found, verifiers] = await Promise.all([docCandidatesFor(ctx), docsVerifiers(ctx)]);
     return { kind: 'docs', ...found, docsVerifiers: verifiers };

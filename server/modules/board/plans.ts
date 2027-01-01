@@ -16,6 +16,7 @@ import { sequelize } from '../../database/models';
 import { ownAgentIds } from '../org/verifiers';
 import { BoardError } from './errors';
 import { publishPlan, tellFinished } from './planEvents';
+import { assertSlot, moveOnLines, sameSlot, slotAfter } from './planLine';
 import { pageOfPlan } from './views';
 import { defined } from './write';
 import { findOwned } from '../findOwned';
@@ -271,7 +272,7 @@ export const writePlan = async (
     check?: (locked: BoardPlan) => void;
     byHand?: boolean;
   },
-): Promise<{ plan: BoardPlan; from: TaskStatus }> => {
+): Promise<{ plan: BoardPlan; from: TaskStatus; linked: Array<BoardPlan> }> => {
   await lockPlanLinks(userId, fields, transaction);
   const locked = await BoardPlan.findOne({
     where: { id, userId },
@@ -289,16 +290,24 @@ export const writePlan = async (
   check?.(locked);
   await assertReferences(userId, id, fields, transaction);
   const from = locked.status;
+  const slotBefore = { parentPlanId: locked.parentPlanId, lineKey: locked.lineKey };
+  const slot = slotAfter(fields, slotBefore);
+  assertSlot(slot, fields);
+  const linked = sameSlot(slotBefore, slot)
+    ? []
+    : await moveOnLines(transaction, userId, { planId: id, from: slotBefore, to: slot });
   const statusSetByHand = byHand && fields.status !== undefined && fields.status !== from;
   await locked.update(
     {
       ...columnsOf(fields, locked),
+      lineKey: slot.lineKey,
+      ...(slot.parentPlanId === null ? {} : { noParentReason: null }),
       ...(statusSetByHand ? { statusByHand: true } : {}),
       version: locked.version + 1,
     },
     { transaction },
   );
-  return { plan: locked, from };
+  return { plan: locked, from, linked };
 };
 
 // The owner's PATCH, and an agent's edit_plan with its `check` (writePlan).
@@ -309,7 +318,7 @@ export const updatePlan = async (
   check?: (locked: BoardPlan) => void,
 ): Promise<BoardPlanPageView> => {
   const { version, ...fields } = input;
-  const { plan, from } = await sequelize.transaction(async (transaction) =>
+  const { plan, from, linked } = await sequelize.transaction(async (transaction) =>
     writePlan(transaction, userId, id, {
       version,
       fields,
@@ -318,6 +327,7 @@ export const updatePlan = async (
     }),
   );
   publishPlan(userId, plan);
+  for (const parent of linked) publishPlan(userId, parent);
   tellFinished(userId, plan, from);
   return pageOf(plan);
 };

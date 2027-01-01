@@ -70,6 +70,7 @@ const rowOf = (page: BoardPlanPageView): BoardPlanView => ({
   style: page.style,
   rigor: page.rigor,
   parentPlanId: page.parentPlanId,
+  lineKey: page.lineKey,
   supersedesPlanId: page.supersedesPlanId,
   approval: page.approval,
   approvalTaskId: page.approvalTaskId,

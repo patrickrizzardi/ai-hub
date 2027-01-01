@@ -108,6 +108,27 @@ const keepsIntent =
     );
   };
 
+const placesLine =
+  (fields: Pick<PlanFields, 'parentPlanId' | 'lineKey' | 'noParentReason'>) =>
+  (locked: BoardPlan): void => {
+    const parent = fields.parentPlanId;
+    if (parent !== undefined && parent !== null && parent !== locked.parentPlanId) {
+      if (fields.lineKey === undefined || fields.lineKey === null) {
+        throw new BoardError(
+          `A parent plan comes with the line of it this plan is planned on: send lineKey with parentPlanId ${parent} (a strategic plan's lines are in its styleFields, and read_board shows them)`,
+          'invalid',
+        );
+      }
+    }
+    const detaches = parent === null && locked.parentPlanId !== null;
+    if (detaches && locked.level === 'operational' && (fields.noParentReason ?? null) === null) {
+      throw new BoardError(
+        `Plan ${locked.id} is operational: detaching it from its parent needs noParentReason, one sentence on why it belongs under no strategic plan`,
+        'invalid',
+      );
+    }
+  };
+
 export const editPlanAs = async (
   userId: number,
   agentId: number,
@@ -121,7 +142,10 @@ export const editPlanAs = async (
   const update = v.parse(BoardPlanUpdateSchema, input);
   await assertMayChange(userId, agentId, planId);
   await assertNotPlanning(userId, planId);
-  return updatePlan(userId, planId, update, keepsIntent(update));
+  const checks = [keepsIntent(update), placesLine(update)];
+  return updatePlan(userId, planId, update, (locked) => {
+    for (const check of checks) check(locked);
+  });
 };
 
 const joined = (...parts: ReadonlyArray<string>): string =>

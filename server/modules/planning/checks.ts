@@ -97,7 +97,9 @@ import { childTypes } from '../../../shared/planning/sequences';
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
 import { splitCitation } from '../../../shared/validation/Citation';
 import { delegateReach } from '../org/reach';
-import { lineRounds, parentFacts, parentLineOf, shownLessons } from './parent';
+import { lineRounds, openLine, parentFacts, parentLineOf, shownLessons } from './parent';
+import { PlanningError } from './errors';
+import { notRapidLine } from './lineage';
 import type { ParentLine } from './parent';
 import { findOwnerQuote, missingText, sourceOf, squeezed } from './quotes';
 import {
@@ -367,15 +369,34 @@ const checkSituation = reading(
     ),
 );
 
+const lineClosed = async (
+  ctx: CheckContext,
+  parent: number,
+  lineKey: string,
+): Promise<string | null> => {
+  try {
+    const { line } = await openLine({ userId: ctx.userId, agentId: ctx.agentId }, parent, lineKey);
+    return line.childType === 'rapid' ? null : notRapidLine(parent, line);
+  } catch (error) {
+    if (error instanceof PlanningError) return error.message;
+    throw error;
+  }
+};
+
 const checkMission = reading(MissionAnswerSchema, async (ctx, answer) => {
   const why = missionProblem(answer);
+  if (why !== null) return why;
   const parent = answer.parentPlanId ?? null;
-  const line = ctx.parentPlanId ?? null;
-  if (why === null && line !== null && parent !== line) {
-    return `This session plans line ${ctx.lineKey ?? ''} of plan ${line}: parentPlanId is ${line}, with its intent carried word for word`;
+  const sessionParent = ctx.parentPlanId ?? null;
+  if (sessionParent !== null && (parent !== sessionParent || answer.lineKey !== ctx.lineKey)) {
+    return `This session plans line ${ctx.lineKey ?? ''} of plan ${sessionParent}: parentPlanId is ${sessionParent} and lineKey is ${ctx.lineKey ?? ''}, with its intent carried word for word`;
   }
-  if (why !== null || parent === null) return why;
+  if (parent === null) return null;
   if (parent === ctx.planId) return 'A plan cannot be its own parent';
+  if (sessionParent === null) {
+    const closed = await lineClosed(ctx, parent, answer.lineKey ?? '');
+    if (closed !== null) return closed;
+  }
   const intents = await ancestorIntents(ctx.userId, parent);
   if (intents === null) return `Plan ${parent} does not exist`;
   const carried = (answer.carriedIntent ?? []).map(squeezed);

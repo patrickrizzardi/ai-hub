@@ -25,6 +25,8 @@ export interface BoardPlanAttributes {
   style: string | null;
   rigor: PlanRigor;
   parentPlanId: number | null;
+  lineKey: string | null;
+  noParentReason: string | null;
   supersedesPlanId: number | null;
   paragraphs: PlanParagraphs | null;
   intentSource: IntentSource | null;
@@ -69,6 +71,8 @@ export default class BoardPlan
   declare readonly style: string | null;
   declare readonly rigor: PlanRigor;
   declare readonly parentPlanId: number | null;
+  declare readonly lineKey: string | null;
+  declare readonly noParentReason: string | null;
   declare readonly supersedesPlanId: number | null;
   declare readonly paragraphs: PlanParagraphs | null;
   declare readonly intentSource: IntentSource | null;
@@ -103,6 +107,8 @@ BoardPlan.init(
     rigor: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'standard' },
     // with userId, composite keys to boardPlans, so each is the user's own plan
     parentPlanId: { type: DataTypes.BIGINT, allowNull: true },
+    lineKey: { type: DataTypes.TEXT, allowNull: true },
+    noParentReason: { type: DataTypes.TEXT, allowNull: true },
     supersedesPlanId: { type: DataTypes.BIGINT, allowNull: true },
     paragraphs: { type: DataTypes.JSONB, allowNull: true },
     intentSource: { type: DataTypes.TEXT, allowNull: true },

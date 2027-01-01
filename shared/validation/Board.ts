@@ -387,6 +387,8 @@ const styleFieldsProblem = ({ style, styleFields }: PlanRecordBody): string | nu
     : `styleFields do not fit the ${style} style: ${parsed.issues[0].message}`;
 };
 
+const LineKeySchema = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(32));
+
 export const PLAN_PROJECT_REQUIRED = 'Every plan belongs to a project: projectId is required';
 const PlanProjectSchema = v.pipe(v.number(PLAN_PROJECT_REQUIRED), v.safeInteger(), v.minValue(1));
 export const BoardPlanCreateSchema = v.pipe(
@@ -417,6 +419,8 @@ export const BoardPlanUpdateSchema = v.pipe(
     projectId: v.optional(PlanProjectSchema),
     body: v.optional(NotesSchema),
     ...planRecordEntries,
+    lineKey: v.optional(v.nullable(LineKeySchema)),
+    noParentReason: v.optional(v.nullable(ShortTextSchema)),
   }),
   v.check((body) => Object.keys(body).length > 1, 'Name at least one field to change'),
   v.check(
@@ -526,6 +530,7 @@ export const BoardPlanViewSchema = v.object({
   style: v.nullable(v.string()),
   rigor: v.picklist(planRigors),
   parentPlanId: v.nullable(v.number()),
+  lineKey: v.nullable(v.string()),
   supersedesPlanId: v.nullable(v.number()),
   approval: v.nullable(v.picklist(['pending', 'approved', 'rejected'])),
   approvalTaskId: v.nullable(v.number()),
@@ -539,6 +544,7 @@ export type BoardPlanView = v.InferOutput<typeof BoardPlanViewSchema>;
 export const BoardPlanPageViewSchema = v.object({
   ...BoardPlanViewSchema.entries,
   body: v.string(),
+  noParentReason: v.nullable(v.string()),
   paragraphs: v.nullable(PlanParagraphsSchema),
   intentSource: v.nullable(v.picklist(intentSources)),
   intentMessageId: v.nullable(v.number()),

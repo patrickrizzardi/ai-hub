@@ -50,6 +50,51 @@ export const shownLessons = async (
     status: lesson.status,
   }));
 
+const PARENTS_SHOWN = 20;
+
+export const strategicParents = async (
+  userId: number,
+  only: number | null,
+): Promise<
+  Array<{
+    planId: number;
+    title: string;
+    lines: Array<{ key: string; goal: string; owner: number; childPlanIds: Array<number> }>;
+  }>
+> => {
+  const plans = await BoardPlan.findAll({
+    where: {
+      userId,
+      style: 'strategic',
+      status: { [Op.notIn]: ['done', 'cancelled'] },
+      [Op.or]: [{ approval: null }, { approval: { [Op.ne]: 'pending' } }],
+      ...(only === null ? {} : { id: only }),
+    },
+    order: [['id', 'DESC']],
+    limit: PARENTS_SHOWN,
+  });
+  return plans.flatMap((plan) => {
+    const record = v.safeParse(StrategicRecordSchema, plan.styleFields);
+    const lines = record.success
+      ? v.safeParse(LinesAnswerSchema, record.output.answers['S7'])
+      : null;
+    if (!record.success || lines === null || !lines.success) return [];
+    return [
+      {
+        planId: plan.id,
+        title: plan.title,
+        lines: lines.output.lines.map((line) => ({
+          key: line.key,
+          goal: line.goal,
+          owner: line.owner,
+          childPlanIds:
+            record.output.lines.find((entry) => entry.key === line.key)?.childPlanIds ?? [],
+        })),
+      },
+    ];
+  });
+};
+
 export interface ParentLine {
   plan: BoardPlan;
   record: StrategicRecord;

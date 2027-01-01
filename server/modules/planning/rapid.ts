@@ -39,7 +39,7 @@ import { projectTip } from '../board/execution';
 import type { FinishContext, SessionWrite } from './finish';
 import { storedMessageId } from './quotes';
 import { DOCS_LENS, docsVerifiers, planTitleOf } from './reads';
-import { linkChild } from './lineage';
+import { lineProblem } from './lineage';
 import { clipped } from '../clipText';
 import { PlanningError } from './errors';
 import {
@@ -492,6 +492,19 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     ctx.outcomes.push({ kind: 'held', planIds: held });
     return;
   }
+  const mission = v.parse(MissionAnswerSchema, plannerAnswer(answered['O4']));
+  if (mission.parentPlanId !== undefined && mission.parentPlanId !== null) {
+    const refused = await lineProblem(
+      ctx,
+      { parentPlanId: mission.parentPlanId, lineKey: mission.lineKey ?? '' },
+      { chosenAtMission: session.parentPlanId === null },
+    );
+    if (refused !== null) {
+      await ctx.reopen('O4', `The commit was refused: ${refused}`);
+      ctx.outcomes.push({ kind: 'commitRefused', key: 'O4', why: refused });
+      return;
+    }
+  }
   if (session.planId === null) throw new Error(`Plan session ${session.id} has no plan to commit`);
   const plan = await BoardPlan.findOne({
     where: { id: session.planId, userId: caller.userId },
@@ -500,7 +513,6 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   if (plan === null) throw new Error(`Plan session ${session.id}'s plan is gone`);
   const spikePlans = v.parse(SpikesAnswerSchema, plannerAnswer(answered['O7'])).spikes;
   const created = await createCards(ctx, plan, answered, { spikePlans, spans: ranBefore.spans });
-  const mission = v.parse(MissionAnswerSchema, plannerAnswer(answered['O4']));
   const paragraphs: PlanParagraphs = {
     situation: situationOf(answered),
     mission: missionOf(answered),
@@ -513,7 +525,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   const overlap = answered['O1'] as OverlapAnswer;
   // the hub's clock, not the planner's: the reading is stamped as the plan commits
   const writtenAt = new Date().toISOString();
-  const { plan: written } = await writePlan(write.transaction, caller.userId, plan.id, {
+  const { plan: written, linked } = await writePlan(write.transaction, caller.userId, plan.id, {
     fields: {
       status: 'queued',
       level: 'operational',
@@ -526,14 +538,12 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
       })),
       intentReading: { reading: mission.reading, unsure: mission.unsure, writtenAt },
       parentPlanId: mission.parentPlanId ?? null,
+      lineKey: mission.lineKey ?? null,
+      noParentReason: mission.noParentReason ?? null,
       supersedesPlanId: overlap.calls.find((call) => call.call === 'supersede')?.planId ?? null,
     },
   });
-  ctx.plans.push(written);
-  if (session.parentPlanId !== null && session.lineKey !== null) {
-    const parent = await linkChild(ctx, session.parentPlanId, session.lineKey, plan.id);
-    if (parent !== null) ctx.plans.push(parent);
-  }
+  ctx.plans.push(written, ...linked);
   await approveAtReview(write, written);
   await ctx.bump({ status: 'committed' });
   ctx.outcomes.push({

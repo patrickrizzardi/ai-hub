@@ -21,7 +21,7 @@ import { OWNER_READS } from '../../../../shared/ownerText';
  * attachedHubTools).
  */
 
-const EDIT_PLAN_DESCRIPTION = `Change a plan: its title, project, level, style and styleFields, rigor, parent plan, the plan it supersedes, its OPORD paragraphs (or its hand-written body), its measures and its own verifier list: everything but the intent and the status. The intent is the owner's words, so no agent changes, adds or drops it, and intentSource and intentMessageId cannot be sent; when the intent is wrong, cancel the plan with archive_plan and plan the work again with plan_start. The status moves with archive_plan (cancel) or by the owner; cards move with move_task and are written with create_task and update_task. Send only the fields you change, at least one, and version: if the plan changed since you read it, nothing is written and the refusal shows the current plan whole, its version and paragraphs, to merge your change into and send again. While a plan has paragraphs its body is rendered from them and body is refused. A paragraph sits under its section heading already. Answers at once with the plan as saved, its new version and paragraphs; the owner's open board shows the change.`;
+const EDIT_PLAN_DESCRIPTION = `Change a plan: its title, project, level, style and styleFields, rigor, parent plan and its line, the plan it supersedes, its OPORD paragraphs (or its hand-written body), its measures and its own verifier list: everything but the intent and the status. The intent is the owner's words, so no agent changes, adds or drops it, and intentSource and intentMessageId cannot be sent; when the intent is wrong, cancel the plan with archive_plan and plan the work again with plan_start. The status moves with archive_plan (cancel) or by the owner; cards move with move_task and are written with create_task and update_task. A plan's place under a strategic plan is its parent and the line of that parent's lines of effort it is planned on, kept together: attaching sets both (the line is added to the parent's record of that line's child plans), moving to another line sends lineKey, and detaching (parentPlanId null) takes the plan off the line it was on. Send only the fields you change, at least one, and version: if the plan changed since you read it, nothing is written and the refusal shows the current plan whole, its version and paragraphs, to merge your change into and send again. While a plan has paragraphs its body is rendered from them and body is refused. A paragraph sits under its section heading already. Answers at once with the plan as saved, its new version and paragraphs; the owner's open board shows the change.`;
 
 const ARCHIVE_PLAN_DESCRIPTION = `Archive a plan by cancelling it: its status becomes cancelled, so it drops out of read_board's plan list and the owner's plan lists (read_cancelled_plans lists cancelled plans, and read_board with the plan's planId still shows it). The hub appends a line "${CANCELLED_MARK} by agent <your name> #<your id>: <reason>" to the plan's command and signal paragraph, or to its body when the plan has no paragraphs, so the owner reads it on the plan. Refused while any card on the plan is open (any status but done and cancelled): the refusal names those cards, and you cancel or finish each with move_task first. Refused for a plan cancelled already; a done plan can be cancelled. Only the owner moves a cancelled plan back. Answers at once with the plan as saved and its new version; the sessions watching the plan are woken. It changes no card and deletes nothing.`;
 
@@ -64,7 +64,25 @@ const editInput = {
     .nullable()
     .optional()
     .describe(
-      "The parent plan: one of the owner's plans, not this one and not one whose own parents lead back to it; null clears it",
+      "The parent plan: one of the owner's plans, not this one and not one whose own parents lead back to it; null clears it, and with it the line. Setting a different parent needs lineKey; clearing the parent of an operational plan needs noParentReason",
+    ),
+  lineKey: z
+    .string()
+    .min(1)
+    .max(32)
+    .nullable()
+    .optional()
+    .describe(
+      "The key of the line of the parent plan's lines of effort this plan is planned on (a strategic plan's lines); the parent must be a committed strategic plan with that line, sent with parentPlanId or already set. Left out, the line stays when the parent does and clears when the parent changes; null clears it",
+    ),
+  noParentReason: z
+    .string()
+    .min(1)
+    .max(2000)
+    .nullable()
+    .optional()
+    .describe(
+      'One sentence on why this plan belongs under no strategic plan; sent with parentPlanId null, refused while the plan has a parent. Setting a parent clears it',
     ),
   supersedesPlanId: id
     .nullable()
@@ -132,13 +150,16 @@ const verifiersText = (ids: ReadonlyArray<number> | null): string => {
 };
 
 const headLine = (plan: BoardPlanPageView): string =>
-  `Plan #${plan.id} "${escapePromptText(plan.title)}": ${plan.status}, version ${plan.version}, project ${plan.projectId}, level ${plan.level ?? 'none'}, style ${plan.style ?? 'none'}, rigor ${plan.rigor}, parent ${plan.parentPlanId === null ? 'none' : `#${plan.parentPlanId}`}, supersedes ${plan.supersedesPlanId === null ? 'none' : `#${plan.supersedesPlanId}`}.`;
+  `Plan #${plan.id} "${escapePromptText(plan.title)}": ${plan.status}, version ${plan.version}, project ${plan.projectId}, level ${plan.level ?? 'none'}, style ${plan.style ?? 'none'}, rigor ${plan.rigor}, parent ${plan.parentPlanId === null ? 'none' : `#${plan.parentPlanId}`}, line ${plan.lineKey ?? 'none'}, supersedes ${plan.supersedesPlanId === null ? 'none' : `#${plan.supersedesPlanId}`}.`;
 
 // One plan whole, as edit_plan answers it and a refused edit shows it: what a merge needs.
 export const planPageText = (plan: BoardPlanPageView): string =>
   [
     headLine(plan),
     `Intent source: ${plan.intentSource ?? 'none'} (${intentSources.join(' or ')}; not editable).`,
+    ...(plan.noParentReason === null
+      ? []
+      : [`No parent because: ${neutralizePromptTags(plan.noParentReason)}`]),
     plan.measures.length === 0
       ? 'Measures: none.'
       : `Measures:\n${plan.measures.map((measure) => `- ${measure.kind}: ${neutralizePromptTags(measure.text)}`).join('\n')}`,

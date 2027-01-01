@@ -143,7 +143,8 @@ export type PlanWrite =
   | 'intentReading'
   | 'styleFields';
 
-export type QuestionShows = 'overlap' | 'parked' | 'lenses' | 'docs' | 'lessons' | 'parentLine';
+export type QuestionShows =
+  'overlap' | 'parked' | 'lenses' | 'docs' | 'lessons' | 'parentLine' | 'strategicParents';
 
 // The answers given so far that stand (status answered), by question key.
 export type Answered = Readonly<Record<string, unknown>>;
@@ -347,13 +348,14 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 4,
     writes: ['mission', 'intent', 'links', 'intentReading'],
-    ask: `Who does what, and why, and the end state when it is done. If this plan serves a parent plan, name it and carry its intent and its parent's intent word for word in carriedIntent, never a paraphrase. Then, separately, your own reading of the owner's intent: reading (about 3 plain sentences) is how YOU read it, not the owner's words and not the intent said back in other words; say what you took it to mean and what you would build differently depending on the answer to what you are unsure of. unsure (0 to 3 items) are questions the owner could answer to correct your reading, each one sentence that names the choice, gives your recommended default when you have one, and ends in ?; an empty list says nothing is unclear. The hub stores both on the plan, apart from the owner's words, so the owner can catch a misreading before cards are built on it. The answer goes to the owner on a card (the intent read-back) and the session waits: they confirm the reading, or answer its questions and correct it in a note, which reopens O4 with their words for you to rewrite the reading against, and the read-back goes to them again. What the owner reads in reading and in each unsure question: ${OWNER_READS}.`,
+    ask: `Who does what, and why, and the end state when it is done. Say whether this plan belongs under a strategic plan, the hub asks it of every operational plan and refuses an answer that leaves it open. The hub shows below the strategic plans you could name, each with its lines of effort. When this plan is the work of one of those lines, send that plan as parentPlanId and the line's key as lineKey (the plan then stands in that line of the parent's execution, and the line must be open for a child plan as plan_start's line check says), and carry its intent and its parent's intent word for word in carriedIntent, never a paraphrase. When it belongs under none, send noParentReason: one sentence saying why no strategic plan has this work as a line of effort; the hub stores it on the plan. Then, separately, your own reading of the owner's intent: reading (about 3 plain sentences) is how YOU read it, not the owner's words and not the intent said back in other words; say what you took it to mean and what you would build differently depending on the answer to what you are unsure of. unsure (0 to 3 items) are questions the owner could answer to correct your reading, each one sentence that names the choice, gives your recommended default when you have one, and ends in ?; an empty list says nothing is unclear. The hub stores both on the plan, apart from the owner's words, so the owner can catch a misreading before cards are built on it. The answer goes to the owner on a card (the intent read-back) and the session waits: they confirm the reading, or answer its questions and correct it in a note, which reopens O4 with their words for you to rewrite the reading against, and the read-back goes to them again. What the owner reads in reading and in each unsure question: ${OWNER_READS}.`,
     shape:
-      '{"who": "...", "what": "...", "why": "...", "endState": "...", "reading": "about 3 sentences: how you read the intent", "unsure": ["one sentence naming the choice, with your default if you have one?", ...] or [], "parentPlanId": 7 or null, "carriedIntent": ["the parent\'s intent, exactly", "the grandparent\'s intent, exactly"]}',
+      '{"who": "...", "what": "...", "why": "...", "endState": "...", "reading": "about 3 sentences: how you read the intent", "unsure": ["one sentence naming the choice, with your default if you have one?", ...] or [], "parentPlanId": 7 and "lineKey": "L0" or neither, "noParentReason": "why it belongs under no strategic plan" when there is no parent, "carriedIntent": ["the parent\'s intent, exactly", "the grandparent\'s intent, exactly"]}',
     schema: MissionAnswerSchema,
     check: 'mission',
     dependsOn: [],
     drawsOn: ['B1', 'B2'],
+    shows: 'strategicParents',
   },
   {
     key: 'O5',

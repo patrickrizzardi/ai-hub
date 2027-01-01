@@ -864,6 +864,48 @@ describe('plans', () => {
       expect.stringContaining('does not exist'),
     ]);
   });
+
+  test("High: a PATCH that names a parent's line lists the plan under that line and a line that does not exist answers 400 with nothing written (bug: a plan whose parentPlanId and line key say one place while the strategic parent's record lists another, or a refused PATCH that still wrote the parent)", async () => {
+    const user = await h.newUser();
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const child = await newPlan(user);
+    const parent = await BoardPlan.create({
+      userId: user,
+      projectId: child.projectId,
+      title: 'Goal',
+      level: 'strategic',
+      style: 'strategic',
+      styleFields: {
+        answers: {},
+        target: { number: 1, unit: 'user', by: '2027-01-01' },
+        spendCap: { amount: 0, currency: null, period: null, committed: 0 },
+        lines: [{ key: 'L0', childType: 'rapid', after: [], owner: 1, childPlanIds: [] }],
+        reviewBy: '2027-01-01',
+        revision: 1,
+        reopened: [],
+        revisions: [],
+      },
+    });
+    const patch = (version: number, body: object) =>
+      h.api(user, 'PATCH', `${api}/plans/${child.id}`, { version, ...body });
+    const missing = await patch(1, { parentPlanId: parent.id, lineKey: 'L9' });
+    expect([missing.status, missing.json.error]).toEqual([
+      400,
+      expect.stringContaining('has no line L9; its lines are L0'),
+    ]);
+    expect((await BoardPlan.findByPk(parent.id))?.version).toBe(1);
+    const attached = await patch(1, { parentPlanId: parent.id, lineKey: 'L0' });
+    expect(attached.json).toMatchObject({ parentPlanId: parent.id, lineKey: 'L0', version: 2 });
+    expect((await BoardPlan.findByPk(parent.id))?.toJSON()).toMatchObject({
+      version: 2,
+      styleFields: { lines: [{ key: 'L0', childPlanIds: [child.id] }] },
+    });
+    const detached = await patch(2, { parentPlanId: null });
+    expect(detached.json).toMatchObject({ parentPlanId: null, lineKey: null });
+    expect((await BoardPlan.findByPk(parent.id))?.styleFields).toMatchObject({
+      lines: [{ key: 'L0', childPlanIds: [] }],
+    });
+  });
 });
 
 describe('PUT /board/grants', () => {

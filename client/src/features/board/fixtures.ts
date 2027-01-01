@@ -66,6 +66,7 @@ export const makePlan = (id: number, over: Partial<BoardPlanView> = {}): BoardPl
   style: null,
   rigor: 'standard',
   parentPlanId: null,
+  lineKey: null,
   supersedesPlanId: null,
   approval: null,
   approvalTaskId: null,

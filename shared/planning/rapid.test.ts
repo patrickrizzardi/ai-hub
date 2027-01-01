@@ -387,6 +387,7 @@ describe('the commit', () => {
     endState: 'd',
     reading: 'I read this as one thing.',
     unsure: [],
+    noParentReason: 'a one-off fix no strategic plan lists',
   };
   const standing = (changes: Record<string, unknown> = {}): Record<string, unknown> => ({
     O4: MISSION,
@@ -422,6 +423,33 @@ describe('the commit', () => {
       'an O4 with no reading refuses at O4',
       standing({ O4: { who: 'a', what: 'b', why: 'c', endState: 'd' } }),
       ['O4', 'O4 has no answer that stands'],
+    ],
+    [
+      'an O4 that says neither which strategic plan nor why none refuses at O4',
+      standing({ O4: { ...MISSION, noParentReason: undefined } }),
+      ['O4', 'Answer whether this plan belongs under a strategic plan'],
+    ],
+    [
+      'an O4 naming a parent with no line refuses at O4',
+      standing({ O4: { ...MISSION, noParentReason: undefined, parentPlanId: 40 } }),
+      ['O4', 'parentPlanId goes with lineKey'],
+    ],
+    [
+      'an O4 naming a line with no parent refuses at O4',
+      standing({ O4: { ...MISSION, noParentReason: undefined, lineKey: 'L0' } }),
+      ['O4', 'lineKey goes with parentPlanId'],
+    ],
+    [
+      'an O4 naming a parent and a reason for none refuses at O4',
+      standing({ O4: { ...MISSION, parentPlanId: 40, lineKey: 'L0' } }),
+      ['O4', 'send one, not both'],
+    ],
+    [
+      'an O4 naming a parent and its line commits',
+      standing({
+        O4: { ...MISSION, noParentReason: undefined, parentPlanId: 40, lineKey: 'L0' },
+      }),
+      null,
     ],
     [
       'a card O10 gives no criterion refuses at O10',
@@ -471,7 +499,7 @@ describe('the commit', () => {
       ['O13', 'O13 has no answer that stands'],
     ],
   ] as const)(
-    "High: %s (bug: a plan committed from answers that no longer agree with each other (one checked against answers that changed after it): a card with no done criterion, a dependency on a card that is not there (dropped, so the card starts early), a spike nothing waits on, a fired parked entry nobody takes on, an unknown with no spike, a card O12 never gave lenses to (it would be filed with no verifier decision); an O4 answered before the planner's reading was asked, which would commit a plan with no reading.)",
+    "High: %s (bug: a plan committed from answers that no longer agree with each other (one checked against answers that changed after it): a card with no done criterion, a dependency on a card that is not there (dropped, so the card starts early), a spike nothing waits on, a fired parked entry nobody takes on, an unknown with no spike, a card O12 never gave lenses to (it would be filed with no verifier decision); an O4 answered before the planner's reading was asked, which would commit a plan with no reading; an O4 that names neither a strategic parent with its line nor a reason for none, which would commit an operational plan unplaced, as plan #41 was.)",
     (_name, answered, refused) => {
       const problem = commitProblem(answered);
       if (refused === null) expect(problem).toBeNull();
