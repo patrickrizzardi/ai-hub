@@ -134,6 +134,45 @@ test("Medium: a plan's own verifier list starts from the org's, saves each tick,
   ]);
 });
 
+test('Medium: a link to a nested plan opens the plans above it and leaves the rest collapsed (bug: a shared link to a child plan landing on a collapsed chapter with the picked row hidden, or opening every chapter)', async () => {
+  const server = fakeProjectsServer({
+    plans: [
+      makePlan(1, { title: 'First goal', intent: 'First big goal.', level: 'strategic' }),
+      makePlan(2, {
+        title: 'Child of the first',
+        intent: 'Child of the first goal.',
+        level: 'operational',
+        parentPlanId: 1,
+        lineKey: 'L0',
+      }),
+      makePlan(3, { title: 'Second goal', intent: 'Second big goal.', level: 'strategic' }),
+      makePlan(4, {
+        title: 'Child of the second',
+        intent: 'Child of the second goal.',
+        level: 'operational',
+        parentPlanId: 3,
+        lineKey: 'L0',
+      }),
+    ],
+  });
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1/plan?item=plan-2" />);
+
+  const tree = await screen.findByRole('tree', { name: 'Plans' });
+  const picked = await within(tree).findByRole('treeitem', { name: /plan #2/ });
+  expect(picked.getAttribute('aria-selected')).toBe('true');
+  expect(
+    within(tree)
+      .getByRole('treeitem', { name: /plan #1/ })
+      .getAttribute('aria-expanded'),
+  ).toBe('true');
+  expect(
+    within(tree)
+      .getByRole('treeitem', { name: /plan #3/ })
+      .getAttribute('aria-expanded'),
+  ).toBe('false');
+  expect(within(tree).queryByRole('treeitem', { name: /plan #4/ })).toBeNull();
+});
+
 test('Medium: cancelled plans stay out of the tree, their live children move up, and Show cancelled brings them back (bug: a cancelled plan still crowding the tree, a live plan under a cancelled parent vanishing with it (orphaned), or no way to see the cancelled plans again)', async () => {
   const server = fakeProjectsServer({
     plans: [
