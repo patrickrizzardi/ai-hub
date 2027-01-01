@@ -1,4 +1,4 @@
-import type { BoardPlanView, PlanLevel, PlanRigor } from '@shared/validation/Board';
+import type { BoardPlanView, PlanLevel } from '@shared/validation/Board';
 
 /* How the Plan tab names a plan's level, style and rigor. */
 
@@ -24,18 +24,11 @@ const styleWords: Readonly<Record<string, string>> = {
   spike: 'Spike',
 };
 
-const rigorWords: Readonly<Record<PlanRigor, string>> = {
-  standard: 'Standard',
-  precision: 'Precision',
-};
-
 export const levelWord = (plan: BoardPlanView): string | null =>
   plan.level === null ? null : levelWords[plan.level];
 
-export const styleWord = (plan: BoardPlanView): string | null =>
+const styleWord = (plan: BoardPlanView): string | null =>
   plan.style === null ? null : (styleWords[plan.style] ?? plan.style);
-
-export const rigorWord = (plan: BoardPlanView): string => rigorWords[plan.rigor];
 
 /**
  * "plan #18 · Operational · Rapid plan": the plan's label, if given, then whichever of level and
@@ -48,8 +41,15 @@ export const planKind = (plan: BoardPlanView, label: string | null): string => {
     .join(' · ');
 };
 
-/** A rapid or other operational plan runs its cards as its phases; a strategic one its child plans. */
-export const runsCardsAsPhases = (plan: BoardPlanView): boolean => plan.level !== 'strategic';
+export const deliversOf = (plan: BoardPlanView): string => {
+  const stripped = plan.title.replace(/^you can now\s+/i, '');
+  return `${stripped.charAt(0).toUpperCase()}${stripped.slice(1)}`;
+};
+
+export const headlineOf = (plan: BoardPlanView): { text: string; written: boolean } =>
+  plan.intent === null
+    ? { text: deliversOf(plan), written: false }
+    : { text: plan.intent, written: true };
 
 const dateWords = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 

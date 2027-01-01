@@ -57,7 +57,7 @@ export interface PlanTree {
 
 export const planKey = (id: number): NodeKey => `plan-${id}`;
 export const cardKey = (id: number): NodeKey => `card-${id}`;
-export const stepKey = (id: number): NodeKey => `step-${id}`;
+const stepKey = (id: number): NodeKey => `step-${id}`;
 
 /** The key an address names (`?item=card-41`); null for anything else. */
 export const keyOf = (word: string | null): NodeKey | null =>
@@ -201,22 +201,6 @@ export const isLive = (card: TaskView): boolean => liveStatuses.has(card.status)
 export const isVerifying = (card: TaskView): boolean =>
   card.status === 'needsReview' && card.verifications.some((check) => check.verdict === null);
 
-/** The nodes the Live now filter keeps: live cards, every step of one, and the plans above them. */
-export const liveKeys = (tree: PlanTree): Set<NodeKey> => {
-  const keep = new Set<NodeKey>();
-  for (const node of tree.nodes.values()) {
-    if (node.kind === 'card' && isLive(node.card)) {
-      for (const above of chainOf(tree, node.key)) {
-        keep.add(above.key);
-      }
-      for (const step of node.children) {
-        keep.add(step);
-      }
-    }
-  }
-  return keep;
-};
-
 /** The tree's cards waiting on the owner, in tree order. */
 export const waitingCards = (tree: PlanTree): Array<TaskView> =>
   tree.roots.flatMap((root) => cardsUnder(tree, root)).filter(isWaiting);
@@ -247,116 +231,8 @@ export const progressOf = (cards: ReadonlyArray<TaskView>): Progress => {
   };
 };
 
-const ordinal = (n: number): string => {
-  const tens = n % 100;
-  if (tens >= 11 && tens <= 13) {
-    return `${n}th`;
-  }
-  return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
-};
-
 export const planLabel = (plan: BoardPlanView): string => `plan #${plan.id}`;
-
-/** What a node's crumb in the trail says. */
-export const crumbOf = (tree: PlanTree, node: TreeNode): string => {
-  switch (node.kind) {
-    case 'plan':
-      return `${planLabel(node.plan)} ${node.plan.title}`;
-    case 'card': {
-      const above = node.parent === null ? undefined : tree.nodes.get(node.parent);
-      return above?.kind === 'plan'
-        ? `Card #${node.card.id}, ${ordinal(node.index)} of ${node.of} in ${above.plan.title}`
-        : `Card #${node.card.id}`;
-    }
-    case 'step':
-      return `Step ${node.index} of ${node.of}: ${node.step.text}`;
-    default:
-      return '';
-  }
-};
-
-/**
- * Where the tab opens when the address names nothing: the step a worker is on in the first card in
- * progress, else that card, else the first plan.
- */
-export const firstSelection = (tree: PlanTree): NodeKey | null => {
-  const ordered = tree.roots.flatMap((root) => cardsUnder(tree, root));
-  const working = ordered.find((card) => card.status === 'inProgress');
-  if (working !== undefined) {
-    const card = tree.nodes.get(cardKey(working.id));
-    const now = card?.children.find((child) => {
-      const step = tree.nodes.get(child);
-      return step?.kind === 'step' && step.state === 'now';
-    });
-    return now ?? cardKey(working.id);
-  }
-  return tree.roots[0] ?? null;
-};
 
 /** How many of the tree's cards are live: the Plan tab's count. */
 export const liveCount = (tree: PlanTree): number =>
   tree.roots.flatMap((root) => cardsUnder(tree, root)).filter(isLive).length;
-
-/**
- * What the tree opens with: every top plan, every plan still open (not done or cancelled), every
- * item above the picked one, and the picked card itself, so its steps show.
- */
-export const defaultOpen = (tree: PlanTree, selected: NodeKey | null): Set<NodeKey> => {
-  const open = new Set<NodeKey>(tree.roots);
-  for (const node of tree.nodes.values()) {
-    if (node.kind === 'plan' && node.plan.status !== 'done' && node.plan.status !== 'cancelled') {
-      open.add(node.key);
-    }
-  }
-  const chain = chainOf(tree, selected);
-  for (const above of chain.slice(1)) {
-    open.add(above.key);
-  }
-  if (chain[0]?.kind === 'card') {
-    open.add(chain[0].key);
-  }
-  return open;
-};
-
-/**
- * The trail's crumbs, the picked item first. As in the mockup, every plan is named once by title: a
- * card's crumb names its plan, and each plan with a parent has a place crumb ("plan #4, 1st of 4 in
- * Plans as data", as the mockup's "Phase 2 of Plans as data") that names its parent, so a top plan
- * has a crumb of its own only when it is the one picked. `id` is unique; `key` is what it picks.
- */
-export const crumbsOf = (
-  tree: PlanTree,
-  selected: NodeKey | null,
-): Array<{ id: string; key: NodeKey; text: string }> =>
-  chainOf(tree, selected).flatMap((node, at) => {
-    const own =
-      at === 0 || node.kind !== 'plan'
-        ? [{ id: node.key, key: node.key, text: crumbOf(tree, node) }]
-        : [];
-    const above = node.parent === null ? undefined : tree.nodes.get(node.parent);
-    if (node.kind !== 'plan' || above?.kind !== 'plan') {
-      return own;
-    }
-    const place = `${ordinal(above.children.indexOf(node.key) + 1)} of ${above.children.length}`;
-    return [
-      ...own,
-      {
-        id: `${node.key}:place`,
-        key: node.key,
-        text: `${planLabel(node.plan)}, ${place} in ${above.plan.title}`,
-      },
-    ];
-  });
-
-/** The items before each chain item among its siblings: the lit guide line passes them. */
-export const passedOf = (tree: PlanTree, chain: ReadonlyArray<TreeNode>): Set<NodeKey> => {
-  const passed = new Set<NodeKey>();
-  for (const node of chain) {
-    const siblings =
-      node.parent === null ? tree.roots : (tree.nodes.get(node.parent)?.children ?? []);
-    for (const sibling of siblings.slice(0, Math.max(0, siblings.indexOf(node.key)))) {
-      passed.add(sibling);
-    }
-  }
-  return passed;
-};

@@ -1,17 +1,14 @@
-import type { BoardPlanPageView, BoardPlanView, TaskView } from '@shared/validation/Board';
+import type { BoardPlanPageView } from '@shared/validation/Board';
 import type { PlanPlanningView } from '@shared/validation/PlanPlanning';
 import type { ReactElement, ReactNode } from 'react';
 
 import { Markdown } from '@/components/ui/Markdown';
-import { isWaiting } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
-import { AgentMark, StatusPill } from '../../board/components/Atoms';
-import { levelWord, rigorWord, shortDate, styleWord } from '../logic/labels';
-import { failedRoundsText } from '../logic/failedRounds';
-import type { PlanNode, PlanTree, Progress, TreeNode } from '../logic/tree';
-import { cardsUnder, isVerifying, planLabel, progressOf } from '../logic/tree';
-import { Glyph, Go as GoLink, LiveDot, Mark, Muted, Prog, Spin } from './Atoms';
+import { shortDate } from '../logic/labels';
+import type { PlanNode } from '../logic/tree';
+import { planLabel } from '../logic/tree';
+import { Glyph, Go as GoLink, Muted } from './Atoms';
 import type { Go } from './PaneParts';
 
 /* The parts of a plan's order (PlanPane.tsx): each shows what the plan's records hold and nothing
@@ -46,48 +43,24 @@ export const Paragraph = ({
     </div>
   );
 
-const Mark2 = ({
-  children,
-  dim = false,
-}: {
-  readonly children: ReactNode;
-  readonly dim?: boolean;
-}): ReactElement => (
-  <span
-    className={cx(
-      'font-mono text-[10.5px] leading-[1.3] font-medium tracking-[0.06em] uppercase',
-      dim ? 'text-faint' : 'text-warn',
-    )}
-  >
+const Mark2 = ({ children }: { readonly children: ReactNode }): ReactElement => (
+  <span className="font-mono text-[10.5px] leading-[1.3] font-medium tracking-[0.06em] text-faint uppercase">
     {children}
   </span>
 );
 
-const Quote = ({
-  children,
-  dim = false,
-}: {
-  readonly children: string;
-  readonly dim?: boolean;
-}): ReactElement => (
-  <q
-    className={cx(
-      'leading-[1.5] whitespace-pre-line',
-      dim ? 'text-ui text-dim' : 'text-row text-fg',
-    )}
-  >
-    {children}
-  </q>
+const Quote = ({ children }: { readonly children: string }): ReactElement => (
+  <q className="text-ui leading-[1.5] whitespace-pre-line text-dim">{children}</q>
 );
 
-const intentMark = (page: BoardPlanPageView): string => {
-  if (page.intentSource === 'approved') {
-    return 'Approved by the owner';
-  }
-  return page.intentSource === 'quoted' ? "The owner's words" : 'Intent';
-};
+export const hasIntentContext = (
+  page: BoardPlanPageView,
+  carried: ReadonlyArray<{ node: PlanNode; page: BoardPlanPageView | undefined }>,
+): boolean =>
+  page.intentReading !== null ||
+  carried.some((above) => (above.page?.paragraphs?.intent?.trim() ?? '') !== '');
 
-export const Intent = ({
+export const IntentContext = ({
   page,
   carried,
   onGo,
@@ -96,21 +69,9 @@ export const Intent = ({
   readonly carried: ReadonlyArray<{ node: PlanNode; page: BoardPlanPageView | undefined }>;
   readonly onGo: Go;
 }): ReactElement => {
-  const words = page.paragraphs?.intent?.trim() ?? '';
   const reading = page.intentReading;
   return (
     <>
-      {words === '' ? (
-        <Muted>No intent written yet.</Muted>
-      ) : (
-        <div className="grid gap-1 border-l-2 border-acc py-px pl-3">
-          <Mark2>{intentMark(page)}</Mark2>
-          <Quote>{words}</Quote>
-          {page.intentSource === 'quoted' ? (
-            <small className="text-meta text-faint">Quoted from your message</small>
-          ) : null}
-        </div>
-      )}
       {reading === null ? null : (
         <div className="ml-3.5 grid gap-[7px] rounded-control bg-bg px-[13px] py-[11px] shadow-[inset_0_0_0_1px_var(--color-line)]">
           <span className="font-mono text-[10.5px] leading-[1.3] font-medium tracking-[0.06em] text-acc-2 uppercase">
@@ -148,124 +109,16 @@ export const Intent = ({
         const text = above?.paragraphs?.intent?.trim() ?? '';
         return text === '' ? null : (
           <div key={node.key} className="mt-1 grid gap-1 border-l-2 border-line-tree py-px pl-3">
-            <Mark2 dim>
+            <Mark2>
               Carried down from <GoLink onGo={() => onGo(node.key)}>{planLabel(node.plan)}</GoLink>
               {above?.intentSource === 'approved' ? ' · approved by the owner' : ''}
               {above?.intentSource === 'quoted' ? " · the owner's words" : ''}
             </Mark2>
-            <Quote dim>{text}</Quote>
+            <Quote>{text}</Quote>
           </div>
         );
       })}
     </>
-  );
-};
-
-const dependencyWords = (card: TaskView, tree: PlanTree): string | null => {
-  if (card.dependsOn.length === 0) {
-    return null;
-  }
-  const names = card.dependsOn.map((id) => `#${id}`);
-  const list =
-    names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-  const open = card.dependsOn.some((id) => {
-    const above = tree.nodes.get(`card-${id}`);
-    return above?.kind !== 'card' || above.card.status !== 'done';
-  });
-  return open ? `Waits on ${list}` : `After ${list}`;
-};
-
-/** One row of Execution: a child plan, or a card with what it is done when and what it waits on. */
-export const ExecutionRow = ({
-  tree,
-  node,
-  onGo,
-}: {
-  readonly tree: PlanTree;
-  readonly node: TreeNode;
-  readonly onGo: Go;
-}): ReactElement | null => {
-  if (node.kind === 'step') {
-    return null;
-  }
-  const row =
-    'grid w-full cursor-pointer grid-cols-[52px_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-1 rounded-control border-0 bg-transparent px-2 py-2.5 text-left text-fg hover:bg-surface-2 max-[720px]:grid-cols-[44px_minmax(0,1fr)] max-[720px]:px-1';
-  const side =
-    'flex flex-col items-end gap-[7px] max-[720px]:col-2 max-[720px]:flex-row max-[720px]:flex-wrap max-[720px]:items-center';
-  const lbl =
-    'pt-[3px] font-mono text-[10.5px] leading-none font-medium whitespace-nowrap text-faint';
-  if (node.kind === 'plan') {
-    const progress = progressOf(cardsUnder(tree, node.key));
-    const kind = [levelWord(node.plan), styleWord(node.plan)]
-      .filter((part) => part !== null)
-      .join(' · ');
-    return (
-      <li>
-        <button type="button" className={row} onClick={() => onGo(node.key)}>
-          <span className={lbl}>{planLabel(node.plan)}</span>
-          <span className="grid min-w-0 gap-[5px]">
-            <span className="text-row leading-[1.35] font-medium">{node.plan.title}</span>
-            {kind === '' ? null : (
-              <span className="text-label leading-[1.5] text-dim">{kind} plan</span>
-            )}
-          </span>
-          <span className={side}>
-            <StatusPill status={node.plan.status} />
-            <Prog progress={progress} className="text-micro">
-              {progress.done}/{progress.total}
-            </Prog>
-          </span>
-        </button>
-      </li>
-    );
-  }
-  const { card } = node;
-  const waits = dependencyWords(card, tree);
-  return (
-    <li>
-      <button type="button" className={row} onClick={() => onGo(node.key)}>
-        <span className={lbl}>#{card.id}</span>
-        <span className="grid min-w-0 gap-[5px]">
-          <span className="text-row leading-[1.35] font-medium">{card.title}</span>
-          {card.exitTest === null ? null : (
-            <span className="max-w-[72ch] text-label leading-[1.5] text-dim">
-              <b className="mr-1 font-medium text-faint">Done when</b>
-              {card.exitTest}
-            </span>
-          )}
-          <span className="flex flex-wrap gap-[5px] empty:hidden">
-            {waits === null ? null : (
-              <Mark>
-                <Glyph name="link" size={11} />
-                {waits}
-              </Mark>
-            )}
-            {isWaiting(card) ? (
-              <Mark tone="needs">
-                <Glyph name="me" size={11} />
-                Needs you
-              </Mark>
-            ) : null}
-            {isVerifying(card) ? (
-              <Mark tone="ver">
-                <Spin />
-                Verifying
-              </Mark>
-            ) : null}
-            {card.failedVerifications > 0 && card.status !== 'done' ? (
-              <Mark tone="fail">
-                <Glyph name="x" size={11} />
-                Failed {failedRoundsText(card)}
-              </Mark>
-            ) : null}
-          </span>
-        </span>
-        <span className={side}>
-          <StatusPill status={card.status} />
-          <AgentMark name={card.assignedAgent?.name ?? null} />
-        </span>
-      </button>
-    </li>
   );
 };
 
@@ -404,68 +257,3 @@ export const Review = ({ page }: { readonly page: BoardPlanPageView }): ReactEle
     </>
   );
 };
-
-/** The plan's status line: its status, how far its cards are, and what is blocked, checking, live. */
-export const PlanMeta = ({
-  plan,
-  progress,
-}: {
-  readonly plan: BoardPlanView;
-  readonly progress: Progress;
-}): ReactElement => (
-  <>
-    <StatusPill status={plan.status} />
-    <Prog progress={progress}>
-      {progress.done} of {progress.total} cards done
-    </Prog>
-    {progress.blocked > 0 ? <Mark tone="blk">{progress.blocked} blocked</Mark> : null}
-    {progress.verifying > 0 ? (
-      <Mark tone="ver">
-        <Spin />
-        {progress.verifying} verifying
-      </Mark>
-    ) : null}
-    {progress.live > 0 ? (
-      <Mark tone="live">
-        <LiveDot />
-        {progress.live} in progress
-      </Mark>
-    ) : null}
-  </>
-);
-
-/** The plan's level, style, rigor and parent, the parent a link that picks it. */
-export const PlanFacts = ({
-  plan,
-  parent,
-  onGo,
-}: {
-  readonly plan: BoardPlanView;
-  readonly parent: PlanNode | undefined;
-  readonly onGo: Go;
-}): ReactElement => (
-  <dl className="m-0 mt-0.5 flex flex-wrap gap-x-[22px] gap-y-1.5 max-[720px]:gap-x-[18px] max-[720px]:gap-y-2">
-    {[
-      ['Level', levelWord(plan)],
-      ['Style', styleWord(plan)],
-      ['Rigor', rigorWord(plan)],
-    ].map(([term, value]) =>
-      value === null ? null : (
-        <div key={term} className="grid min-w-0 gap-[3px]">
-          <dt className="text-micro leading-none text-faint">{term}</dt>
-          <dd className="m-0 text-label leading-[1.3] font-medium">{value}</dd>
-        </div>
-      ),
-    )}
-    {parent === undefined ? null : (
-      <div className="grid min-w-0 gap-[3px]">
-        <dt className="text-micro leading-none text-faint">Parent</dt>
-        <dd className="m-0 text-label leading-[1.3] font-medium">
-          <GoLink onGo={() => onGo(parent.key)}>
-            {planLabel(parent.plan)} {parent.plan.title}
-          </GoLink>
-        </dd>
-      </div>
-    )}
-  </dl>
-);

@@ -4,6 +4,8 @@ import type { ReactElement, ReactNode } from 'react';
 import { cx } from '@/lib/cx';
 
 import { statusStyle } from '../../board/components/Atoms';
+import type { RollupState } from '../logic/filter';
+import { rollupWords } from '../logic/filter';
 import type { Progress, StepState } from '../logic/tree';
 
 /* The small pieces the Plan tab's tree and pane share, ported from docs/mockups/plan-page-focus.html. */
@@ -188,11 +190,6 @@ export const Mark = ({
   >
     {children}
   </span>
-);
-
-/** The pulsing cyan dot of something live. */
-export const LiveDot = (): ReactElement => (
-  <span aria-hidden="true" className="size-1.5 animate-pulse-dot rounded-round bg-acc" />
 );
 
 const tagTones = {
@@ -384,4 +381,56 @@ export const Ladder = ({ rungs }: { readonly rungs: ReadonlyArray<LadderRung> })
       </li>
     ))}
   </ol>
+);
+
+type MarkState = RollupState | 'cancelled';
+
+const stateStyles: Readonly<Record<MarkState, { glyph: string; word: string }>> = {
+  done: { glyph: 'bg-st-done', word: 'text-st-done' },
+  doing: {
+    glyph:
+      'border-[1.5px] border-st-in-progress bg-[linear-gradient(90deg,transparent_50%,var(--color-st-in-progress)_50%)]',
+    word: 'text-st-in-progress',
+  },
+  notStarted: { glyph: 'border-[1.5px] border-dashed border-idle', word: 'text-dim' },
+  cancelled: { glyph: 'border-[1.5px] border-dashed border-idle', word: 'text-dim' },
+};
+
+export const StateGlyph = ({ state }: { readonly state: MarkState }): ReactElement => (
+  <span
+    aria-hidden="true"
+    className={cx(
+      'inline-grid size-[13px] flex-none place-items-center rounded-round',
+      stateStyles[state].glyph,
+    )}
+  >
+    {state === 'done' ? (
+      <svg viewBox="0 0 13 13" width="13" height="13" fill="none">
+        <path
+          d="M3.8 6.7l1.8 1.8 3.6-3.8"
+          stroke="var(--color-surface)"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    ) : null}
+  </span>
+);
+
+export const StateMark = ({ state }: { readonly state: MarkState }): ReactElement => (
+  <span
+    className={cx(
+      'inline-flex items-center gap-1.5 text-small leading-none font-medium whitespace-nowrap',
+      stateStyles[state].word,
+    )}
+  >
+    <StateGlyph state={state} />
+    {state === 'cancelled' ? 'Cancelled' : rollupWords[state]}
+  </span>
+);
+
+export const NoIntentTag = (): ReactElement => (
+  <span className="inline-flex items-center rounded-chip bg-surface-3 px-1.5 py-[3px] align-middle text-micro leading-none font-normal text-dim">
+    no intent written
+  </span>
 );

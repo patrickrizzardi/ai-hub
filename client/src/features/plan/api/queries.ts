@@ -4,6 +4,8 @@ import type { BoardPlanPageView, BoardPlanView } from '@shared/validation/Board'
 import type { PlanPlanningView } from '@shared/validation/PlanPlanning';
 
 import { applyBoardPush } from '../../board/api/cache';
+import { linesOf } from '../logic/lines';
+import type { NodeKey, PlanTree } from '../logic/tree';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 
@@ -45,6 +47,21 @@ export const usePlanPages = (
       queryFn: async (): Promise<BoardPlanPageView> => request('GET', `/plans/${plan.id}`),
     })),
   }).map((result) => result.data);
+};
+
+export const useLineCounts = (tree: PlanTree): ReadonlyMap<NodeKey, number> => {
+  const strategic = [...tree.nodes.values()].flatMap((node) =>
+    node.kind === 'plan' && node.plan.level === 'strategic' ? [node] : [],
+  );
+  const pages = usePlanPages(strategic.map((node) => node.plan));
+  const found = new Map<NodeKey, number>();
+  strategic.forEach((node, at) => {
+    const lines = linesOf(pages[at]);
+    if (lines !== null) {
+      found.set(node.key, lines.length);
+    }
+  });
+  return found;
 };
 
 /** What the plan's guided planning recorded: its leader and its R5 answer. */

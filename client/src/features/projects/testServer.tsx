@@ -112,6 +112,7 @@ export interface ProjectsSeed {
   readonly intentReadings?: Readonly<
     Record<number, NonNullable<BoardPlanPageView['intentReading']>>
   >;
+  readonly styleFields?: Readonly<Record<number, Record<string, unknown>>>;
 }
 
 export interface ProjectsServer {
@@ -168,6 +169,7 @@ interface Hold {
 interface PlanEdits {
   readonly orgVerifierIds: ReadonlyArray<number>;
   readonly readings: NonNullable<ProjectsSeed['intentReadings']>;
+  readonly styleFields: NonNullable<ProjectsSeed['styleFields']>;
   readonly edits: Map<number, { version: number; verifierAgentIds: Array<number> | null }>;
 }
 
@@ -212,7 +214,7 @@ const planRoutes = (
       paragraphs: null,
       intentSource: null,
       intentMessageId: null,
-      styleFields: null,
+      styleFields: state.styleFields[seededPlan.id] ?? null,
       measures: [],
       verifierAgentIds: now?.verifierAgentIds ?? null,
       intentReading: state.readings[seededPlan.id] ?? null,
@@ -304,6 +306,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   const planEdits: PlanEdits = {
     orgVerifierIds: seed.orgVerifierIds ?? [],
     readings: seed.intentReadings ?? {},
+    styleFields: seed.styleFields ?? {},
     edits: new Map(),
   };
   const base = fakeServer(library);
