@@ -29,6 +29,12 @@ export interface TreeState {
   readonly rowRef: (key: NodeKey, row: HTMLElement | null) => void;
 }
 
+const numberColour = (selected: boolean, context: boolean, chapter: boolean): string => {
+  if (selected) return 'text-acc';
+  if (context) return 'text-faint';
+  return chapter ? 'text-fg' : 'text-dim';
+};
+
 const youTag = (waiting: number): ReactElement => (
   <span
     title={`${plural(waiting, 'card')} ${waiting === 1 ? 'waits' : 'wait'} on you`}
@@ -234,9 +240,8 @@ const PlanRow = ({
         <span
           className={cx(
             'pt-[3px] font-mono text-small whitespace-nowrap tabular-nums',
-            chapter ? 'text-ui font-semibold text-fg' : 'text-dim',
-            context && 'text-faint',
-            state.selected === node.key && 'text-acc',
+            chapter && 'text-ui font-semibold',
+            numberColour(state.selected === node.key, context, chapter),
           )}
         >
           {number ?? '–'}

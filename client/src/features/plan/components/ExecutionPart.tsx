@@ -34,10 +34,12 @@ const CardLine = ({ node, onGo }: { readonly node: CardNode; readonly onGo: Go }
       <span className="font-mono text-micro text-dim tabular-nums">#{card.id}</span>
       <span className="leading-[1.4]">
         {card.title}
-        <small className="mt-0.5 block text-small text-faint">
-          {statusLabels[card.status]}
-          {isWaiting(card) ? ' · waits on you' : ''}
-        </small>
+        {card.status === 'done' || card.status === 'cancelled' ? null : (
+          <small className="mt-0.5 block text-small text-faint">
+            {statusLabels[card.status]}
+            {isWaiting(card) ? ' · waits on you' : ''}
+          </small>
+        )}
       </span>
       <StateMark state={card.status === 'cancelled' ? 'cancelled' : cardState(card)} />
     </button>
