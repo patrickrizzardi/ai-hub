@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useEffect, useRef } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router';
+import { NavLink, useNavigate } from 'react-router';
 
 import { inBackground } from '@/lib/background';
 import { Avatar, AvatarButton } from '@/components/ui/Avatar';
@@ -80,14 +80,18 @@ interface TopBarProps {
 
 const useCurrentSectionInView = (): RefObject<HTMLElement | null> => {
   const strip = useRef<HTMLElement>(null);
-  const { pathname } = useLocation();
   useEffect(() => {
     const bar = strip.current;
     const current = bar?.querySelector<HTMLElement>('[aria-current="page"]') ?? null;
-    if (bar !== null && current !== null) {
-      bar.scrollLeft += current.getBoundingClientRect().left - bar.getBoundingClientRect().left;
+    if (bar === null || current === null) {
+      return;
     }
-  }, [pathname]);
+    const barEdge = bar.getBoundingClientRect();
+    const currentEdge = current.getBoundingClientRect();
+    if (currentEdge.left < barEdge.left || currentEdge.right > barEdge.right) {
+      bar.scrollLeft += currentEdge.left - barEdge.left;
+    }
+  }, []);
   return strip;
 };
 
