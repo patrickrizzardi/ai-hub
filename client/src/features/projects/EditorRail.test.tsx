@@ -2,6 +2,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
+import { BELOW_DESKTOP_QUERY } from '@/lib/useMediaQuery';
+
 import { fakeProjectsServer, ProjectsHarness } from './testServer';
 
 beforeEach(() => window.localStorage.clear());
@@ -36,4 +38,22 @@ test('the other tabs keep the always-open rail and show no tab', async () => {
   render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
   expect(await screen.findByRole('region', { name: 'Projects' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /projects$/ })).toBeNull();
+});
+
+test('the phone Sessions tab takes the page at screen height, so the project rail leaves and the composer can stay pinned (bug: the project page growing with a long chat, the composer below the fold)', async () => {
+  const realMatchMedia = globalThis.matchMedia;
+  globalThis.matchMedia = ((query: string) => ({
+    matches: query === BELOW_DESKTOP_QUERY,
+    media: query,
+    addEventListener: (): undefined => undefined,
+    removeEventListener: (): undefined => undefined,
+  })) as unknown as typeof globalThis.matchMedia;
+  try {
+    const server = fakeProjectsServer();
+    render(<ProjectsHarness transport={server.transport} entry="/projects/1/sessions" />);
+    expect(await screen.findByRole('region', { name: 'Sessions' })).toBeTruthy();
+    expect(railList()).toBeNull();
+  } finally {
+    globalThis.matchMedia = realMatchMedia;
+  }
 });

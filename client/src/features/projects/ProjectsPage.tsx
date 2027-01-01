@@ -286,6 +286,7 @@ const ProjectWorkspace = ({
   section,
   activity,
   running,
+  bounded,
   fresh,
   editorPick,
   onEditorPick,
@@ -296,6 +297,7 @@ const ProjectWorkspace = ({
   readonly activity: ProjectActivity;
   /** The page's one running state, which the Overview's rail, card panel and dock read. */
   readonly running: Running;
+  readonly bounded: boolean;
   readonly fresh: boolean;
   /** The worktree picked in the Editor on this visit; undefined opens the first. */
   readonly editorPick: number | undefined;
@@ -332,7 +334,7 @@ const ProjectWorkspace = ({
   const go = (next: ProjectSection): void =>
     inBackground(Promise.resolve(navigate(sectionPath(project.id, next))));
   return (
-    <Panel aria-label={project.name} className="max-[1040px]:overflow-visible">
+    <Panel aria-label={project.name} className={bounded ? '' : 'max-[1040px]:overflow-visible'}>
       <Tabs
         value={section}
         onValueChange={(value) => go(sectionOf(value) ?? 'overview')}
@@ -538,7 +540,7 @@ export const ProjectsPage = (): ReactElement => {
   const allPulls = useAllPulls(list);
   const selected = list?.find((project) => project.id === selectedId) ?? null;
   // the Editor wants the page's whole width: its rail hides behind a tab and starts hidden
-  const rail = useEditorRail(sectionOf(sectionWord) === 'editor' && selected !== null);
+  const rail = useEditorRail(selected === null ? null : sectionOf(sectionWord));
 
   // /projects opens the rail's first row, which orders by what is running: until the sessions have
   // loaded every project reads quiet and the first row would be a by-name pick, not the busiest
@@ -584,6 +586,7 @@ export const ProjectsPage = (): ReactElement => {
         section={section ?? 'overview'}
         activity={activityOf(selected.id)}
         running={running}
+        bounded={rail.bounded}
         fresh={fresh.has(selected.id)}
         editorPick={editorPicks.get(selected.id)}
         onEditorPick={(worktreeId) =>

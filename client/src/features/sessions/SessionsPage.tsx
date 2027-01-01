@@ -24,6 +24,8 @@ import { rowOf, sessionColumns } from './logic/sessionList';
 import type { ProjectChoice } from './logic/startSession';
 import { NO_PROJECT } from './logic/startSession';
 import { HandOffProvider } from './handOffState';
+import { PhoneBackBar } from './phone/PhoneBackBar';
+import { phoneRegionLabel, usePhoneNavigation } from './phone/usePhoneNavigation';
 import { useFollowHandOff } from './useFollowHandOff';
 import { useOpenSession } from './useOpenSession';
 import { sendFromBox } from './walkthroughs/sendFromBox';
@@ -40,6 +42,9 @@ const useListedSessions = (projectId: number | undefined): ReturnType<typeof use
   const leads = useProjectLeads(projectId);
   return projectId === undefined ? topLevel : leads;
 };
+
+const openedId = (drafting: boolean, phoneList: boolean, shownId: string | null): string | null =>
+  drafting || phoneList ? null : shownId;
 
 /** What an open session works in, as the start panel's project choice: No project, its project, or neither. */
 const workedIn = (session: SessionView | undefined): ProjectChoice => {
@@ -165,11 +170,12 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
   // Talk to lead: the start panel first when there is no lead to talk to, then the focus
   const talkStarted = useRef(false);
 
+  const { phone, phoneList, leaveSession } = usePhoneNavigation(draft !== null, talk !== undefined);
+
   const { rows, newest } = rowsOf(sessions.data ?? [], names, projectId);
   const defaultId = useStickyDefault(newest?.session.id ?? null);
   const shownId = params.get('id') ?? defaultId;
-  // while a draft is open no session is
-  const selectedId = draft === null ? shownId : null;
+  const selectedId = openedId(draft !== null, phoneList, shownId);
 
   const { session, entries, failure, follow } = useOpenSession(selectedId);
   const actions = useSessionActions({ store, follow, entries, draftId: draft?.id ?? null });
@@ -188,6 +194,11 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
   };
 
   const handOff = useFollowHandOff(session, selectedId);
+
+  const backToList = (): void => {
+    setDraft(null);
+    leaveSession();
+  };
 
   // pressing New session with a draft already open keeps that draft
   const startDraft = (): void => {
@@ -225,10 +236,36 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
     }
   });
 
+  const agentPane = (phoneSheet: boolean): ReactElement | null =>
+    session === undefined || entries === undefined ? null : (
+      <AgentPane
+        root={session}
+        tree={entries}
+        store={store}
+        agentName={names.agentName}
+        selectedId={selectedAgentId}
+        onSelect={pick}
+        onSend={(id, text) => sendFromBox(actions, id, text, undefined)}
+        onForceSend={actions.forceSend}
+        phone={phoneSheet}
+      />
+    );
+
+  const withBack = (title: string, body: ReactElement): ReactElement =>
+    phone ? (
+      <>
+        <PhoneBackBar title={title} onBack={backToList} />
+        {body}
+      </>
+    ) : (
+      body
+    );
+
   /** The middle: the start panel while drafting, else the open session's conversation. */
   const middle = (): ReactElement => {
     if (draft !== null) {
-      return (
+      return withBack(
+        'New session',
         <StartPanel
           starting={actions.starting}
           lastOpened={draft.lastOpened}
@@ -239,11 +276,11 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
               setParams({ id });
             })
           }
-        />
+        />,
       );
     }
     if (session === undefined) {
-      return <NoSession selectedId={selectedId} failure={failure} />;
+      return withBack('Session', <NoSession selectedId={selectedId} failure={failure} />);
     }
     return (
       <Conversation
@@ -259,53 +296,66 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
         onSelectAgent={pick}
         handedOffFrom={handOff.handedOffFrom}
         onDismissHandedOff={handOff.dismiss}
+        {...(phone
+          ? {
+              phone: {
+                onBack: backToList,
+                agentsPane: agentPane(true),
+                onOpenAgents: () => pick(session.id),
+              },
+            }
+          : {})}
       />
     );
   };
 
-  return (
-    <HandOffProvider>
-      <Regions columns={columnsOf(projectId)} className="max-lg:h-auto max-lg:grid-cols-1">
-        <Panel tone="rail" aria-label="Sessions" className="max-lg:max-h-[50vh]">
-          <SessionList
-            rows={rows}
-            status={sessions.status}
-            errorMessage={sessions.error?.message ?? ''}
-            onRetry={sessions.refetch}
-            selectedId={selectedId}
-            onSelect={(id) => {
-              setDraft(null);
-              setParams({ id });
-            }}
-            drafting={draft !== null}
-            onNew={startDraft}
-            liveContext={
-              selectedId !== null && live.context !== null
-                ? { id: selectedId, context: live.context }
-                : null
-            }
-          />
-        </Panel>
+  const sessionList = (
+    <SessionList
+      rows={rows}
+      status={sessions.status}
+      errorMessage={sessions.error?.message ?? ''}
+      onRetry={sessions.refetch}
+      selectedId={selectedId}
+      onSelect={(id) => {
+        setDraft(null);
+        setParams({ id });
+      }}
+      drafting={draft !== null}
+      onNew={startDraft}
+      liveContext={
+        selectedId !== null && live.context !== null
+          ? { id: selectedId, context: live.context }
+          : null
+      }
+    />
+  );
+
+  if (phone) {
+    return (
+      <HandOffProvider>
         <Panel
           ref={middleRegion}
-          aria-label={draft === null ? 'Conversation' : 'New session'}
-          className="max-lg:h-[760px]"
+          tone={phoneList ? 'rail' : 'work'}
+          aria-label={phoneRegionLabel(phoneList, draft !== null)}
+          className="h-full"
         >
+          {phoneList ? sessionList : middle()}
+        </Panel>
+      </HandOffProvider>
+    );
+  }
+
+  return (
+    <HandOffProvider>
+      <Regions columns={columnsOf(projectId)}>
+        <Panel tone="rail" aria-label="Sessions">
+          {sessionList}
+        </Panel>
+        <Panel ref={middleRegion} aria-label={draft === null ? 'Conversation' : 'New session'}>
           {middle()}
         </Panel>
-        <Panel tone="rail" aria-label="Agents" className="max-lg:h-[760px]">
-          {session === undefined || entries === undefined ? null : (
-            <AgentPane
-              root={session}
-              tree={entries}
-              store={store}
-              agentName={names.agentName}
-              selectedId={selectedAgentId}
-              onSelect={pick}
-              onSend={(id, text) => sendFromBox(actions, id, text, undefined)}
-              onForceSend={actions.forceSend}
-            />
-          )}
+        <Panel tone="rail" aria-label="Agents">
+          {agentPane(false)}
         </Panel>
       </Regions>
     </HandOffProvider>

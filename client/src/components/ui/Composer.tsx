@@ -1,5 +1,5 @@
-import type { ClipboardEvent, KeyboardEvent, ReactElement, ReactNode } from 'react';
-import { useRef } from 'react';
+import type { ClipboardEvent, ComponentProps, KeyboardEvent, ReactElement, ReactNode } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -7,6 +7,7 @@ import { Button } from './Button';
 import { Icon } from './Icon';
 import { Kbd } from './Kbd';
 import { TextArea } from './TextArea';
+import { fieldSurface } from './TextInput';
 import { Tooltip } from './Tooltip';
 
 interface ComposerProps {
@@ -28,9 +29,10 @@ interface ComposerProps {
   /**
    * `page` is the centred box under a transcript; `pane` fills the foot of the agent pane's narrow
    * column, under a hairline, with small buttons; `panel` fills the column it is put in, with no
-   * margin of its own, for a form (the start panel's first message).
+   * margin of its own, for a form (the start panel's first message). `phone` is the bar pinned
+   * under a phone's chat: paperclip, text and Send only, the text growing to 40% of the view.
    */
-  readonly variant?: 'page' | 'pane' | 'panel';
+  readonly variant?: 'page' | 'pane' | 'panel' | 'phone';
   /** The send button's words when it does more than send: "Start session". */
   readonly sendLabel?: string;
   /** The verb in the key hint, "Ctrl+Enter send"; follows `sendLabel`: "start". */
@@ -68,6 +70,8 @@ const boxLayouts = {
   page: '@container mx-auto grid w-full max-w-[760px] flex-none gap-2 px-4 pt-1.5 pb-4',
   pane: 'grid w-full flex-none gap-2 border-t border-line px-3 pt-2.5 pb-3',
   panel: '@container grid w-full gap-2',
+  phone:
+    'flex w-full flex-none flex-col gap-1 border-t border-line-solid bg-rail px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]',
 } as const;
 
 const onMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -75,8 +79,10 @@ const onMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** The paperclip, and the file picker it opens. */
 const AttachButton = ({
   attach,
+  className,
 }: {
   readonly attach: NonNullable<ComposerProps['attach']>;
+  readonly className?: string;
 }): ReactElement => {
   const picker = useRef<HTMLInputElement>(null);
   return (
@@ -101,7 +107,7 @@ const AttachButton = ({
         aria-label="Attach files"
         title="Attach files"
         // 40 px touch target when the conversation pane is phone-width, as the mockup draws it
-        className="@max-[620px]/pane:size-10"
+        className={cx('@max-[620px]/pane:size-10', className)}
         onClick={() => picker.current?.click()}
       >
         <Icon name="clip" size={16} />
@@ -171,6 +177,7 @@ const SendButton = ({
   gated,
   tip,
   touchTall,
+  className,
   onSend,
 }: {
   readonly size: 'sm' | 'md';
@@ -181,6 +188,7 @@ const SendButton = ({
   readonly tip: string | undefined;
   /** Grows to a 40 px touch target when the conversation pane is phone-width. */
   readonly touchTall: boolean;
+  readonly className?: string;
   readonly onSend: () => void;
 }): ReactElement => {
   const button = (
@@ -196,6 +204,7 @@ const SendButton = ({
       className={cx(
         blocked && DISABLED_SEND_LOOK,
         touchTall && '@max-[620px]/pane:h-10 @max-[620px]/pane:px-3.5',
+        className,
       )}
     >
       {label}
@@ -203,6 +212,72 @@ const SendButton = ({
   );
   return tip === undefined ? button : <Tooltip content={tip}>{button}</Tooltip>;
 };
+
+const GrowingBox = (props: ComponentProps<'textarea'>): ReactElement => {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const field = box.current;
+    if (field === null) {
+      return;
+    }
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight + 2, window.innerHeight * 0.4)}px`;
+  }, [props.value]);
+  return (
+    <textarea
+      ref={box}
+      rows={1}
+      {...props}
+      className={cx(
+        fieldSurface,
+        'min-h-11 min-w-0 flex-1 resize-none border-0 px-3 py-2.5 font-sans text-[16px] leading-[1.4] outline-none placeholder:text-placeholder',
+      )}
+    />
+  );
+};
+
+const tipOf = (
+  blockedReason: string | null | undefined,
+  sendTip: string | undefined,
+): string | undefined => (typeof blockedReason === 'string' ? blockedReason : sendTip);
+
+const PhoneBar = ({
+  label,
+  placeholder,
+  value,
+  onValueChange,
+  onKeyDown,
+  onPaste,
+  attach,
+  attachments,
+  send,
+}: {
+  readonly label: string;
+  readonly placeholder: string | undefined;
+  readonly value: string;
+  readonly onValueChange: (value: string) => void;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  readonly onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
+  readonly attach: ComposerProps['attach'];
+  readonly attachments: ReactNode;
+  readonly send: ReactNode;
+}): ReactElement => (
+  <div className={boxLayouts.phone}>
+    {attachments}
+    <div className="flex items-end gap-1">
+      {attach === undefined ? null : <AttachButton attach={attach} className="size-11" />}
+      <GrowingBox
+        aria-label={label}
+        {...(placeholder === undefined ? {} : { placeholder })}
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
+      />
+      {send}
+    </div>
+  </div>
+);
 
 /**
  * The message box under a transcript. Enter adds a new line, so a half-written message is never
@@ -244,6 +319,7 @@ export const Composer = ({
   );
   const gated = blockedReason !== undefined;
   const blocked = gated ? blockedReason !== null : value.trim() === '' && !hasAttachments;
+  const sendTipOf = tipOf(blockedReason, sendTip);
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Enter that confirms an input-method candidate is not a send
     if (
@@ -264,6 +340,32 @@ export const Composer = ({
       attach.onFiles(files);
     }
   };
+  if (variant === 'phone') {
+    return (
+      <PhoneBar
+        label={label}
+        placeholder={placeholder}
+        value={value}
+        onValueChange={onValueChange}
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
+        attach={attach}
+        attachments={attachments}
+        send={
+          <SendButton
+            size="md"
+            label={sendLabel}
+            blocked={blocked}
+            gated={gated}
+            tip={sendTipOf}
+            touchTall={false}
+            className="min-h-11 flex-none"
+            onSend={onSend}
+          />
+        }
+      />
+    );
+  }
   return (
     <div className={boxLayouts[variant]}>
       <div className={cx('relative grid', dropping !== null && 'min-h-[140px]')}>
@@ -297,7 +399,7 @@ export const Composer = ({
             label={sendLabel}
             blocked={blocked}
             gated={gated}
-            tip={typeof blockedReason === 'string' ? blockedReason : sendTip}
+            tip={sendTipOf}
             touchTall={variant === 'page'}
             onSend={onSend}
           />

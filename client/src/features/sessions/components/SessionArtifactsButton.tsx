@@ -27,8 +27,10 @@ const kindWords = {
  */
 export const SessionArtifactsButton = ({
   sessionId,
+  row = false,
 }: {
   readonly sessionId: string;
+  readonly row?: boolean;
 }): ReactElement | null => {
   const artifacts = useSessionArtifacts(sessionId).data ?? [];
   const now = useNow();
@@ -47,6 +49,7 @@ export const SessionArtifactsButton = ({
         <HeaderCountButton
           icon="art"
           label="Artifacts"
+          row={row}
           count={count}
           aria-label={`All ${plural(count, 'artifact')} made in this session`}
         />

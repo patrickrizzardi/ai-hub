@@ -1,5 +1,4 @@
-import { plural } from '@/lib/words';
-import type { DragEvent, ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
@@ -17,22 +16,26 @@ import { attachAccept } from '../logic/fileTypes';
 import { readyToSend, sendHold } from '../logic/upload';
 import { useHandingOffSince } from '../handOffState';
 import { useAttachments } from '../useAttachments';
+import { useFileDrop } from './useFileDrop';
 import type { SessionActions } from '../useSessionActions';
 import { AttachmentChips } from './AttachmentChips';
 import { useStuckComposer } from '../walkthroughs/useStuckComposer';
-import { ContentsMenu } from '../contents/ContentsMenu';
 import { ContentsOutline } from '../contents/ContentsOutline';
 import type { ContentsModel } from '../contents/useContentsModel';
+import { useChecklist } from '../checklist/api';
 import { ChecklistTray } from '../checklist/ChecklistTray';
 import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
-import { MediaButton } from './MediaButton';
 import { MediaViewerProvider } from './MediaViewer/Provider';
 import { useSessionMedia } from './MediaViewer/useSessionMedia';
-import { SessionArtifactsButton } from './SessionArtifactsButton';
-import { SessionPullsButton } from './SessionPullsButton';
-import { SessionHeader } from './SessionHeader';
+import { ConversationHeader } from './ConversationHeader';
 import { SessionAccessRequests } from '../../hostAccess/components/SessionAccessRequests';
 import { SessionStream } from './SessionStream';
+
+interface PhoneChat {
+  readonly onBack: () => void;
+  readonly agentsPane: ReactNode;
+  readonly onOpenAgents: () => void;
+}
 
 interface ConversationProps {
   readonly session: SessionView;
@@ -54,7 +57,38 @@ interface ConversationProps {
    * session itself, such as the Editor's chat; the chat, the questions and the box stay.
    */
   readonly bare?: boolean;
+  readonly phone?: PhoneChat;
 }
+
+const placeholderOf = (name: string, handingOff: boolean, phone: boolean): string => {
+  if (handingOff) {
+    return HAND_OFF_HOLD_NOTE;
+  }
+  return phone
+    ? `Message ${name}`
+    : `Message ${name}. It reaches the running turn without stopping it.`;
+};
+
+const ComposerChips = ({
+  name,
+  agent,
+  projectName,
+}: {
+  readonly name: string;
+  readonly agent: Agent | undefined;
+  readonly projectName: string;
+}): ReactElement => (
+  <>
+    <Badge tone="accent">{name}</Badge>
+    {agent === undefined ? null : (
+      <>
+        <Badge>{agent.defaultModel}</Badge>
+        <Badge>effort {agent.defaultEffort}</Badge>
+      </>
+    )}
+    <Badge>{projectName}</Badge>
+  </>
+);
 
 /** The context fill's words for the header, or null when the session has none. */
 const contextTextOf = (
@@ -70,9 +104,6 @@ const openToolNameOf = (live: ReturnType<typeof useLiveSession>): string | null 
   const runningCall = openTool(toolCalls([], live), true);
   return runningCall === null ? null : toolWords(runningCall).name;
 };
-
-/** Whether a drag carries files, as opposed to text or a link. */
-const carriesFiles = (event: DragEvent): boolean => [...event.dataTransfer.types].includes('Files');
 
 /**
  * The middle: the session's title and what it is, its chat, and the box to message its agent.
@@ -94,6 +125,7 @@ export const Conversation = ({
   handedOffFrom,
   onDismissHandedOff,
   bare = false,
+  phone,
 }: ConversationProps): ReactElement => {
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const live = useLiveSession(store, session.id);
@@ -125,6 +157,7 @@ export const Conversation = ({
     }
   }, [waiting, session.id, takeReturned, restore]);
 
+  const checklistEmpty = useChecklist(session.id).data?.items.length === 0;
   const media = useSessionMedia(session.id);
   const sessionName = useCallback(
     (sessionId: string): string | null => {
@@ -139,43 +172,7 @@ export const Conversation = ({
     jumpRef.current?.(target);
   }, []);
 
-  // the whole column takes a drop; the box shows where the files will go
-  const [dragged, setDragged] = useState<number | null>(null);
-  const depth = useRef(0);
-  const dropHandlers = {
-    onDragEnter: (event: DragEvent<HTMLDivElement>): void => {
-      if (carriesFiles(event)) {
-        depth.current += 1;
-        setDragged(event.dataTransfer.items.length);
-      }
-    },
-    onDragLeave: (event: DragEvent<HTMLDivElement>): void => {
-      if (carriesFiles(event)) {
-        depth.current = Math.max(0, depth.current - 1);
-        if (depth.current === 0) {
-          setDragged(null);
-        }
-      }
-    },
-    onDragOver: (event: DragEvent<HTMLDivElement>): void => {
-      if (carriesFiles(event)) {
-        event.preventDefault();
-      }
-    },
-    onDrop: (event: DragEvent<HTMLDivElement>): void => {
-      if (!carriesFiles(event)) {
-        return;
-      }
-      event.preventDefault();
-      depth.current = 0;
-      setDragged(null);
-      attach([...event.dataTransfer.files]);
-    },
-  };
-  let dropping: string | null = null;
-  if (dragged !== null) {
-    dropping = dragged > 0 ? `Drop to attach ${plural(dragged, 'file')}` : 'Drop to attach files';
-  }
+  const { dropHandlers, dropping } = useFileDrop(attach);
 
   return (
     <MediaViewerProvider
@@ -189,23 +186,22 @@ export const Conversation = ({
     >
       <div className="@container/pane flex min-h-0 flex-1 flex-col" {...dropHandlers}>
         {bare ? null : (
-          <SessionHeader
+          <ConversationHeader
             key={`header-${session.id}`}
             session={session}
             agent={agent}
             agentName={name}
             projectName={projectName}
-            agentsRunning={below}
-            live={session.state !== 'idle' || live.open}
             handedToName={handedToName}
+            live={session.state !== 'idle' || live.open}
+            agentCount={tree.length}
+            agentsRunning={below}
+            fill={contextOf(session, live)}
             contextText={contextText}
             openToolName={openToolName}
-            {...(contents === null ? {} : { contents: <ContentsMenu model={contents} /> })}
-            {...(media.count === 0
-              ? {}
-              : { media: <MediaButton count={media.count} unseen={media.unseen} /> })}
-            pulls={<SessionPullsButton sessionId={session.id} />}
-            artifacts={<SessionArtifactsButton sessionId={session.id} />}
+            contents={contents}
+            media={media}
+            phone={phone}
           />
         )}
         {handedOffFrom === null ? null : (
@@ -240,15 +236,14 @@ export const Conversation = ({
             </div>
           ),
         )}
-        <ChecklistTray key={session.id} sessionId={session.id} />
+        {phone !== undefined && checklistEmpty ? null : (
+          <ChecklistTray key={session.id} sessionId={session.id} />
+        )}
         {session.replacedBySessionId === null ? (
           <Composer
+            variant={phone === undefined ? 'page' : 'phone'}
             label={`Message ${name}`}
-            placeholder={
-              handingOff
-                ? HAND_OFF_HOLD_NOTE
-                : `Message ${name}. It reaches the running turn without stopping it.`
-            }
+            placeholder={placeholderOf(name, handingOff, phone !== undefined)}
             value={draft}
             onValueChange={(next) => setDrafts({ ...drafts, [session.id]: next })}
             onSend={() => {
@@ -283,18 +278,9 @@ export const Conversation = ({
               : {})}
             dropping={dropping}
             dropDetail="Images, PDFs, text and code, Word, Excel, PowerPoint"
-            chips={
-              <>
-                <Badge tone="accent">{name}</Badge>
-                {agent === undefined ? null : (
-                  <>
-                    <Badge>{agent.defaultModel}</Badge>
-                    <Badge>effort {agent.defaultEffort}</Badge>
-                  </>
-                )}
-                <Badge>{projectName}</Badge>
-              </>
-            }
+            {...(phone === undefined
+              ? { chips: <ComposerChips name={name} agent={agent} projectName={projectName} /> }
+              : {})}
           />
         ) : (
           <ContinuedIn successorId={session.replacedBySessionId} />

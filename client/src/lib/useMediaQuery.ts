@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 export const PHONE_QUERY = '(max-width: 760px)';
+export const BELOW_DESKTOP_QUERY = '(max-width: 1023.98px)';
 export const SMALL_QUERY = '(max-width: 639px)';
 export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 

@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { SheetRow } from '@/components/ui/SheetRow';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 
 import { ContentsPanel } from './ContentsPanel';
@@ -19,12 +20,25 @@ const phoneQuery = '(max-width: 639.98px)';
  * there are; the menu has search and jumps the chat to the point chosen. The page hides the button
  * while the outline shows.
  */
-export const ContentsMenu = ({ model }: { readonly model: ContentsModel }): ReactElement => {
+export const ContentsMenu = ({
+  model,
+  row = false,
+}: {
+  readonly model: ContentsModel;
+  readonly row?: boolean;
+}): ReactElement => {
   const [open, setOpen] = useState(false);
-  const phone = useMediaQuery(phoneQuery);
+  const smallScreen = useMediaQuery(phoneQuery);
+  const phone = smallScreen || row;
   const searchRef = useRef<HTMLInputElement>(null);
   const close = (): void => setOpen(false);
-  const trigger = (
+  const trigger = row ? (
+    <SheetRow
+      icon={<Icon name="contents" size={18} />}
+      label="Contents"
+      trailing={model.points.length}
+    />
+  ) : (
     <Button
       variant="secondary"
       size="sm"

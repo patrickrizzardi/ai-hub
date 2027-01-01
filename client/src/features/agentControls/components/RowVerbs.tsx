@@ -15,7 +15,8 @@ import { verbPlanOf } from './AgentVerbs';
  * the row shows its clock; on hover, or while it is the selected row, three 24 px icon buttons replace
  * it: Pause (dim), Stop (amber), Kill (red). A held row keeps a small Resume, and Kill on hover.
  * The row is a listbox option and takes the keyboard's arrow keys, so the icons are left out of the
- * tab order (the header carries the same verbs); a phone has no hover and shows none.
+ * tab order (the header carries the same verbs). A phone has no hover: it shows Kill on every row at
+ * a 44 px target, and Pause and Stop sit with the selected agent in the Agents sheet.
  */
 
 const icon =
@@ -27,6 +28,7 @@ const RowIcon = ({
   tone,
   onClick,
   disabled = false,
+  className,
   children,
 }: {
   readonly label: string;
@@ -34,6 +36,7 @@ const RowIcon = ({
   readonly tone: string;
   readonly onClick: () => void;
   readonly disabled?: boolean;
+  readonly className?: string;
   readonly children: ReactNode;
 }): ReactElement => (
   <Tooltip content={tip}>
@@ -46,7 +49,7 @@ const RowIcon = ({
         event.stopPropagation();
         if (!disabled) onClick();
       }}
-      className={cx(icon, tone)}
+      className={cx(icon, tone, className)}
     >
       {children}
     </button>
@@ -71,12 +74,13 @@ export const RowVerbs = ({ session, active, onOpen }: RowVerbsProps): ReactEleme
   const idle = plan === 'idle';
   if (plan === 'held') {
     return (
-      <span className="flex items-center gap-1 max-sm:hidden">
+      <span className="flex items-center gap-1">
         <Tooltip content={`Resume ${who}`}>
           <Button
             variant="secondary"
             size="sm"
             tabIndex={-1}
+            className="max-sm:hidden"
             aria-label={`Resume ${who}`}
             onClick={(event) => {
               event.stopPropagation();
@@ -89,8 +93,9 @@ export const RowVerbs = ({ session, active, onOpen }: RowVerbsProps): ReactEleme
             Resume
           </Button>
         </Tooltip>
-        <span className="hidden group-hover/row:flex">
+        <span className="hidden group-hover/row:flex max-sm:flex">
           <RowIcon
+            className="max-sm:size-11"
             label={`Kill ${who}`}
             tip={`Kill ${who} · drops its waiting messages and clears the hold. Asks you to confirm.`}
             tone="text-crit hover:bg-crit-soft"
@@ -103,8 +108,9 @@ export const RowVerbs = ({ session, active, onOpen }: RowVerbsProps): ReactEleme
     );
   }
   return (
-    <span className="flex items-center gap-1 max-sm:hidden">
+    <span className="flex items-center gap-1">
       <RowIcon
+        className="max-sm:hidden"
         label={`Pause ${who}`}
         tip={`Pause ${who} · finishes the running tool call, then holds. Nothing is lost.`}
         tone="text-dim hover:bg-hover hover:text-fg"
@@ -114,6 +120,7 @@ export const RowVerbs = ({ session, active, onOpen }: RowVerbsProps): ReactEleme
         <PauseGlyph size={11} />
       </RowIcon>
       <RowIcon
+        className="max-sm:hidden"
         label={`Stop ${who}`}
         tip={
           idle
@@ -127,6 +134,7 @@ export const RowVerbs = ({ session, active, onOpen }: RowVerbsProps): ReactEleme
         <StopGlyph size={11} />
       </RowIcon>
       <RowIcon
+        className="max-sm:size-11"
         label={`Kill ${who}`}
         tip={
           idle

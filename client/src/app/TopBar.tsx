@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement, ReactNode, RefObject } from 'react';
+import { useEffect, useRef } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 
 import { inBackground } from '@/lib/background';
@@ -77,6 +78,23 @@ interface TopBarProps {
   readonly onChatClick?: () => void;
 }
 
+const useCurrentSectionInView = (): RefObject<HTMLElement | null> => {
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = strip.current;
+    const current = bar?.querySelector<HTMLElement>('[aria-current="page"]') ?? null;
+    if (bar === null || current === null) {
+      return;
+    }
+    const barEdge = bar.getBoundingClientRect();
+    const currentEdge = current.getBoundingClientRect();
+    if (currentEdge.left < barEdge.left || currentEdge.right > barEdge.right) {
+      bar.scrollLeft += currentEdge.left - barEdge.left;
+    }
+  }, []);
+  return strip;
+};
+
 export const TopBar = ({
   meters,
   counts = {},
@@ -84,71 +102,78 @@ export const TopBar = ({
   chatOpen = false,
   onChatClick,
   account,
-}: TopBarProps): ReactElement => (
-  <header className="flex items-stretch gap-[18px] bg-rail pr-3 pl-4">
-    <LogoMark />
-    <nav aria-label="Sections" className="mr-auto flex min-w-0 gap-0.5 overflow-x-auto">
-      {navSections.map((section) => {
-        const count = counts[section.to] ?? 0;
-        const heldCount = held[section.to] ?? 0;
-        return (
-          <NavLink
-            key={section.to}
-            to={section.to}
-            {...(count > 0 ? { 'aria-label': `${section.label}, ${count} waiting` } : {})}
-            {...(heldCount > 0
-              ? { 'aria-label': `${section.label}, ${heldCount} messages held by Pause all` }
-              : {})}
-            className={({ isActive }) =>
-              cx(
-                'flex items-center gap-[7px] px-3.5 text-ui leading-none font-medium whitespace-nowrap @max-[1400px]:px-[11px]',
-                isActive
-                  ? 'bg-hover text-fg shadow-[inset_0_-2px_0_var(--color-acc)]'
-                  : 'text-dim hover:bg-surface-2 hover:text-fg',
-              )
-            }
-          >
-            {({ isActive }) => (
-              <>
-                <Icon
-                  name={section.icon}
-                  size={15}
-                  className={cx(isActive && 'text-acc', 'max-sm:hidden @max-[1400px]:hidden')}
-                />
-                {section.label}
-                {count > 0 ? (
-                  <Badge tone="warn" size="sm" mono className="px-[5px]">
-                    {count}
-                  </Badge>
-                ) : null}
-                {heldCount > 0 ? (
-                  <Badge tone="warn" size="sm" mono className="gap-[3px] px-[5px]">
-                    <PauseGlyph size={8} />
-                    {heldCount}
-                  </Badge>
-                ) : null}
-              </>
-            )}
-          </NavLink>
-        );
-      })}
-    </nav>
-    {meters === undefined ? null : (
-      <div className="flex items-center gap-[22px] py-2 max-lg:hidden @max-[1560px]:gap-4">
-        {meters}
-      </div>
-    )}
-    <div className="flex items-center max-[760px]:hidden">
-      <IconButton
-        aria-label="Chat"
-        active={chatOpen}
-        {...(onChatClick === undefined ? {} : { onClick: onChatClick })}
+}: TopBarProps): ReactElement => {
+  const sections = useCurrentSectionInView();
+  return (
+    <header className="flex items-stretch gap-[18px] bg-rail pr-3 pl-4">
+      <LogoMark />
+      <nav
+        ref={sections}
+        aria-label="Sections"
+        className="mr-auto flex min-w-0 gap-0.5 overflow-x-auto"
       >
-        <Icon name="chat" size={15} />
-      </IconButton>
-    </div>
-    <div className="flex items-center">
-      {account === undefined ? <Avatar /> : <AccountMenu account={account} />}
-    </div>
-  </header>
-);
+        {navSections.map((section) => {
+          const count = counts[section.to] ?? 0;
+          const heldCount = held[section.to] ?? 0;
+          return (
+            <NavLink
+              key={section.to}
+              to={section.to}
+              {...(count > 0 ? { 'aria-label': `${section.label}, ${count} waiting` } : {})}
+              {...(heldCount > 0
+                ? { 'aria-label': `${section.label}, ${heldCount} messages held by Pause all` }
+                : {})}
+              className={({ isActive }) =>
+                cx(
+                  'flex items-center gap-[7px] px-3.5 text-ui leading-none font-medium whitespace-nowrap @max-[1400px]:px-[11px]',
+                  isActive
+                    ? 'bg-hover text-fg shadow-[inset_0_-2px_0_var(--color-acc)]'
+                    : 'text-dim hover:bg-surface-2 hover:text-fg',
+                )
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <Icon
+                    name={section.icon}
+                    size={15}
+                    className={cx(isActive && 'text-acc', 'max-sm:hidden @max-[1400px]:hidden')}
+                  />
+                  {section.label}
+                  {count > 0 ? (
+                    <Badge tone="warn" size="sm" mono className="px-[5px]">
+                      {count}
+                    </Badge>
+                  ) : null}
+                  {heldCount > 0 ? (
+                    <Badge tone="warn" size="sm" mono className="gap-[3px] px-[5px]">
+                      <PauseGlyph size={8} />
+                      {heldCount}
+                    </Badge>
+                  ) : null}
+                </>
+              )}
+            </NavLink>
+          );
+        })}
+      </nav>
+      {meters === undefined ? null : (
+        <div className="flex items-center gap-[22px] py-2 max-lg:hidden @max-[1560px]:gap-4">
+          {meters}
+        </div>
+      )}
+      <div className="flex items-center max-[760px]:hidden">
+        <IconButton
+          aria-label="Chat"
+          active={chatOpen}
+          {...(onChatClick === undefined ? {} : { onClick: onChatClick })}
+        >
+          <Icon name="chat" size={15} />
+        </IconButton>
+      </div>
+      <div className="flex items-center">
+        {account === undefined ? <Avatar /> : <AccountMenu account={account} />}
+      </div>
+    </header>
+  );
+};
