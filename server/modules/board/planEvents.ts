@@ -1,7 +1,8 @@
-import type BoardPlan from '../../database/models/BoardPlan';
+import { Op } from 'sequelize';
+import BoardPlan from '../../database/models/BoardPlan';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import { publishRow } from '../library/rowUpdated';
-import { loadRollups, rollupOf } from './planRollup';
+import { loadRollups, plansWithAncestors, rollupOf } from './planRollup';
 import { viewOfPlan } from './views';
 
 /*
@@ -23,6 +24,21 @@ export const publishPlans = async (
     }
   } catch (error) {
     console.error(`Publishing plans ${plans.map((plan) => plan.id).join(', ')} failed`, error);
+  }
+};
+
+export const publishPlanTrees = async (
+  userId: number,
+  planIds: ReadonlyArray<number>,
+): Promise<void> => {
+  try {
+    const ids = await plansWithAncestors(userId, planIds);
+    await publishPlans(
+      userId,
+      await BoardPlan.findAll({ where: { userId, id: { [Op.in]: ids } } }),
+    );
+  } catch (error) {
+    console.error(`Publishing plans ${planIds.join(', ')} and their parents failed`, error);
   }
 };
 

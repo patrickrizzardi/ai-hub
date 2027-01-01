@@ -112,6 +112,24 @@ export const loadRollups = async (
   );
 };
 
+export const plansWithAncestors = async (
+  userId: number,
+  planIds: ReadonlyArray<number>,
+): Promise<Array<number>> => {
+  if (planIds.length === 0) return [];
+  const rows = await sequelize.query<{ id: number }>(
+    `WITH RECURSIVE "chain" ("id") AS (
+       SELECT "id" FROM "boardPlans" WHERE "userId" = :userId AND "id" IN (:planIds)
+       UNION
+       SELECT p."parentPlanId" FROM "boardPlans" p JOIN "chain" c ON p."id" = c."id"
+        WHERE p."userId" = :userId AND p."parentPlanId" IS NOT NULL
+     )
+     SELECT "id" FROM "chain" ORDER BY "id"`,
+    { type: QueryTypes.SELECT, replacements: { userId, planIds: [...planIds] } },
+  );
+  return rows.map((row) => Number(row.id));
+};
+
 export const rollupOf = (rollups: ReadonlyMap<number, PlanRollup>, planId: number): PlanRollup => {
   const rollup = rollups.get(planId);
   if (rollup === undefined) throw new Error(`Plan ${planId} has no rollup`);
