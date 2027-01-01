@@ -119,7 +119,10 @@ let project: number;
 let published: Array<RowUpdatedMessage> = [];
 let finished: Array<FinishedPlan> = [];
 let planRow: (id: number) => Promise<{ status: string; version: number; statusByHand: boolean }>;
-let newPlan: (fields?: { approval?: 'pending' | 'rejected' | 'approved' }) => Promise<number>;
+let newPlan: (fields?: {
+  approval?: 'pending' | 'rejected' | 'approved';
+  parentPlanId?: number;
+}) => Promise<number>;
 
 const owner = { kind: 'owner' } as const;
 
@@ -164,6 +167,35 @@ const card = async (planId: number): Promise<TaskView> =>
 
 const put = async (id: number, to: TaskStatus): Promise<TaskView> =>
   board.moveTask(user, owner, id, { to });
+
+describe('a card write tells the open clients the rollup of its plan and of every plan above it', () => {
+  test('Medium: a card created, started and closed under a child plan pushes the child and each ancestor with the fresh rollup, though their stored status did not move (catches: the Plan page keeping stale counts and filter states until a reload because only a plan whose own status moved was published)', async () => {
+    const top = await newPlan();
+    const middle = await newPlan({ parentPlanId: top });
+    const leaf = await newPlan({ parentPlanId: middle });
+    const lastRollup = (planId: number): unknown =>
+      published
+        .filter((m) => m.kind === 'boardPlan' && m.row.id === planId)
+        .map((m) => (m.kind === 'boardPlan' ? m.row.rollup : null))
+        .at(-1);
+    published = [];
+    const first = await card(leaf);
+    for (const planId of [top, middle, leaf]) {
+      expect(lastRollup(planId)).toEqual({ state: 'notStarted', cards: 1, cardsDone: 0 });
+    }
+    const second = await card(leaf);
+    await put(first.id, 'inProgress');
+    await put(second.id, 'inProgress');
+    await put(first.id, 'done');
+    for (const planId of [top, middle, leaf]) {
+      expect(lastRollup(planId)).toEqual({ state: 'doing', cards: 2, cardsDone: 1 });
+    }
+    await put(second.id, 'cancelled');
+    for (const planId of [top, middle, leaf]) {
+      expect(lastRollup(planId)).toEqual({ state: 'done', cards: 1, cardsDone: 1 });
+    }
+  });
+});
 
 describe('a card move moves its plan in the same write', () => {
   test("High: rule 1: the first card to start moves the plan to inProgress, and is published (bug: a plan that stays queued while its cards are being worked, or one that does not tell the owner's open clients it moved)", async () => {

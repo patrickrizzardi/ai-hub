@@ -26,7 +26,7 @@ import type { PlanAnswerAttributes } from '../../database/models/PlanAnswer';
 import PlanSession from '../../database/models/PlanSession';
 import type { PlanSessionAttributes } from '../../database/models/PlanSession';
 import { closeFiled } from '../board/moves';
-import { publishPlan, tellFinished } from '../board/plans';
+import { publishPlan, publishPlans, tellFinished } from '../board/plans';
 import { publishTodos } from '../board/todos';
 import { inBoardTransaction } from '../board/write';
 import type { Write } from '../board/write';
@@ -434,9 +434,9 @@ const inSession = async (
     };
   });
   publishTodos(caller.userId, todos);
-  for (const plan of plans) publishPlan(caller.userId, plan);
+  await publishPlans(caller.userId, plans);
   for (const { plan, from } of ended) {
-    publishPlan(caller.userId, plan);
+    await publishPlan(caller.userId, plan);
     tellFinished(caller.userId, plan, from, `agent #${caller.agentId}, abandoning planning`);
   }
   // after the write commits; the board's own wake of its watchers is not awaited, so a session

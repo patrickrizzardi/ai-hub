@@ -520,11 +520,23 @@ export const TaskTodoRemovedSchema = v.object({ id: v.number(), taskId: v.number
 
 export type TaskTodoRemoved = v.InferOutput<typeof TaskTodoRemovedSchema>;
 
+const planRollupStates = ['notStarted', 'doing', 'done'] as const;
+
+const PlanRollupSchema = v.object({
+  state: v.picklist(planRollupStates),
+  cards: v.number(),
+  cardsDone: v.number(),
+});
+
+export type PlanRollup = v.InferOutput<typeof PlanRollupSchema>;
+
 export const BoardPlanViewSchema = v.object({
   id: v.number(),
   userId: v.number(),
   projectId: v.number(),
   title: v.string(),
+  intent: v.nullable(v.string()),
+  rollup: PlanRollupSchema,
   status: StatusSchema,
   level: v.nullable(v.picklist(planLevels)),
   style: v.nullable(v.string()),

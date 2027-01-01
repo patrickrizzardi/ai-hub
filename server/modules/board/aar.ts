@@ -350,7 +350,7 @@ export const startAar = async (
   if (claimed.length === 0) return null;
   // the plan's row goes out as changed, so an open Lessons page reads the review as started; its
   // version stays, since nothing the owner edits moved
-  publishPlan(userId, await findPlan(userId, planId));
+  await publishPlan(userId, await findPlan(userId, planId));
   return { sessionId: leader.sessionId, title: pack.title, text: packWithQuestions(pack) };
 };
 
@@ -492,6 +492,6 @@ export const submitAar = async (
     await locked.update({ aar: stored, version: locked.version + 1 }, { transaction });
     return locked;
   });
-  publishPlan(userId, plan);
+  await publishPlan(userId, plan);
   return stored;
 };

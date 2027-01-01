@@ -6585,7 +6585,7 @@
       "count": 1
     },
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "server/modules/board/planPlanning.ts": {

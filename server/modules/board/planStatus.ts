@@ -2,7 +2,8 @@ import { QueryTypes } from 'sequelize';
 import BoardPlan from '../../database/models/BoardPlan';
 import { sequelize } from '../../database/models';
 import type { TaskStatus } from '../../../shared/validation/Board';
-import { publishPlan, tellFinished } from './planEvents';
+import { publishPlanTrees, tellFinished } from './planEvents';
+import { STARTED_CARD } from './planRollup';
 import type { Write } from './write';
 
 /*
@@ -37,7 +38,6 @@ import type { Write } from './write';
  */
 
 const CLOSED_CARD: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
-const STARTED_CARD: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'done'];
 const DERIVED_FROM: ReadonlyArray<TaskStatus> = ['backlog', 'queued', 'inProgress'];
 
 export interface CardCounts {
@@ -121,28 +121,36 @@ export const queuePlanSync = (
  */
 export const settlePlans = async (write: Write): Promise<void> => {
   const planIds = [...write.planSyncs.keys()].sort((a, b) => a - b);
+  const moved: Array<{ plan: BoardPlan; from: TaskStatus }> = [];
   for (const planId of planIds) {
-    await syncPlan(write, planId, write.planSyncs.get(planId) === true);
+    const result = await syncPlan(write, planId, write.planSyncs.get(planId) === true);
+    if (result !== null) moved.push(result);
   }
   write.planSyncs.clear();
+  if (planIds.length === 0) return;
+  write.transaction.afterCommit(async () => {
+    await publishPlanTrees(write.userId, planIds);
+    for (const { plan, from } of moved) tellFinished(write.userId, plan, from, PLAN_MOVED_BY);
+  });
 };
 
-const syncPlan = async (write: Write, planId: number, reopened: boolean): Promise<void> => {
+const syncPlan = async (
+  write: Write,
+  planId: number,
+  reopened: boolean,
+): Promise<{ plan: BoardPlan; from: TaskStatus } | null> => {
   const plan = await BoardPlan.findOne({
     where: { id: planId, userId: write.userId },
     transaction: write.transaction,
     lock: write.transaction.LOCK.NO_KEY_UPDATE,
   });
-  if (plan === null) return;
+  if (plan === null) return null;
   const next = nextPlanStatus(plan, await countCards(write, planId), reopened);
-  if (next === null) return;
+  if (next === null) return null;
   const from = plan.status;
   await plan.update(
     { status: next, statusByHand: false, version: plan.version + 1 },
     { transaction: write.transaction },
   );
-  write.transaction.afterCommit(() => {
-    publishPlan(write.userId, plan);
-    tellFinished(write.userId, plan, from, PLAN_MOVED_BY);
-  });
+  return { plan, from };
 };

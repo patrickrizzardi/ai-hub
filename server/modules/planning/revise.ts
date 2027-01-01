@@ -8,7 +8,7 @@ import BoardPlan from '../../database/models/BoardPlan';
 import PlanSession from '../../database/models/PlanSession';
 import Task from '../../database/models/Task';
 import { fileForOwner } from '../board/moves';
-import { publishPlan, writePlan } from '../board/plans';
+import { publishPlans, writePlan } from '../board/plans';
 import { insertTask } from '../board/tasks';
 import { inBoardTransaction } from '../board/write';
 import type { Write } from '../board/write';
@@ -222,6 +222,6 @@ export const reviseParent = async (caller: PlanCaller, input: unknown): Promise<
       ownerCard: told.id,
     };
   });
-  for (const plan of plans) publishPlan(caller.userId, plan);
+  await publishPlans(caller.userId, plans);
   return revised;
 };

@@ -12,6 +12,7 @@ import { standingOn } from './aar';
 import { BoardError } from './errors';
 import { pageOf, publishPlan, tellFinished, updatePlan, writePlan } from './plans';
 import type { PlanFields } from './plans';
+import { loadRollups, rollupOf } from './planRollup';
 import { pageOfPlan } from './views';
 
 /*
@@ -207,7 +208,7 @@ export const cancelPlanAs = async (
           };
     return writePlan(transaction, userId, planId, { fields, byHand: true });
   });
-  publishPlan(userId, plan);
+  await publishPlan(userId, plan);
   tellFinished(userId, plan, from, mover);
   return pageOf(plan);
 };
@@ -244,8 +245,9 @@ export const readCancelledPlans = async (
     BoardPlan.findAll({ where, order: [['id', 'DESC']], limit: AGENT_PLAN_CAPS.listed }),
     BoardPlan.count({ where }),
   ]);
+  const rollups = await loadRollups(userId);
   return {
-    plans: rows.map((row) => pageOfPlan(row)),
+    plans: rows.map((row) => pageOfPlan(row, rollupOf(rollups, row.id))),
     more: Math.max(0, count - rows.length),
   };
 };

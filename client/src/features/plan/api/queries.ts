@@ -65,6 +65,8 @@ const rowOf = (page: BoardPlanPageView): BoardPlanView => ({
   userId: page.userId,
   projectId: page.projectId,
   title: page.title,
+  intent: page.intent,
+  rollup: page.rollup,
   status: page.status,
   level: page.level,
   style: page.style,

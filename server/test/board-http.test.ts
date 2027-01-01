@@ -313,6 +313,66 @@ describe("the Plan page's reads", () => {
     expect(strangers).toEqual({ plans: [], tasks: [], todos: [] });
   });
 
+  test("Medium: a plan view carries its intent and a status rolled up over every plan under it, at any depth, on GET /board and GET /plans/:id (catches: a strategic plan whose grandchild's card is under way still reading not started, or the intent missing from the list)", async () => {
+    const user = await h.newUser();
+    const project = await h.newProject(user, 'rollup');
+    const post = async (path: string, body: object): Promise<number> =>
+      (await h.api(user, 'POST', `${api}${path}`, { ...body, projectId: project })).json
+        .id as number;
+    const strategic = await post('/plans', {
+      title: 'big',
+      level: 'strategic',
+      style: 'okr',
+      paragraphs: { intent: '  Know how plans relate  ' },
+    });
+    const middle = await post('/plans', {
+      title: 'middle',
+      parentPlanId: strategic,
+      level: 'operational',
+      style: 'rapid',
+    });
+    const leaf = await post('/plans', {
+      title: 'leaf',
+      parentPlanId: middle,
+      level: 'operational',
+      style: 'rapid',
+    });
+    const first = await post('/tasks', { title: 'one', planId: leaf });
+    const second = await post('/tasks', { title: 'two', planId: leaf });
+    const rollupOf = async (id: number): Promise<unknown> => {
+      const board = v.parse(BoardViewSchema, (await h.api(user, 'GET', `${api}/board`)).json);
+      const page = v.parse(
+        BoardPlanPageViewSchema,
+        (await h.api(user, 'GET', `${api}/plans/${id}`)).json,
+      );
+      const listed = board.plans.find((plan) => plan.id === id)?.rollup;
+      expect({ ...listed }).toEqual(page.rollup);
+      return listed;
+    };
+    const move = async (id: number, version: number, to: string): Promise<void> => {
+      const moved = await h.api(user, 'POST', `${api}/tasks/${id}/move`, {
+        version,
+        to,
+        reason: 'test',
+      });
+      expect(moved.status).toBe(200);
+    };
+
+    const board = v.parse(BoardViewSchema, (await h.api(user, 'GET', `${api}/board`)).json);
+    expect(board.plans.map((plan) => [plan.id, plan.intent])).toEqual([
+      [strategic, 'Know how plans relate'],
+      [middle, null],
+      [leaf, null],
+    ]);
+    expect(await rollupOf(strategic)).toEqual({ state: 'notStarted', cards: 2, cardsDone: 0 });
+    await move(first, 1, 'inProgress');
+    expect(await rollupOf(strategic)).toEqual({ state: 'doing', cards: 2, cardsDone: 0 });
+    await move(first, 2, 'done');
+    await move(second, 1, 'cancelled');
+    expect(await rollupOf(strategic)).toEqual({ state: 'done', cards: 1, cardsDone: 1 });
+    expect(await rollupOf(middle)).toEqual({ state: 'done', cards: 1, cardsDone: 1 });
+  });
+
   test('Medium: a plan planning names its leader and R5 answer, nulls for a hand-made plan, 404 to a stranger (catches: the planning read missing the leader or the R5 items and their approval, failing on a plan made by hand, or answering a stranger)', async () => {
     const [child, strategic, stranger] = await Promise.all([
       h.api(tree.user, 'GET', `${api}/plans/${tree.child}/planning`),

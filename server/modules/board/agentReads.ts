@@ -15,6 +15,7 @@ import { BoardError } from './errors';
 import { findPlan } from './plans';
 import { findHistory } from './reads';
 import { findTodos } from './todos';
+import { loadRollups, rollupOf } from './planRollup';
 import { viewOfPlan, viewOfTask, viewsOfTasks } from './views';
 import { assertSees, sightOf } from './visibility';
 import { findOwned } from '../findOwned';
@@ -94,8 +95,9 @@ export const readBoardAs = async (
         })
       : 0,
   ]);
+  const rollups = await loadRollups(userId);
   return {
-    plans: plans.map(viewOfPlan),
+    plans: plans.map((plan) => viewOfPlan(plan, rollupOf(rollups, plan.id))),
     cancelledPlans,
     tasks: await viewsOfTasks(userId, tasks),
     closed,

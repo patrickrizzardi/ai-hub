@@ -61,6 +61,8 @@ export const makePlan = (id: number, over: Partial<BoardPlanView> = {}): BoardPl
   userId: 1,
   projectId: 1,
   title: `Plan ${id}`,
+  intent: null,
+  rollup: { state: 'doing', cards: 0, cardsDone: 0 },
   status: 'inProgress',
   level: null,
   style: null,
