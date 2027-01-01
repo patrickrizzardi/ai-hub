@@ -9,7 +9,7 @@ description: Running checks and tests
   `docker compose exec`; otherwise run `bun` natively.
 - The verdict is `bun run validate`, then, only if validate passes, the tests of the files you
   changed: the test files you changed, plus the tests that directly cover the source files you
-  changed (such as a colocated spec). Run them with `bun run test <those test files>`. Run no tests
+  changed (such as a colocated spec). Run them with `bun run test <those test files>`. When you check another agent's change, the files you changed are the files that change touched against its base, plus your own fix's. A claim's evidence that names a wider run (a whole folder, tests of code that imports a changed file, extra regression files) does not widen yours. Run no tests
   of dependents, even for a change to a shared module, and never the full suite: it is CI's job on
   every PR, on GitHub's machines, not an agent's. Why: parallel local test runs across projects
   saturate the CPU and make tests flaky, and CI's full suite is the gate that catches what depends
